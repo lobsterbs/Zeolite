@@ -109,7 +109,27 @@ pub fn rewrite_globals(js: &str) -> String {
     rewrite_with_reason(js, MAX_BYTES).0
 }
 
+/// #726 run 17: the frame-realm variant of the globals pass. A
+/// subframe realm (the runtime-eval'd BotGuard VM lives in one, the
+/// adopted /_/bscframe document) must keep top.location and
+/// parent.location reads NATIVE: renaming them to __zl conflates the
+/// frame's own location with its embedder's, and a frame-detection
+/// check ("top.location === location") that a real browser answers
+/// false for every subframe would flip to true (__zl === __zl) - a
+/// first-order tamper signal. The frame's own reads (bare location,
+/// window/self/globalThis/document.location, document.URL/URI/
+/// baseURI) still rename exactly as in top mode. The served-script
+/// pass never uses this mode: a top document's top.location IS its
+/// own location, so the classic rename stays correct there.
+pub fn rewrite_globals_frame(js: &str) -> String {
+    rewrite_with_reason_frame(js, MAX_BYTES, true).0
+}
+
 pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
+    rewrite_with_reason_frame(js, cap, false)
+}
+
+fn rewrite_with_reason_frame(js: &str, cap: usize, frame: bool) -> (String, &'static str) {
     // Fast path: nothing to rename without the tokens. The document
     // URL reflection reaches the DOC_URL arm through the static form
     // (document.URL) and the #331 bracket form (document["URL"]);
@@ -125,7 +145,7 @@ pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
     {
         return (js.to_string(), "no-candidate");
     }
-    let Some(edits) = collect(js) else {
+    let Some(edits) = collect(js, frame) else {
         FAILED.fetch_add(1, Ordering::Relaxed);
         return (js.to_string(), "parse-failure");
     };
@@ -147,7 +167,7 @@ pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
 
 /// Parse and collect the (start, end) byte spans to replace, or None
 /// when the body does not parse as module or script.
-fn collect(js: &str) -> Option<Vec<(usize, usize, &'static str)>> {
+fn collect(js: &str, frame: bool) -> Option<Vec<(usize, usize, &'static str)>> {
     let allocator = Allocator::default();
     let module = SourceType::default().with_module(true);
     let ret = Parser::new(&allocator, js, module).parse();
@@ -167,6 +187,7 @@ fn collect(js: &str) -> Option<Vec<(usize, usize, &'static str)>> {
     let semantic = built.semantic;
     let mut w = Walker {
         sem: &semantic,
+        frame,
         native_targets: HashSet::new(),
         shorthand: HashSet::new(),
         edits: Vec::new(),
@@ -176,8 +197,19 @@ fn collect(js: &str) -> Option<Vec<(usize, usize, &'static str)>> {
     Some(w.edits)
 }
 
+impl Walker<'_, '_> {
+    /// #726 run 17: top/parent receivers stay native in frame mode.
+    fn receiver_renames(&self, name: &str) -> bool {
+        !self.frame || !matches!(name, "top" | "parent")
+    }
+}
+
 struct Walker<'a, 's> {
     sem: &'s Semantic<'a>,
+    /// #726 run 17: skip top/parent receiver renames (a frame
+    /// realm's top/parent.location is the embedder's location, not
+    /// this realm's own view).
+    frame: bool,
     /// Direct assignment/update/delete targets must retain their native receiver.
     native_targets: HashSet<Span>,
     /// Shorthand property values ({ location }): renaming the value
@@ -231,6 +263,7 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
             AstKind::StaticMemberExpression(m) if m.property.name.as_str() == "location" => {
                 if let Expression::Identifier(obj) = &m.object {
                     if RECEIVERS.contains(&obj.name.as_str())
+                        && self.receiver_renames(&obj.name)
                         && obj.reference_id.get().is_some_and(|rid| {
                             self.sem.scoping().get_reference(rid).symbol_id().is_none()
                         })
@@ -303,6 +336,7 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         "location" => {
                             if let Expression::Identifier(obj) = &m.object {
                                 if RECEIVERS.contains(&obj.name.as_str())
+                                    && self.receiver_renames(&obj.name)
                                     && obj.reference_id.get().is_some_and(|rid| {
                                         self.sem.scoping().get_reference(rid).symbol_id().is_none()
                                     })
@@ -439,6 +473,50 @@ mod tests {
         assert_eq!(
             rw("var o = window.location.origin;"),
             "var o = __zl.origin;"
+        );
+    }
+
+    #[test]
+    fn frame_mode_keeps_top_parent_native() {
+        // #726 run 17: a subframe realm's top.location/parent.location
+        // are the EMBEDDER's location; renaming them to __zl flips the
+        // frame-detection identity (top.location === location becomes
+        // __zl === __zl, true) that a real browser answers false.
+        let rwf = rewrite_globals_frame;
+        assert_eq!(
+            rwf("var p = top.location.pathname;"),
+            "var p = top.location.pathname;"
+        );
+        assert_eq!(
+            rwf("var p = parent.location.href;"),
+            "var p = parent.location.href;"
+        );
+        assert_eq!(rwf("top['location'].origin"), "top['location'].origin");
+        assert_eq!(rwf("parent['location'].href"), "parent['location'].href");
+        // the frame's OWN reads still rename, same as top mode.
+        assert_eq!(rwf("var p = location.pathname;"), "var p = __zl.pathname;");
+        assert_eq!(
+            rwf("var p = window.location.pathname;"),
+            "var p = __zl.pathname;"
+        );
+        assert_eq!(
+            rwf("var p = document.location.pathname;"),
+            "var p = __zl.pathname;"
+        );
+        assert_eq!(rwf("var u = document.URL;"), "var u = __zl.href;");
+        // the frame-detection identity stays native-true.
+        assert_eq!(
+            rwf("if (top.location === location) {}"),
+            "if (top.location === __zl) {}"
+        );
+        assert_eq!(
+            rwf("if (parent.location === location) {}"),
+            "if (parent.location === __zl) {}"
+        );
+        // top mode is unchanged.
+        assert_eq!(
+            rw("var p = top.location.pathname;"),
+            "var p = __zl.pathname;"
         );
     }
 

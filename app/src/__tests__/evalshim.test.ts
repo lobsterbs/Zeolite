@@ -91,10 +91,76 @@ describe("applyEvalShim (#726)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
     expect((w.eval as { name?: string }).name).toBe(native.name);
-    /* Function.prototype.toString on a callable Proxy is spec-mandated
-       to "function () { [native code] }", so a toString probe sees
-       native shape (the stealth property, not a bug). */
+    /* Function.prototype.toString on a callable Proxy is V8's
+       "function () { [native code] }", while native eval reads
+       "function eval() { [native code] }": a toString probe CAN
+       tell the substitution. The lane's documented structural
+       ceiling (evalshim.ts honest limits), pinned here so a
+       regression in the shape surfaces. */
     expect(String(w.eval)).toBe("function () { [native code] }");
+  });
+
+  it("propagates a runtime throw from the renamed program without re-running the original (#726 run 16)", () => {
+    /* The run-16 degenerate-attestation class: the old catch retried
+       the ORIGINAL bytes whenever the renamed program threw at
+       runtime, so a side-effecting program executed twice. */
+    const w: Record<string, unknown> = {
+      eval: (s: unknown) => (0, eval)(s as string),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+    };
+    applyEvalShim(w, "virtual", () => Promise.resolve());
+    w.__zlRG = (js: string) => js + ";throw new Error('vm-broke')";
+    const g = globalThis as Record<string, unknown>;
+    g.__zlRun17 = 0;
+    expect(() =>
+      (w.eval as (s: string) => unknown)("globalThis.__zlRun17++;"),
+    ).toThrow("vm-broke");
+    expect(g.__zlRun17).toBe(1);
+    delete g.__zlRun17;
+  });
+
+  it("falls back to the native bytes only when the renamed source does not parse", () => {
+    const w: Record<string, unknown> = {
+      eval: (s: unknown) => (0, eval)(s as string),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+    };
+    applyEvalShim(w, "virtual", () => Promise.resolve());
+    w.__zlRG = () => "{ this does not parse";
+    const g = globalThis as Record<string, unknown>;
+    const out = (w.eval as (s: string) => unknown)("globalThis.__zlRun17b = 41;");
+    expect(g.__zlRun17b).toBe(41);
+    expect(out).toBe(41);
+    delete g.__zlRun17b;
+  });
+
+  it("passes the realm's frame flag to the renamer (#726 run 17)", () => {
+    const probe = (topOf: (w: Record<string, unknown>) => unknown) => {
+      const native = vi.fn();
+      const w: Record<string, unknown> = {
+        eval: native,
+        document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      };
+      w.top = topOf(w);
+      applyEvalShim(w, "virtual", () => Promise.resolve());
+      const rg = vi.fn((js: string) => js);
+      w.__zlRG = rg;
+      (w.eval as (s: string) => unknown)("top.location");
+      return rg.mock.calls[0];
+    };
+    /* a top realm (w === w.top) renames in top mode */
+    expect(probe((w) => w)).toEqual(["top.location", false]);
+    /* a subframe realm (w !== w.top) renames in frame mode */
+    expect(probe(() => ({}))).toEqual(["top.location", true]);
+    /* an absent top read keeps top mode, the pre-run-17 rename set */
+    expect(probe(() => undefined)).toEqual(["top.location", false]);
+  });
+
+  it("installs the shim mark non-enumerable (#726 run 17)", () => {
+    const { w } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    applyEvalShim(w, "virtual", () => Promise.resolve());
+    expect(w.__zlEvalShim).toBe(true);
+    expect(Object.keys(w)).not.toContain("__zlEvalShim");
+    expect(Object.getOwnPropertyDescriptor(w, "__zlEvalShim")?.enumerable).toBe(false);
   });
 });
 

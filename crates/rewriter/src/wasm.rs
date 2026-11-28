@@ -215,6 +215,16 @@ pub fn rewrite_globals_export(js: String) -> String {
     crate::js::globals::rewrite_globals(&js)
 }
 
+/// #726 run 17: the frame-realm variant of the globals pass for the
+/// page-side eval shim: a subframe realm keeps top/parent.location
+/// reads native (frame-detection checks must answer like a real
+/// browser: the embedder's location is not this realm's own), while
+/// its own location reads rename to __zl exactly as in top mode.
+#[wasm_bindgen(js_name = "rewriteGlobalsFrame")]
+pub fn rewrite_globals_frame_export(js: String) -> String {
+    crate::js::globals::rewrite_globals_frame(&js)
+}
+
 /// One-shot CSS pass for complete strings (style blocks). Standalone
 /// stylesheets use the streaming JsCssRewriter below instead.
 #[wasm_bindgen(js_name = "rewriteCss")]

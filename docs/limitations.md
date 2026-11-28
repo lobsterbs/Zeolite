@@ -276,10 +276,20 @@ gated site (#725 opt-in) now rename through the #726 eval shim:
 the realm's own eval is wrapped by a fail-closed Proxy that pipes
 string sources through the page-side globals renamer (evalrw.js,
 the same wasm pass a served script body gets) before the native
-eval runs them. Residual: new Function and Worker code stay
-native, non-gated sites stay fully native, and a direct eval call
-in the gated page degrades to indirect eval (hoisting lands on
-the realm global).
+eval runs them. Run-17 semantics: a subframe realm's renamer call
+keeps top/parent.location reads native (those name the embedder's
+location, not the frame's own; renaming them flipped frame-detection
+checks a real browser answers false), the fail-closed fallback is
+parse-only (a runtime throw propagates instead of re-running the
+original bytes and double-executing side effects), and the shim's
+marks (__zlEvalShim, __zlRG) install non-enumerable. Residual: new
+Function and Worker code stay native, non-gated sites stay fully
+native, a direct eval call in the gated page degrades to indirect
+eval (hoisting lands on the realm global), and the eval Proxy
+stringifies as "function () { [native code] }" while native eval
+reads "function eval() { [native code] }" - a toString probe can
+tell the substitution, a structural ceiling of any binding-level
+interception (only native functions stringify with their name).
 
 ## window.location is not virtualized
 

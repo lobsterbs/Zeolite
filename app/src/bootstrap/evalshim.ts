@@ -24,10 +24,28 @@
      call is contentWindow.eval, already indirect.
    - new Function and Worker code stay native (documented
      residual, same as before this shim).
-   - the Proxy stringifies native-looking: Function.prototype.toString
-     on a callable Proxy is spec-mandated to "function () { [native code] }",
-     so a toString probe sees native shape, and property reads (name)
-     forward to the native callee. */
+   - run 17: the renamer is called with the realm's frame flag
+     (w !== w.top). A subframe realm keeps its top/parent.location
+     reads native - those name the EMBEDDER's location, and
+     renaming them to __zl would flip frame-detection checks
+     (top.location === location) that a real browser answers false
+     - while its own location reads rename exactly as before.
+   - run 17: the fail-closed fallback is PARSE-ONLY. A renamed
+     program that throws at runtime propagates the throw like a
+     real browser's eval; the old catch retried the ORIGINAL bytes
+     and ran a side-effecting program twice (the run-16 degenerate
+     attestation class). Only a parse failure of the renamed source
+     (SyntaxError) falls back to the native bytes.
+   - the Proxy stringifies as "function () { [native code] }" - the
+     V8 shape for ANY callable Proxy - while native eval reads
+     "function eval() { [native code] }": a toString probe CAN
+     tell the substitution. No page-JS seam can make a Proxy
+     stringify with a name (only native functions do), so this is
+     the lane's documented structural ceiling, weighed in #714's
+     ranking. Property reads (name) forward to the native callee.
+   - the shim's own marks (__zlEvalShim here, __zlRG in evalrw.js)
+     install non-enumerable: an enumerable alien global would
+     surface in Object.keys(window), which no real browser has. */
 
 export function applyEvalShim(
   w: Record<string, unknown>,
@@ -55,26 +73,63 @@ export function applyEvalShim(
   } catch {
     return; /* no dynamic import in the realm: stay native */
   }
+  /* #726 run 17: the realm's frame flag rides every rename call.
+     A subframe realm's top/parent.location reads must stay native
+     (the embedder's location, not this realm's own __zl), so its
+     frame-detection checks answer like a real browser. A realm
+     whose top read is sealed or absent keeps top mode, the
+     pre-run-17 rename set. */
+  let frame = false;
+  try {
+    const t = (w as { top?: unknown }).top;
+    frame = t !== undefined && w !== t;
+  } catch {
+    /* sealed: top mode */
+  }
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
-      const rg = w.__zlRG as ((js: string) => string) | undefined;
+      const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;
       const s = args[0];
       if (typeof s !== "string" || typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
+      let renamed: string;
       try {
-        return Reflect.apply(target, w, [rg(s), ...args.slice(1)]);
+        renamed = rg(s, frame);
       } catch {
         return Reflect.apply(target, w, args); /* fail closed */
       }
+      try {
+        return Reflect.apply(target, w, [renamed, ...args.slice(1)]);
+      } catch (e) {
+        /* Parse-only fallback (#726 run 17): a renamed program that
+           throws at RUNTIME must never re-run the original bytes - a
+           side-effecting program would execute twice and corrupt
+           whatever it accumulated (the run-16 degenerate token
+           class). Only a parse failure of the renamed source falls
+           back to the native bytes; runtime throws propagate like
+           a real browser's eval. */
+        if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
+        throw e;
+      }
     },
   });
-  w.__zlEvalShim = true;
+  /* Non-enumerable, like every other shim mark: an enumerable alien
+     key would surface in Object.keys(window) - no real browser has
+     one. A realm that cannot take the mark keeps native eval. */
+  try {
+    Object.defineProperty(w, "__zlEvalShim", { value: true, configurable: true });
+  } catch {
+    return;
+  }
   try {
     w.eval = wrapped;
   } catch {
     /* a non-writable realm global keeps native eval */
-    w.__zlEvalShim = false;
+    try {
+      Object.defineProperty(w, "__zlEvalShim", { value: false, configurable: true });
+    } catch {
+      /* sealed mark: the once gate stays armed, eval stays native */
+    }
   }
 }
-
