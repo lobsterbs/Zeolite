@@ -291,6 +291,21 @@ reads "function eval() { [native code] }" - a toString probe can
 tell the substitution, a structural ceiling of any binding-level
 interception (only native functions stringify with their name).
 
+Live-source survey notes: on Chromium the sign-in loader probes
+Trusted Types (t.eval(K.createScript(V)) === 1), and Chromium's
+eval unwraps TrustedScript arguments (verified in-browser), so
+the loader's realm-eval programs arrive as TrustedScript objects,
+not strings; the shim passes them through native, which is
+exactly the real-browser outcome, and the renamer's action
+surface is the plain-string eval lane. The surveyed program also
+uses no Function/Worker constructors and no enumeration probes.
+A page error collector that appends message and stack into its
+token records the engine bundle's frames (the Proxy apply trap
+and bundle-origin URLs) where a real browser records only page
+frames; scrubbing that would need Error.prototype or
+prepareStackTrace surgery, a larger tell than the leak, so it
+stays.
+
 ## window.location is not virtualized
 
 `window.location` is LegacyUnforgeable: pathname, search, origin and

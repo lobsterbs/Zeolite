@@ -87,6 +87,29 @@ describe("applyEvalShim (#726)", () => {
     expect(native).toHaveBeenCalledWith(obj);
   });
 
+  it("passes TrustedScript-wrapped programs through native, unrenamed (#726 live-source survey)", () => {
+    /* Chromium's eval UNWRAPS TrustedScript arguments (verified
+       in-browser against a created policy), and the live sign-in
+       loader arms that path: its capability probe
+       t.eval(K.createScript(V)) === 1 succeeds on Chrome, so
+       the loader's realm-eval programs arrive as TrustedScript
+       objects, not strings. Native eval returns a non-string
+       argument unchanged, so the passthrough IS the real-browser
+       outcome: the renamer never sees these programs. */
+    const w: Record<string, unknown> = {
+      eval: (s: unknown) => (0, eval)(s as string),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+    };
+    applyEvalShim(w, "virtual", () => Promise.resolve());
+    const rg = vi.fn((js: string) => js);
+    w.__zlRG = rg;
+    const ts = { toString: () => "6*7" };
+    Object.defineProperty(ts, Symbol.toStringTag, { value: "TrustedScript" });
+    const out = (w.eval as (a: unknown) => unknown)(ts);
+    expect(out).toBe(ts);
+    expect(rg).not.toHaveBeenCalled();
+  });
+
   it("forwards property reads to the native callee (name, toString stay native-shaped)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
