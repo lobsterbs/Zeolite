@@ -127,7 +127,7 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
             }
         }
         if bytes[i..].starts_with(pb)
-            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.'))
+            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
             && (i + pb.len() >= bytes.len() || !is_ident(bytes[i + pb.len()]))
             && (!fold
                 || i + pb.len() >= bytes.len()
@@ -343,7 +343,8 @@ fn antiframe_scan(s: &str) -> String {
         let mut tlen = 0usize;
         for tok in TOKS {
             if bytes[i..].starts_with(tok)
-                && (i == 0 || !(bytes[i - 1] == b'.' || is_ident(bytes[i - 1])))
+                && (i == 0
+                    || !(bytes[i - 1] == b'.' || bytes[i - 1] == b'#' || is_ident(bytes[i - 1])))
                 && (i + tok.len() >= bytes.len() || !is_ident(bytes[i + tok.len()]))
             {
                 tlen = tok.len();
@@ -451,6 +452,17 @@ fn scan_sink(bytes: &[u8], i: &mut usize, out: &mut String, tlen: usize) {
 mod tests {
     use super::antiframe;
     use std::time::Instant;
+
+    /// A private name `#parent` is a class member, never the global
+    /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
+    /// `this.#self !== self` made the whole module a SyntaxError.
+    #[test]
+    fn private_names_are_never_folded() {
+        let src = "class D { #parent; #top; f(parent) { if (this.#parent !== parent) {} return this.#top == top || this.#parent.parent.location; } }";
+        assert_eq!(antiframe(src), src);
+        let real = antiframe("if (parent !== top) {}");
+        assert_eq!(real, "if (self !== self) {}");
+    }
 
     #[test]
     fn folds_framed_guards() {
