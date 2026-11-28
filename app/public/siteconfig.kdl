@@ -19,6 +19,13 @@ site "play2048.co" {
 // the __zl origin members report accounts.google.com
 // (worker-delivered, fail-closed), every other origin keeps the
 // native view.
+//
+// #726 run 18: the runtime eval shim stays disarmed (eval-shim
+// defaults to "off"): the run-17 ring convicted the renamer wasm
+// 404 (the renamer never armed on any run) and a spec-guaranteed
+// direct-eval scope break in the wrapper itself, while the
+// MI613e refusal persisted proxy-only. location-origin reporting
+// above is unaffected by the disarm.
 site "accounts.google.com" {
   location-origin "virtual"
 }

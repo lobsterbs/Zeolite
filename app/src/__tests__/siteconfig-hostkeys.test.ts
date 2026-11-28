@@ -34,3 +34,22 @@ describe("siteconfig host key normalization (#265)", () => {
     expect(ruleFor(rules, "https://sub.ok.example./x")).toEqual({ block: ["b"] });
   });
 });
+
+/* #726 run 18: the eval-shim siteconfig key arms the runtime
+   eval wrapper per site; it ships disarmed (default off, no site
+   sets it) after the run-17 ring convicted the renamer wasm 404
+   (the renamer never armed) and the direct-eval scope break. */
+describe("siteconfig eval-shim key (#726 run 18)", () => {
+  it("parses on/off and ignores anything else", () => {
+    const rules = rulesFromNodes(
+      parseKdl([
+        'site "on.example" { eval-shim "on" }',
+        'site "off.example" { eval-shim "off" }',
+        'site "bad.example" { eval-shim "maybe" }',
+      ].join("\n")),
+    );
+    expect(rules["on.example"]?.evalShim).toBe("on");
+    expect(rules["off.example"]?.evalShim).toBe("off");
+    expect(rules["bad.example"]?.evalShim).toBeUndefined();
+  });
+});

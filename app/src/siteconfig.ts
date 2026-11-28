@@ -9,6 +9,7 @@
        plugins "strip-trackers"
        fingerprint "profile-data-or-node"
        location-origin "virtual"
+       eval-shim "on"
      }
 
    Matching: longest host-suffix wins (youtube.com matches
@@ -31,6 +32,13 @@ export interface SiteRule {
       realm's true upstream origin (the #130 marker, fail-closed);
       "native" (the default) keeps today's engine-origin view. */
   locationOrigin?: "native" | "virtual";
+  /** #726 run 18: "on" arms the runtime eval wrapper (the Proxy
+      over the realm's eval) for this site; the default "off" keeps
+      eval fully native. Ships disarmed: the run-17 ring convicted
+      the renamer wasm 404 (the renamer never armed on any run)
+      and a spec-guaranteed direct-eval scope break in the
+      wrapper itself. */
+  evalShim?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -123,6 +131,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "location-origin") {
         const mode = child.args[0];
         if (mode === "native" || mode === "virtual") rule.locationOrigin = mode;
+      }
+      else if (child.name === "eval-shim") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShim = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

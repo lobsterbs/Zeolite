@@ -318,7 +318,7 @@ export function rewriteStream(
            emits <script src> tags (crates/rewriter html::emit_injections),
            so a style element goes through this splice instead - the
            smallest seam that keeps the rewriter untouched. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin) + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */

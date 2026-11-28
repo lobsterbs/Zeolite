@@ -9,7 +9,10 @@
    origin and the minted attestation named the wrong origin.
 
    This shim closes that lane for sites that opted into virtual
-   origin reporting (#725: __ZL.locationOrigin === "virtual"): it
+   origin reporting (#725: __ZL.locationOrigin === "virtual") AND
+   armed the run-18 key (#726: __ZL.evalShim === "on", from the
+   eval-shim siteconfig entry; the lane ships disarmed by
+   default, no site sets it): it
    replaces the realm's own eval with a Proxy over the native eval
    that pipes string sources through the page-side globals renamer
    (window.__zlRG, published by evalrw.js) before the native eval
@@ -18,10 +21,26 @@
    byte-identical to native eval (fail-closed).
 
    Honest limits, deliberate:
-   - direct eval in the gated page degrades to indirect eval (the
-     callee is no longer the %eval% intrinsic), so var hoisting
-     lands on the realm global; gated sites only, and BotGuard's
-     call is contentWindow.eval, already indirect.
+   - run 18: the lane ships DISARMED. The eval-shim siteconfig
+     key (default "off") must read "on" before this wrapper
+     installs at all. The run-17 residential ring convicted two
+     things: the renamer never armed in any run since the lane
+     shipped (the evalrw glue's sibling wasm fetch resolves
+     against the page's virtual origin, Google answered its own
+     404 page, init() rejected, __zlRG never published - every
+     string eval crossed the wrapper unchanged), and the
+     MI613e refusal persisted anyway (proxy-only). Re-arming
+     additionally requires serving the renamer wasm at an
+     address the page realm can fetch (the 404 blocker).
+   - direct eval in the gated page LOSES ITS ENCLOSING SCOPE
+     (node-proven): direct-eval semantics apply only when the
+     callee is the original %eval% intrinsic, so under this
+     wrapper a syntactically direct eval runs in global scope -
+     local reads break and local writes leak to the realm
+     global. Spec-guaranteed while intercepting; no fail-closed
+     path undoes it. BotGuard's own call is contentWindow.eval
+     (already indirect), but instrumented-VM bridge snippets
+     synthesized from interpreter state are direct evals.
    - new Function and Worker code stay native (documented
      residual, same as before this shim).
    - run 17: the renamer is called with the realm's frame flag
@@ -50,9 +69,12 @@
 export function applyEvalShim(
   w: Record<string, unknown>,
   originMode?: "virtual" | "native",
+  evalShim?: "on" | "off",
   load: (u: string) => Promise<unknown> = (u) => import(u),
 ): void {
-  if (originMode !== "virtual") return; /* site gate: #725 opt-in only */
+  /* site gate: #725 opt-in plus the run-18 disarm key - the
+     wrapper installs only when BOTH read armed. */
+  if (originMode !== "virtual" || evalShim !== "on") return;
   if (w.__zlEvalShim) return; /* once per realm */
   const nat = w.eval;
   if (typeof nat !== "function") return;

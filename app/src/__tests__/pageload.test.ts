@@ -201,4 +201,11 @@ describe("initScript location-origin flag (#725)", () => {
     expect(plain).not.toContain("locationOrigin");
     expect(initScript(DEST, null, "native")).not.toContain("locationOrigin");
   });
+
+  it("rides the eval-shim arm key only on explicit opt-in (#726 run 18)", () => {
+    expect(initScript(DEST, null, "virtual", "on")).toContain('"evalShim":"on"');
+    /* default off: no evalShim key in the init state at all */
+    expect(initScript(DEST, null, "virtual")).not.toContain("evalShim");
+    expect(initScript(DEST, null, "virtual", "off")).not.toContain("evalShim");
+  });
 });

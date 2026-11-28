@@ -271,25 +271,38 @@ outside this verification. The virtual sites remain browser-same-origin.
 On a site gated by siteconfig `location-origin "virtual"` (today
 only accounts.google.com), the renamed location reads report the
 page's true upstream origin through the #130 marker
-(worker-recovered, fail-closed). Runtime-eval'd strings on a
-gated site (#725 opt-in) now rename through the #726 eval shim:
-the realm's own eval is wrapped by a fail-closed Proxy that pipes
-string sources through the page-side globals renamer (evalrw.js,
-the same wasm pass a served script body gets) before the native
-eval runs them. Run-17 semantics: a subframe realm's renamer call
-keeps top/parent.location reads native (those name the embedder's
-location, not the frame's own; renaming them flipped frame-detection
-checks a real browser answers false), the fail-closed fallback is
-parse-only (a runtime throw propagates instead of re-running the
-original bytes and double-executing side effects), and the shim's
-marks (__zlEvalShim, __zlRG) install non-enumerable. Residual: new
-Function and Worker code stay native, non-gated sites stay fully
-native, a direct eval call in the gated page degrades to indirect
-eval (hoisting lands on the realm global), and the eval Proxy
-stringifies as "function () { [native code] }" while native eval
-reads "function eval() { [native code] }" - a toString probe can
-tell the substitution, a structural ceiling of any binding-level
-interception (only native functions stringify with their name).
+(worker-recovered, fail-closed). Runtime eval (#726) is built but ships DISARMED (run 18):
+the eval-shim siteconfig key (default "off"; no site sets it)
+must read "on" before the realm's eval is wrapped at all, on top
+of the #725 location-origin "virtual" opt-in. Two run-17 ring
+verdicts forced the disarm. First, the renamer never armed in
+any run since the lane shipped: the evalrw glue's sibling wasm
+fetch resolves against the page's virtual origin, so the page
+realm asked accounts.google.com for /rewriter_wasm_bg.wasm and
+Google answered its own 404 page; init() rejected and __zlRG
+never published, so every string eval crossed the wrapper
+unchanged. Second, the wrapper itself is not transparent for
+syntactically direct evals (node-proven): direct-eval semantics
+apply only when the callee is the original %eval% intrinsic, so
+a direct eval under the wrapper runs in global scope - local
+reads break and local writes leak to the realm global - a
+spec-guaranteed corruption no fail-closed path undoes while
+intercepting. Run-17 semantics, when a future wave re-arms the
+key: a subframe realm's renamer call keeps top/parent.location
+reads native (those name the embedder's location, not the
+frame's own; renaming them flipped frame-detection checks a
+real browser answers false), the fail-closed fallback is
+parse-only (a runtime throw propagates instead of re-running
+the original bytes and double-executing side effects), and the
+shim's marks (__zlEvalShim, __zlRG) install non-enumerable.
+Residuals when armed: new Function and Worker code stay native,
+non-gated sites stay fully native, and the eval Proxy
+stringifies as "function () { [native code] }" while native
+eval reads "function eval() { [native code] }" - a toString
+probe can tell the substitution, a structural ceiling of any
+binding-level interception (only native functions stringify with
+their name). Re-arming also requires serving the renamer wasm
+at an address the page realm can fetch (the 404 blocker above).
 
 Live-source survey notes: on Chromium the sign-in loader probes
 Trusted Types (t.eval(K.createScript(V)) === 1), and Chromium's

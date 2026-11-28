@@ -113,8 +113,8 @@ export const ANCHOR_DL_WATCHER =
     chunk, before the doctype, which forced quirks mode on every
     proxied document). An active fingerprint profile rides the same
     splice (1.8). #236 adds the hostless vpath the virtual location
-    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites. */
-export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native"): string {
+    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites; #726 run 18 adds the eval-shim arm key (default off, the runtime eval wrapper disarmed). */
+export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off"): string {
   const virtualPath = vPath(dest);
   let hash = "";
   try {
@@ -133,11 +133,16 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   /* #725: the origin-reporting mode rides the init only when the
      site opted in; a mode string carries no destination data, so
      the #32 leak property is unchanged. */
-  const init: { site: string; vpath: string; locationOrigin?: "virtual" } = {
+  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on" } = {
     site: siteToken(dest),
     vpath: virtualPath,
   };
   if (locationOrigin === "virtual") init.locationOrigin = "virtual";
+  /* #726 run 18: the eval-shim arm key rides only on explicit
+     opt-in (the runtime eval wrapper ships disarmed); a mode
+     string carries no destination data, so the #32 leak property
+     is unchanged. */
+  if (evalShim === "on") init.evalShim = "on";
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +
     fragmentFix +

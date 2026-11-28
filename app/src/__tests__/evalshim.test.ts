@@ -19,15 +19,25 @@ function makeWin(src?: string) {
 describe("applyEvalShim (#726)", () => {
   it("installs nothing when the site gate is off", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "native", vi.fn());
+    applyEvalShim(w, "native", "on", vi.fn());
     expect(w.eval).toBe(native);
+    expect(w.__zlEvalShim).toBeUndefined();
+  });
+
+  it("installs nothing when eval-shim is off (the run-18 default disarm)", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", undefined, load);
+    applyEvalShim(w, "virtual", "off", load);
+    expect(w.eval).toBe(native);
+    expect(load).not.toHaveBeenCalled();
     expect(w.__zlEvalShim).toBeUndefined();
   });
 
   it("installs nothing without a currentScript src", () => {
     const { w, native } = makeWin();
     const load = vi.fn();
-    applyEvalShim(w, "virtual", load);
+    applyEvalShim(w, "virtual", "on", load);
     expect(w.eval).toBe(native);
     expect(load).not.toHaveBeenCalled();
   });
@@ -35,7 +45,7 @@ describe("applyEvalShim (#726)", () => {
   it("wraps eval and loads the sibling module once, derived from the bootstrap src", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     const load = vi.fn(() => Promise.resolve());
-    applyEvalShim(w, "virtual", load);
+    applyEvalShim(w, "virtual", "on", load);
     expect(w.eval).not.toBe(native);
     expect(load).toHaveBeenCalledTimes(1);
     expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
@@ -44,14 +54,14 @@ describe("applyEvalShim (#726)", () => {
   it("is once-per-realm", () => {
     const { w } = makeWin("https://engine.host/zlsw/bootstrap.js");
     const load = vi.fn(() => Promise.resolve());
-    applyEvalShim(w, "virtual", load);
-    applyEvalShim(w, "virtual", load);
+    applyEvalShim(w, "virtual", "on", load);
+    applyEvalShim(w, "virtual", "on", load);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
   it("passes strings through unchanged before the renamer lands (fail-closed)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
+    applyEvalShim(w, "virtual", "on", vi.fn(() => Promise.resolve()));
     const out = (w.eval as (s: string) => unknown)("location.origin");
     expect(out).toBe("native-result");
     expect(native).toHaveBeenCalledWith("location.origin");
@@ -59,7 +69,7 @@ describe("applyEvalShim (#726)", () => {
 
   it("renames string sources through __zlRG and passes the rest of the args", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
+    applyEvalShim(w, "virtual", "on", vi.fn(() => Promise.resolve()));
     w.__zlRG = (js: string) => js.replace("location", "__zl");
     const out = (w.eval as (...a: unknown[]) => unknown)("location.origin", "extra");
     expect(out).toBe("native-result");
@@ -68,7 +78,7 @@ describe("applyEvalShim (#726)", () => {
 
   it("fails closed when the renamer throws", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
+    applyEvalShim(w, "virtual", "on", vi.fn(() => Promise.resolve()));
     w.__zlRG = () => {
       throw new Error("boom");
     };
@@ -78,7 +88,7 @@ describe("applyEvalShim (#726)", () => {
 
   it("returns non-string arguments unchanged", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
+    applyEvalShim(w, "virtual", "on", vi.fn(() => Promise.resolve()));
     w.__zlRG = vi.fn();
     const obj = { code: 1 };
     const out = (w.eval as (...a: unknown[]) => unknown)(obj);
@@ -100,7 +110,7 @@ describe("applyEvalShim (#726)", () => {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
     };
-    applyEvalShim(w, "virtual", () => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
     const rg = vi.fn((js: string) => js);
     w.__zlRG = rg;
     const ts = { toString: () => "6*7" };
@@ -112,7 +122,7 @@ describe("applyEvalShim (#726)", () => {
 
   it("forwards property reads to the native callee (name, toString stay native-shaped)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", vi.fn(() => Promise.resolve()));
+    applyEvalShim(w, "virtual", "on", vi.fn(() => Promise.resolve()));
     expect((w.eval as { name?: string }).name).toBe(native.name);
     /* Function.prototype.toString on a callable Proxy is V8's
        "function () { [native code] }", while native eval reads
@@ -131,7 +141,7 @@ describe("applyEvalShim (#726)", () => {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
     };
-    applyEvalShim(w, "virtual", () => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
     w.__zlRG = (js: string) => js + ";throw new Error('vm-broke')";
     const g = globalThis as Record<string, unknown>;
     g.__zlRun17 = 0;
@@ -147,7 +157,7 @@ describe("applyEvalShim (#726)", () => {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
     };
-    applyEvalShim(w, "virtual", () => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
     w.__zlRG = () => "{ this does not parse";
     const g = globalThis as Record<string, unknown>;
     const out = (w.eval as (s: string) => unknown)("globalThis.__zlRun17b = 41;");
@@ -164,7 +174,7 @@ describe("applyEvalShim (#726)", () => {
         document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
       };
       w.top = topOf(w);
-      applyEvalShim(w, "virtual", () => Promise.resolve());
+      applyEvalShim(w, "virtual", "on", () => Promise.resolve());
       const rg = vi.fn((js: string) => js);
       w.__zlRG = rg;
       (w.eval as (s: string) => unknown)("top.location");
@@ -180,7 +190,7 @@ describe("applyEvalShim (#726)", () => {
 
   it("installs the shim mark non-enumerable (#726 run 17)", () => {
     const { w } = makeWin("https://engine.host/zlsw/bootstrap.js");
-    applyEvalShim(w, "virtual", () => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
     expect(w.__zlEvalShim).toBe(true);
     expect(Object.keys(w)).not.toContain("__zlEvalShim");
     expect(Object.getOwnPropertyDescriptor(w, "__zlEvalShim")?.enumerable).toBe(false);

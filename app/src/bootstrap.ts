@@ -51,7 +51,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -92,9 +92,11 @@ applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
    routed SPAs see their real path without a document reload. */
 applyVloc(w, ZL.vpath, ZL.locationOrigin);
-/* #726: runtime eval virtualization for sites that opted into
-   virtual origin reporting; inert everywhere else. */
-applyEvalShim(w, ZL.locationOrigin);
+/* #726 run 18: runtime eval virtualization is built but ships
+   disarmed - only a site that opted into virtual origin reporting
+   AND set eval-shim "on" installs the wrapper; inert everywhere
+   else. */
+applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);
 /* #107 phase 2: URL/title sync up to a registered embedder (split
    origin); inert without one. */
 applyEmbedSync(w);
