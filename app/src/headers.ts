@@ -149,7 +149,9 @@ function latin1(head: Uint8Array, max: number): string {
 /** The TextDecoder label a rewritable body decodes with. */
 export function resolveCharset(contentType: string, head: Uint8Array | null, html: boolean): string {
   const fromHeader = charsetFromHeader(contentType);
-  if (fromHeader && !html) return fromHeader;
+  /* The Encoding "decode" algorithm (HTML, CSS Syntax 3 and classic
+     scripts all use it) sniffs a BOM before it consults the header
+     label as the fallback, so a BOM wins for every body kind. */
   if (head && head.length >= 2) {
     for (const [bom, label] of BOMS) {
       if (bom.every((b, i) => head[i] === b)) return label;
