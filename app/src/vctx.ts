@@ -199,10 +199,11 @@ export function capContexts(map: Map<string, VirtualContext>, max: number): void
     so one stale window context on a foreign origin keeps every later
     bare-path subframe ambiguous forever. The #101 seam calls this
     before the nav-realm pass: prune entries whose client the worker
-    can no longer see. Fail closed: only a definite "no such client"
-    answer deletes - a lookup that rejects or does not answer inside
-    the caller's budget keeps its entry. Pure: the map, the clients
-    facade and the budget are parameters. */
+    can no longer see (a falsy clients.get answer - Chromium resolves
+    null, the TS lib types undefined). Fail closed: only a definite
+    "no such client" answer deletes - a lookup that rejects or does
+    not answer inside the caller's budget keeps its entry. Pure: the
+    map, the clients facade and the budget are parameters. */
 export async function pruneDeadWindowContexts(
   map: Map<string, VirtualContext>,
   clients: { get(id: string): Promise<unknown> },
@@ -214,7 +215,10 @@ export async function pruneDeadWindowContexts(
       try {
         const outcome = await Promise.race([
           clients.get(id).then(
-            (c) => (c === undefined ? "dead" : "alive"),
+            /* Chromium resolves null (TS lib says undefined) for an
+               unknown client; every falsy answer is a definite "no
+               such client". A truthy answer is alive. */
+            (c) => (c ? "alive" : "dead"),
             () => "unknown",
           ),
           budget.then(() => "unknown", () => "unknown"),

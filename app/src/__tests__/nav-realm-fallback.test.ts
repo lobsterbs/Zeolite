@@ -276,7 +276,9 @@ describe("dead window context pruning (#708 run-20 pool honesty)", () => {
     const map = fresh();
     signIn(map);
     establishContext(map, "d1", "https://example.com/", "window", false, true);
-    const clients = { get: async (id: string) => (id === "d1" ? undefined : { id }) };
+    /* Chromium's clients.get resolves null for an unknown client
+       (the TS lib types undefined); the prune must treat both as dead. */
+    const clients = { get: async (id: string) => (id === "d1" ? null : { id }) };
     await pruneDeadWindowContexts(map, clients, new Promise(() => {}));
     expect(unambiguousWindowContext(map)?.targetOrigin).toBe(
       "https://accounts.google.com",
