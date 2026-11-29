@@ -315,3 +315,152 @@ describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
   });
 });
 
+
+
+describe("applyEvalShim Function seam and renamer preload (#726 run 20)", () => {
+  /* The Function lane and the mint race: new Function(...) is the
+     one remaining string-execution intrinsic the run-19 seam did
+     not cover, and the renamer's wasm init is a three-fetch chain
+     (evalrw.js -> rewriter_wasm.js -> rewriter_wasm_bg.wasm) that a
+     fast loader mint can beat; the seam renames single-program
+     Function calls and preloads the wasm bytes in parallel. */
+  function makeFunWin() {
+    const built: unknown[][] = [];
+    const nativeFun = vi.fn(function zlNat(...a: unknown[]) {
+      built.push(a);
+      return function zlBody(..._r: unknown[]) {
+        return "fn";
+      };
+    });
+    const links: Record<string, unknown>[] = [];
+    const w: Record<string, unknown> = {
+      eval: vi.fn((...a: unknown[]) => a[0]),
+      Function: nativeFun,
+      document: {
+        currentScript: { src: "https://engine.host/zlsw/bootstrap.js" },
+        head: {
+          appendChild: (n: Record<string, string>) => {
+            links.push(n);
+          },
+        },
+        createElement: (_t: string) => {
+          const link: Record<string, unknown> = {
+            setAttribute: function setAttr(
+              this: Record<string, unknown>,
+              k: string,
+              v: string,
+            ) {
+              this[k] = v;
+            },
+          };
+          return link;
+        },
+      },
+    };
+    return { w, built, nativeFun, links };
+  }
+
+  it("wraps window.Function when armed and never when the gate is off", () => {
+    const a = makeFunWin();
+    applyEvalShim(a.w, "virtual", "on", () => Promise.resolve());
+    expect(a.w.Function).not.toBe(a.nativeFun);
+    const b = makeFunWin();
+    applyEvalShim(b.w, "virtual", "off", () => Promise.resolve());
+    expect(b.w.Function).toBe(b.nativeFun);
+  });
+
+  it("renames the single-program body through __zlRG on both the call and construct forms", () => {
+    const { w, built } = makeFunWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = (js: string) => js.replace("location", "__zl");
+    const F = w.Function as (...a: unknown[]) => unknown;
+    F("location.origin");
+    new (F as unknown as new (...a: unknown[]) => unknown)("location.origin");
+    expect(built[0][0]).toBe("__zl.origin");
+    expect(built[1][0]).toBe("__zl.origin");
+  });
+
+  it("rides the realm's frame flag to the renamer", () => {
+    const { w } = makeFunWin();
+    w.top = {};
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    const rg = vi.fn((js: string) => js);
+    w.__zlRG = rg;
+    const F = w.Function as (...a: unknown[]) => unknown;
+    F("location.origin");
+    expect(rg.mock.calls[0]).toEqual(["location.origin", true]);
+  });
+
+  it("fails closed before the renamer lands and when the renamer throws", () => {
+    const a = makeFunWin();
+    applyEvalShim(a.w, "virtual", "on", () => Promise.resolve());
+    (a.w.Function as (...a: unknown[]) => unknown)("location.origin");
+    expect(a.built[0][0]).toBe("location.origin");
+    const b = makeFunWin();
+    applyEvalShim(b.w, "virtual", "on", () => Promise.resolve());
+    b.w.__zlRG = () => {
+      throw new Error("boom");
+    };
+    (b.w.Function as (...a: unknown[]) => unknown)("location.origin");
+    expect(b.built[0][0]).toBe("location.origin");
+  });
+
+  it("keeps non-string and parameter-shadowed calls native (conservative skip)", () => {
+    const { w, built } = makeFunWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = vi.fn((js: string) => js.replace("location", "__zl"));
+    const F = w.Function as (...a: unknown[]) => unknown;
+    const obj = { code: 1 };
+    F(obj);
+    F("location", "return 1");
+    expect(built[0][0]).toBe(obj);
+    expect(built[1]).toEqual(["location", "return 1"]);
+    expect(w.__zlRG).not.toHaveBeenCalled();
+  });
+
+  it("renames the body argument when the parameter arguments are clean", () => {
+    const { w, built } = makeFunWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = (js: string) => js.replace("location", "__zl");
+    const F = w.Function as (...a: unknown[]) => unknown;
+    F("a", "b", "return location.href");
+    expect(built[0]).toEqual(["a", "b", "return __zl.href"]);
+  });
+
+  it("preserves the realm's own descriptor shape on the Function shadow", () => {
+    const { w } = makeFunWin();
+    Object.defineProperty(w, "Function", {
+      value: w.Function,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const nat = w.Function;
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    expect(w.Function).not.toBe(nat);
+    const d = Object.getOwnPropertyDescriptor(w, "Function");
+    expect(d?.writable).toBe(true);
+    expect(d?.enumerable).toBe(true);
+    expect(d?.configurable).toBe(true);
+  });
+
+  it("preloads the sibling wasm in parallel with the module chain", () => {
+    const { w, links } = makeFunWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", load);
+    expect(links.length).toBe(1);
+    expect(links[0].rel).toBe("preload");
+    expect(links[0].as).toBe("fetch");
+    expect(links[0].crossorigin).toBe("anonymous");
+    expect(links[0].href).toBe("https://engine.host/zlsw/rewriter_wasm_bg.wasm");
+    expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
+  });
+
+  it("injects no preload without a DOM head but still loads the module (fail-closed)", () => {
+    const { w } = makeFunWin();
+    (w.document as { head?: unknown }).head = undefined;
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", load);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});

@@ -389,7 +389,10 @@ jobs:
           # Raised 53248 -> 54272 for the #726 run 19 TrustedScript
           # seam (the createPolicy wrap rides bootstrap.js too);
           # measured 53292 on the seam build.
-          if [ "$SIZE" -ge 54272 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 54272)"; exit 1; fi
+          # Raised 54272 -> 55296 for the #726 run 20 Function seam
+          # and renamer preload (both ride bootstrap.js);
+          # measured 54564 on the seam build.
+          if [ "$SIZE" -ge 55296 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 55296)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

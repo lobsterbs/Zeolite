@@ -93,7 +93,7 @@ applyVirtualOrigin(w);
    routed SPAs see their real path without a document reload. */
 applyVloc(w, ZL.vpath, ZL.locationOrigin);
 /* #726: runtime eval virtualization (the eval wrapper plus the
-   run-19 TrustedScript seam) installs only for a site that opted
+   run-20 TrustedScript and Function seams) install only for a site that opted
    into virtual origin reporting AND set eval-shim "on" (today:
    accounts.google.com); inert everywhere else. */
 applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);

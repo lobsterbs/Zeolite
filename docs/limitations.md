@@ -272,7 +272,7 @@ On a site gated by siteconfig `location-origin "virtual"` (today
 only accounts.google.com), the renamed location reads report the
 page's true upstream origin through the #130 marker
 (worker-recovered, fail-closed). Runtime eval (#726) is armed for accounts.google.com only
-(run 19): the eval-shim siteconfig key (default "off") must read
+(run 20): the eval-shim siteconfig key (default "off") must read
 "on" before the realm's eval is wrapped at all, on top of the
 #725 location-origin "virtual" opt-in; no other site sets it. The
 run-17 ring had forced a disarm on two verdicts; both stand
@@ -295,13 +295,26 @@ frame-detection checks a real browser answers false), the
 fail-closed fallback is parse-only (a runtime throw propagates
 instead of re-running the original bytes and double-executing
 side effects), and the shim's marks (__zlEvalShim, __zlRG)
-install non-enumerable. Residuals when armed: new Function and
-Worker code stay native, non-gated sites stay fully native, and
-the eval Proxy stringifies as "function () { [native code] }"
-while native eval reads "function eval() { [native code] }" -
-a toString probe can tell the substitution, a structural ceiling
-of any binding-level interception (only native functions
-stringify with their name).
+install non-enumerable. Residuals when armed: Worker code stays
+native and non-gated sites stay fully native. window.Function is
+shadowed (run 20) by a Proxy over the native intrinsic that
+renames the BODY argument through the same renamer - a call
+whose parameter arguments name a receiver or a location member
+skips native, because the renamer sees the body in isolation and
+a shadowing parameter binding must keep its native read - but
+Function.prototype.constructor still names the NATIVE intrinsic,
+so code reaching the constructor through a prototype executes
+unrenamed. The eval and Function Proxies stringify as
+"function () { [native code] }" while the natives read
+"function eval() { [native code] }" and "function Function()
+{ [native code] }" - a toString probe can tell the
+substitution, a structural ceiling of any binding-level
+interception (only native functions stringify with their name).
+The renamer race (run 20): the shim starts its import chain
+eagerly at install and preloads the wasm bytes in parallel (a
+rel=preload link beside the module chain), but a mint that still
+beats the wasm init fail-closes to native PERMANENTLY - the
+minted object never passes the seam again.
 
 Live-source survey notes, run-19 revision: on Chromium the
 sign-in loader probes Trusted Types (t.eval(K.createScript(V))
@@ -318,12 +331,19 @@ policy whose createScript pipes string sources through __zlRG
 before the native mint; every wrapper is a Proxy over the
 native callee (native-code toString) and the factory shadow
 installs as a non-enumerable own property. Honest residuals of
-the seam: member reads (window.location) inside an eval'd VM
-stay native - the rename covers identifier reads the renamer
-rewrites, not member access - and the createPolicy substitution
-is a tamper surface a comparing loader could detect (today's
-does not compare). The surveyed program uses no Function/Worker
-constructors and no enumeration probes.
+the seam: the rename covers identifier reads AND member reads on
+the six receivers (window, self, globalThis, document, top,
+parent), so the run-19 revision's claim that member access stays
+native was wrong; what actually stays native is reads on OTHER
+receivers (contentWindow.location, a captured reference) and,
+deliberately, top/parent in a subframe realm. The createPolicy
+substitution is a tamper surface a comparing loader could
+detect (today's does not compare). The surveyed program uses no
+Function/Worker constructors and no enumeration probes; the
+run-20 Function seam closes the lane anyway, body-only, with
+the same fail-closed shape, and the run-20 preload exists
+because the surveyed loader mints early in the page's own
+realm: the renamer must be ready before the first mint.
 A page error collector that appends message and stack into its
 token records the engine bundle's frames (the Proxy apply trap
 and bundle-origin URLs) where a real browser records only page

@@ -12,7 +12,7 @@
    origin reporting (#725: __ZL.locationOrigin === "virtual") AND
    armed the run-18 key (#726: __ZL.evalShim === "on", from the
    eval-shim siteconfig entry; the lane ships disarmed by
-   default, armed today only for accounts.google.com, run 19): it
+   default, armed today only for accounts.google.com, run 20): it
    replaces the realm's own eval with a Proxy over the native eval
    that pipes string sources through the page-side globals renamer
    (window.__zlRG, published by evalrw.js) before the native eval
@@ -21,7 +21,7 @@
    byte-identical to native eval (fail-closed).
 
    Honest limits, deliberate:
-   - run 19: the lane is ARMED for accounts.google.com only;
+   - run 20: the lane is ARMED for accounts.google.com only;
      every other site keeps the "off" default. The run-17 404
      conviction (the evalrw glue's sibling wasm fetch resolving
      against the page's virtual origin) is exonerated on the
@@ -41,10 +41,12 @@
      ScramJet, which deletes the API so the loader falls back to
      plain strings); every wrapper is a Proxy over the native
      callee (native-code toString) and the factory shadow is a
-     non-enumerable own property. Member reads inside an eval'd
-     VM stay native (identifier reads rename; member access does
-     not), and a comparing loader could still detect the
-     createPolicy substitution (today's does not compare).
+     non-enumerable own property. Member reads rename exactly like
+     identifier reads on the six receivers (window, self,
+     globalThis, document, top, parent); reads on OTHER receivers
+     (contentWindow.location, a captured reference) stay native,
+     and a comparing loader could still detect the createPolicy
+     substitution (today's does not compare).
    - direct eval in the gated page LOSES ITS ENCLOSING SCOPE
      (node-proven): direct-eval semantics apply only when the
      callee is the original %eval% intrinsic, so under this
@@ -54,8 +56,26 @@
      path undoes it. BotGuard's own call is contentWindow.eval
      (already indirect), but instrumented-VM bridge snippets
      synthesized from interpreter state are direct evals.
-   - new Function and Worker code stay native (documented
-     residual, same as before this shim).
+   - run 20 (the Function seam): window.Function is shadowed by
+     a Proxy over the native intrinsic (apply and construct
+     traps) that renames the BODY argument through __zlRG with
+     the realm's frame flag; a call whose parameter arguments
+     name a receiver or a location member skips native (the
+     conservative skip: the renamer sees the body in isolation,
+     so a shadowing parameter binding must stay native). Workers
+     stay native, and Function.prototype.constructor still names
+     the NATIVE intrinsic - (function(){}).constructor("...")
+     escapes, the same derived-constructor escape as eval.
+   - run 20 (the mint race): the eager import chain is three
+     serialized fetches (evalrw.js, rewriter_wasm.js,
+     rewriter_wasm_bg.wasm) plus an async compile; a mint that
+     beats the init fail-closes to native PERMANENTLY (the minted
+     object never passes the seam again). The shim cannot wait
+     (wasm init is async by nature), so it issues a rel=preload
+     link for the wasm at install time, starting the byte fetch
+     in parallel with the module chain and collapsing the window
+     to the compile alone. No DOM head or a sealed document keeps
+     the plain chain (fail-closed).
    - run 17: the renamer is called with the realm's frame flag
      (w !== w.top). A subframe realm keeps its top/parent.location
      reads native - those name the EMBEDDER's location, and
@@ -103,6 +123,47 @@ export function applyEvalShim(
     return;
   }
   if (!src) return;
+  /* #726 run 20 (the mint race): the renamer's readiness gates
+     every rename. The eager import chain is three serialized
+     fetches (evalrw.js -> rewriter_wasm.js -> rewriter_wasm_bg.wasm)
+     plus an async compile, and a loader that mints early in the
+     page's own realm can beat the init; a lost mint is PERMANENT
+     (the minted object never passes the seam again, so its reads
+     stay native forever). The shim cannot wait - wasm init is
+     async by nature - so it starts the wasm byte fetch in PARALLEL
+     with the module chain: a rel=preload link issued at install
+     time puts the bytes in the HTTP cache before the glue's own
+     fetch runs, collapsing the window to the compile alone.
+     Fail-closed: no DOM head, a sealed document, or a createElement
+     failure leaves the plain import chain exactly as it was. */
+  try {
+    const doc = w.document as
+      | {
+          head?: { appendChild?: (n: unknown) => void } | null;
+          createElement?: (
+            t: string,
+          ) => { setAttribute?: (k: string, v: string) => void } | null;
+        }
+      | undefined;
+    const head = doc?.head;
+    const mk = doc?.createElement;
+    if (
+      head &&
+      typeof head.appendChild === "function" &&
+      typeof mk === "function"
+    ) {
+      const link = mk.call(doc, "link");
+      if (link && typeof link.setAttribute === "function") {
+        link.setAttribute("rel", "preload");
+        link.setAttribute("as", "fetch");
+        link.setAttribute("crossorigin", "anonymous");
+        link.setAttribute("href", new URL("rewriter_wasm_bg.wasm", src).href);
+        head.appendChild(link);
+      }
+    }
+  } catch {
+    /* no DOM access: the plain import chain still warms the lane */
+  }
   try {
     load(new URL("evalrw.js", src).href).catch(() => {});
   } catch {
@@ -182,6 +243,86 @@ export function applyEvalShim(
     }
   } catch {
     /* trustedTypes unreadable or the factory sealed: the TT lane
+       stays native (fail-closed). */
+  }
+  /* #726 run 20 (the Function lane): new Function(...) is the
+     one remaining string-execution intrinsic a runtime mint can
+     take - the eval and TrustedScript lanes close below/above -
+     and its program body is the same class of source the renamer
+     covers for served script bodies. The seam shadows
+     window.Function with a Proxy over the native intrinsic (apply
+     AND construct traps; property reads forward, so name and
+     toString keep the native shape) and renames the BODY argument
+     - the last one - through __zlRG with the realm's frame flag.
+     Conservative skip: a call whose parameter arguments name a
+     receiver or a location member (window, self, globalThis,
+     document, top, parent, location, URL, documentURI, baseURI)
+     stays native - the renamer analyzes the body in isolation, so
+     a shadowing parameter binding must keep its native read.
+     Fail-closed everywhere: a missing renamer, a non-string body,
+     a renamer throw, or any wrap error keeps byte-identical
+     native behavior, and the parse-only fallback matches the eval
+     lane's contract. Honest residual, inherent to any shadow:
+     Function.prototype.constructor still names the NATIVE
+     intrinsic (touching the prototype chain would break every
+     constructed function in the realm), so
+     (function(){}).constructor("...") escapes the seam - the same
+     derived-constructor escape already documented for eval. */
+  try {
+    const natF = w.Function as ((...a: unknown[]) => unknown) | undefined;
+    if (typeof natF === "function") {
+      const shadowTokens =
+        /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
+      const renameFArgs = (args: unknown[]): unknown[] => {
+        const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;
+        if (typeof rg !== "function") return args;
+        for (let i = 0; i + 1 < args.length; i++) {
+          if (typeof args[i] !== "string" || shadowTokens.test(args[i] as string)) {
+            return args; /* a shadowing parameter list stays native */
+          }
+        }
+        const body = args[args.length - 1];
+        if (typeof body !== "string") return args;
+        let renamed: string;
+        try {
+          renamed = rg(body, frame);
+        } catch {
+          return args; /* fail closed */
+        }
+        return args.slice(0, -1).concat(renamed);
+      };
+      const wrappedF = new Proxy(natF, {
+        apply(target: typeof natF, _thisArg: unknown, args: unknown[]) {
+          const ra = renameFArgs(args);
+          if (ra === args) return Reflect.apply(target, w, args);
+          try {
+            return Reflect.apply(target, w, ra);
+          } catch (e) {
+            if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
+            throw e;
+          }
+        },
+        construct(target: typeof natF, args: unknown[]) {
+          const ra = renameFArgs(args);
+          if (ra === args) return Reflect.construct(target, args);
+          try {
+            return Reflect.construct(target, ra);
+          } catch (e) {
+            if (e instanceof SyntaxError) return Reflect.construct(target, args);
+            throw e;
+          }
+        },
+      });
+      const natDesc = Object.getOwnPropertyDescriptor(w, "Function");
+      Object.defineProperty(w, "Function", {
+        value: wrappedF,
+        writable: true,
+        configurable: true,
+        enumerable: natDesc?.enumerable ?? false,
+      });
+    }
+  } catch {
+    /* Function unreadable or the realm global sealed: the lane
        stays native (fail-closed). */
   }
   const wrapped = new Proxy(nat, {

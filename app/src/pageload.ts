@@ -140,7 +140,7 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   if (locationOrigin === "virtual") init.locationOrigin = "virtual";
   /* #726: the eval-shim arm key rides only on explicit opt-in
      (the runtime eval wrapper is off by default, armed per
-     siteconfig - run 19: accounts.google.com); a mode string
+     siteconfig - run 20: accounts.google.com); a mode string
      carries no destination data, so the #32 leak property is
      unchanged. */
   if (evalShim === "on") init.evalShim = "on";

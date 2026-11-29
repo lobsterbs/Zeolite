@@ -20,7 +20,7 @@ site "play2048.co" {
 // (worker-delivered, fail-closed), every other origin keeps the
 // native view.
 //
-// #726 run 19: the runtime eval shim is ARMED for this origin
+// #726 run 20: the runtime eval shim is ARMED for this origin
 // only (eval-shim "on"); every other site keeps the "off"
 // default. The run-17 wasm 404 blocker is exonerated on the
 // current pin: the renamer assets live on the content origin and

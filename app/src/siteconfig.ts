@@ -32,7 +32,7 @@ export interface SiteRule {
       realm's true upstream origin (the #130 marker, fail-closed);
       "native" (the default) keeps today's engine-origin view. */
   locationOrigin?: "native" | "virtual";
-  /** #726 run 19: "on" arms the runtime eval wrapper (the Proxy
+  /** #726 run 20: "on" arms the runtime eval wrapper (the Proxy
       over the realm's eval, plus the TrustedScript seam) for
       this site; the default "off" keeps eval fully native.
       Armed today only for accounts.google.com; the run-17 wasm
