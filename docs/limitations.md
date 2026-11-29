@@ -271,47 +271,59 @@ outside this verification. The virtual sites remain browser-same-origin.
 On a site gated by siteconfig `location-origin "virtual"` (today
 only accounts.google.com), the renamed location reads report the
 page's true upstream origin through the #130 marker
-(worker-recovered, fail-closed). Runtime eval (#726) is built but ships DISARMED (run 18):
-the eval-shim siteconfig key (default "off"; no site sets it)
-must read "on" before the realm's eval is wrapped at all, on top
-of the #725 location-origin "virtual" opt-in. Two run-17 ring
-verdicts forced the disarm. First, the renamer never armed in
-any run since the lane shipped: the evalrw glue's sibling wasm
-fetch resolves against the page's virtual origin, so the page
-realm asked accounts.google.com for /rewriter_wasm_bg.wasm and
-Google answered its own 404 page; init() rejected and __zlRG
-never published, so every string eval crossed the wrapper
-unchanged. Second, the wrapper itself is not transparent for
+(worker-recovered, fail-closed). Runtime eval (#726) is armed for accounts.google.com only
+(run 19): the eval-shim siteconfig key (default "off") must read
+"on" before the realm's eval is wrapped at all, on top of the
+#725 location-origin "virtual" opt-in; no other site sets it. The
+run-17 ring had forced a disarm on two verdicts; both stand
+resolved or accepted. First, the renamer-arming wasm 404: the
+renamer assets now live on the content origin and the page realm
+fetches them cross-origin, outside the worker's decode chain
+entirely (live 200s, zero resource failures in the run-19
+capture), so the run-17 single-origin conviction no longer
+applies. Second, the wrapper is not transparent for
 syntactically direct evals (node-proven): direct-eval semantics
 apply only when the callee is the original %eval% intrinsic, so
 a direct eval under the wrapper runs in global scope - local
 reads break and local writes leak to the realm global - a
 spec-guaranteed corruption no fail-closed path undoes while
-intercepting. Run-17 semantics, when a future wave re-arms the
-key: a subframe realm's renamer call keeps top/parent.location
-reads native (those name the embedder's location, not the
-frame's own; renaming them flipped frame-detection checks a
-real browser answers false), the fail-closed fallback is
-parse-only (a runtime throw propagates instead of re-running
-the original bytes and double-executing side effects), and the
-shim's marks (__zlEvalShim, __zlRG) install non-enumerable.
-Residuals when armed: new Function and Worker code stay native,
-non-gated sites stay fully native, and the eval Proxy
-stringifies as "function () { [native code] }" while native
-eval reads "function eval() { [native code] }" - a toString
-probe can tell the substitution, a structural ceiling of any
-binding-level interception (only native functions stringify with
-their name). Re-arming also requires serving the renamer wasm
-at an address the page realm can fetch (the 404 blocker above).
+intercepting; this stands as the lane's accepted residual.
+Run-17 semantics, kept: a subframe realm's renamer call keeps
+top/parent.location reads native (those name the embedder's
+location, not the frame's own; renaming them flipped
+frame-detection checks a real browser answers false), the
+fail-closed fallback is parse-only (a runtime throw propagates
+instead of re-running the original bytes and double-executing
+side effects), and the shim's marks (__zlEvalShim, __zlRG)
+install non-enumerable. Residuals when armed: new Function and
+Worker code stay native, non-gated sites stay fully native, and
+the eval Proxy stringifies as "function () { [native code] }"
+while native eval reads "function eval() { [native code] }" -
+a toString probe can tell the substitution, a structural ceiling
+of any binding-level interception (only native functions
+stringify with their name).
 
-Live-source survey notes: on Chromium the sign-in loader probes
-Trusted Types (t.eval(K.createScript(V)) === 1), and Chromium's
-eval unwraps TrustedScript arguments (verified in-browser), so
-the loader's realm-eval programs arrive as TrustedScript objects,
-not strings; the shim passes them through native, which is
-exactly the real-browser outcome, and the renamer's action
-surface is the plain-string eval lane. The surveyed program also
-uses no Function/Worker constructors and no enumeration probes.
+Live-source survey notes, run-19 revision: on Chromium the
+sign-in loader probes Trusted Types (t.eval(K.createScript(V))
+=== 1), and Chromium's eval unwraps TrustedScript arguments
+(verified in-browser), so the loader's realm-eval programs
+arrive as TrustedScript objects, not strings. The run-18
+conclusion - the shim passes them through native, so the
+renamer never acted on them - was the surviving conviction:
+the mint program was never renamed on any run. The 3.4.18 seam
+closes the lane at the source: trustedTypes stays visible
+(unlike ScramJet, which deletes the API so the loader falls
+back to plain strings), and the wrapped createPolicy returns a
+policy whose createScript pipes string sources through __zlRG
+before the native mint; every wrapper is a Proxy over the
+native callee (native-code toString) and the factory shadow
+installs as a non-enumerable own property. Honest residuals of
+the seam: member reads (window.location) inside an eval'd VM
+stay native - the rename covers identifier reads the renamer
+rewrites, not member access - and the createPolicy substitution
+is a tamper surface a comparing loader could detect (today's
+does not compare). The surveyed program uses no Function/Worker
+constructors and no enumeration probes.
 A page error collector that appends message and stack into its
 token records the engine bundle's frames (the Proxy apply trap
 and bundle-origin URLs) where a real browser records only page

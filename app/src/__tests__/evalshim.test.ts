@@ -197,3 +197,121 @@ describe("applyEvalShim (#726)", () => {
   });
 });
 
+
+describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
+  /* The DeepWiki conviction: Chromium exposes trustedTypes in the
+     gated realm, so a TT-gated loader mints its realm-eval program
+     with policy.createScript and hands eval a TrustedScript - the
+     string lane never fires. The seam must rename at createScript
+     time, before the native mint. */
+  function makeTTWin() {
+    const minted: unknown[][] = [];
+    const policy = {
+      getName: () => "test-policy",
+      createScript: (...a: unknown[]) => {
+        minted.push(a);
+        return { __trusted: a[0] };
+      },
+    };
+    /* Browser shape: createPolicy lives on the factory PROTOTYPE
+       (TrustedTypePolicyFactory.prototype), so the seam's own-property
+       shadow is genuinely fresh and non-enumerable - the fixture must
+       mirror that or the enumerability assert is dishonest
+       (defineProperty leaves an existing own property's unspecified
+       attributes unchanged). */
+    const htmlPolicy = { createHTML: (s: unknown) => ({ __html: s }) };
+    const w: Record<string, unknown> = {
+      eval: vi.fn((...a: unknown[]) => a[0]),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      trustedTypes: Object.create({
+        createPolicy: vi.fn((name: string) => (name === "html" ? htmlPolicy : policy)),
+      }),
+    };
+    return { w, minted, policy, htmlPolicy };
+  }
+
+  it("renames string sources at createScript time, before the native mint", () => {
+    const { w, minted } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = (js: string) => js.replace("location", "__zl");
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    const out = p.createScript("location.origin");
+    expect(out).toEqual({ __trusted: "__zl.origin" });
+    expect(minted[0][0]).toBe("__zl.origin");
+  });
+
+  it("rides the realm's frame flag to the renamer", () => {
+    const { w } = makeTTWin();
+    w.top = {};
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    const rg = vi.fn((js: string) => js);
+    w.__zlRG = rg;
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    p.createScript("top.location");
+    expect(rg.mock.calls[0]).toEqual(["top.location", true]);
+  });
+
+  it("fails closed before the renamer lands (original bytes minted)", () => {
+    const { w, minted } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    p.createScript("location.origin");
+    expect(minted[0][0]).toBe("location.origin");
+  });
+
+  it("fails closed when the renamer throws", () => {
+    const { w, minted } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = () => {
+      throw new Error("boom");
+    };
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    p.createScript("location.origin");
+    expect(minted[0][0]).toBe("location.origin");
+  });
+
+  it("keeps non-string createScript inputs unchanged", () => {
+    const { w, minted } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = vi.fn((js: string) => js);
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: unknown) => unknown } }).createPolicy("test", {});
+    const obj = { code: 1 };
+    p.createScript(obj);
+    expect(minted[0][0]).toBe(obj);
+    expect(w.__zlRG).not.toHaveBeenCalled();
+  });
+
+  it("forwards policy members other than createScript untouched", () => {
+    const { w } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = (js: string) => js;
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { getName: () => string } }).createPolicy("test", {});
+    expect(p.getName()).toBe("test-policy");
+  });
+
+  it("leaves policies without createScript alone (no invented members)", () => {
+    const { w } = makeTTWin();
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    w.__zlRG = (js: string) => js;
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript?: unknown } }).createPolicy("html", { createHTML: null });
+    expect(p.createScript).toBeUndefined();
+  });
+
+  it("keeps trustedTypes visible and the factory non-enumerably wrapped", () => {
+    const { w, policy } = makeTTWin();
+    const natCP = (w.trustedTypes as { createPolicy: unknown }).createPolicy;
+    applyEvalShim(w, "virtual", "on", () => Promise.resolve());
+    const tt = w.trustedTypes as Record<string, unknown>;
+    expect(tt.createPolicy).not.toBe(natCP);
+    expect(Object.keys(tt)).not.toContain("createPolicy");
+    expect(Object.getOwnPropertyDescriptor(tt, "createPolicy")?.enumerable).toBe(false);
+  });
+
+  it("installs nothing on the TT lane when the site gate is off", () => {
+    const { w } = makeTTWin();
+    const natCP = (w.trustedTypes as { createPolicy: unknown }).createPolicy;
+    applyEvalShim(w, "virtual", "off", () => Promise.resolve());
+    expect((w.trustedTypes as { createPolicy: unknown }).createPolicy).toBe(natCP);
+  });
+});
+

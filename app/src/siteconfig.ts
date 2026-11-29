@@ -32,12 +32,13 @@ export interface SiteRule {
       realm's true upstream origin (the #130 marker, fail-closed);
       "native" (the default) keeps today's engine-origin view. */
   locationOrigin?: "native" | "virtual";
-  /** #726 run 18: "on" arms the runtime eval wrapper (the Proxy
-      over the realm's eval) for this site; the default "off" keeps
-      eval fully native. Ships disarmed: the run-17 ring convicted
-      the renamer wasm 404 (the renamer never armed on any run)
-      and a spec-guaranteed direct-eval scope break in the
-      wrapper itself. */
+  /** #726 run 19: "on" arms the runtime eval wrapper (the Proxy
+      over the realm's eval, plus the TrustedScript seam) for
+      this site; the default "off" keeps eval fully native.
+      Armed today only for accounts.google.com; the run-17 wasm
+      404 conviction is exonerated on the current pin (the renamer
+      assets live on the content origin), and the spec-guaranteed
+      direct-eval scope break stands as the accepted residual. */
   evalShim?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */

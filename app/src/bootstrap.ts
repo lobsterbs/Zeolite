@@ -92,10 +92,10 @@ applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
    routed SPAs see their real path without a document reload. */
 applyVloc(w, ZL.vpath, ZL.locationOrigin);
-/* #726 run 18: runtime eval virtualization is built but ships
-   disarmed - only a site that opted into virtual origin reporting
-   AND set eval-shim "on" installs the wrapper; inert everywhere
-   else. */
+/* #726: runtime eval virtualization (the eval wrapper plus the
+   run-19 TrustedScript seam) installs only for a site that opted
+   into virtual origin reporting AND set eval-shim "on" (today:
+   accounts.google.com); inert everywhere else. */
 applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);
 /* #107 phase 2: URL/title sync up to a registered embedder (split
    origin); inert without one. */

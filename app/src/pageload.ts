@@ -138,10 +138,11 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
     vpath: virtualPath,
   };
   if (locationOrigin === "virtual") init.locationOrigin = "virtual";
-  /* #726 run 18: the eval-shim arm key rides only on explicit
-     opt-in (the runtime eval wrapper ships disarmed); a mode
-     string carries no destination data, so the #32 leak property
-     is unchanged. */
+  /* #726: the eval-shim arm key rides only on explicit opt-in
+     (the runtime eval wrapper is off by default, armed per
+     siteconfig - run 19: accounts.google.com); a mode string
+     carries no destination data, so the #32 leak property is
+     unchanged. */
   if (evalShim === "on") init.evalShim = "on";
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +

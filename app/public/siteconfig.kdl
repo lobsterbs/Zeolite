@@ -20,12 +20,17 @@ site "play2048.co" {
 // (worker-delivered, fail-closed), every other origin keeps the
 // native view.
 //
-// #726 run 18: the runtime eval shim stays disarmed (eval-shim
-// defaults to "off"): the run-17 ring convicted the renamer wasm
-// 404 (the renamer never armed on any run) and a spec-guaranteed
-// direct-eval scope break in the wrapper itself, while the
-// MI613e refusal persisted proxy-only. location-origin reporting
-// above is unaffected by the disarm.
+// #726 run 19: the runtime eval shim is ARMED for this origin
+// only (eval-shim "on"); every other site keeps the "off"
+// default. The run-17 wasm 404 blocker is exonerated on the
+// current pin: the renamer assets live on the content origin and
+// the page realm fetches them cross-origin, outside the worker
+// decode chain entirely (live 200s, zero resource failures in
+// the run-19 capture). The surviving conviction was the Trusted
+// Types lane - the loader mints its realm-eval programs with
+// policy.createScript, so the 3.4.18 seam renames string sources
+// at mint time, before the native TrustedScript is built.
 site "accounts.google.com" {
   location-origin "virtual"
+  eval-shim "on"
 }

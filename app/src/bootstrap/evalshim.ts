@@ -12,7 +12,7 @@
    origin reporting (#725: __ZL.locationOrigin === "virtual") AND
    armed the run-18 key (#726: __ZL.evalShim === "on", from the
    eval-shim siteconfig entry; the lane ships disarmed by
-   default, no site sets it): it
+   default, armed today only for accounts.google.com, run 19): it
    replaces the realm's own eval with a Proxy over the native eval
    that pipes string sources through the page-side globals renamer
    (window.__zlRG, published by evalrw.js) before the native eval
@@ -21,17 +21,30 @@
    byte-identical to native eval (fail-closed).
 
    Honest limits, deliberate:
-   - run 18: the lane ships DISARMED. The eval-shim siteconfig
-     key (default "off") must read "on" before this wrapper
-     installs at all. The run-17 residential ring convicted two
-     things: the renamer never armed in any run since the lane
-     shipped (the evalrw glue's sibling wasm fetch resolves
-     against the page's virtual origin, Google answered its own
-     404 page, init() rejected, __zlRG never published - every
-     string eval crossed the wrapper unchanged), and the
-     MI613e refusal persisted anyway (proxy-only). Re-arming
-     additionally requires serving the renamer wasm at an
-     address the page realm can fetch (the 404 blocker).
+   - run 19: the lane is ARMED for accounts.google.com only;
+     every other site keeps the "off" default. The run-17 404
+     conviction (the evalrw glue's sibling wasm fetch resolving
+     against the page's virtual origin) is exonerated on the
+     current pin: the renamer assets live on the content origin
+     and the page realm fetches them cross-origin, outside the
+     worker decode chain entirely (live 200s, zero resource
+     failures). The MI613e refusal persisted proxy-only until
+     the Trusted Types seam below existed.
+   - run 19 (the DeepWiki conviction): a TT-gated loader hands
+     this shim TrustedScript objects - Chromium exposes
+     trustedTypes, the loader mints with policy.createScript and
+     native eval unwraps the mint on call - so the string lane
+     never fired and THE MINT WAS NEVER RENAMED ON ANY RUN. The
+     seam wraps trustedTypes.createPolicy so the returned
+     policy's createScript pipes string sources through __zlRG
+     before the native mint; trustedTypes stays visible (unlike
+     ScramJet, which deletes the API so the loader falls back to
+     plain strings); every wrapper is a Proxy over the native
+     callee (native-code toString) and the factory shadow is a
+     non-enumerable own property. Member reads inside an eval'd
+     VM stay native (identifier reads rename; member access does
+     not), and a comparing loader could still detect the
+     createPolicy substitution (today's does not compare).
    - direct eval in the gated page LOSES ITS ENCLOSING SCOPE
      (node-proven): direct-eval semantics apply only when the
      callee is the original %eval% intrinsic, so under this
@@ -107,6 +120,69 @@ export function applyEvalShim(
     frame = t !== undefined && w !== t;
   } catch {
     /* sealed: top mode */
+  }
+  /* #726 run 19 (the DeepWiki conviction): the mint program can
+     arrive through the Trusted Types lane. Chromium exposes
+     trustedTypes in this realm, so a TT-gated loader mints its
+     realm-eval program with policy.createScript and hands the eval
+     shim a TrustedScript - not a string - which the string lane
+     passed through untouched: the mint was never renamed on any
+     run. Close the lane at the source: wrap
+     trustedTypes.createPolicy so the returned policy's createScript
+     pipes string sources through __zlRG before the native mint.
+     trustedTypes stays visible (unlike ScramJet, which deletes the
+     API wholesale and lets the loader fall back to plain strings);
+     every wrapper here is a Proxy over the native callee, so each
+     stringifies as native code. Fail-closed: a missing renamer, a
+     non-string input, or any wrap error keeps byte-identical
+     native behavior; the parse-only fallback matches the eval
+     lane's contract (a mint failure of the renamed source falls
+     back to the original bytes, anything else propagates). */
+  try {
+    const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
+    if (tt && typeof tt.createPolicy === "function") {
+      const natCP = tt.createPolicy.bind(tt);
+      const wrappedCP = new Proxy(tt.createPolicy, {
+        apply(_target: unknown, _thisArg: unknown, args: unknown[]) {
+          const policy = Reflect.apply(natCP, tt, args) as Record<string, unknown> | undefined;
+          if (!policy || typeof policy.createScript !== "function") return policy;
+          const natCS = (policy.createScript as (...a: unknown[]) => unknown).bind(policy);
+          const wrappedCS = new Proxy(policy.createScript, {
+            apply(_t: unknown, _ia: unknown, csArgs: unknown[]) {
+              const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;
+              const src = csArgs[0];
+              if (typeof src !== "string" || typeof rg !== "function") {
+                return Reflect.apply(natCS, policy, csArgs);
+              }
+              let renamed: string;
+              try {
+                renamed = rg(src, frame);
+              } catch {
+                return Reflect.apply(natCS, policy, csArgs); /* fail closed */
+              }
+              try {
+                return Reflect.apply(natCS, policy, [renamed, ...csArgs.slice(1)]);
+              } catch (e) {
+                if (e instanceof SyntaxError) return Reflect.apply(natCS, policy, csArgs);
+                throw e;
+              }
+            },
+          });
+          return new Proxy(policy, {
+            get(pt: Record<string, unknown>, prop: string | symbol) {
+              if (prop === "createScript") return wrappedCS;
+              return Reflect.get(pt, prop);
+            },
+          });
+        },
+      });
+      /* An own non-enumerable property shadows the prototype method
+         without surfacing in Object.keys on the factory. */
+      Object.defineProperty(tt, "createPolicy", { value: wrappedCP, configurable: true });
+    }
+  } catch {
+    /* trustedTypes unreadable or the factory sealed: the TT lane
+       stays native (fail-closed). */
   }
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
