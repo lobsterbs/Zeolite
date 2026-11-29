@@ -479,7 +479,21 @@ jobs:
           git config user.email "ci@zeolite.invalid"
           git add -A
           git commit -q -m "engine bundle: build ${GITHUB_RUN_ID}"
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist
+          # Concurrent main pushes race this force-push: run #2014
+          # lost the dist ref lock to #2015's identical publish, and
+          # a retrying older run could clobber a newer build. Skip
+          # when dist already carries a greater run id; retry the
+          # push once for the ref-lock race itself.
+          prev=$(curl -sf -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            "https://api.github.com/repos/lobsterbs/Zeolite/commits/dist" \
+            | sed -n 's/.*"message": *"engine bundle: build \([0-9]*\)".*/\1/p')
+          if [ -n "$prev" ] && [ "${GITHUB_RUN_ID}" -lt "$prev" ]; then
+            echo "dist already carries newer build ${prev}; skipping publish"
+            exit 0
+          fi
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist \
+            || (echo "push lost the dist ref lock; retrying once" && sleep 20 \
+                && git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist)
 
   compat:
     # Needs a built engine. Runs on every push to main as well as the
