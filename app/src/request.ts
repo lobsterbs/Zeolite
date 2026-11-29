@@ -69,6 +69,7 @@ import {
   establishContext,
   establishFromClientUrl,
   navRealmDest,
+  pruneDeadWindowContexts,
   resolveRelative,
   unambiguousWindowContext,
   VCTX_CAP,
@@ -149,6 +150,12 @@ const NAV_TTFB_DEADLINE_MS = 30_000;
    each; past the bound the caller proceeds on the same degraded path an
    exception already takes, and DIAG names the wedged step. */
 const PRE_DEADLINE_BOUND_MS = 1_500;
+
+/* #708 run 20: budget for the dead-window-context prune's client
+   lookups at the #101 seam (in-process, all parallel). Past it every
+   unresolved lookup keeps its entry (fail closed) and the nav-realm
+   pass proceeds on whatever the map still holds. */
+const PRUNE_DEAD_CTX_BUDGET_MS = 150;
 
 /* #140: settle guarantee for page-initiated subresource bodies. A
    transport stream can stall mid-body (live: a lazy image request
@@ -3900,9 +3907,25 @@ export function handleFetch(e: FetchEvent): void {
                  serve from dist. Fail closed: unknown client, no open
                  proxied window, ambiguous windows, or any error keeps the
                  old passthrough. */
-              const realmDest =
-                (await fallbackRealmDest(e.clientId, url, e.request.method)) ??
-                navRealmDest(
+              const cdnRealmDest = await fallbackRealmDest(
+                e.clientId,
+                url,
+                e.request.method,
+              );
+              let realmDest = cdnRealmDest;
+              if (!realmDest) {
+                /* #708 run 20: the unambiguity pool must reflect LIVE
+                   window contexts only - a dead client's entry outlives
+                   its client and poisons every later pass - so prune
+                   (bounded, fail closed) before the nav-realm tier. */
+                await pruneDeadWindowContexts(
+                  VCTX,
+                  self.clients,
+                  new Promise((resolve) =>
+                    setTimeout(resolve, PRUNE_DEAD_CTX_BUDGET_MS),
+                  ),
+                );
+                realmDest = navRealmDest(
                   VCTX,
                   e.request.method,
                   e.request.mode,
@@ -3910,6 +3933,7 @@ export function handleFetch(e: FetchEvent): void {
                   url.pathname,
                   url.search,
                 );
+              }
               if (realmDest) {
                 dest0 = realmDest;
                 /* #725: the adopted realm's own committed URL never

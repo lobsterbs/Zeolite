@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { establishContext, establishFromClientUrl, navRealmDest, unambiguousWindowContext, type VirtualContext } from "../vctx";
+import { establishContext, establishFromClientUrl, navRealmDest, pruneDeadWindowContexts, unambiguousWindowContext, type VirtualContext } from "../vctx";
 
 /* #708 run 8: the sign-in page's botguard iframe src ("/_/bscframe",
    committed at the content-origin root with a live ?zlNavh handle)
@@ -197,5 +197,106 @@ describe("navigation realm fallback, subframe tier (#708 run-12 race)", () => {
       true,
     );
     expect(rehydrated?.subframe).toBe(true);
+  });
+});
+
+/* #708 run 20: the pane conviction. On the shell browsing surface
+   the identifier page itself commits inside a pane frame, so its
+   own navigation carries destination "iframe": the establish seam
+   stamps the PAGE context subframe alongside the #611 mainSurface
+   class (its document was served from a minted handle). The run-12
+   tier skipped every subframe, so once the CheckConnection context
+   landed first the tier pass was vacuous - an empty pool - and the
+   botguard frame escaped (run 20; runs 13-19 only won the strict
+   pass because their bscframe landed first). The tier now keeps a
+   subframe context that IS a browsing pane's main surface: the
+   page the user is browsing, not a child widget. */
+
+const signInPane = (map: Map<string, VirtualContext>, id = "p1") =>
+  establishContext(
+    map,
+    id,
+    "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F",
+    "window",
+    true,
+    true,
+  );
+
+describe("navigation realm fallback, pane main-surface tier (#708 run-20 race)", () => {
+  it("resolves the botguard home when the pane page is itself a subframe and the CheckConnection won the race", () => {
+    const map = fresh();
+    checkConnection(map);
+    signInPane(map);
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBe("https://accounts.google.com/_/bscframe");
+  });
+
+  it("keeps the pane main surface in the tiered pass (the strict pass stays ambiguous)", () => {
+    const map = fresh();
+    checkConnection(map);
+    signInPane(map);
+    expect(unambiguousWindowContext(map)).toBeUndefined();
+    expect(unambiguousWindowContext(map, true)?.targetOrigin).toBe(
+      "https://accounts.google.com",
+    );
+  });
+
+  it("still fails closed when two pane main surfaces sit on different origins (#687 preserved)", () => {
+    const map = fresh();
+    signInPane(map);
+    establishContext(map, "p2", "https://example.com/", "window", true, true);
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBeNull();
+  });
+
+  it("keeps a pane page resolvable against several foreign child subframes", () => {
+    const map = fresh();
+    checkConnection(map);
+    establishContext(map, "f3", "https://play.google.com/embed", "window", false, true);
+    signInPane(map);
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBe("https://accounts.google.com/_/bscframe");
+  });
+});
+
+/* #708 run 20: dead-context poisoning. A dead client's context
+   outlives the client (the map only LRU-caps at 256), and both
+   unambiguity passes iterate the map, so one stale window context
+   on a foreign origin keeps every later bare-path subframe
+   ambiguous forever. The consumer seam prunes entries whose
+   client the worker can no longer see before the passes run;
+   lookups that reject or do not answer inside the budget stay
+   (fail closed). */
+
+describe("dead window context pruning (#708 run-20 pool honesty)", () => {
+  it("prunes a dead foreign context and unblocks the strict pass", async () => {
+    const map = fresh();
+    signIn(map);
+    establishContext(map, "d1", "https://example.com/", "window", false, true);
+    const clients = { get: async (id: string) => (id === "d1" ? undefined : { id }) };
+    await pruneDeadWindowContexts(map, clients, new Promise(() => {}));
+    expect(unambiguousWindowContext(map)?.targetOrigin).toBe(
+      "https://accounts.google.com",
+    );
+  });
+
+  it("keeps entries whose lookup outlives the budget (fail closed)", async () => {
+    const map = fresh();
+    signIn(map);
+    establishContext(map, "d1", "https://example.com/", "window", false, true);
+    const clients = { get: () => new Promise(() => {}) };
+    await pruneDeadWindowContexts(map, clients, Promise.resolve());
+    expect(map.size).toBe(2);
+  });
+
+  it("never deletes a live client's context", async () => {
+    const map = fresh();
+    signIn(map, "w1");
+    const clients = { get: async (id: string) => ({ id }) };
+    await pruneDeadWindowContexts(map, clients, Promise.resolve());
+    expect(map.size).toBe(1);
   });
 });

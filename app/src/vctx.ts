@@ -57,10 +57,12 @@ export interface VirtualContext {
   subframe?: boolean;
 }
 
-/** Default cap for the context map. Client ids are never reused, so a
-    stale entry is only memory, never a wrong routing decision; past
+/** Default cap for the context map. Client ids are never reused; past
     this many live proxied clients the oldest contexts drop and those
-    clients (if somehow still alive) fall back to the referrer path. */
+    clients (if somehow still alive) fall back to the referrer path.
+    #708 run 20: for the unambiguity passes a stale entry is NOT only
+    memory - a dead foreign entry keeps every later bare-path subframe
+    ambiguous - so the #101 seam prunes dead clients before them. */
 export const VCTX_CAP = 256;
 
 /** Install (or atomically replace) a client's context. The entry is
@@ -145,7 +147,12 @@ export function resolveRelative(
     recovery upstream - so this returns undefined and the caller keeps
     the honest passthrough: a context-less realm must never be routed to
     a different virtual site (that leaked the other site's jar cookies
-    upstream, #687). Worker contexts are skipped as before. Pure, total. */
+    upstream, #687). Worker contexts are skipped as before. In the
+    tiered pass a subframe context that is itself a browsing pane's
+    main surface (#611 + #708 run 20) is kept: on the pane shell the
+    browsing page is a destination-iframe client. The #101 seam prunes
+    dead clients before these passes, so the pool this pass sees is
+    honest about liveness. Pure, total. */
 export function unambiguousWindowContext(
   map: Map<string, VirtualContext>,
   ignoreSubframes = false,
@@ -157,8 +164,15 @@ export function unambiguousWindowContext(
       if (c.clientKind === "worker" || c.clientKind === "sharedworker") continue;
       /* #708 run 12: a context stamped subframe is a child of a live
          proxied surface, not an independent browsing surface; only
-         the tiered pass (navRealmDest) may skip it. */
-      if (skipSubframes && c.subframe) continue;
+         the tiered pass (navRealmDest) may skip it.
+         #708 run 20: EXCEPT a subframe context carrying the #611
+         mainSurface class - on the pane shell the browsing page
+         itself commits as a destination-iframe client (its document
+         was served from a minted handle), so it is a pane's main
+         surface, not a child widget; skipping it left the tier
+         vacuous and the botguard frame escaped (run 20). Fail
+         closed: mainSurface must be exactly true. */
+      if (skipSubframes && c.subframe && c.mainSurface !== true) continue;
       if (last !== undefined && c.targetOrigin !== origin) return undefined;
       last = c;
       origin = c.targetOrigin;
@@ -178,6 +192,40 @@ export function capContexts(map: Map<string, VirtualContext>, max: number): void
     if (map.size <= max) break;
     map.delete(id);
   }
+}
+
+/** #708 (run 20): a dead client's context outlives the client (the
+    map only LRU-caps), and both unambiguity passes iterate the map,
+    so one stale window context on a foreign origin keeps every later
+    bare-path subframe ambiguous forever. The #101 seam calls this
+    before the nav-realm pass: prune entries whose client the worker
+    can no longer see. Fail closed: only a definite "no such client"
+    answer deletes - a lookup that rejects or does not answer inside
+    the caller's budget keeps its entry. Pure: the map, the clients
+    facade and the budget are parameters. */
+export async function pruneDeadWindowContexts(
+  map: Map<string, VirtualContext>,
+  clients: { get(id: string): Promise<unknown> },
+  budget: Promise<unknown>,
+): Promise<void> {
+  const dead: string[] = [];
+  await Promise.all(
+    [...map.keys()].map(async (id) => {
+      try {
+        const outcome = await Promise.race([
+          clients.get(id).then(
+            (c) => (c === undefined ? "dead" : "alive"),
+            () => "unknown",
+          ),
+          budget.then(() => "unknown", () => "unknown"),
+        ]);
+        if (outcome === "dead") dead.push(id);
+      } catch {
+        /* never delete on a rejected lookup */
+      }
+    }),
+  );
+  for (const id of dead) map.delete(id);
 }
 
 /** #535: a service-worker restart wipes this map while every proxied
@@ -235,6 +283,17 @@ export function establishFromClientUrl(
     surface, so the tiered pass skips it before failing. Two
     top-level windows on different origins stay ambiguous, and the
     cdn-cgi capability arm keeps the strict rule.
+
+    #708 run 20: the tier itself raced on the pane shell. The
+    browsing page commits inside a pane frame, so the establish seam
+    stamps it subframe (destination iframe) WITH the #611 mainSurface
+    class (minted handle). When the CheckConnection context won the
+    landing race the strict pass went ambiguous and the tier,
+    skipping every subframe, was vacuous - so the frame escaped. The
+    tier now keeps subframe contexts whose mainSurface is true: the
+    pane page the user is browsing, not a child widget. The seam also
+    prunes dead client contexts before this pass, so a stale foreign
+    entry cannot poison it.
 
     Narrower than the #101 cdn-cgi arm on purpose:
     - GET iframe navigations only. A top-level document navigation
