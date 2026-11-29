@@ -871,8 +871,23 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          missing route key falls back to the path-form route; an
          expired handle re-mints at the serve seam (request.ts), so
          long-lived anchors stay usable. */
+      /* #708 run 21: propagate the browsing-surface vouch through
+         the page mint chain. A requester whose own context is a
+         vouched browsing surface (the pane re-driving itself)
+         binds itself as the token root, so the committed URL keeps
+         a vouch carrier across in-pane navigations and worker
+         restarts (the rehydrate reads the root; a dead
+         continuation root resolves definite null and vouches).
+         Anything else - a widget realm, an unclassed client, a
+         fresh worker with no context yet - binds nothing: rootless
+         tokens can never vouch (fail closed), so the CheckConnection
+         widget's own mint stays rootless. */
+      const mintRoot =
+        msg.nav === true && contextOf(VCTX, sourceId)?.browsingSurface === true
+          ? sourceId
+          : undefined;
       const qh = msg.nav === true && queryRoutesEnabled()
-        ? buildQueryHandleUrl(body)
+        ? buildQueryHandleUrl(body, undefined, mintRoot)
         : null;
       const route = qh !== null ? qh + tail : encodeDest(body) + tail;
       /* #609: the reply names the codec the route was minted with,

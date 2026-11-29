@@ -55,6 +55,16 @@ export interface VirtualContext {
       proxied surface, not an independent browsing surface. Absent or
       false keeps top-level semantics (fail closed). */
   subframe?: boolean;
+  /** #708 (run 21): the INITIATOR vouched this client as the tab's
+      browsing surface - the host shell drove its pane here, or an
+      already-vouched pane re-drove itself (the token root carries
+      the chain). The #611 mainSurface class is a Sec-Fetch SHAPE
+      class, not this: the navguard re-drives child-realm
+      navigations (the CheckConnection iframe) through the same
+      query-handle shape, so shape alone cannot tell the pane from
+      a child widget (run 21). Absent or false means child
+      semantics for the nav-realm tier (fail closed). */
+  browsingSurface?: boolean;
 }
 
 /** Default cap for the context map. Client ids are never reused; past
@@ -76,6 +86,7 @@ export function establishContext(
   kind: "window" | "worker" | "sharedworker" = "window",
   mainSurface = false,
   subframe = false,
+  browsingSurface = false,
 ): VirtualContext | null {
   let u: URL;
   try {
@@ -95,6 +106,8 @@ export function establishContext(
     ...(mainSurface ? { mainSurface: true } : {}),
     /* #708 run 12: same stored-only-when-true fail-closed rule. */
     ...(subframe ? { subframe: true } : {}),
+    /* #708 run 21: same stored-only-when-true fail-closed rule. */
+    ...(browsingSurface ? { browsingSurface: true } : {}),
   };
   map.set(clientId, ctx);
   return ctx;
@@ -149,8 +162,9 @@ export function resolveRelative(
     a different virtual site (that leaked the other site's jar cookies
     upstream, #687). Worker contexts are skipped as before. In the
     tiered pass a subframe context that is itself a browsing pane's
-    main surface (#611 + #708 run 20) is kept: on the pane shell the
-    browsing page is a destination-iframe client. The #101 seam prunes
+    main surface (#611 + #708 run 21) is kept: on the pane shell the
+    browsing page is a destination-iframe client, and the keep class
+    is the browsingSurface vouch, not the #611 shape. The #101 seam prunes
     dead clients before these passes, so the pool this pass sees is
     honest about liveness. Pure, total. */
 export function unambiguousWindowContext(
@@ -171,8 +185,17 @@ export function unambiguousWindowContext(
          was served from a minted handle), so it is a pane's main
          surface, not a child widget; skipping it left the tier
          vacuous and the botguard frame escaped (run 20). Fail
-         closed: mainSurface must be exactly true. */
-      if (skipSubframes && c.subframe && c.mainSurface !== true) continue;
+         closed: mainSurface must be exactly true.
+         #708 run 21: WRONG KEEP CLASS - the navguard re-drives
+         child-realm navigations through the same query-handle
+         shape, so run 21's CheckConnection widget carried
+         mainSurface true too; the tier kept both contexts, the
+         pool stayed ambiguous and the botguard frame escaped
+         again. The keep class is browsingSurface (the INITIATOR's
+         vouch, resolved at the establish seam), never the #611
+         shape. Fail closed: browsingSurface must be exactly
+         true. */
+      if (skipSubframes && c.subframe && c.browsingSurface !== true) continue;
       if (last !== undefined && c.targetOrigin !== origin) return undefined;
       last = c;
       origin = c.targetOrigin;
@@ -232,6 +255,68 @@ export async function pruneDeadWindowContexts(
   for (const id of dead) map.delete(id);
 }
 
+
+/** #708 (run 21): does the navigation's provenance vouch the NEW
+    client as the tab's browsing surface? The #611 shape class cannot
+    answer this: the navguard re-drives child-realm navigations
+    through the same query-handle shape, so run 21's CheckConnection
+    widget carried mainSurface true and the tier kept it. The honest
+    oracle is WHO drove the navigation:
+    - the initiator's own context is already vouched (the pane
+      re-driving itself - the chain never starts from a widget,
+      because a widget's context is never vouched);
+    - the token carries a rootClientId. Roots are bound only by
+      provenance - the #41 host gate at zl:navHandle (the host shell)
+      or a requester whose own context was vouched (the zl:mint
+      propagation) - so a root this worker CANNOT see (clients
+      resolves definite null: the cross-origin host shell, or a dead
+      continuation root of a vouched mint) IS the host-side vouch,
+      and a visible root vouches only as the single-origin host
+      shell: a top-level window parked on the engine origin outside
+      the engine's own paths.
+    Anything else - a rootless page mint (the widget class), a
+    visible root that is a nested frame or an engine page, a lookup
+    that rejects or outlives the budget - fails closed to a widget
+    stamp. Pure: the map, the clients facade and the budget are
+    parameters. */
+export async function vouchesBrowsingSurface(
+  map: Map<string, VirtualContext>,
+  clients: { get(id: string): Promise<unknown> },
+  budget: Promise<unknown>,
+  rootClientId: string | undefined,
+  initiatorId: string | undefined,
+  engineOrigin: string,
+): Promise<boolean> {
+  /* the pane re-drive chain: map-only, no lookup on the nav path */
+  if (initiatorId && map.get(initiatorId)?.browsingSurface === true) return true;
+  if (!rootClientId) return false;
+  let client: unknown;
+  try {
+    const lookup = await Promise.race([
+      clients.get(rootClientId).then(
+        (c) => ({ ok: true as const, c }),
+        () => null,
+      ),
+      budget.then(() => null, () => null),
+    ]);
+    if (lookup === null) return false; /* budget spent: fail closed */
+    client = lookup.c;
+  } catch {
+    return false;
+  }
+  /* definite null: the host-side vouch (see the doc above) */
+  if (!client) return true;
+  const c = client as { type?: string; frameType?: string; url?: string };
+  if (c.type !== "window" || c.frameType !== "top-level" || typeof c.url !== "string") return false;
+  let u: URL;
+  try {
+    u = new URL(c.url, engineOrigin);
+  } catch {
+    return false;
+  }
+  return u.origin === engineOrigin && !isEngineAsset(u.pathname);
+}
+
 /** #535: a service-worker restart wipes this map while every proxied
     page it served stays open, and their next same-origin relative
     request arrives with a client id the fresh worker has never seen.
@@ -248,6 +333,7 @@ export function establishFromClientUrl(
   decode: (u: URL) => string | null,
   mainSurface = false,
   subframe = false,
+  browsingSurface = false,
 ): VirtualContext | null {
   let u: URL;
   try {
@@ -261,7 +347,11 @@ export function establishFromClientUrl(
      a restarted worker restores it from the same shape oracle. */
   /* #708 run 12: the subframe class flows through rehydration the
      same way, from the client's frameType. */
-  return establishContext(map, clientId, target, "window", mainSurface, subframe);
+  /* #708 run 21: the browsing-surface vouch flows through too - the
+     CALLER resolves it from the committed token's rootClientId
+     (expired decode permitted); a rootless page mint stays a
+     widget here. */
+  return establishContext(map, clientId, target, "window", mainSurface, subframe, browsingSurface);
 }
 /** #708 (run 8): a context-less same-origin SUBFRAME navigation - a
     parser- or script-created iframe whose src no rewriter arm minted
@@ -288,16 +378,19 @@ export function establishFromClientUrl(
     top-level windows on different origins stay ambiguous, and the
     cdn-cgi capability arm keeps the strict rule.
 
-    #708 run 20: the tier itself raced on the pane shell. The
+    #708 run 20/21: the tier raced on the pane shell twice. The
     browsing page commits inside a pane frame, so the establish seam
     stamps it subframe (destination iframe) WITH the #611 mainSurface
-    class (minted handle). When the CheckConnection context won the
-    landing race the strict pass went ambiguous and the tier,
-    skipping every subframe, was vacuous - so the frame escaped. The
-    tier now keeps subframe contexts whose mainSurface is true: the
-    pane page the user is browsing, not a child widget. The seam also
-    prunes dead client contexts before this pass, so a stale foreign
-    entry cannot poison it.
+    class (minted handle). Run 20's tier skipped every subframe and
+    went vacuous; run 21's tier kept every subframe whose mainSurface
+    shape was true - but the navguard re-drives the CheckConnection
+    child realm through the same query-handle shape, so the widget
+    carried the class too, the pool stayed ambiguous, and the frame
+    escaped both times. The tier now keeps subframe contexts whose
+    browsingSurface is true - the INITIATOR's vouch resolved at the
+    establish seam (the shell-driven pane, not a child widget). The
+    seam also prunes dead client contexts before this pass, so a
+    stale foreign entry cannot poison it.
 
     Narrower than the #101 cdn-cgi arm on purpose:
     - GET iframe navigations only. A top-level document navigation

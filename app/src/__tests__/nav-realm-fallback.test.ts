@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { establishContext, establishFromClientUrl, navRealmDest, pruneDeadWindowContexts, unambiguousWindowContext, type VirtualContext } from "../vctx";
+import { establishContext, establishFromClientUrl, navRealmDest, pruneDeadWindowContexts, unambiguousWindowContext, vouchesBrowsingSurface, type VirtualContext } from "../vctx";
 
 /* #708 run 8: the sign-in page's botguard iframe src ("/_/bscframe",
    committed at the content-origin root with a live ?zlNavh handle)
@@ -212,12 +212,21 @@ describe("navigation realm fallback, subframe tier (#708 run-12 race)", () => {
    subframe context that IS a browsing pane's main surface: the
    page the user is browsing, not a child widget. */
 
+/* #708 run 21: the keep class moved again. Harmotome's tier kept
+   subframes whose mainSurface SHAPE was true, but the navguard
+   re-drives the CheckConnection child realm through the same
+   query-handle shape, so the widget carried the class too and run
+   21's pool stayed ambiguous. The tier now keys on browsingSurface
+   (the INITIATOR's vouch, resolved at the establish seam);
+   mainSurface stays as the #611 Sec-Fetch class, untouched. */
+
 const signInPane = (map: Map<string, VirtualContext>, id = "p1") =>
   establishContext(
     map,
     id,
     "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F",
     "window",
+    true,
     true,
     true,
   );
@@ -245,7 +254,7 @@ describe("navigation realm fallback, pane main-surface tier (#708 run-20 race)",
   it("still fails closed when two pane main surfaces sit on different origins (#687 preserved)", () => {
     const map = fresh();
     signInPane(map);
-    establishContext(map, "p2", "https://example.com/", "window", true, true);
+    establishContext(map, "p2", "https://example.com/", "window", true, true, true);
     expect(
       navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
     ).toBeNull();
@@ -300,5 +309,159 @@ describe("dead window context pruning (#708 run-20 pool honesty)", () => {
     const clients = { get: async (id: string) => ({ id }) };
     await pruneDeadWindowContexts(map, clients, Promise.resolve());
     expect(map.size).toBe(1);
+  });
+});
+
+/* #708 run 21: the Harmotome conviction. The tier keyed on the #611
+   mainSurface SHAPE, but the navguard re-drives child-realm
+   navigations through the same query-handle shape: the
+   accounts.youtube.com CheckConnection widget established with
+   mainSurface true exactly like the pane, the tier kept BOTH
+   contexts, the pool stayed ambiguous and the botguard frame
+   escaped again (run 21). The keep class is now browsingSurface (the
+   INITIATOR's vouch, resolved at the establish seam): the pane
+   carries it, the widget does not. mainSurface stays as the #611
+   Sec-Fetch shape class, untouched. */
+describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 race)", () => {
+  it("resolves the botguard home when the pane AND the CheckConnection widget both carry the #611 shape (the run-21 pool)", () => {
+    const map = fresh();
+    const pane = establishContext(
+      map,
+      "p1",
+      "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F",
+      "window",
+      true,
+      true,
+      true,
+    );
+    const widget = establishContext(
+      map,
+      "f1",
+      "https://accounts.youtube.com/generate_204?check=1",
+      "window",
+      true,
+      true,
+    );
+    expect(pane?.browsingSurface).toBe(true);
+    expect(widget?.mainSurface).toBe(true);
+    expect(widget?.browsingSurface).toBeUndefined();
+    expect(unambiguousWindowContext(map)).toBeUndefined();
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBe("https://accounts.google.com/_/bscframe");
+  });
+
+  it("fails closed (the honest escape) when the pane's vouch was never established - the tier must not guess from the shape", () => {
+    const map = fresh();
+    establishContext(
+      map,
+      "f1",
+      "https://accounts.youtube.com/generate_204?check=1",
+      "window",
+      true,
+      true,
+    );
+    establishContext(
+      map,
+      "p1",
+      "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F",
+      "window",
+      true,
+      true,
+    );
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBeNull();
+  });
+});
+
+/* #708 run 21: the vouch oracle. Roots are bound only by provenance
+   (the #41 host gate at zl:navHandle, or a vouched requester at
+   zl:mint), so a definite-null root IS the host-side vouch (the
+   cross-origin shell, or a dead continuation root of a vouched
+   mint); a visible root vouches only as the single-origin host
+   shell (top-level, engine origin, outside the engine's own
+   paths). Everything else fails closed to a widget stamp. */
+describe("browsing-surface vouch (#708 run-21 oracle)", () => {
+  const neverBudget = (): Promise<never> => new Promise(() => {});
+  const smallBudget = (): Promise<unknown> =>
+    new Promise((resolve) => setTimeout(resolve, 5));
+  const fakeClients = (c: unknown): { get(id: string): Promise<unknown> } => ({
+    get: (_id: string) => Promise.resolve(c),
+  });
+
+  it("vouches through the initiator's own vouched context (the pane re-drive chain), map-only, no lookup", async () => {
+    const map = fresh();
+    establishContext(map, "p1", "https://accounts.google.com/", "window", true, true, true);
+    await expect(
+      vouchesBrowsingSurface(map, fakeClients(null), neverBudget(), undefined, "p1", "https://shell.example"),
+    ).resolves.toBe(true);
+  });
+
+  it("vouches a root this worker cannot see (the cross-origin host shell, or a dead continuation root)", async () => {
+    await expect(
+      vouchesBrowsingSurface(fresh(), fakeClients(null), smallBudget(), "shell-1", undefined, "https://content.example"),
+    ).resolves.toBe(true);
+  });
+
+  it("vouches a visible root that is the single-origin host shell (top-level, engine origin, non-engine path)", async () => {
+    const shell = { type: "window", frameType: "top-level", url: "https://shell.example/" };
+    await expect(
+      vouchesBrowsingSurface(fresh(), fakeClients(shell), smallBudget(), "shell-1", undefined, "https://shell.example"),
+    ).resolves.toBe(true);
+  });
+
+  it("refuses a visible root that is a nested frame (the widget requester class)", async () => {
+    const nested = { type: "window", frameType: "nested", url: "https://shell.example/" };
+    await expect(
+      vouchesBrowsingSurface(fresh(), fakeClients(nested), smallBudget(), "r", undefined, "https://shell.example"),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses a visible root parked on an engine asset path (the devtools cockpit class)", async () => {
+    const devtools = { type: "window", frameType: "top-level", url: "https://shell.example/devtools.html" };
+    await expect(
+      vouchesBrowsingSurface(fresh(), fakeClients(devtools), smallBudget(), "r", undefined, "https://shell.example"),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses a rootless page mint with an unvouched initiator (the widget class never vouches)", async () => {
+    const map = fresh();
+    establishContext(map, "c1", "https://accounts.youtube.com/", "window", true, true);
+    await expect(
+      vouchesBrowsingSurface(map, fakeClients(null), smallBudget(), undefined, "c1", "https://content.example"),
+    ).resolves.toBe(false);
+  });
+
+  it("fails closed when the root lookup outlives the budget", async () => {
+    await expect(
+      vouchesBrowsingSurface(fresh(), { get: (_id: string) => neverBudget() }, smallBudget(), "shell-1", undefined, "https://content.example"),
+    ).resolves.toBe(false);
+  });
+
+  it("fails closed when the root lookup rejects", async () => {
+    await expect(
+      vouchesBrowsingSurface(fresh(), { get: (_id: string) => Promise.reject(new Error("gone")) }, smallBudget(), "shell-1", undefined, "https://content.example"),
+    ).resolves.toBe(false);
+  });
+
+  it("stores browsingSurface only when true, and flows it through the client-URL rehydration", () => {
+    const map = fresh();
+    expect(
+      establishContext(map, "a", "https://x.example/", "window", false, true, false)?.browsingSurface,
+    ).toBeUndefined();
+    expect(
+      establishContext(map, "b", "https://x.example/", "window", false, true, true)?.browsingSurface,
+    ).toBe(true);
+    const rehydrated = establishFromClientUrl(
+      map,
+      "c",
+      "https://proxy.example/zl/x/https%3A%2F%2Fx.example%2F",
+      (u) => decodeURIComponent(u.pathname.split("/").pop() ?? ""),
+      false,
+      true,
+      true,
+    );
+    expect(rehydrated?.browsingSurface).toBe(true);
   });
 });

@@ -72,6 +72,7 @@ import {
   pruneDeadWindowContexts,
   resolveRelative,
   unambiguousWindowContext,
+  vouchesBrowsingSurface,
   VCTX_CAP,
   type VirtualContext,
 } from "./vctx";
@@ -156,6 +157,12 @@ const PRE_DEADLINE_BOUND_MS = 1_500;
    unresolved lookup keeps its entry (fail closed) and the nav-realm
    pass proceeds on whatever the map still holds. */
 const PRUNE_DEAD_CTX_BUDGET_MS = 150;
+
+/* #708 run 21: budget for the browsing-surface vouch client lookup
+   at the establish and rehydrate seams. Past it the stamp fails
+   closed to a widget (the nav-realm tier then sees a vacuous pool
+   and the request keeps the honest escape). */
+const VOUCH_SURFACE_BUDGET_MS = 150;
 
 /* #140: settle guarantee for page-initiated subresource bodies. A
    transport stream can stall mid-body (live: a lazy image request
@@ -2265,7 +2272,31 @@ async function rehydrateClientContext(
      tiered nav-realm pass can skip it instead of poisoning the
      pool. Same cast shape as the cdn-cgi arm's frameType read. */
   const subframe = (client as unknown as { frameType?: string }).frameType === "nested";
-  const ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe);
+  /* #708 run 21: the #611 shape restores the Sec-Fetch class, not
+     the nav-realm tier's keep class. The browsing-surface vouch
+     rides the committed token's rootClientId (expired decode
+     permitted - the sign-in flow outlives the 120s token TTL): a
+     host-side root (the #41 shell mint) or a dead continuation
+     root of a vouched zl:mint propagation vouches; a rootless page
+     mint (the widget class) fails closed. Budget-bounded: a wedged
+     lookup costs the tier the pane entry, never the request its
+     latency bound. */
+  let rehydrateVouched = false;
+  if (surface) {
+    try {
+      rehydrateVouched = await vouchesBrowsingSurface(
+        VCTX,
+        self.clients,
+        new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+        decodeQueryHandle(new URL(client.url), { expired: true })?.rootClientId,
+        undefined,
+        self.location.origin,
+      );
+    } catch {
+      rehydrateVouched = false;
+    }
+  }
+  const ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe, rehydrateVouched);
   if (!ctx) return undefined;
   capContexts(VCTX, VCTX_CAP);
   const rtid = DIAG.trace(clientId);
@@ -3003,6 +3034,12 @@ export function handleFetch(e: FetchEvent): void {
          client's surface class is the tiebreaker; the shape alone
          is deliberately not trusted. */
       const reqMintedHandle = qHandle !== null || url.pathname.startsWith(NAVH + "/");
+      /* #708 run 21: the browsing-surface vouch for this request's
+         establish seams - resolved once below, only for minted
+         iframe-destination navigations, and shared by the serve seam
+         and the redirect-hop re-establishment. Fail-closed default:
+         a widget stamp (the #611 shape class above is never this). */
+      let surfaceVouched = false;
       /* Route-shaped pathname: the path arm owns the URL and the
          expired re-mint below must never feed on a copied token
          either (its qFull would graft the route path onto the
@@ -4735,7 +4772,27 @@ export function handleFetch(e: FetchEvent): void {
            client is a nested subframe; the tiered nav-realm pass
            needs to know so one cross-origin subframe cannot make
            the tab's pool ambiguous. */
-        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe")) capContexts(VCTX, VCTX_CAP);
+        /* #708 run 21: resolve the vouch once per request, only for
+           minted iframe navigations (the pane and the widget class
+           both commit this shape): the initiator's own vouched
+           context (the pane re-drive chain), or the token's
+           rootClientId provenance (the #41 host mint, or a vouched
+           zl:mint propagation; a path-shaped NAVH request carries
+           the root inside the path token and falls to the
+           initiator chain, fail closed). The #611 shape answers
+           Sec-Fetch, never this - run 21's CheckConnection widget
+           carried mainSurface true and poisoned the tier. */
+        if (reqMintedHandle && e.request.destination === "iframe") {
+          surfaceVouched = await vouchesBrowsingSurface(
+            VCTX,
+            self.clients,
+            new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+            qHandle?.rootClientId,
+            e.clientId,
+            self.location.origin,
+          );
+        }
+        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) capContexts(VCTX, VCTX_CAP);
         /* #531: the stale page's expectations must not gate the next
            document's subresources. */
         if (e.request.mode === "navigate") {
@@ -6132,7 +6189,9 @@ export function handleFetch(e: FetchEvent): void {
               /* #708 run 12: the same subframe stamp on the
                  redirect-hop re-establishment, or the hop would
                  wipe it mid-navigation. */
-              if (navClient && establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe"))
+              /* #708 run 21: the same browsing-surface vouch,
+                 resolved once at the serve seam above. */
+              if (navClient && establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched))
                 capContexts(VCTX, VCTX_CAP);
               if (e.request.mode === "navigate") {
                 sriClearClient(SRI, navClient);
