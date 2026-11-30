@@ -20,17 +20,19 @@ site "play2048.co" {
 // (worker-delivered, fail-closed), every other origin keeps the
 // native view.
 //
-// #726 run 20: the runtime eval shim is ARMED for this origin
-// only (eval-shim "on"); every other site keeps the "off"
-// default. The run-17 wasm 404 blocker is exonerated on the
-// current pin: the renamer assets live on the content origin and
-// the page realm fetches them cross-origin, outside the worker
-// decode chain entirely (live 200s, zero resource failures in
-// the run-19 capture). The surviving conviction was the Trusted
-// Types lane - the loader mints its realm-eval programs with
-// policy.createScript, so the 3.4.18 seam renames string sources
-// at mint time, before the native TrustedScript is built.
+// #726 run 22: the runtime eval shim is DISARMED for this
+// origin. At pin 230 the seam parsed the key and the lanes
+// armed for real on the live origin, which broke the identifier
+// page two ways: the renamer's glue fetch was re-emitted into a
+// page-route prel tail and Google answered a real 404 (so
+// __zlRG never published; that fetch seam is fixed in the same
+// wave, navExcluded now covers the renamer assets), and the
+// eval wrapper's direct-eval scope loss broke the page's UI
+// wiring (label overlap on blur, dead submit button). The
+// direct-eval scope loss is spec-guaranteed while intercepting,
+// so the lane stays off until a spec-compatible path exists.
+// Every other site keeps the "off" default.
 site "accounts.google.com" {
   location-origin "virtual"
-  eval-shim "on"
+  eval-shim "off"
 }

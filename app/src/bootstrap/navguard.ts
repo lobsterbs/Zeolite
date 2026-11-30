@@ -84,6 +84,16 @@ export const navExcluded = (v: string, engPrefix?: string): boolean =>
   v.startsWith("//") ||
   v.startsWith("/__zl_") ||
   v === "/bootstrap.js" ||
+  /* pin-230 live conviction: the #726 renamer assets are fetched
+     by the page realm's patched fetch (evalrw.js's glue fetches
+     rewriter_wasm_bg.wasm through window.fetch); without these
+     entries the makeRel re-emit turns the engine-absolute URL
+     into a page-route prel tail, the SW decodes it against the
+     virtual origin and the real site answers 404, so __zlRG
+     never publishes. */
+  v === "/evalrw.js" ||
+  v === "/rewriter_wasm.js" ||
+  v === "/rewriter_wasm_bg.wasm" ||
   v.startsWith("/zlsw") ||
   v.startsWith("/libcurl") ||
   v.startsWith("/zl-") ||

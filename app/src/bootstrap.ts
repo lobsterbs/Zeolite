@@ -103,8 +103,11 @@ applyVloc(w, ZL.vpath, ZL.locationOrigin);
 applyLocMap(w);
 /* #726: runtime eval virtualization (the eval wrapper plus the
    run-20 TrustedScript and Function seams) install only for a site that opted
-   into virtual origin reporting AND set eval-shim "on" (today:
-   accounts.google.com); inert everywhere else. */
+   into virtual origin reporting AND set eval-shim "on"; inert
+   everywhere else. No shipped site sets the key today: run 22
+   disarmed accounts.google.com (the pin-230 live conviction -
+   the wrapper's direct-eval scope loss broke the identifier page
+   UI), leaving the lane opt-in only. */
 applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);
 /* #708: runtime script-text virtualization - a program arriving as
    the TEXT of a page-created script element (textContent/text set,
