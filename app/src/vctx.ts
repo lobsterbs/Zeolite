@@ -30,6 +30,7 @@
    isolation and missing-referrer behavior are all unit-tested. */
 
 import { isEngineAsset } from "./codec";
+import { senderIsHostPage } from "./cpgate";
 
 export interface VirtualContext {
   /** Map key: the SW-assigned client id. */
@@ -271,13 +272,23 @@ export async function pruneDeadWindowContexts(
       propagation) - so a root this worker CANNOT see (clients
       resolves definite null: the cross-origin host shell, or a dead
       continuation root of a vouched mint) IS the host-side vouch,
-      and a visible root vouches only as the single-origin host
-      shell: a top-level window parked on the engine origin outside
-      the engine's own paths.
+      and a visible root vouches exactly when the #41 gate's OWN
+      host-page classifier admits it (senderIsHostPage): the
+      single-origin host shell AND the split-origin bridge - the
+      /zlsw-register boot page, a NESTED host-path client that
+      relays the shell's mints - are both the host's agents.
+      #708 run 23: the run-21 stance (top-level, outside the
+      engine's own paths) refused that bridge, so a split-origin
+      pane was NEVER vouched and the tier was vacuous whenever the
+      widget established first. The gate admits only host-path
+      clients to mint, so the classifier that guards the mint is
+      the same classifier that vouches the root; a proxied page
+      can never sit on a host-path client URL.
     Anything else - a rootless page mint (the widget class), a
-    visible root that is a nested frame or an engine page, a lookup
-    that rejects or outlives the budget - fails closed to a widget
-    stamp. Pure: the map, the clients facade and the budget are
+    visible root the gate would refuse (a proxied query-handle or
+    engine-route client), a lookup that rejects or outlives the
+    budget - fails closed to a widget stamp. Pure: the map, the
+    clients facade and the budget are
     parameters. */
 export async function vouchesBrowsingSurface(
   map: Map<string, VirtualContext>,
@@ -306,15 +317,18 @@ export async function vouchesBrowsingSurface(
   }
   /* definite null: the host-side vouch (see the doc above) */
   if (!client) return true;
-  const c = client as { type?: string; frameType?: string; url?: string };
-  if (c.type !== "window" || c.frameType !== "top-level" || typeof c.url !== "string") return false;
-  let u: URL;
-  try {
-    u = new URL(c.url, engineOrigin);
-  } catch {
-    return false;
-  }
-  return u.origin === engineOrigin && !isEngineAsset(u.pathname);
+  /* #708 run 23: the visible-root arm defers to the #41 gate's own
+     host-page classifier instead of a second shape opinion. The only
+     clients ever bound as a navHandle root are the same clients the
+     gate admits to mint (same-origin, host path, no query-handle
+     token), so a root the gate would classify as a host page IS the
+     host-side vouch - including the split-origin /zlsw-register boot
+     page bridge, a nested host-path frame the run-21 top-level
+     stance refused. senderIsHostPage never throws and fails closed
+     on an unparseable URL. */
+  const c = client as { type?: string; url?: string };
+  if (c.type !== "window" || typeof c.url !== "string") return false;
+  return senderIsHostPage(c.url, engineOrigin);
 }
 
 /** #535: a service-worker restart wipes this map while every proxied

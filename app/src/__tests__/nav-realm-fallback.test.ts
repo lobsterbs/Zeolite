@@ -373,6 +373,56 @@ describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 ra
       navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
     ).toBeNull();
   });
+
+  /* #708 run 23: the live split-origin pool, end to end through the
+     oracle. The pane's browsingSurface is resolved the way the
+     establish seam resolves it (vouchesBrowsingSurface on the token's
+     boot-page root), the CheckConnection widget established FIRST
+     (the cold-cache ordering run 21 convicted), and the botguard
+     frame must still home to the pane's realm instead of escaping
+     to the host shell. */
+  it("resolves the botguard home when the pane's vouch rides the boot-page bridge root and the widget established first (the run-23 pool)", async () => {
+    /* Local twins of the oracle describe's fake clients facade and
+       small budget (those are scoped to the other block). */
+    const bootClients = (c: unknown): { get(id: string): Promise<unknown> } => ({
+      get: (_id: string) => Promise.resolve(c),
+    });
+    const bootBudget = (): Promise<unknown> =>
+      new Promise((resolve) => setTimeout(resolve, 5));
+    const map = fresh();
+    const boot = { type: "window", frameType: "nested", url: "https://content.example/zlsw-register" };
+    const paneVouched = await vouchesBrowsingSurface(
+      map,
+      bootClients(boot),
+      bootBudget(),
+      "boot-1",
+      undefined,
+      "https://content.example",
+    );
+    expect(paneVouched).toBe(true);
+    const pane = establishContext(
+      map,
+      "p1",
+      "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F",
+      "window",
+      true,
+      true,
+      paneVouched === true,
+    );
+    establishContext(
+      map,
+      "f1",
+      "https://accounts.youtube.com/generate_204?check=1",
+      "window",
+      true,
+      true,
+    );
+    expect(pane?.browsingSurface).toBe(true);
+    expect(unambiguousWindowContext(map)).toBeUndefined();
+    expect(
+      navRealmDest(map, "GET", "navigate", "iframe", "/_/bscframe", ""),
+    ).toBe("https://accounts.google.com/_/bscframe");
+  });
 });
 
 /* #708 run 21: the vouch oracle. Roots are bound only by provenance
@@ -411,17 +461,34 @@ describe("browsing-surface vouch (#708 run-21 oracle)", () => {
     ).resolves.toBe(true);
   });
 
-  it("refuses a visible root that is a nested frame (the widget requester class)", async () => {
-    const nested = { type: "window", frameType: "nested", url: "https://shell.example/" };
+  /* #708 run 23: the split-origin conviction. The live pane's initial
+     navHandle is minted by the CONTENT worker through the
+     /zlsw-register boot page (LB relays the shell's query over that
+     page's controller), so the token's rootClientId resolves to a
+     NESTED host-path client, not the top-level shell the run-21
+     stance assumed: the pane was never vouched, the tier was vacuous
+     whenever the CheckConnection widget established first, and the
+     botguard frame escaped (run 23). The visible-root arm now defers
+     to the #41 gate's own host-page classifier - exactly the class
+     that can mint. */
+  it("vouches a visible root that is the split-origin boot-page bridge (nested host-path client, the run-23 conviction)", async () => {
+    const boot = { type: "window", frameType: "nested", url: "https://content.example/zlsw-register" };
     await expect(
-      vouchesBrowsingSurface(fresh(), fakeClients(nested), smallBudget(), "r", undefined, "https://shell.example"),
+      vouchesBrowsingSurface(fresh(), fakeClients(boot), smallBudget(), "boot-1", undefined, "https://content.example"),
+    ).resolves.toBe(true);
+  });
+
+  it("refuses a visible root at a proxied query-handle URL (the widget class never vouches)", async () => {
+    const pane = { type: "window", frameType: "nested", url: "https://content.example/?zlNavh=tok" };
+    await expect(
+      vouchesBrowsingSurface(fresh(), fakeClients(pane), smallBudget(), "r", undefined, "https://content.example"),
     ).resolves.toBe(false);
   });
 
-  it("refuses a visible root parked on an engine asset path (the devtools cockpit class)", async () => {
-    const devtools = { type: "window", frameType: "top-level", url: "https://shell.example/devtools.html" };
+  it("refuses a visible root parked on an engine route path (the gate's proxied class fails closed)", async () => {
+    const navh = { type: "window", frameType: "top-level", url: "https://shell.example/__zl_navh__/x" };
     await expect(
-      vouchesBrowsingSurface(fresh(), fakeClients(devtools), smallBudget(), "r", undefined, "https://shell.example"),
+      vouchesBrowsingSurface(fresh(), fakeClients(navh), smallBudget(), "r", undefined, "https://shell.example"),
     ).resolves.toBe(false);
   });
 
