@@ -204,6 +204,24 @@ pub enum LocationOriginMode {
     Virtual,
 }
 
+/// eval-shim modes: the key-based arming of the eval/Function/
+/// TrustedScript seams (#708). Mirrors the TS siteconfig key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvalShimMode {
+    On,
+    Off,
+}
+
+impl EvalShimMode {
+    fn parse(v: &str) -> Option<Self> {
+        match v.trim() {
+            "on" => Some(EvalShimMode::On),
+            "off" => Some(EvalShimMode::Off),
+            _ => None,
+        }
+    }
+}
+
 /// A bounded location-rewrite policy; the cap is an integer byte
 /// count in (0, 2MiB].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,6 +252,7 @@ pub fn location_policy(rule: &SiteRule) -> LocationPolicy {
 pub struct SiteRule {
     pub location_rewrite: Option<LocationPolicy>,
     pub location_origin: Option<LocationOriginMode>,
+    pub eval_shim: Option<EvalShimMode>,
     pub inject: Option<Vec<String>>,
     pub block: Option<Vec<String>>,
     pub plugins: Option<Vec<String>>,
@@ -321,6 +340,20 @@ fn apply_location_origin(rule: &mut SiteRule, child: &KdlNode) {
     }
 }
 
+/// eval-shim child: "on" arms the eval/Function/TrustedScript
+/// seams for the site, "off" keeps them off. A bad mode skips the
+/// child, never a silently enabled one (same contract as
+/// location-origin).
+fn apply_eval_shim(rule: &mut SiteRule, child: &KdlNode) {
+    let mode = match child.args.first() {
+        Some(KdlValue::Str(s)) => EvalShimMode::parse(s),
+        _ => None,
+    };
+    if let Some(mode) = mode {
+        rule.eval_shim = Some(mode);
+    }
+}
+
 /// KDL site nodes -> rules map (rulesFromNodes, #265): host keys
 /// are normalized to lowercase at parse time - DNS names are
 /// case-insensitive and ruleFor matches against the lowercased
@@ -354,6 +387,7 @@ pub fn rules_from_nodes(nodes: &[KdlNode]) -> SiteRules {
             match child.name.as_str() {
                 "location-rewrite" => apply_location_rewrite(&mut rule, child),
                 "location-origin" => apply_location_origin(&mut rule, child),
+                "eval-shim" => apply_eval_shim(&mut rule, child),
                 "inject" => rule.inject = Some(strs),
                 "block" => rule.block = Some(strs),
                 "plugins" => rule.plugins = Some(strs),

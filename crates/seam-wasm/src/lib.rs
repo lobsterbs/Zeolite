@@ -107,12 +107,12 @@ mod tests {
     #[test]
     fn siteconfig_json_exact() {
         let j = parse_siteconfig_js(
-            "site \"A.com\" {\n  location-rewrite \"hybrid\" max-bytes=65536\n  location-origin \"virtual\"\n  inject \"/x.js\"\n  fingerprint {\n    x \"1\"\n    n 2.5\n  }\n}\nsite \"b.org\" {}",
+            "site \"A.com\" {\n  location-rewrite \"hybrid\" max-bytes=65536\n  location-origin \"virtual\"\n  eval-shim \"on\"\n  inject \"/x.js\"\n  fingerprint {\n    x \"1\"\n    n 2.5\n  }\n}\nsite \"b.org\" {}",
         )
         .unwrap();
         assert_eq!(
             j,
-            "{\"a.com\":{\"locationRewrite\":{\"mode\":\"hybrid\",\"maxBytes\":65536},\"locationOrigin\":\"virtual\",\"inject\":[\"/x.js\"],\"fingerprint\":{\"x\":\"1\",\"n\":2.5}},\"b.org\":{}}"
+            "{\"a.com\":{\"locationRewrite\":{\"mode\":\"hybrid\",\"maxBytes\":65536},\"locationOrigin\":\"virtual\",\"evalShim\":\"on\",\"inject\":[\"/x.js\"],\"fingerprint\":{\"x\":\"1\",\"n\":2.5}},\"b.org\":{}}"
         );
     }
 

@@ -33,6 +33,6 @@ pub const MAX_DEPTH: usize = 64;
 pub use kdl::{parse_kdl, KdlNode, KdlValue, ParseError};
 pub use redact::redact_secrets;
 pub use rules::{
-    parse_rules, rules_from_nodes, HostEntry, KdlData, LocationMode, LocationOriginMode,
-    LocationPolicy, ModifyEntry, RewriteEntry, RulesData, SiteRule, SiteRules,
+    parse_rules, rules_from_nodes, EvalShimMode, HostEntry, KdlData, LocationMode,
+    LocationOriginMode, LocationPolicy, ModifyEntry, RewriteEntry, RulesData, SiteRule, SiteRules,
 };

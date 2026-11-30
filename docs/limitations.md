@@ -274,9 +274,14 @@ page's true upstream origin through the #130 marker
 (worker-recovered, fail-closed). Runtime eval (#726) is armed for accounts.google.com only
 (run 20): the eval-shim siteconfig key (default "off") must read
 "on" before the realm's eval is wrapped at all, on top of the
-#725 location-origin "virtual" opt-in; no other site sets it. The
-run-17 ring had forced a disarm on two verdicts; both stand
-resolved or accepted. First, the renamer-arming wasm 404: the
+#725 location-origin "virtual" opt-in; no other site sets it.
+Until 3.4.27 the wasm seam parser silently dropped the unknown
+eval-shim child, so live runs never saw the key read "on" and
+none of these lanes armed (the TS fallback parser knows the key,
+which is why vitest stayed green; the #708 bscframe probe capture
+showed es=none in every probed realm). 3.4.27 parses the key in
+the seam. The run-17 ring had forced a disarm on two verdicts;
+both stand resolved or accepted. First, the renamer-arming wasm 404: the
 renamer assets now live on the content origin and the page realm
 fetches them cross-origin, outside the worker's decode chain
 entirely (live 200s, zero resource failures in the run-19

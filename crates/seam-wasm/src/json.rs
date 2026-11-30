@@ -9,7 +9,9 @@
 //! hostile 1e999 arg dies there instead of poisoning the
 //! payload (profile validation rejects it either way).
 
-use zeolite_config::{KdlData, LocationMode, LocationOriginMode, RulesData, SiteRule, SiteRules};
+use zeolite_config::{
+    EvalShimMode, KdlData, LocationMode, LocationOriginMode, RulesData, SiteRule, SiteRules,
+};
 use zeolite_csp::{EnginePlan, SourceExpression, TranslationDecision};
 
 /// JSON string literal: quotes, backslash and control escapes;
@@ -268,6 +270,13 @@ fn origin_mode_str(m: &LocationOriginMode) -> &'static str {
     }
 }
 
+fn eval_mode_str(m: &EvalShimMode) -> &'static str {
+    match m {
+        EvalShimMode::On => "on",
+        EvalShimMode::Off => "off",
+    }
+}
+
 fn site_rule(rule: &SiteRule, out: &mut String) {
     out.push('{');
     let mut first = true;
@@ -281,6 +290,11 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
         comma(out, &mut first);
         out.push_str("\"locationOrigin\":");
         jstr(origin_mode_str(lo), out);
+    }
+    if let Some(es) = &rule.eval_shim {
+        comma(out, &mut first);
+        out.push_str("\"evalShim\":");
+        jstr(eval_mode_str(es), out);
     }
     if let Some(v) = &rule.inject {
         comma(out, &mut first);
