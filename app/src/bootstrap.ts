@@ -45,6 +45,7 @@ import { applyUpdateNotice } from "./bootstrap/update";
 import { applyPostMessage } from "./bootstrap/postmsg";
 import { applyVirtualOrigin } from "./bootstrap/vorigin";
 import { applyVloc } from "./bootstrap/vloc";
+import { applyLocMap } from "./bootstrap/locmap";
 import { applyEvalShim } from "./bootstrap/evalshim";
 import { applyEmbedSync } from "./bootstrap/embedsync";
 import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
@@ -92,6 +93,11 @@ applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
    routed SPAs see their real path without a document reload. */
 applyVloc(w, ZL.vpath, ZL.locationOrigin);
+/* #726 residual wave: the Object.prototype dispatch for alias-receiver
+   location reads (the globals pass re-targets them; locmap resolves
+   this realm's window/document to the virtual view, every other
+   receiver keeps its own native semantics). */
+applyLocMap(w);
 /* #726: runtime eval virtualization (the eval wrapper plus the
    run-20 TrustedScript and Function seams) install only for a site that opted
    into virtual origin reporting AND set eval-shim "on" (today:

@@ -638,6 +638,16 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       return vOrigin() + cur;
     },
   };
+  /* #726 residual wave: pass instanceof Location and constructor
+     checks (ScramJet's fakeLocation shape). Location members are
+     LegacyUnforgeable own properties of instances, so the prototype
+     contributes identity only. */
+  try {
+    const LP = (w as { Location?: { prototype?: object } }).Location?.prototype;
+    if (LP) Object.setPrototypeOf(zl, LP);
+  } catch {
+    /* a realm without Location keeps the plain object shape */
+  }
   try {
     Object.defineProperty(w, "__zl", { value: zl, configurable: true });
   } catch {

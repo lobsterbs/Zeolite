@@ -334,9 +334,16 @@ installs as a non-enumerable own property. Honest residuals of
 the seam: the rename covers identifier reads AND member reads on
 the six receivers (window, self, globalThis, document, top,
 parent), so the run-19 revision's claim that member access stays
-native was wrong; what actually stays native is reads on OTHER
-receivers (contentWindow.location, a captured reference) and,
-deliberately, top/parent in a subframe realm. The createPolicy
+native was wrong; what stayed native was reads on OTHER
+receivers (contentWindow.location, a captured reference); the
+#726 residual wave re-targets alias-receiver reads to the
+bootstrap's Object.prototype dispatch key (locmap.ts), so a
+captured alias of this realm's window or document reports the
+virtual view while every other receiver keeps its own native
+semantics - the remaining native classes are receivers of OTHER
+realms (an iframe's contentWindow.location), optional chains,
+destructuring from a receiver, and, deliberately, top/parent in a
+subframe realm. The createPolicy
 substitution is a tamper surface a comparing loader could
 detect (today's does not compare). The surveyed program uses no
 Function/Worker constructors and no enumeration probes; the

@@ -66,6 +66,18 @@ pub const VLOC: &str = "__zl";
 const DOC_URL: &str = "__zl.href";
 /// #532: document.baseURI renames read the virtual base view.
 const DOC_BASE: &str = "__zl.baseURI";
+/// #726 residual wave (ScramJet wrap parity): the bootstrap's
+/// Object.prototype dispatch key for ALIAS-receiver location reads
+/// (app/src/bootstrap/locmap.ts, lockstep with this constant). An
+/// alias receiver (var w = window; w.location) is unknowable at
+/// rewrite time, so the read re-targets this key and the runtime
+/// accessor resolves it: this realm's window or document report the
+/// virtual location view, any other receiver keeps its own native
+/// location semantics.
+const ZLPL_BRACKET: &str = "[\"__zlLocation\"]";
+/// The computed form: a folded location key ('loc'+'ation') replaces
+/// the whole key expression with the literal.
+const ZLPL_KEY: &str = "\"__zlLocation\"";
 
 /// Receivers whose .location read is the page location.
 const RECEIVERS: [&str; 6] = ["window", "self", "globalThis", "document", "top", "parent"];
@@ -271,6 +283,23 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                     {
                         self.edits
                             .push((m.span.start as usize, m.span.end as usize, VLOC));
+                    } else if !RECEIVERS.contains(&obj.name.as_str())
+                        && !m.optional
+                        && !self.native_targets.contains(&m.span)
+                    {
+                        /* #726 residual wave: an ALIAS receiver (var
+                        w = window; w.location) re-targets the
+                        bootstrap's Object.prototype dispatch key;
+                        locmap.ts resolves it at runtime - this
+                        realm's window or document report the
+                        virtual location view, any other receiver
+                        keeps its own native location semantics
+                        (ScramJet wrap.ts parity). Writes, deletes
+                        and update targets keep the native receiver
+                        (the guards above); an optional chain never
+                        rewrites (s?.location stays null-safe). */
+                        self.edits
+                            .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
                     }
                 }
             }
@@ -346,6 +375,20 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         m.span.start as usize,
                                         m.span.end as usize,
                                         VLOC,
+                                    ));
+                                } else if !RECEIVERS.contains(&obj.name.as_str())
+                                    && !m.optional
+                                    && !self.native_targets.contains(&m.span)
+                                {
+                                    /* #726 residual wave: the bracket form
+                                    of an alias read re-targets the
+                                    same dispatch key; a folded key
+                                    ('loc'+'ation') replaces the key
+                                    expression wholesale. */
+                                    self.edits.push((
+                                        m.expression.span().start as usize,
+                                        m.expression.span().end as usize,
+                                        ZLPL_KEY,
                                     ));
                                 }
                             }
@@ -638,10 +681,15 @@ mod tests {
     }
 
     #[test]
-    fn other_receivers_stay_native() {
-        // a non-receiver object keeps its own location property.
-        let js = "var p = x.location.pathname;";
-        assert_eq!(rw(js), js);
+    fn other_receivers_dispatch_to_the_runtime_key() {
+        // #726 residual wave: a non-receiver object's .location read
+        // re-targets the dispatch key; locmap.ts returns the
+        // receiver's own native location at runtime, so the value is
+        // unchanged while alias receivers reach the virtual view.
+        assert_eq!(
+            rw("var p = x.location.pathname;"),
+            "var p = x[\"__zlLocation\"].pathname;"
+        );
     }
 
     #[test]
@@ -881,5 +929,61 @@ var o = window.location.origin;",
         let (out2, reason) = rewrite_with_reason(&over, MAX_BYTES);
         assert_eq!(reason, "size-cap");
         assert_eq!(out2, over);
+    }
+
+    #[test]
+    fn alias_receiver_reads_dispatch() {
+        // #726 residual wave: an unknown identifier receiver re-targets
+        // the bootstrap's Object.prototype dispatch key; the receiver
+        // expression stays untouched so its side effects still run.
+        assert_eq!(
+            rw("var w = window; var p = w.location.pathname;"),
+            "var w = window; var p = w[\"__zlLocation\"].pathname;"
+        );
+        assert_eq!(
+            rw("var h = s.location.href;"),
+            "var h = s[\"__zlLocation\"].href;"
+        );
+        // the bracket key form, and a #715 folded key, replace the
+        // key expression only.
+        assert_eq!(
+            rw("var o = s['location'].origin;"),
+            "var o = s[\"__zlLocation\"].origin;"
+        );
+        // the folded key needs a location-family token elsewhere in
+        // the body: the token fast path skips a fully-split body
+        // (the documented prefilter residual).
+        assert_eq!(
+            rw("var p = location.href; var o = s['loc'+'ation'].origin;"),
+            "var p = __zl.href; var o = s[\"__zlLocation\"].origin;"
+        );
+        // frame mode renames alias reads identically (only top and
+        // parent receivers keep native, run 17).
+        assert_eq!(
+            rewrite_globals_frame("var w = self; var p = w.location.pathname;"),
+            "var w = self; var p = w[\"__zlLocation\"].pathname;"
+        );
+        // a local binding whose value is unknown still rewrites: the
+        // runtime dispatch owns the receiver check.
+        assert_eq!(
+            rw("function f(w) { return w.location.href; }"),
+            "function f(w) { return w[\"__zlLocation\"].href; }"
+        );
+    }
+
+    #[test]
+    fn alias_receiver_targets_and_chains_stay_native() {
+        // writes, deletes and update targets keep the native receiver
+        // (navigation semantics); an optional chain stays null-safe;
+        // a shadowed known receiver stays fully native.
+        assert_eq!(rw("s.location = '/x';"), "s.location = '/x';");
+        assert_eq!(rw("s['location'] = '/x';"), "s['location'] = '/x';");
+        assert_eq!(rw("delete s.location;"), "delete s.location;");
+        assert_eq!(rw("delete s['location'];"), "delete s['location'];");
+        assert_eq!(rw("s.location++;"), "s.location++;");
+        assert_eq!(rw("var p = s?.location;"), "var p = s?.location;");
+        assert_eq!(rw("var p = s?.['location'];"), "var p = s?.['location'];");
+        let js = "function w(window) { return window.location.pathname; }";
+        assert_eq!(rw(js), js);
     }
 }

@@ -535,3 +535,23 @@ describe("origin reporting (#725)", () => {
     expect(state.href).not.toContain("accounts.google.com");
   });
 });
+
+describe("virtual location identity (#726 residual wave)", () => {
+  it("passes instanceof Location when the realm defines one", () => {
+    const m = makeWin(ENGINE + ENTRY);
+    const Fake = class Location {};
+    (m.w as Record<string, unknown>).Location = Fake;
+    applyVloc(m.w as Record<string, unknown>, "/real/page");
+    const zl = (m.w as Record<string, unknown>).__zl as object;
+    expect(zl).toBeTruthy();
+    expect(zl instanceof Fake).toBe(true);
+    expect((zl as { constructor: unknown }).constructor).toBe(Fake);
+  });
+
+  it("keeps the plain shape without a realm Location", () => {
+    const m = makeWin(ENGINE + ENTRY);
+    applyVloc(m.w as Record<string, unknown>, "/real/page");
+    const zl = (m.w as Record<string, unknown>).__zl as { constructor: unknown };
+    expect(zl.constructor).toBe(Object);
+  });
+});

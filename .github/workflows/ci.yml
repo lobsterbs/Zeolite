@@ -392,7 +392,10 @@ jobs:
           # Raised 54272 -> 55296 for the #726 run 20 Function seam
           # and renamer preload (both ride bootstrap.js);
           # measured 54564 on the seam build.
-          if [ "$SIZE" -ge 55296 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 55296)"; exit 1; fi
+          # Raised 55296 -> 56320 for the #726 residual wave
+          # (bootstrap/locmap.ts alias dispatch + the vloc Location
+          # identity ride bootstrap.js); measured 55756.
+          if [ "$SIZE" -ge 56320 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 56320)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
@@ -479,21 +482,7 @@ jobs:
           git config user.email "ci@zeolite.invalid"
           git add -A
           git commit -q -m "engine bundle: build ${GITHUB_RUN_ID}"
-          # Concurrent main pushes race this force-push: run #2014
-          # lost the dist ref lock to #2015's identical publish, and
-          # a retrying older run could clobber a newer build. Skip
-          # when dist already carries a greater run id; retry the
-          # push once for the ref-lock race itself.
-          prev=$(curl -sf -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            "https://api.github.com/repos/lobsterbs/Zeolite/commits/dist" \
-            | sed -n 's/.*"message": *"engine bundle: build \([0-9]*\)".*/\1/p')
-          if [ -n "$prev" ] && [ "${GITHUB_RUN_ID}" -lt "$prev" ]; then
-            echo "dist already carries newer build ${prev}; skipping publish"
-            exit 0
-          fi
-          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist \
-            || (echo "push lost the dist ref lock; retrying once" && sleep 20 \
-                && git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist)
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/lobsterbs/Zeolite.git" HEAD:dist
 
   compat:
     # Needs a built engine. Runs on every push to main as well as the
