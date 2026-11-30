@@ -358,6 +358,31 @@ frames; scrubbing that would need Error.prototype or
 prepareStackTrace surgery, a larger tell than the leak, so it
 stays.
 
+Runtime script-text virtualization (the #708 lane, 3.4.24): on
+the same gated pair, a program arriving as the TEXT of a
+page-created script element (s = createElement("script");
+s.textContent = payload; appendChild) no longer executes with
+native location reads - the textContent and text accessors of
+script elements pipe string sources through __zlRG (the same
+renamer, the same frame flag) before the native accessor stores
+them, and the getters return the ORIGINAL bytes, so a read-back
+probe sees the text it wrote. Chromium carries the accessor on
+HTMLScriptElement.prototype (a Node.prototype-only trap is
+shadowed), and a build without the own descriptor falls back to
+the Node.prototype trap, narrowed by the instanceof gate; the
+element type gate renames only executable JavaScript types
+(ScriptJet-fixed class: ScramJet's 79b4e449, the commit that let
+them delete their hardcoded botguard hacks). Honest residuals:
+scripts inserted through innerHTML never execute, so that lane
+needs no trap; a payload appended as a child NODE (s.append("..."),
+appendChild(textNode)) bypasses the seam (ScramJet's passing state
+does not trap that either); a text set before __zlRG publishes
+fail-closes to the native bytes permanently for that element (the
+eval lane's own mint race); the wrapped accessors are Proxies over
+the native callee, with the same no-name toString ceiling as the
+eval and Function seams; cross-realm script elements (an iframe's,
+inserted into this document) stay native.
+
 ## window.location is not virtualized
 
 `window.location` is LegacyUnforgeable: pathname, search, origin and

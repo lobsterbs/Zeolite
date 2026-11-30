@@ -47,6 +47,7 @@ import { applyVirtualOrigin } from "./bootstrap/vorigin";
 import { applyVloc } from "./bootstrap/vloc";
 import { applyLocMap } from "./bootstrap/locmap";
 import { applyEvalShim } from "./bootstrap/evalshim";
+import { applySCTextShim } from "./bootstrap/sctextshim";
 import { applyEmbedSync } from "./bootstrap/embedsync";
 import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
@@ -103,6 +104,13 @@ applyLocMap(w);
    into virtual origin reporting AND set eval-shim "on" (today:
    accounts.google.com); inert everywhere else. */
 applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);
+/* #708: runtime script-text virtualization - a program arriving as
+   the TEXT of a page-created script element (textContent/text set,
+   then appendChild) executed natively through the #726 seams; the
+   ScramJet-proven lane (their 79b4e449) renames it here, with the
+   read-back returning the original bytes. Rides the same gate pair
+   as the eval shim. */
+applySCTextShim(w, ZL.locationOrigin, ZL.evalShim);
 /* #107 phase 2: URL/title sync up to a registered embedder (split
    origin); inert without one. */
 applyEmbedSync(w);
