@@ -395,7 +395,12 @@ jobs:
           # Raised 55296 -> 56320 for the #726 residual wave
           # (bootstrap/locmap.ts alias dispatch + the vloc Location
           # identity ride bootstrap.js); measured 55756.
-          if [ "$SIZE" -ge 56320 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 56320)"; exit 1; fi
+          # Raised 56320 -> 58368 for the #708 script-text seam:
+          # bootstrap/sctextshim.ts + the bootstrap.ts wiring ride
+          # bootstrap.js (the ScramJet-proven textContent/text trap
+          # for gated sites, WeakMap read-back, fail-closed);
+          # measured 57111, baseline 55756.
+          if [ "$SIZE" -ge 58368 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 58368)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

@@ -13,10 +13,12 @@
 
    Source modules under ./bootstrap bundle into one synchronous
    artifact (patches must exist before page scripts run); the CI size
-   gate covers the built artifact. Budget: under 40704 bytes minified
+   gate covers the built artifact. Budget: under 58368 bytes minified
    (raises: 25600 -> 27648 #236 virtual location, -> 30400 the
    engine-adapter wave, -> 31744 #107 phase 2 embedder sync, -> 33792 #180 anchor read
-   virtualization, -> 39680 #477 wave 3, -> 40704 #510 URL parse seam).
+   virtualization, -> 39680 #477 wave 3, -> 40704 #510 URL parse seam,
+   -> 56320 #726 residual wave, -> 58368 #708 script-text seam; the
+   full raise ledger lives in .github/workflows/ci.yml).
 
    Budget raises (each decided with the feature, never creep): 5 KiB
    original; 6.5 #28 nav guard; 8 #35 single file; 10 #37 isolation;
