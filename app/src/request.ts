@@ -32,7 +32,7 @@ import { rewriteModuleWorkerImports } from "./worker-imports";
 import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
 import { loadPolicy, behaviorMatch, transportMatch, type CompiledPolicy } from "./policy";
 import { relayAvailable, relayFetch, requestRelayReRegister } from "./relayfetch";
-import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude } from "./transform";
+import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude, type BoundedBody } from "./transform";
 import { ruleFor, siteRules } from "./siteconfig";
 import { applyOnRequest, applyOnResponse } from "./plugins";
 import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceType } from "./rules";
@@ -256,6 +256,75 @@ export function withBodyStallDeadline(
     (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = raw;
   }
   return out;
+}
+
+/* 2026-11-30 tiktok-class load-burst cuts (user report + w711 probe
+   runs on the live beta): a wisp upstream body can be cut mid-transfer
+   while many large subresource bodies ride the one transport socket
+   (libcurl error 18, CURLE_PARTIAL_FILE, "upstream transport error 18
+   mid-body" in the deployed engine netlog). Probe evidence: on a
+   tiktok first load seven of the largest JS bundles (368-733 KB) each
+   failed that way after ~11.5s; the identical URLs refetched right
+   afterwards from the same pane answered 200 in 100-350ms, twice per
+   file. Connect-class failures already retry once at the transport
+   seam; a mid-body cut is not connect-class, so the buffered JS paths
+   surfaced it as an honest 502 and the page lost whole component
+   bundles (skeletons that never hydrate, action bars that never
+   mount). Nothing has been served when a buffered read fails, so one
+   bounded refetch of the resolved final hop is safe: a jittered
+   backoff lets the cut siblings drain the congested socket first
+   (their retries must not collide), then the refetch either recovers
+   the body or the original honest error stands. A retry answering a
+   different status is a verdict change, not a recovery, and serves
+   nothing. Streaming paths (HTML, CSS, passthrough) cannot retry:
+   bytes already flowed; this is the buffered-path answer. */
+const MIDBODY_RETRY_BACKOFF_MS = 2_000;
+const MIDBODY_RETRY_JITTER_MS = 2_000;
+
+/** Deterministic per-request jitter in [backoff, backoff+jitter):
+    siblings cut by the same burst retry spread out, and one trace
+    always gets the same backoff (tests pin both). */
+export function midbodyBackoffMsFor(traceId: string): number {
+  let h = 0;
+  for (let i = 0; i < traceId.length; i++) h = (h * 31 + traceId.charCodeAt(i)) >>> 0;
+  return MIDBODY_RETRY_BACKOFF_MS + (h % MIDBODY_RETRY_JITTER_MS);
+}
+
+/** One bounded mid-body retry for a buffered rewrite read. The
+    backoff is overridable only so tests skip the real sleep. */
+export async function boundedBodyWithMidbodyRetry(
+  resp: Response,
+  refetch: () => Promise<Response>,
+  traceId: string,
+  url: string,
+  backoffMs: number = midbodyBackoffMsFor(traceId),
+): Promise<BoundedBody> {
+  try {
+    return await boundedBody(resp.body);
+  } catch (err) {
+    DIAG.emit({
+      traceId,
+      requestId: traceId,
+      category: "TRANSPORT",
+      severity: "warning",
+      message: "upstream body cut mid-transfer; one bounded retry after backoff",
+      technicalReason: String(err),
+      url,
+    });
+    await new Promise<void>((r) => setTimeout(r, backoffMs));
+    let second: Response;
+    try {
+      second = await refetch();
+    } catch {
+      throw err; /* the retry transport failure never displaces the original honest error */
+    }
+    if (second.status !== resp.status) throw err;
+    try {
+      return await boundedBody(second.body);
+    } catch {
+      throw err;
+    }
+  }
 }
 
 /* #532: deliver the effective document base to the owning page as a
@@ -5993,6 +6062,13 @@ export function handleFetch(e: FetchEvent): void {
           releaseHopSpool();
           resp = withBodyStallDeadline(resp, BODY_STALL_DEADLINE_MS, traceId, target);
           curStage = "UPSTREAM_RESPONSE";
+          /* 2026-11-30 burst-cut lane (boundedBodyWithMidbodyRetry):
+             refetches the resolved final hop with the jar-built headers.
+             The #134 recovery below can still reassign hopUrl; the
+             closure reads the live variable at retry time, so a
+             recovered asset retries against its recovered URL. */
+          const refetchFinalHop = (): Promise<Response> =>
+            upstreamFetch(hopUrl, { method: hopMethod, headers: sendHeaders, body: hopBody, signal: hopSignal }, policy, rtype, traceId);
           /* #134: runtime-built module asset names (React chunks mint
              <hash>.module.css at runtime) resolve against the page
              origin and 404 there; the real assets sit on CDN bases
@@ -6725,7 +6801,12 @@ export function handleFetch(e: FetchEvent): void {
                literal and location passes skip. ponytail: bare
                specifiers inside a >2 MiB worker body go native; raise
                or special-case when a real site needs it. */
-            const bbW = await boundedBody(resp.body);
+            /* The buffered read is transport work: a cut body (see
+               boundedBodyWithMidbodyRetry) classifies as TRANSPORT, not
+               a rewrite failure. */
+            curStage = "UPSTREAM_RESPONSE";
+            const bbW = await boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target);
+            curStage = "REWRITE_STARTED";
             if (bbW.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
               DIAG.stage(traceId, "RAW_BODY_CAP", { url: target, message: "worker body over the buffering cap serves verbatim (#456)" });
@@ -6798,7 +6879,10 @@ export function handleFetch(e: FetchEvent): void {
             /* #456: total candidate buffering bound. An over-cap
                script body streams through byte-identical; the
                specifier, literal and location passes skip it. */
-            const bbS = await boundedBody(resp.body);
+            /* Same burst-cut lane as the worker seam above. */
+            curStage = "UPSTREAM_RESPONSE";
+            const bbS = await boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target);
+            curStage = "REWRITE_STARTED";
             if (bbS.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
               DIAG.stage(traceId, "RAW_BODY_CAP", { url: target, message: "script body over the buffering cap serves verbatim (#456)" });
