@@ -4194,6 +4194,29 @@ export function handleFetch(e: FetchEvent): void {
         reqMintedHandle &&
         ctx?.mainSurface === true;
 
+      /* A page-emitted navigation that staples its own location view
+         into a query param (hotlink-guard self-redirect chains) names
+         the engine origin, which no native page ever sees in its own
+         URL. Virtualize engine-origin query values on navigations at
+         the seam the engine owns; every other request shape is what
+         the page genuinely sent. */
+      if (e.request.mode === "navigate") {
+        const navQFixed = virtualNavQueryEngineOrigins(target, e.request.referrer, self.location.origin, initiator);
+        if (navQFixed !== target) {
+          const ntid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: ntid,
+            requestId: ntid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "navigation query engine-origin value virtualized to the page origin",
+            url: target,
+          });
+          target = navQFixed;
+        }
+      }
+
       /* #112: the Referer fix alone does not repair the reCAPTCHA
          widget: its JS builds co= from window.location.origin
          (LegacyUnforgeable), so upstream always receives the engine
@@ -7455,6 +7478,67 @@ export function virtualPersonaIframeOrigin(target: string, referrer: string, eng
   const parent = referrerOrigin(referrer, initiator);
   if (!parent) return target;
   return u.href.replace(m[0], m[1] + "iframe-origin=" + encodeURIComponent(parent));
+}
+
+/** Hotlink guards compose self-redirect URLs from the page's own
+    location view: a guard that decides it was embedded from a foreign
+    origin re-navigates the pane to itself with the current location
+    stapled into a query param (the utm_source chain class). Under the
+    engine the location view names this deployment (#157 keeps the
+    origin member native), so every hop staples another engine-origin
+    URL into the chain, the nesting grows per hop, and a guard that
+    re-checks the param never sees a domain it accepts - the pane
+    refreshes forever. Native semantics: a page re-emitting its own
+    location names its own origin. Rewrite navigation query param
+    values that are exact engine-origin URLs to the re-emitting page's
+    origin. Fail closed on engine route tails (a value that is really
+    an engine route is derefSelfRoute's class, never planted upstream)
+    and on unknown page origin. Only values naming this deployment are
+    ours to fix; everything else is what the page genuinely sent. */
+export function virtualNavQueryEngineOrigins(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (!u.search) return target;
+  /* The verified re-emitting page origin; an engine-shaped result is
+     discarded, not trusted (#703 wild class). */
+  const home = referrerOrigin(referrer, initiator);
+  if (!home || home === engineOrigin || home === engineOrigin + ":443" || home === engineOrigin + ":80")
+    return target;
+  /* Raw-split so every surviving param byte round-trips; only a value
+     that percent-decodes to an exact engine-origin URL is rewritten. */
+  const heads = [engineOrigin, engineOrigin + ":443", engineOrigin + ":80"];
+  const prefix = currentPrefix();
+  const changed = u.search.slice(1).split("&").map((part) => {
+    const eq = part.indexOf("=");
+    if (eq < 1) return part;
+    const key = part.slice(0, eq);
+    if (key === NAVQ_PARAM) return part;
+    const dec = percentDecode(part.slice(eq + 1));
+    const head = heads.find((h) => dec.startsWith(h) && (dec.length === h.length || dec[h.length] === "/" || dec[h.length] === "?"));
+    if (!head) return part;
+    const tail = dec.slice(head.length);
+    /* An engine route tail is never a page view: NAVH handles, the
+       keyed prefix, legacy /zl/ and the navguard prel marker are the
+       engine's own routes, and dereferencing them into a site URL
+       would plant route tokens upstream. Skip, fail closed. */
+    if (
+      tail.startsWith(NAVH + "/") ||
+      tail.startsWith(prefix) ||
+      tail.startsWith("/zl/") ||
+      tail.startsWith(NAVP) ||
+      tail.startsWith(NAV)
+    )
+      return part;
+    return key + "=" + encodeURIComponent(home + tail);
+  });
+  const search = changed.join("&");
+  const rebuilt = u.origin + u.pathname + (search ? "?" + search : "") + u.hash;
+  return rebuilt === target ? target : rebuilt;
 }
 
 /** #483: Google Identity Services embeds the page origin in the origin=
