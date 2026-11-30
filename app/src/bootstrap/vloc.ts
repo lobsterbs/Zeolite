@@ -349,8 +349,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
        virtual path. Wrapping it in a prel tail stacked routes on
        top of routes - the prel-of-prel mint whose reload served
        the engine markers upstream (the google.com/ai 404 class).
-       Decode it back to the virtual state it carries instead. */
-    if (u.pathname.startsWith(NAVH + "/") || u.pathname.indexOf(NAVP + "/") > 0) {
+       Decode it back to the virtual state it carries instead.
+       #728: the query-shape committed form is the same re-emission
+       class (a bare native read hands the page the real path plus
+       the live token in the search, the #418 LegacyUnforgeable
+       fact); passing it through planted the token in the virtual
+       view, and the embedder channel surfaced it in the shell's URL
+       surfaces. fromNative's query arm strips the token and returns
+       the real path and search. */
+    if (
+      u.pathname.startsWith(NAVH + "/") ||
+      u.pathname.indexOf(NAVP + "/") > 0 ||
+      navqStrip(u.search) !== null
+    ) {
       try {
         const dec = fromNative(new NativeURL("http://v" + u.pathname + u.search + u.hash));
         if (dec !== null) return dec;

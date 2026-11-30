@@ -293,6 +293,36 @@ describe("carried tokens strip on re-anchor, never stack (#558 residual)", () =>
   });
 });
 
+describe("query-shape re-emissions decode; the token never enters the view (#728)", () => {
+  it("pushState of the page's own committed URL keeps the token out of the view", () => {
+    /* The live capture shape: a bare native read hands the page the
+       committed query URL with the token, the page stamps its own
+       cache-buster on it and pushes it back. */
+    const { w } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
+    applyVloc(w, "/");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
+    h.pushState({}, "", "/?zlNavh=TOKEN123&zx=1796060862759");
+    const zl = w.__zl as { href: string };
+    expect(zl.href).toBe(ENGINE + "/?zx=1796060862759");
+    expect(seen).toEqual(["/?zx=1796060862759"]);
+  });
+
+  it("a full ServiceLogin-shaped re-emission keeps the real params and drops the token", () => {
+    const { w, state } = makeWin(
+      ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123",
+    );
+    applyVloc(w, "/ServiceLogin?hl=en&passive=true");
+    const h = w.history as { replaceState(s: unknown, t: string, u?: string | null): void };
+    h.replaceState({}, "", "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
+    const zl = w.__zl as { href: string };
+    expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true");
+    /* The re-anchor keeps exactly one token on the committed URL. */
+    expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
+  });
+});
+
 describe("backslash-form absolute URLs are cross-origin (#373)", () => {
   it("never resolves a \\\\host form to a same-site virtual path", () => {
     const { w, state } = makeWin(ENGINE + ENTRY);

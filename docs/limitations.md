@@ -358,7 +358,7 @@ frames; scrubbing that would need Error.prototype or
 prepareStackTrace surgery, a larger tell than the leak, so it
 stays.
 
-Runtime script-text virtualization (the #708 lane, 3.4.24): on
+Runtime script-text virtualization (the #708 lane, 3.4.25): on
 the same gated pair, a program arriving as the TEXT of a
 page-created script element (s = createElement("script");
 s.textContent = payload; appendChild) no longer executes with
