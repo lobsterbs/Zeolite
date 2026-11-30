@@ -393,7 +393,14 @@ path and query ride after the opaque token
 `location.pathname` and pages that build URLs relative to their location
 work without any location virtualization. The destination HOST stays
 opaque - only the token can name it. Routers that string-match the exact
-bare token still cannot work client-side. The forgeable document
+bare token still cannot work client-side. #728: on query-shape routes the
+committed URL carries the live zlNavh token in the search, and a bare
+native location read (this section's class) still sees it. The page's own
+re-emission of that URL decodes back to the clean virtual state (toVirtual
+routes the query shape through fromNative), so the token no longer
+propagates into the virtual view, the embedder-reported URL, or the
+shell's tab surfaces; the committed token itself stays native-readable,
+the honest ceiling while the handle rides the query. The forgeable document
 surfaces ARE virtualized (#238, #532): `document.URL` and
 `documentURI` reads rename to the virtual location view
 (`__zl.href`) and `document.baseURI` reads to `__zl.baseURI`
