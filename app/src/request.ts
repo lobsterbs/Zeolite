@@ -4544,6 +4544,27 @@ export function handleFetch(e: FetchEvent): void {
         target = gcFixed;
       }
 
+      /* #727: the utterances comments widget names the page in
+         origin= on utterances.html (LegacyUnforgeable, the #112
+         co= class): the frame validates it against the repo's
+         utterances.json origins and refuses every comment post on
+         a virtualized page. Virtualize a parameter whose URL names
+         this deployment at the seam the engine owns. */
+      const utFixed = virtualUtterancesOrigin(target, e.request.referrer, self.location.origin, initiator);
+      if (utFixed !== target) {
+        const utid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: utid,
+          requestId: utid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "utterances origin virtualized to the page url",
+          url: target,
+        });
+        target = utFixed;
+      }
+
       /* #509: the Telegram Login widget loader builds
          oauth.telegram.org/auth with an origin= minted from
          window.location.origin (LegacyUnforgeable, the #112 co=
@@ -8068,6 +8089,62 @@ export function virtualGiscusOrigin(target: string, referrer: string, engineOrig
     out = out.replace(m[0], m[1] + key + "=" + encodeURIComponent(page + (du.hash || "")));
   }
   return out;
+}
+
+/** #727: the utterances comments widget loader (utteranc.es
+    client.js) names the page in origin= on the utterances.html
+    widget frame from the cleaned location (LegacyUnforgeable, the
+    #112 co= class): on a virtualized page the parameter names this
+    deployment, the frame validates it against the repo's
+    utterances.json origins allowlist and refuses every comment
+    post. Virtualize a parameter whose URL names this deployment on
+    the utteranc.es widget-frame request at the seam the engine
+    owns; url= and pathname= carry the page's own choices past the
+    seam and ride untouched. Any other origin= value is the page's
+    own choice and passes through. Rendering fidelity only. */
+export function virtualUtterancesOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (u.host !== "utteranc.es") return target;
+  /* Scope to the widget frame exactly; the client.js loader and
+     every other path stay untouched (the loader never carries the
+     page origin). */
+  if (u.pathname !== "/utterances.html") return target;
+  let eo: URL;
+  try {
+    eo = new URL(engineOrigin);
+  } catch {
+    return target;
+  }
+  /* No honest widget-side fallback exists: without a decoded page
+     URL the origins allowlist has nothing real to validate, so the
+     request passes through unchanged. */
+  const page = referrerPageUrl(referrer, initiator);
+  if (!page) return target;
+  const m = /([?&])origin=([^&]*)/.exec(u.search);
+  if (!m || !m[2]) return target;
+  let dec: string;
+  try {
+    dec = decodeURIComponent(m[2]);
+  } catch {
+    return target;
+  }
+  let du: URL;
+  try {
+    du = new URL(dec);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(du.protocol)) return target;
+  /* Engine-origin match post-parse: explicit :443/:80 forms
+     normalize, following the #112 match set. */
+  if (du.origin !== eo.origin) return target;
+  return u.href.replace(m[0], m[1] + "origin=" + encodeURIComponent(page));
 }
 
 /** #672: the CaptchaFox widget loader (cdn.captchafox.com/api.js)
