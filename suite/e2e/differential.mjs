@@ -241,7 +241,8 @@ async function runMode(mode) {
     const committed = new URL(pg.url());
     if (mode) {
       eq(committed.pathname, "/spa/home", "committed pathname after navigation");
-      assert(committed.searchParams.has("zlNavh"), "token missing from the committed query");
+      /* stored-handle transport: no token in the committed query at all */
+      assert(!committed.searchParams.has("zlNavh"), "token in the committed query: " + committed.search);
     } else {
       assert(committed.pathname.startsWith("/__zl_navh__/"), "committed route after navigation: " + pg.url());
     }
@@ -265,7 +266,7 @@ async function runMode(mode) {
     if (mode) {
       eq(u.pathname, "/spa/about", "committed pathname after pushState: " + pushedUrl);
       eq(u.searchParams.get("q"), "1", "the real query survives the re-commit");
-      assert(u.searchParams.has("zlNavh"), "token missing from the re-committed query: " + pushedUrl);
+      assert(!u.searchParams.has("zlNavh"), "token in the re-committed query: " + pushedUrl);
       eq(natPath, "/spa/about", "native pathname after pushState: " + natPath);
     } else {
       assert(u.pathname.startsWith("/__zl_navh__/"), "re-anchor left the handle route: " + pushedUrl);
@@ -291,7 +292,7 @@ async function runMode(mode) {
     const after = new URL(pg.url());
     if (mode) {
       eq(after.pathname, "/spa/about", "committed pathname after the deep link");
-      assert(after.searchParams.has("zlNavh"), "token missing after the deep link");
+      assert(!after.searchParams.has("zlNavh"), "token after the deep link: " + after.search);
     } else {
       assert(after.pathname.startsWith("/__zl_navh__/"), "deep link left the handle route: " + pg.url());
     }

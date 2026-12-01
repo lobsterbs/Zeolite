@@ -603,6 +603,51 @@ describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () =
     expect(transportMock.urls[0]).toBe("https://s.example/storepage?q=1");
   });
 
+  it("a fresh client (deep link) resolves via the global path key", async () => {
+    const ns = buildNavSetUrl("https://s.example/deep?q=2")!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    await first.armed[0]!;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    /* a brand-new page: different clientId, no context - the global
+       path record still resolves the clean URL */
+    const ev2 = {
+      request: { url: ORIGIN + "/deep?q=2", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
+      clientId: "c-999",
+      resultingClientId: "c-999-new",
+      respondWith: (p: Promise<Response>) => void armed2.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    const armed2: Promise<Response>[] = [];
+    handleFetch(ev2);
+    const served = await armed2[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://s.example/deep?q=2");
+  });
+
+  it("an ambiguous global path (two origins, same engine path) fails closed for fresh clients", async () => {
+    const nsA = buildNavSetUrl("https://a.example/same")!;
+    const a = mkEvent(ORIGIN + nsA.url, "navigate", "document");
+    handleFetch(a.ev);
+    await a.armed[0]!;
+    const nsB = buildNavSetUrl("https://b.example/same")!;
+    const b = mkEvent(ORIGIN + nsB.url, "navigate", "document");
+    handleFetch(b.ev);
+    await b.armed[0]!;
+    transportMock.calls = 0;
+    const ev2 = {
+      request: { url: ORIGIN + "/same", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
+      clientId: "c-777",
+      resultingClientId: "c-777-new",
+      respondWith: (p: Promise<Response>) => void armed2.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    const armed2: Promise<Response>[] = [];
+    handleFetch(ev2);
+    await armed2[0]!;
+    expect(transportMock.calls).toBe(0);
+  });
+
   it("a clean URL without a stored handle is not a proxied serve", async () => {
     const { ev, armed } = mkEvent(ORIGIN + "/nostore?q=1", "navigate", "document");
     handleFetch(ev);

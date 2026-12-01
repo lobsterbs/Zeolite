@@ -22,6 +22,11 @@ import { CS_ROUTE, EXT_ROUTE } from "./extensions/serve";
     destination itself, so minting grants no new capability). */
 export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
   "zl:mint",
+  /* #731: a proxied page's history write commits the clean path and
+     reports it so the SW can record the handle for the sender's own
+     client + path. The origin is recovered worker-side, never read
+     from the page, so this grants no cross-site capability. */
+  "zl:navRecord",
   "zl:docCookie",
   "zl:wsOpen",
   "zl:ext",

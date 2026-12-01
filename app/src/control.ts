@@ -2,7 +2,8 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, mintableDest, NAVH, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
@@ -121,6 +122,7 @@ export interface ControlMessage {
     | "zl:mint"
     | "zl:decodeRoutes"
     | "zl:navHandle"
+    | "zl:navRecord"
     | "zl:rules"
     | "zl:jarProfile"
     | "zl:siteRoute"
@@ -152,6 +154,7 @@ export interface ControlMessage {
     | "zl:docCookie"
     | "zl:cosmeticTokens"
     | "zl:spa404"
+    | "zl:navRecord"
     | "zl:dlIntent"
     | "zl:getVirtualOrigin"
     | "zl:embedderOrigin"
@@ -1261,6 +1264,36 @@ case "zl:tracing":
       if (cid) registerDocCookiePort(cid, port, origin);
       break;
     }
+    case "zl:navRecord": {
+      /* Stored-handle transport (#731): a proxied page's pushState/
+         replaceState commits the CLEAN path and reports the new
+         committed URL; the SW records the handle for the sender's own
+         client + path so a later reload or deep link of it resolves.
+         The origin is recovered worker-side from the sender's context
+         (never read from the message), the path must be a same-origin
+         non-route path, and the token is freshly MAC-minted - a page
+         can only ever record its own virtual home. */
+      const origin = contextOf(VCTX, sourceClientId)?.targetOrigin ?? senderOrigin(e);
+      const raw = typeof (msg as { url?: unknown }).url === "string" ? (msg as { url: string }).url : "";
+      let u: URL | null = null;
+      try { u = new URL(raw, self.location.origin); } catch { u = null; }
+      if (
+        origin && /^https?:$/.test(new URL(origin).protocol) && u && u.origin === self.location.origin &&
+        u.pathname.startsWith("/") && !queryHandlePathShaped(u.pathname)
+      ) {
+        const token = encodeNavHandle(origin, NAVH_TTL_MS, sourceClientId ?? undefined);
+        if (token && sourceClientId) {
+          navPut(sourceClientId, u, {
+            token,
+            exp: Date.now() + NAVH_TTL_MS,
+            root: sourceClientId,
+            origin,
+            at: Date.now(),
+          });
+        }
+      }
+      break;
+    }
     case "zl:spa404": {
       /* #456 gate 4: the page-side own-404 watcher report (injected
          by the init script). The sender's own client route is the
@@ -1894,7 +1927,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 

@@ -322,7 +322,7 @@ export function rewriteStream(
         /* #708 run 23: the eval Proxy arms only the bscframe sentinel
            document on an eval-shim site; every other document keeps
            native eval. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off") + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled()) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */

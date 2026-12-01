@@ -110,7 +110,7 @@ type Hist = {
   replaceState(s: unknown, t: string, u?: string | null): void;
 };
 
-export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode?: "virtual"): void {
+export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode?: "virtual", cleanRoutes?: boolean): void {
   const nat = w.location as NativeLoc | undefined;
   if (!nat || w.__zl) return;
   const hist = w.history as Hist | undefined;
@@ -201,7 +201,10 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   const navpCut = natUrl.pathname.indexOf(NAVP);
   const entry =
     navpCut > 0 ? natUrl.pathname.slice(0, navpCut) : natUrl.pathname;
-  if (entry.length < 2 && navq === null) return;
+  /* Stored-handle transport: a clean committed URL (no route prefix, no
+     token in the search) still anchors - history writes commit the clean
+     path and the SW nav store carries the handle. */
+  if (entry.length < 2 && navq === null && !cleanRoutes) return;
   const origin = natUrl.origin;
 
   /* #725: origin-virtual reporting for a siteconfig-gated site.
@@ -378,7 +381,29 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
      decodes): history entries read the real pathname and a reload of
      any of them deep-links back to the same virtual path. */
   const anchor = (virt: string): string => {
-    if (navq === null) return entry + NAVP + "/" + encodeURIComponent(virt);
+    if (navq === null && !cleanRoutes) return entry + NAVP + "/" + encodeURIComponent(virt);
+    if (navq === null) {
+      /* Stored-handle transport: commit the CLEAN real path+query+hash
+         (no token anywhere in the URL) and tell the SW to record the
+         handle for this client + new committed path, so a later reload
+         or deep link of it resolves. Fire-and-forget: the record only
+         ever names the sender's own worker-recovered origin. */
+      const hashCut0 = virt.indexOf("#");
+      const base0 = hashCut0 >= 0 ? virt.slice(0, hashCut0) : virt;
+      const hash0 = hashCut0 >= 0 ? virt.slice(hashCut0) : "";
+      const qCut0 = base0.indexOf("?");
+      const path0 = qCut0 >= 0 ? base0.slice(0, qCut0) : base0;
+      let query0 = qCut0 >= 0 ? base0.slice(qCut0) : "";
+      for (let strip = navqStrip(query0); strip !== null; strip = navqStrip(query0)) {
+        query0 = strip[1];
+      }
+      const clean = escapeLeading(path0) + query0 + hash0;
+      try {
+        const nav = (w as { navigator?: { serviceWorker?: { controller?: { postMessage(m: unknown): void } } } }).navigator;
+        nav?.serviceWorker?.controller?.postMessage({ type: "zl:navRecord", url: clean });
+      } catch { /* the record is best-effort; the in-tab context still resolves */ }
+      return clean;
+    }
     const hashCut = virt.indexOf("#");
     const base = hashCut >= 0 ? virt.slice(0, hashCut) : virt;
     const hash = hashCut >= 0 ? virt.slice(hashCut) : "";

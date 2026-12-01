@@ -2370,6 +2370,7 @@ function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
     token: h as string,
     exp: Date.now() + NAVH_TTL_MS,
     root: decodeNavHandleRoot(h as string) ?? undefined,
+    origin,
     at: Date.now(),
   };
   navPut(cid, tailUrl, rec);
@@ -3289,7 +3290,7 @@ export function handleFetch(e: FetchEvent): void {
           if (fresh !== null) {
             stTok = fresh;
             const cid0 = e.clientId || e.resultingClientId || "";
-            navPut(cid0, url, { token: fresh, exp: Date.now() + NAVH_TTL_MS, root: exp.rootClientId, at: Date.now() });
+            navPut(cid0, url, { token: fresh, exp: Date.now() + NAVH_TTL_MS, root: exp.rootClientId, origin: exp.destination, at: Date.now() });
           }
         }
       }
