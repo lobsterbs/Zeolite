@@ -1034,14 +1034,43 @@ async fn engine_bypass_notice() -> Response {
         .into_response()
 }
 
+/// Minimal base64url (no padding) decoder, stdlib only: the navset
+/// route's u param is a b64u-encoded clean tail and this crate has no
+/// base64 dependency.
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut nbits = 0u32;
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        } as u32;
+        buf = (buf << 6) | v;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push((buf >> nbits) as u8);
+        }
+    }
+    if nbits >= 6 {
+        return None; // dangling partial byte: not valid b64u
+    }
+    Some(out)
+}
+
 /// Cookie-transport nav mint (Zeolite #731): the engine SW passes
 /// /zlsw/navset through to the network because SW-synthesized responses
 /// cannot set cookies (verified on Chromium: Set-Cookie on respondWith
-/// is ignored). The server echoes the handle token h into an HttpOnly
-/// cookie and 302s to the clean tail u. The SW MAC-verifies the token
-/// when the clean tail is served, so a forged h fails closed there; u
-/// must be a same-origin ASCII path (no scheme, no protocol-relative
-/// "//", no header bytes).
+/// is ignored). The server decodes the b64u clean tail u, echoes the
+/// handle token h into an HttpOnly cookie and 302s to the tail. The SW
+/// MAC-verifies the token when the clean tail is served, so a forged h
+/// fails closed there; the tail must be a same-origin ASCII path (no
+/// scheme, no protocol-relative "//", no header bytes).
 async fn zl_navset(RawQuery(q): RawQuery) -> Response {
     let q = q.unwrap_or_default();
     let mut h = "";
@@ -1057,17 +1086,21 @@ async fn zl_navset(RawQuery(q): RawQuery) -> Response {
         && h.len() <= 4096
         && h.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    let u_ok = u.starts_with('/')
-        && !u.starts_with("//")
-        && u.len() <= 8192
-        && u.is_ascii()
-        && !u.bytes().any(|b| b == b'\r' || b == b'\n');
-    if !h_ok || !u_ok {
+    let tail = b64url_decode(u)
+        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|t| {
+            t.starts_with('/')
+                && !t.starts_with("//")
+                && t.len() <= 8192
+                && t.is_ascii()
+                && !t.bytes().any(|b| b == b'\r' || b == b'\n')
+        });
+    let (Some(tail), true) = (tail, h_ok) else {
         return (StatusCode::NOT_FOUND, "bad navset").into_response();
-    }
+    };
     axum::response::Response::builder()
         .status(StatusCode::FOUND)
-        .header(axum::http::header::LOCATION, u)
+        .header(axum::http::header::LOCATION, tail)
         .header(
             axum::http::header::SET_COOKIE,
             format!("zlNavh={h}; Path=/; HttpOnly; SameSite=Lax; Max-Age=120"),
@@ -2456,6 +2489,15 @@ pub async fn shutdown_signal() {
 mod tests {
     use super::*;
     use sha2::Digest;
+
+    #[test]
+    fn b64url_roundtrip_and_rejects() {
+        assert_eq!(b64url_decode("L2Rpci9sYW5kaW5nLmh0bWw").unwrap(), b"/dir/landing.html");
+        assert_eq!(b64url_decode("").unwrap(), b"");
+        assert!(b64url_decode("a").is_none()); // dangling partial byte
+        assert!(b64url_decode("a b").is_none());
+        assert!(b64url_decode("a===").is_none());
+    }
 
     #[test]
     fn sensitive_paths_refused() {
