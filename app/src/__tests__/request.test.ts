@@ -941,9 +941,9 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     const { ev, armed } = mkEvent(ORIGIN + "/dir/img.png", "esc-46b");
     handleFetch(ev);
     const served = await armed[0]!;
-    /* #511 + cookie transport: a bare-path GET navigation with a settled
-       context answers the navset mint route now; the server lands the
-       clean tail + HttpOnly cookie. No token in a committed URL. */
+    /* #511 + stored-handle transport: a bare-path GET navigation with a settled
+       context answers the navset mint route now; the SW then lands the
+       clean tail + nav-store record. No token in a committed URL. */
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);

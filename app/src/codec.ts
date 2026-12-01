@@ -124,6 +124,13 @@ export function b64uDecode(s: string): Uint8Array | null {
   if (bits > 0 && (buf & ((1 << bits) - 1)) !== 0) return null;
   return new Uint8Array(out);
 }
+/** b64u -> strict UTF-8 text, or null on bad input. Decodes the navset
+   route's u= clean-tail parameter. */
+export function b64uDecodeText(t: string): string | null {
+  const b = b64uDecode(t);
+  if (!b) return null;
+  try { return DEC_STRICT.decode(b); } catch { return null; }
+}
 
 /** #423 follow-up: recoverPath alone consumes concatenated tails
     (<token><plaintext rest>), whose trailing chars are arbitrary
@@ -1035,22 +1042,20 @@ export function buildQueryHandleUrl(
   return escapeLeadingSlashes(u.pathname) + search + u.hash;
 }
 
-/* ---- cookie-carried nav handle (#714 run-25 conviction, #728 residual) ----
+/*/* ---- stored nav handle (#714 run-25 conviction, #728 residual) ----
    The committed URL stays the CLEAN real path+query; the origin-only MAC
-   handle rides an HttpOnly cookie on the engine origin instead of the
+   handle lives in the SW's nav store (navstore.ts) instead of the
    page-visible query string, so native location reads (LegacyUnforgeable,
    #418) and same-origin child realms (the /_/bscframe BotGuard frame
    reading parent.location.href) never observe the token. */
 
 /** Engine-owned mint route: /zlsw/navset?h=<token>&u=<b64u clean tail>.
    Shell/page navigations land here; the SW answers one same-origin 302
-   to the clean tail and sets the HttpOnly cookie. Never a committed
-   URL, so it is exempt from the queryHandlePathShaped mint refusal. */
+   to the clean tail and records the handle token in its nav store
+   (navstore.ts) keyed by client + committed path/search. Never a
+   committed URL, so it is exempt from the queryHandlePathShaped mint
+   refusal. */
 export const NAVSET_PATH = "/zlsw/navset";
-/** Cookie name carrying the nav handle. Engine-owned; the upstream header
-   rebuild already drops the page's Cookie header (request.ts strip list),
-   so this cookie can never reach an origin server. */
-export const NAVCK_NAME = "zlNavh";
 
 /** Raw search -> one param's raw value, or null. Raw on purpose (no
     URLSearchParams re-encode), same contract as queryHandleToken. */
@@ -1083,7 +1088,7 @@ function stripEngineNavq(rawSearch: string): string[] {
 
 /** The clean committed tail of a destination: real path + real query
    (engine tokens stripped) + hash, NO handle param. This is what the
-   browser commits under cookie transport, so location.pathname/search
+   browser commits under stored-handle transport, so location.pathname/search
    read natively and no token is page-visible. Same mint refusal as
    buildQueryHandleUrl. */
 export function cleanCommitTail(dest: string): string | null {
@@ -1096,9 +1101,9 @@ export function cleanCommitTail(dest: string): string | null {
 }
 
 /** Mint the navset route for a destination: { url, token }. The shell or
-   page navigates to url; the SW 302s to the clean tail and sets the
-   cookie. Null = no route key or a non-mintable destination (same
-   contract as buildQueryHandleUrl). */
+   page navigates to url; the SW 302s to the clean tail and records the
+   token in its nav store. Null = no route key or a non-mintable
+   destination (same contract as buildQueryHandleUrl). */
 export function buildNavSetUrl(
   dest: string,
   ttlMs: number = NAVH_TTL_MS,
@@ -1113,24 +1118,16 @@ export function buildNavSetUrl(
   };
 }
 
-/* The origin server's /zlsw/navset route sets the handle cookie with
-   "<NAVCK_NAME>=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=120"
-   (SW-synthesized responses cannot set cookies; see request.ts). */
-
-/** The nav handle token riding a request's Cookie header, or null. */
-export function cookieNavHandleToken(headers: Headers): string | null {
-  const c = headers.get("cookie");
-  if (!c) return null;
-  return rawQueryParam(c.replace(/;\s*/g, "&"), NAVCK_NAME);
-}
-
-/** A cookie-carried handle for a clean committed URL: the token comes
-   from the Cookie header, the destination is the token's origin + the
+/*/** A stored-handle decode for a clean committed URL: the token comes
+   from the SW's nav store (navstore.ts; Chromium never exposes the
+   Cookie header to a SW fetch handler, so a cookie transport is
+   unreadable there), the destination is the token's origin + the
    committed path + the cleaned search. Same fail-closed rules as
    decodeQueryHandle (route-shaped pathnames refuse, impostors never
    verify). opts.expired recovers derived context (#633 trust); the
    committed decode stays live-only. */
-export function decodeCookieHandle(
+
+export function decodeCommittedHandle(
   u: URL,
   token: string,
   opts?: { expired?: boolean },

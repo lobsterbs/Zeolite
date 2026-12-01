@@ -392,7 +392,7 @@ async function main() {
     if (!p || !p.ok) throw new Error("baseShape missing: " + JSON.stringify(p));
     const u = new URL(p.val, ENGINE);
     if (u.pathname !== "/dir/runtime-assets/") throw new Error("base path not visible: " + p.val);
-    /* cookie transport: the committed base is the clean path, no token */
+    /* stored-handle transport: the committed base is the clean path, no token */
     if (u.search.includes("zlNavh=")) throw new Error("base carries a nav token: " + p.val);
     return p.val;
   });

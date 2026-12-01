@@ -1063,13 +1063,12 @@ fn b64url_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Cookie-transport nav mint (Zeolite #731): the engine SW passes
-/// /zlsw/navset through to the network because SW-synthesized responses
-/// cannot set cookies (verified on Chromium: Set-Cookie on respondWith
-/// is ignored). The server decodes the b64u clean tail u, echoes the
-/// handle token h into an HttpOnly cookie and 302s to the tail. The SW
-/// MAC-verifies the token when the clean tail is served, so a forged h
-/// fails closed there; the tail must be a same-origin ASCII path (no
+/// Stored-handle nav mint fallback (Zeolite #731): the engine SW answers
+/// /zlsw/navset itself (302 to the clean tail + nav-store record), so this
+/// route only fires when the worker is not controlling the navigation. It
+/// decodes the b64u clean tail u and 302s to it, nothing more; the SW
+/// MAC-verifies the h token when the clean tail is served, so a forged h
+/// fails closed there. The tail must be a same-origin ASCII path (no
 /// scheme, no protocol-relative "//", no header bytes).
 async fn zl_navset(RawQuery(q): RawQuery) -> Response {
     let q = q.unwrap_or_default();
@@ -1101,10 +1100,6 @@ async fn zl_navset(RawQuery(q): RawQuery) -> Response {
     axum::response::Response::builder()
         .status(StatusCode::FOUND)
         .header(axum::http::header::LOCATION, tail)
-        .header(
-            axum::http::header::SET_COOKIE,
-            format!("zlNavh={h}; Path=/; HttpOnly; SameSite=Lax; Max-Age=120"),
-        )
         .body(axum::body::Body::empty())
         .expect("navset response build")
 }
@@ -1125,8 +1120,8 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
         .route("/__zl_nav__/*rest", get(engine_bypass_notice))
         .route("/__zl_prel__/*rest", get(engine_bypass_notice))
         .route("/__zl_navh__/*rest", get(engine_bypass_notice))
-        // #731: the cookie-transport nav mint route is server-owned (the
-        // SW passes it through so the cookie comes from the network).
+        // #731: navset fallback for navigations the SW does not control;
+        // the SW itself answers /zlsw/navset when controlling.
         .route("/zlsw/navset", get(zl_navset))
         .fallback_service(
             tower_http::services::ServeDir::new(static_dir).append_index_html_on_directories(true),

@@ -204,7 +204,7 @@ async function runMode(mode) {
     spaHandle = h.url;
     if (mode) {
       const u = new URL(ENGINE + h.url);
-      /* cookie transport: query mode mints the navset route; the token
+      /* stored-handle transport: query mode mints the navset route; the token
          is in h=, never in a page-visible committed URL */
       eq(u.pathname, "/zlsw/navset", "mint route is not the navset route: " + h.url);
       assert(u.searchParams.get("h"), "navset handle token missing: " + h.url);

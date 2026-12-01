@@ -55,7 +55,7 @@ export async function windowClients(): Promise<WinClient[]> {
     engine route. Proxied pages live on those routes; anything that
     fails to parse is treated as untrusted. */
 export function isHostClient(c: WinClient): boolean {
-  /* Cookie transport: a proxied page's committed URL is host-shaped;
+  /* Stored-handle transport: a proxied page's committed URL is host-shaped;
      the SW-side registry decides, the URL allowlist alone cannot. */
   if (isProxiedClientId((c as { id?: string }).id)) return false;
   return senderIsHostPage(c.url, self.location.origin);

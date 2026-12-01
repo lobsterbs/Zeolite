@@ -14,7 +14,8 @@
    this module keeps calling decideTransport/refineWithContent at the
    same seams the old handler did. */
 /// <reference lib="webworker" />
-import { b64uDecode, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, cookieNavHandleToken, decodeClientUrl, decodeCookieHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { navGet, navGetSync, navPut, type NavRec } from "./navstore";
 import { markProxiedClient } from "./cpgate";
 
 import { decodeBody, mapLocationHeader, mapRefreshHeader, stripHostile, utf8ContentType } from "./headers";
@@ -2165,8 +2166,8 @@ export function challengeReanchorUrl(fixed: string, rootBinding?: string): strin
     return null;
   }
   if (!d) return null;
-  /* Cookie transport: the re-anchor rides the navset mint route (the SW
-     302s to the clean tail + HttpOnly cookie), never a token in the URL. */
+  /* Stored-handle transport: the re-anchor rides the navset mint route (the SW
+     302s to the clean tail and records the handle), never a token in the URL. */
   const ns = queryRoutesEnabled() ? buildNavSetUrl(d, NAVH_TTL_MS, rootBinding) : null;
   if (ns) return ns.url;
   const h = buildNavHandleUrl(d, NAVH_TTL_MS, rootBinding);
@@ -2336,11 +2337,55 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     token + real path + real query. Null = the destination does
     not parse, or no handle can be minted and no parent token
     exists to fall back on (the prel decode then serves it). */
-/** Cookie-transport commit location for a SW-side 302 mint: the navset
-    route, which the origin server answers with 302 to the clean tail +
-    the HttpOnly cookie (SW responses cannot set cookies). Null = no
-    route key or a non-mintable destination; callers keep the NAVH path
-    form. */
+/* #731 stored-handle mint route: /zlsw/navset?h=<token>&u=<b64u clean
+   tail>. The SW answers it itself with one same-origin 302 to the clean
+   tail and records the handle in the nav store under the navigating
+   client(s). h is MAC-verified live-only and must name an origin; u must
+   decode to a same-origin path-shaped tail. Anything else fails closed
+   with a 404 - a forged h never verifies, so the store never holds an
+   attacker token. */
+function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
+  const bad = (): Response =>
+    new Response("zeolite: bad navset", { status: 404, headers: { "content-type": "text/plain" } });
+  const h = rawQueryParam(url.search, "h");
+  const u = rawQueryParam(url.search, "u");
+  const origin = h !== null ? decodeNavHandle(h) : null;
+  const tail = u !== null ? b64uDecodeText(u) : null;
+  let originOnly = false;
+  if (origin !== null) {
+    try { originOnly = new URL(origin).origin === origin; } catch { originOnly = false; }
+  }
+  if (origin === null || !originOnly || tail === null || !tail.startsWith("/") || tail.startsWith("//")) {
+    return Promise.resolve(bad());
+  }
+  let tailUrl: URL;
+  try {
+    tailUrl = new URL(tail, self.location.origin);
+  } catch {
+    return Promise.resolve(bad());
+  }
+  if (queryHandlePathShaped(tailUrl.pathname)) return Promise.resolve(bad());
+  const cid = e.clientId || e.resultingClientId || "";
+  const rec: NavRec = {
+    token: h as string,
+    exp: Date.now() + NAVH_TTL_MS,
+    root: decodeNavHandleRoot(h as string) ?? undefined,
+    at: Date.now(),
+  };
+  navPut(cid, tailUrl, rec);
+  if (e.resultingClientId && e.resultingClientId !== cid) navPut(e.resultingClientId, tailUrl, rec);
+  return Promise.resolve(
+    new Response(null, {
+      status: 302,
+      headers: { location: tailUrl.pathname + tailUrl.search + tailUrl.hash },
+    }),
+  );
+}
+
+/** Stored-handle commit location for a SW-side 302 mint: the navset
+    route, which the SW answers with 302 to the clean tail and a nav-store
+    record. Null = no route key or a non-mintable destination; callers
+    keep the NAVH path form. */
 function navCommitLocation(dest: string, rootClientId?: string): string | null {
   const ns = buildNavSetUrl(dest, NAVH_TTL_MS, rootClientId);
   return ns ? ns.url : null;
@@ -2839,23 +2884,25 @@ export function scheduleJarClientPrune(): void {
 
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
-  /* Cookie transport mint route (#714 run-25 conviction, #728 residual):
-     /zlsw/navset?h=<token>&u=<b64u clean tail> passes THROUGH to the
-     origin server, which answers one same-origin 302 to the clean tail
-     and sets the HttpOnly zlNavh cookie. SW-synthesized responses cannot
-     set cookies (verified: Chromium ignores Set-Cookie on respondWith
-     responses), so the cookie must come from the network. The token in
-     h= is MAC-verified by the SW when the clean tail is later served
-     (the cookie arm below); it is never committed to a page-visible
-     URL. */
-  if (url.pathname === NAVSET_PATH) return;
-  /* Cookie transport: the nav handle may ride the request's Cookie
-     header instead of the URL query (clean committed URL). */
-  const ckTok = cookieNavHandleToken(e.request.headers);
+  /* Stored-handle mint route (#714 run-25 conviction, #728 residual):
+     /zlsw/navset?h=<token>&u=<b64u clean tail>. The SW answers it itself
+     with one same-origin 302 to the clean tail and records the handle in
+     its nav store under the navigating client. A cookie transport is
+     unreadable here - Chromium never exposes the Cookie header to a SW
+     fetch handler, and Set-Cookie on a respondWith response is ignored
+     (both verified on this machine) - so the token lives in the store,
+     never in a committed page-visible URL. */
+  if (url.pathname === NAVSET_PATH) {
+    e.respondWith(navsetRedirect(e, url));
+    return;
+  }
+  /* Stored-handle transport: the nav handle for a clean committed URL
+     is looked up in the nav store (client + path/search key). */
+  let stTok = navGetSync(e.clientId || e.resultingClientId || "", url)?.token ?? null;
   let cookieClientId = inheritJarClient(
     e.clientId || undefined,
     e.resultingClientId || undefined,
-    ckTok !== null ? NAVH + "/" + ckTok : url.href,
+    stTok !== null ? NAVH + "/" + stTok : url.href,
   );
   async function recoverJarClientRoot(): Promise<void> {
     if (!e.clientId || jarClientHasRoot(e.clientId)) return;
@@ -2865,7 +2912,7 @@ export function handleFetch(e: FetchEvent): void {
         cookieClientId = inheritJarClient(
           e.clientId,
           e.resultingClientId || undefined,
-          ckTok !== null ? NAVH + "/" + ckTok : sourceClient.url,
+          stTok !== null ? NAVH + "/" + stTok : sourceClient.url,
         );
         try {
           const sourceUrl = new URL(sourceClient.url);
@@ -2875,9 +2922,9 @@ export function handleFetch(e: FetchEvent): void {
               sourceUrl.pathname.startsWith(NAVH + "/") ||
               /* Injector phase 2: a query-shape client is proxied. */
               queryHandleToken(sourceUrl.search) !== null ||
-              /* Cookie transport: a cookie-carried handle marks the
+              /* Stored-handle transport: a stored handle marks the
                  client proxied too. */
-              ckTok !== null)
+              stTok !== null)
           ) markJarClientUnbound(e.clientId);
         } catch {
           /* An unparseable client URL cannot establish a proxied root. */
@@ -3223,10 +3270,27 @@ export function handleFetch(e: FetchEvent): void {
          garbage token takes neither arm: the ordinary chain below
          keeps its native behavior, so a host page that happens to
          carry the param name never breaks. */
-      /* The cookie token is MAC-verified by decodeCookieHandle, same
-         fail-closed rules as the query arm. */
+      /* The stored token is MAC-verified by decodeCommittedHandle, same
+         fail-closed rules as the query arm. If the worker restarted since
+         the mint, hydrate the record from IndexedDB; if its token expired
+         but still verifies, re-mint in place (#633 trust) so a clean-URL
+         reload keeps working with nothing page-visible. */
+      if (stTok === null) {
+        stTok = (await navGet(e.clientId || e.resultingClientId || "", url))?.token ?? null;
+      }
+      if (stTok !== null && decodeNavHandle(stTok) === null) {
+        const exp = decodeExpiredNavHandle(stTok);
+        if (exp !== null) {
+          const fresh = encodeNavHandle(exp.destination, NAVH_TTL_MS, exp.rootClientId);
+          if (fresh !== null) {
+            stTok = fresh;
+            const cid0 = e.clientId || e.resultingClientId || "";
+            navPut(cid0, url, { token: fresh, exp: Date.now() + NAVH_TTL_MS, root: exp.rootClientId, at: Date.now() });
+          }
+        }
+      }
       const qHandle =
-        decodeQueryHandle(url) ?? (ckTok !== null ? decodeCookieHandle(url, ckTok) : null);
+        decodeQueryHandle(url) ?? (stTok !== null ? decodeCommittedHandle(url, stTok) : null);
       /* #611: the request rides a minted browsing-context handle (a
          NAVH route or a committed query route): the pane's own
          navigation re-driven by the navguard, an engine-minted
@@ -3235,7 +3299,7 @@ export function handleFetch(e: FetchEvent): void {
          client's surface class is the tiebreaker; the shape alone
          is deliberately not trusted. A cookie-carried handle counts
          too. */
-      const reqMintedHandle = qHandle !== null || ckTok !== null || url.pathname.startsWith(NAVH + "/");
+      const reqMintedHandle = qHandle !== null || stTok !== null || url.pathname.startsWith(NAVH + "/");
       /* #708 run 21: the browsing-surface vouch for this request's
          establish seams - resolved once below, only for minted
          iframe-destination navigations, and shared by the serve seam
@@ -3249,7 +3313,7 @@ export function handleFetch(e: FetchEvent): void {
       const qTok =
         qHandle !== null || queryHandlePathShaped(url.pathname)
           ? null
-          : queryHandleToken(url.search) ?? ckTok;
+          : queryHandleToken(url.search) ?? stTok;
       const qExp =
         qTok !== null && e.request.method === "GET" && e.request.mode === "navigate"
           ? decodeExpiredNavHandle(qTok)
@@ -3267,9 +3331,9 @@ export function handleFetch(e: FetchEvent): void {
           qExp.destination +
           restoreLeadingSlashes(url.pathname) +
           (qRest.length > 0 ? "?" + qRest.join("&") : "");
-        /* Cookie transport: re-mint through the navset route; the origin
-           server 302s to the clean tail and refreshes the HttpOnly
-           cookie. Never a token in a committed URL. */
+        /* Stored-handle transport: re-mint through the navset route; the SW
+           302s to the clean tail and refreshes the nav-store record.
+           Never a token in a committed URL. */
         const qFresh =
           navCommitLocation(qFull, qExp.rootClientId) ?? buildNavHandleUrl(qFull, NAVH_TTL_MS);
         if (qFresh) {
@@ -3564,8 +3628,8 @@ export function handleFetch(e: FetchEvent): void {
            routes. A bad route is never guessed. */
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
-        /* Cookie transport: the handle may ride the request cookie. */
-        const navpTok = queryHandleToken(url.search) ?? ckTok;
+        /* Stored-handle transport: the handle may live in the nav store. */
+        const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
            handle; the parked document URL (the referrer) carries zlNavh,
@@ -3576,7 +3640,7 @@ export function handleFetch(e: FetchEvent): void {
           let refTok: string | null = null;
           try {
             const ref = e.request.referrer;
-            refTok = ref ? queryHandleToken(new URL(ref).search) ?? ckTok : null;
+            refTok = ref ? queryHandleToken(new URL(ref).search) ?? stTok : null;
           } catch {
             refTok = null;
           }
@@ -3631,8 +3695,8 @@ export function handleFetch(e: FetchEvent): void {
            the prel decode already resolved the full destination,
            so the clean form needs nothing from the parent. */
         if (e.request.method === "GET" && e.request.mode === "navigate") {
-          /* Cookie transport: redirect through the navset mint route; the
-             origin server lands the clean tail + HttpOnly cookie. */
+          /* Stored-handle transport: redirect through the navset mint route;
+             the SW lands the clean tail and records the handle. */
           const navc = queryRoutesEnabled()
             ? navCommitLocation(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
             : null;
@@ -3699,7 +3763,7 @@ export function handleFetch(e: FetchEvent): void {
            flows. */
         const navFull = url.search ? mergeRouteSearch(nav, url.search) : nav;
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
-          /* Cookie transport: redirect through the navset mint route. */
+          /* Stored-handle transport: redirect through the navset mint route. */
           const navLoc =
             (queryRoutesEnabled() ? navCommitLocation(navFull) : null) ??
             buildNavHandleUrl(navFull, NAVH_TTL_MS);
@@ -4075,7 +4139,7 @@ export function handleFetch(e: FetchEvent): void {
             e.request.mode === "navigate" &&
             !queryHandleToken(url.search)
           ) {
-            /* Cookie transport: redirect through the navset mint route. */
+            /* Stored-handle transport: redirect through the navset mint route. */
             const ctxLoc = queryRoutesEnabled() ? navCommitLocation(ctxDest) : null;
             if (ctxLoc) {
               const traceId = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4330,7 +4394,7 @@ export function handleFetch(e: FetchEvent): void {
              request's own zlNavh lineage carries the cookie-profile
              root binding into the fresh mint. */
           if (e.request.mode === "navigate" && e.request.method === "GET") {
-            const navhTok = queryHandleToken(url.search) ?? ckTok;
+            const navhTok = queryHandleToken(url.search) ?? stTok;
             const root = navhTok ? decodeNavHandleRoot(navhTok) ?? undefined : undefined;
             challengeReanchor = challengeReanchorUrl(fixed, root);
           }
@@ -5015,7 +5079,7 @@ export function handleFetch(e: FetchEvent): void {
 
       if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
         const newClient = e.resultingClientId || e.clientId;
-        /* Cookie transport: a proxied document's committed URL is
+        /* Stored-handle transport: a proxied document's committed URL is
            host-shaped, so the sender gate needs this registry mark. */
         if (e.request.mode === "navigate") markProxiedClient(newClient);
         /* #596: the destination decides the client kind the guest

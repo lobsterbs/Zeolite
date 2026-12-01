@@ -468,12 +468,12 @@ async function main() {
     const tail = Buffer.from(ORIGIN_B + "/dir/landing.html", "utf8").toString("base64url");
     const resp = await pg.goto(ENGINE + "/__zl_nav__/" + tail);
     eq(await pg.locator("#zl-landing").textContent(), "zl-landing", "landing served through the handle route");
-    /* cookie transport: the committed URL is the CLEAN real path, no token */
+    /* stored-handle transport: the committed URL is the CLEAN real path, no token */
     assert(pg.url().startsWith(ENGINE + "/dir/landing.html"), "navigation did not land on the clean form: " + pg.url());
     assert(!pg.url().includes("zlNavh="), "nav token in the committed URL: " + pg.url());
     assert(!pg.url().includes("/__zl_nav__/"), "the marker route stayed in the committed URL: " + pg.url());
-    /* Cookie transport: two hops - marker -> navset mint route (server
-       302 + HttpOnly cookie) -> clean committed tail. */
+    /* Stored-handle transport: two hops - marker -> navset mint route (SW
+       302 + nav-store record) -> clean committed tail. */
     const prev = resp?.request()?.redirectedFrom?.();
     assert(prev, "the marker route served the document in place (no 302)");
     assert(prev.url().startsWith(ENGINE + "/zlsw/navset?h="), "hop 1 did not land on the navset route: " + prev.url());
@@ -675,8 +675,8 @@ async function main() {
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     }), dest);
     assert(handle.ok, "navHandle refused: " + JSON.stringify(handle));
-    /* cookie transport: the mint reply is the navset route; the committed
-       URL afterwards is the clean real path, the token rides the cookie */
+    /* stored-handle transport: the mint reply is the navset route; the committed
+       URL afterwards is the clean real path, the token lives in the nav store */
     assert(String(handle.url).startsWith("/zlsw/navset?h="), "handle route shape: " + handle.url);
     assert(!String(handle.url).includes("zlNavh="), "query token in the mint route: " + handle.url);
     /* #144 is native now: the real path IS the committed pathname */

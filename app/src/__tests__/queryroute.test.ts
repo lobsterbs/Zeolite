@@ -43,7 +43,7 @@ import {
   buildQueryHandleUrl,
   cleanCommitTail,
   decodeClientUrl,
-  decodeCookieHandle,
+  decodeCommittedHandle,
   decodeNavHandle,
   encodeDest,
   encodeNavHandle,
@@ -56,10 +56,11 @@ import {
   setScheme,
 } from "../codec";
 
-/* Cookie transport (#714 run-25 conviction): behind the queryRoutes
+/* Stored-handle transport (#714 run-25 conviction): behind the queryRoutes
    opt-in the mint returns the navset route /zlsw/navset?h=<token>&u=
-   <b64u clean tail>, and SW-side 302 mints answer clean tail +
-   Set-Cookie instead of a tokened URL. Decode a minted navset URL. */
+   <b64u clean tail>, and the SW answers it with a 302 to the clean tail
+   plus a nav-store record instead of a tokened URL. Decode a minted
+   navset URL. */
 function navsetTail(url: string, origin: string): { token: string; tail: string } | null {
   const u = new URL(url, origin);
   if (u.pathname !== "/zlsw/navset") return null;
@@ -72,6 +73,7 @@ function navsetTail(url: string, origin: string): { token: string; tail: string 
 }
 
 import { senderIsHostPage, senderIsProxiedPath } from "../cpgate";
+import { navStoreReset } from "../navstore";
 import { setQueryRoutes } from "../swstate";
 import { applyVloc } from "../bootstrap/vloc";
 
@@ -107,6 +109,7 @@ beforeEach(async () => {
   setScheme("/j/");
   setRouteKey(KEY);
   setQueryRoutes(false);
+  navStoreReset();
   transportMock.calls = 0;
   transportMock.urls = [];
   transportMock.inits = [];
@@ -567,36 +570,47 @@ describe("vloc query-shape history virtualization", () => {
   });
 });
 
-describe("cookie transport (#714 run-25 conviction, #728 residual)", () => {
-  it("the navset mint route passes through to the origin server (SW cannot set cookies)", async () => {
+describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () => {
+  it("the navset mint route is answered by the SW itself: 302 to the clean tail, no passthrough", async () => {
     const ns = buildNavSetUrl("https://s.example/page?q=1")!;
     const { ev, armed } = mkEvent(ORIGIN + ns.url, "navigate", "document");
     handleFetch(ev);
-    /* passthrough: no respondWith, the server 302s to the clean tail
-       and sets the HttpOnly cookie from the network */
-    expect(armed.length).toBe(0);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    expect(served.headers.get("location")).toBe("/page?q=1");
     expect(transportMock.calls).toBe(0);
   });
 
-  it("a clean committed URL with the nav cookie serves through the cookie branch", async () => {
-    const ns = buildNavSetUrl("https://s.example/page?q=1")!;
+  it("the navset route fails closed on a forged handle token", async () => {
+    const tail = b64uEncode(new TextEncoder().encode("/page?q=1"));
+    const { ev, armed } = mkEvent(ORIGIN + "/zlsw/navset?h=forgedtoken&u=" + tail, "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("a clean committed URL serves through the nav store, keyed by client", async () => {
+    const ns = buildNavSetUrl("https://s.example/storepage?q=1")!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    await first.armed[0]!;
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
-    const { ev, armed } = mkEvent(ORIGIN + "/page?q=1", "navigate", "document");
-    (ev.request as { headers: Headers }).headers.set("cookie", "zlNavh=" + ns.token);
+    const { ev, armed } = mkEvent(ORIGIN + "/storepage?q=1", "navigate", "document");
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    expect(transportMock.urls[0]).toBe("https://s.example/page?q=1");
+    expect(transportMock.urls[0]).toBe("https://s.example/storepage?q=1");
   });
 
-  it("a clean URL without the cookie is not a proxied serve", async () => {
-    const { ev, armed } = mkEvent(ORIGIN + "/page?q=1", "navigate", "document");
+  it("a clean URL without a stored handle is not a proxied serve", async () => {
+    const { ev, armed } = mkEvent(ORIGIN + "/nostore?q=1", "navigate", "document");
     handleFetch(ev);
     await armed[0]!;
     expect(transportMock.calls).toBe(0);
   });
 
-  it("codec: cleanCommitTail strips engine tokens; decodeCookieHandle fail-closes", () => {
+  it("codec: cleanCommitTail strips engine tokens; decodeCommittedHandle fail-closes", () => {
     const live = buildQueryHandleUrl("https://s.example/p?a=1")!;
     const tok = queryHandleToken(new URL(live, ORIGIN).search)!;
     /* a destination that rode through a decode carries the old token;
@@ -605,11 +619,11 @@ describe("cookie transport (#714 run-25 conviction, #728 residual)", () => {
     expect(cleanCommitTail(dest)).toBe("/p?a=1");
     const good = encodeNavHandle("https://s.example", NAVH_TTL_MS);
     const u = new URL(ORIGIN + "/p?a=1");
-    expect(decodeCookieHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
-    expect(decodeCookieHandle(u, "garbage")).toBeNull();
-    /* an expired cookie token does not serve (committed decode live-only) */
+    expect(decodeCommittedHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
+    expect(decodeCommittedHandle(u, "garbage")).toBeNull();
+    /* an expired stored token does not serve (committed decode live-only) */
     const exp = encodeNavHandle("https://s.example", -1)!;
-    expect(decodeCookieHandle(u, exp)).toBeNull();
-    expect(decodeCookieHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");
+    expect(decodeCommittedHandle(u, exp)).toBeNull();
+    expect(decodeCommittedHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");
   });
 });

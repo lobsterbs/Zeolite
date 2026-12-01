@@ -39,6 +39,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
+import { navStoreReset } from "../navstore";
 import { b64uEncode, buildNavSetUrl, decodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
@@ -82,6 +83,7 @@ beforeEach(async () => {
   transportMock.inits = [];
   transportMock.queue = [];
   establishContext(VCTX, "doc-1", HOME + "/");
+  navStoreReset();
   vi.stubGlobal("self", {
     location: { origin: ORIGIN },
     registration: { scope: ORIGIN + "/" },
@@ -101,8 +103,8 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* cookie transport: the 302 lands on the navset mint route; the
-       server then 302s to the clean tail + HttpOnly cookie */
+    /* stored-handle transport: the 302 lands on the navset mint route; the
+       SW then 302s to the clean tail + nav-store record */
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const h = new URL(loc, ORIGIN).searchParams.get("h")!;
     expect(decodeNavHandle(h)).toBe(HOME);
@@ -144,14 +146,18 @@ describe("bare-path context navigation redirects to the visible query-shape form
     expect(transportMock.urls).toEqual([HOME + PATH]);
   });
 
-  it("serves the committed clean form through the cookie handle branch on the next hop", async () => {
-    /* hop 1: bare path 302s to the navset route; the server would 302 to
-       the clean tail and set the cookie. Simulate the cookie-armed
-       clean-tail request directly: the cookie branch owns the clean URL,
-       so the loop closes */
+  it("serves the committed clean form through the nav-store branch on the next hop", async () => {
+    /* hop 1: bare path 302s to the navset route; the SW then 302s to the
+       clean tail and records the handle in the nav store. Drive both hops:
+       the navset arm stores the record under the client, the clean-tail
+       request is owned by the stored-handle branch, so the loop closes */
     const ns = buildNavSetUrl(HOME + PATH)!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    const redir = await first.armed[0]!;
+    expect(redir.status).toBe(302);
+    expect(redir.headers.get("location")).toBe(PATH);
     const second = mkEvent(ORIGIN + PATH, "navigate", "document");
-    (second.ev.request as { headers: Headers }).headers.set("cookie", "zlNavh=" + ns.token);
     handleFetch(second.ev);
     const doc = await second.armed[0]!;
     expect(doc.status).toBe(200);

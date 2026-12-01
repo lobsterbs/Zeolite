@@ -422,8 +422,8 @@ function senderIsProxiedPage(e: ExtendableMessageEvent): boolean {
      page, so it gets the proxied-page refusal. */
   const src = e.source as Client | null;
   if (!src || !src.url) return true;
-  /* Cookie transport: a proxied page's committed URL is host-shaped
-     (the nav handle rides an HttpOnly cookie now), so the URL alone
+  /* Stored-handle transport: a proxied page's committed URL is host-shaped
+     (the nav handle lives in the SW nav store now), so the URL alone
      cannot classify it - the SW-side client registry can. */
   if (isProxiedClientId(src.id)) return true;
   return !senderIsHostPage(src.url, self.location.origin);
@@ -890,9 +890,9 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         msg.nav === true && contextOf(VCTX, sourceId)?.browsingSurface === true
           ? sourceId
           : undefined;
-      /* Cookie transport: a nav-bound mint returns the navset route, so
+      /* Stored-handle transport: a nav-bound mint returns the navset route, so
          the page's location write lands on /zlsw/navset and the SW 302s
-         to the clean tail + HttpOnly cookie (no token in the committed
+         to the clean tail + nav-store record (no token in the committed
          URL). */
       const ns = msg.nav === true && queryRoutesEnabled()
         ? buildNavSetUrl(msg.dest, undefined, mintRoot)
@@ -957,10 +957,10 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       /* Injector phase 2: with queryRoutes on, the committed handle
          rides the query string (<real path>?<real query>&zlNavh=
          <token>), so location.pathname reads the real path natively -
-         the LegacyUnforgeable class no shim can fix. Cookie transport
-         (#714 run-25 conviction): the shell navigates to the navset
+         the LegacyUnforgeable class no shim can fix. Stored-handle
+         transport (#714 run-25 conviction): the shell navigates to the navset
          mint route instead; the SW answers one 302 to the CLEAN tail
-         and sets the HttpOnly nav cookie, so the committed URL carries
+         and records the handle in its nav store, so the committed URL carries
          no token and the page realm (and same-origin child realms like
          /_/bscframe reading parent.location.href) never see it. A
          mint-refused collision (an engine-internal path) falls back
