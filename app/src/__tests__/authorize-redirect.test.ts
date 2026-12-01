@@ -52,6 +52,20 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
     expect(virtualAuthorizeRedirect(inUrl, ref, ENGINE)).toBe(inUrl);
   });
 
+  it("rewrites the legacy MSA oauth20_authorize.srf surface too (#634 ESTS hop)", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const legacy =
+      "https://login.live.com/oauth20_authorize.srf?client_id=9199bf20&redirect_uri=" +
+      encodeURIComponent(ENGINE + "/mail/") +
+      "&response_type=code";
+    expect(virtualAuthorizeRedirect(legacy, ref, ENGINE)).toBe(
+      "https://login.live.com/oauth20_authorize.srf?client_id=9199bf20&redirect_uri=" +
+        encodeURIComponent("https://outlook.office.com/mail/") +
+        "&response_type=code",
+    );
+  });
+
   it("leaves non-authorize paths and non-Microsoft hosts alone", () => {
     setRouteKey(KEY);
     const ref = ENGINE + encodeDest(PAGE);
@@ -328,6 +342,41 @@ describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
     /* the surrounding params survive */
     expect(out.searchParams.get("client_id")).toBe("9199bf20-a13f-4107-85dc-02114787ef48");
     expect(out.searchParams.get("response_mode")).toBe("fragment");
+  });
+
+  it("dedupes the legacy oauth20_authorize.srf surface as well", () => {
+    const srf =
+      "https://login.live.com/oauth20_authorize.srf?iframe-request-id=a&client_id=1&iframe-request-id=b";
+    expect(dedupeMsAuthorizeIframeRequestId(srf)).toBe(
+      "https://login.live.com/oauth20_authorize.srf?client_id=1&iframe-request-id=b",
+    );
+  });
+
+  it("cuts only the duplicated ids and preserves every other byte (%20, bare tails, state)", () => {
+    /* A URLSearchParams round-trip would re-serialize the whole query
+       (form drift: %20 -> +, bare tail values gain "="); the splice
+       must leave every non-target byte untouched. */
+    const acc =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
+      "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +
+      "&state=%7B%22flow%22%3A%22a%20b%22%7D" +
+      "&sso_reload=true&7f3c-bare-uuid-tail" +
+      "&iframe-request-id=id-1&iframe-request-id=id-2&iframe-request-id=id-3";
+    expect(dedupeMsAuthorizeIframeRequestId(acc)).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
+        "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +
+        "&state=%7B%22flow%22%3A%22a%20b%22%7D" +
+        "&sso_reload=true&7f3c-bare-uuid-tail" +
+        "&iframe-request-id=id-3",
+    );
+  });
+
+  it("keeps a leading duplicated id without leaving a stray &", () => {
+    const acc =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?iframe-request-id=a&client_id=1&iframe-request-id=b";
+    expect(dedupeMsAuthorizeIframeRequestId(acc)).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=1&iframe-request-id=b",
+    );
   });
 
   it("passes a single-id url, a token path, another host and non-authorize paths byte-unchanged", () => {

@@ -8132,6 +8132,18 @@ function isMicrosoftLoginHost(host: string): boolean {
   );
 }
 
+/** Both authorize surfaces the Microsoft login chain uses: the v2
+    /oauth2/.../authorize path and MSA's legacy oauth20_authorize.srf
+    form (captured live on login.live.com in the #634 ESTS chain, where
+    the engine-origin redirect_uri rode upstream unwritten). The token
+    seam keeps its own endpoint set (isAuthorizeTokenEndpoint). */
+function isMicrosoftAuthorizePath(pathname: string): boolean {
+  return (
+    (pathname.includes("/oauth2/") && pathname.endsWith("/authorize")) ||
+    pathname.endsWith("/oauth20_authorize.srf")
+  );
+}
+
 export function virtualAuthorizeRedirect(target: string, referrer: string, engineOrigin: string, initiator?: string, rootHome?: string | null): string {
   let u: URL;
   try {
@@ -8141,8 +8153,7 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!isMicrosoftLoginHost(u.host)) return target;
-  if (!u.pathname.includes("/oauth2/") || !u.pathname.endsWith("/authorize"))
-    return target;
+  if (!isMicrosoftAuthorizePath(u.pathname)) return target;
   const m = /([?&])redirect_uri=([^&]*)/.exec(u.search);
   if (!m || !m[2]) return target;
   let dec: string;
@@ -8287,13 +8298,35 @@ export function dedupeMsAuthorizeIframeRequestId(target: string): string {
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!isMicrosoftLoginHost(u.host)) return target;
-  if (!u.pathname.includes("/oauth2/") || !u.pathname.endsWith("/authorize")) return target;
-  const vals = u.searchParams.getAll("iframe-request-id");
-  if (vals.length < 2) return target;
-  const last = vals[vals.length - 1];
-  u.searchParams.delete("iframe-request-id");
-  u.searchParams.set("iframe-request-id", last);
-  return u.href;
+  if (!isMicrosoftAuthorizePath(u.pathname)) return target;
+  /* Byte-preserving splice on the raw query: a URLSearchParams
+     round-trip re-serializes every other parameter (form-urlencoding
+     drift: %20 becomes +, bare tail values gain "="), and this URL
+     carries state/PKCE values that must round-trip byte-exact. Only
+     the duplicated iframe-request-id segments are cut; every other
+     byte survives. The ssoReload boot appends the freshest id last,
+     so the last occurrence is the one kept. */
+  const si = target.indexOf("?");
+  if (si < 0) return target;
+  const tail = target.slice(si);
+  if (!tail.startsWith(u.search)) return target;
+  /* Splice over the query without its leading "?" so a duplicated
+     id in first position is matched as well. */
+  const q = u.search.slice(1);
+  const re = /(^|&)iframe-request-id=[^&]*/g;
+  const hits: Array<{ index: number; len: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(q)) !== null) hits.push({ index: m.index, len: m[0].length });
+  if (hits.length < 2) return target;
+  let kept = "";
+  let pos = 0;
+  for (let i = 0; i < hits.length - 1; i++) {
+    kept += q.slice(pos, hits[i].index);
+    pos = hits[i].index + hits[i].len;
+    if (hits[i].index === 0 && q[pos] === "&") pos++;
+  }
+  kept += q.slice(pos);
+  return target.slice(0, si) + "?" + kept + tail.slice(u.search.length);
 }
 
 /** The token-endpoint shape the #634 body seam serves: the same
