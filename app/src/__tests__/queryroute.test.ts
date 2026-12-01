@@ -37,17 +37,43 @@ vi.mock("../transport", () => ({
 import { handleFetch, routeReady } from "../request";
 import { dispatchCore, type ControlMessage } from "../control";
 import {
+  b64uDecode,
   b64uEncode,
+  buildNavSetUrl,
   buildQueryHandleUrl,
+  cleanCommitTail,
   decodeClientUrl,
+  decodeCommittedHandle,
+  decodeNavHandle,
   encodeDest,
+  encodeNavHandle,
   decodeExpiredNavHandle,
   decodeQueryHandle,
+  NAVH_TTL_MS,
   queryHandleToken,
+  rawQueryParam,
   setRouteKey,
   setScheme,
 } from "../codec";
+
+/* Stored-handle transport (#714 run-25 conviction): behind the queryRoutes
+   opt-in the mint returns the navset route /zlsw/navset?h=<token>&u=
+   <b64u clean tail>, and the SW answers it with a 302 to the clean tail
+   plus a nav-store record instead of a tokened URL. Decode a minted
+   navset URL. */
+function navsetTail(url: string, origin: string): { token: string; tail: string } | null {
+  const u = new URL(url, origin);
+  if (u.pathname !== "/zlsw/navset") return null;
+  const h = rawQueryParam(u.search, "h");
+  const ut = rawQueryParam(u.search, "u");
+  if (!h || !ut) return null;
+  const b = b64uDecode(ut);
+  if (!b) return null;
+  return { token: h, tail: new TextDecoder().decode(b) };
+}
+
 import { senderIsHostPage, senderIsProxiedPath } from "../cpgate";
+import { navStoreReset } from "../navstore";
 import { setQueryRoutes } from "../swstate";
 import { applyVloc } from "../bootstrap/vloc";
 
@@ -83,6 +109,7 @@ beforeEach(async () => {
   setScheme("/j/");
   setRouteKey(KEY);
   setQueryRoutes(false);
+  navStoreReset();
   transportMock.calls = 0;
   transportMock.urls = [];
   transportMock.inits = [];
@@ -275,8 +302,12 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:navHandle" } as unknown as ControlMessage), after.reply),
     );
     const url = (after.replies[0] as { url: string }).url;
-    expect(url.startsWith("/page?q=1&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(url, ORIGIN))).toBe("https://s.example/page?q=1");
+    /* cookie transport: the navset mint route, token in h, clean tail
+       (no token in the committed URL) in u */
+    const ns = navsetTail(url, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://s.example");
+    expect(ns!.tail).toBe("/page?q=1");
 
     /* zl:ping echoes the live opt-in */
     const ping = mkReplies();
@@ -331,8 +362,10 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), after.reply),
     );
     const route = (after.replies[0] as { route: string }).route;
-    expect(route.startsWith("/6ae3/play/42?zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(route, ORIGIN))).toBe("https://b.example/6ae3/play/42");
+    const ns = navsetTail(route, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
+    expect(ns!.tail).toBe("/6ae3/play/42");
   });
 
   it("keeps the re-emission mint path-formed behind the queryRoutes opt-in (zl:mint)", async () => {
@@ -364,10 +397,11 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), frag.reply),
     );
     const route = (frag.replies[0] as { route: string }).route;
-    expect(route.startsWith("/p?a=1&zlNavh=")).toBe(true);
-    expect(route.endsWith("#f2")).toBe(true);
-    expect(decodeClientUrl(new URL(route, ORIGIN))).toBe("https://b.example/p?a=1#f2");
-    expect(decodeQueryHandle(new URL(route, ORIGIN))?.destination).toBe("https://b.example/p?a=1");
+    /* the fragment rides inside the navset tail (u), never as a token */
+    const ns = navsetTail(route, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
+    expect(ns!.tail).toBe("/p?a=1#f2");
   });
 
   it("falls back to the path-form route when the query mint refuses an engine path (zl:mint)", async () => {
@@ -403,8 +437,12 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/search?q=sei&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe("https://www.google.com/search?q=sei");
+    /* cookie transport: the re-mint 302s to the navset route; the origin
+       server lands the clean tail + HttpOnly cookie on the next hop */
+    const ns = navsetTail(loc, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://www.google.com");
+    expect(ns!.tail).toBe("/search?q=sei");
     /* nothing went upstream on the expired request itself */
     expect(transportMock.calls).toBe(0);
   });
@@ -424,8 +462,10 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/%2Fp?q=1&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe("https://host.tld//p?q=1");
+    const ns = navsetTail(loc, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://host.tld");
+    expect(ns!.tail).toBe("/%2Fp?q=1");
     expect(transportMock.calls).toBe(0);
   });
 
@@ -527,5 +567,108 @@ describe("vloc query-shape history virtualization", () => {
     const w = makeWin(ORIGIN + "/?zlNavh=tok123");
     applyVloc(w, undefined);
     expect((w.__zl as { pathname: string }).pathname).toBe("/");
+  });
+});
+
+describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () => {
+  it("the navset mint route is answered by the SW itself: 302 to the clean tail, no passthrough", async () => {
+    const ns = buildNavSetUrl("https://s.example/page?q=1")!;
+    const { ev, armed } = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    expect(served.headers.get("location")).toBe("/page?q=1");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("the navset route fails closed on a forged handle token", async () => {
+    const tail = b64uEncode(new TextEncoder().encode("/page?q=1"));
+    const { ev, armed } = mkEvent(ORIGIN + "/zlsw/navset?h=forgedtoken&u=" + tail, "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("a clean committed URL serves through the nav store, keyed by client", async () => {
+    const ns = buildNavSetUrl("https://s.example/storepage?q=1")!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    await first.armed[0]!;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const { ev, armed } = mkEvent(ORIGIN + "/storepage?q=1", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://s.example/storepage?q=1");
+  });
+
+  it("a fresh client (deep link) resolves via the global path key", async () => {
+    const ns = buildNavSetUrl("https://s.example/deep?q=2")!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    await first.armed[0]!;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    /* a brand-new page: different clientId, no context - the global
+       path record still resolves the clean URL */
+    const ev2 = {
+      request: { url: ORIGIN + "/deep?q=2", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
+      clientId: "c-999",
+      resultingClientId: "c-999-new",
+      respondWith: (p: Promise<Response>) => void armed2.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    const armed2: Promise<Response>[] = [];
+    handleFetch(ev2);
+    const served = await armed2[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://s.example/deep?q=2");
+  });
+
+  it("an ambiguous global path (two origins, same engine path) fails closed for fresh clients", async () => {
+    const nsA = buildNavSetUrl("https://a.example/same")!;
+    const a = mkEvent(ORIGIN + nsA.url, "navigate", "document");
+    handleFetch(a.ev);
+    await a.armed[0]!;
+    const nsB = buildNavSetUrl("https://b.example/same")!;
+    const b = mkEvent(ORIGIN + nsB.url, "navigate", "document");
+    handleFetch(b.ev);
+    await b.armed[0]!;
+    transportMock.calls = 0;
+    const ev2 = {
+      request: { url: ORIGIN + "/same", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
+      clientId: "c-777",
+      resultingClientId: "c-777-new",
+      respondWith: (p: Promise<Response>) => void armed2.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    const armed2: Promise<Response>[] = [];
+    handleFetch(ev2);
+    await armed2[0]!;
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("a clean URL without a stored handle is not a proxied serve", async () => {
+    const { ev, armed } = mkEvent(ORIGIN + "/nostore?q=1", "navigate", "document");
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("codec: cleanCommitTail strips engine tokens; decodeCommittedHandle fail-closes", () => {
+    const live = buildQueryHandleUrl("https://s.example/p?a=1")!;
+    const tok = queryHandleToken(new URL(live, ORIGIN).search)!;
+    /* a destination that rode through a decode carries the old token;
+       the clean tail strips it */
+    const dest = "https://s.example/p?a=1&zlNavh=" + tok;
+    expect(cleanCommitTail(dest)).toBe("/p?a=1");
+    const good = encodeNavHandle("https://s.example", NAVH_TTL_MS);
+    const u = new URL(ORIGIN + "/p?a=1");
+    expect(decodeCommittedHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
+    expect(decodeCommittedHandle(u, "garbage")).toBeNull();
+    /* an expired stored token does not serve (committed decode live-only) */
+    const exp = encodeNavHandle("https://s.example", -1)!;
+    expect(decodeCommittedHandle(u, exp)).toBeNull();
+    expect(decodeCommittedHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");
   });
 });

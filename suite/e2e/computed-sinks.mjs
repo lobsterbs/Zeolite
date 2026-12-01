@@ -392,7 +392,8 @@ async function main() {
     if (!p || !p.ok) throw new Error("baseShape missing: " + JSON.stringify(p));
     const u = new URL(p.val, ENGINE);
     if (u.pathname !== "/dir/runtime-assets/") throw new Error("base path not visible: " + p.val);
-    if (!u.search.startsWith("?zlNavh=")) throw new Error("base lacks a nav handle: " + p.val);
+    /* stored-handle transport: the committed base is the clean path, no token */
+    if (u.search.includes("zlNavh=")) throw new Error("base carries a nav token: " + p.val);
     return p.val;
   });
   await check("#705 base-anchored upstream hits identical across modes", () => {

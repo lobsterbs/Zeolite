@@ -124,6 +124,13 @@ export function b64uDecode(s: string): Uint8Array | null {
   if (bits > 0 && (buf & ((1 << bits) - 1)) !== 0) return null;
   return new Uint8Array(out);
 }
+/** b64u -> strict UTF-8 text, or null on bad input. Decodes the navset
+   route's u= clean-tail parameter. */
+export function b64uDecodeText(t: string): string | null {
+  const b = b64uDecode(t);
+  if (!b) return null;
+  try { return DEC_STRICT.decode(b); } catch { return null; }
+}
 
 /** #423 follow-up: recoverPath alone consumes concatenated tails
     (<token><plaintext rest>), whose trailing chars are arbitrary
@@ -1033,6 +1040,110 @@ export function buildQueryHandleUrl(
   /* #410: the committed path never opens "//" (protocol-relative on
      host assignment); the decode restores the real pathname. */
   return escapeLeadingSlashes(u.pathname) + search + u.hash;
+}
+
+/*/* ---- stored nav handle (#714 run-25 conviction, #728 residual) ----
+   The committed URL stays the CLEAN real path+query; the origin-only MAC
+   handle lives in the SW's nav store (navstore.ts) instead of the
+   page-visible query string, so native location reads (LegacyUnforgeable,
+   #418) and same-origin child realms (the /_/bscframe BotGuard frame
+   reading parent.location.href) never observe the token. */
+
+/** Engine-owned mint route: /zlsw/navset?h=<token>&u=<b64u clean tail>.
+   Shell/page navigations land here; the SW answers one same-origin 302
+   to the clean tail and records the handle token in its nav store
+   (navstore.ts) keyed by client + committed path/search. Never a
+   committed URL, so it is exempt from the queryHandlePathShaped mint
+   refusal. */
+export const NAVSET_PATH = "/zlsw/navset";
+
+/** Raw search -> one param's raw value, or null. Raw on purpose (no
+    URLSearchParams re-encode), same contract as queryHandleToken. */
+export function rawQueryParam(search: string, name: string): string | null {
+  const raw = search.startsWith("?") ? search.slice(1) : search;
+  if (raw === "") return null;
+  const head = name + "=";
+  for (const part of raw.split("&")) {
+    if (part.startsWith(head)) {
+      const v = part.slice(head.length);
+      return v === "" ? null : v;
+    }
+  }
+  return null;
+}
+
+/** Raw search with every engine token stripped: live AND expired
+   origin-only MAC-verifying zlNavh params leave (the #558/#633 contract);
+   page-authored impostors fail the MAC and keep riding. */
+function stripEngineNavq(rawSearch: string): string[] {
+  if (rawSearch === "") return [];
+  const head = NAVQ_PARAM + "=";
+  const kept: string[] = [];
+  for (const part of rawSearch.split("&")) {
+    if (!part.startsWith(head)) { kept.push(part); continue; }
+    if (navqEngineOrigin(part.slice(head.length)) === null) kept.push(part);
+  }
+  return kept;
+}
+
+/** The clean committed tail of a destination: real path + real query
+   (engine tokens stripped) + hash, NO handle param. This is what the
+   browser commits under stored-handle transport, so location.pathname/search
+   read natively and no token is page-visible. Same mint refusal as
+   buildQueryHandleUrl. */
+export function cleanCommitTail(dest: string): string | null {
+  let u: URL;
+  try { u = new URL(dest); } catch { return null; }
+  if (queryHandlePathShaped(u.pathname)) return null;
+  const kept = stripEngineNavq(u.search.startsWith("?") ? u.search.slice(1) : u.search);
+  const search = kept.length === 0 ? "" : "?" + kept.join("&");
+  return escapeLeadingSlashes(u.pathname) + search + u.hash;
+}
+
+/** Mint the navset route for a destination: { url, token }. The shell or
+   page navigates to url; the SW 302s to the clean tail and records the
+   token in its nav store. Null = no route key or a non-mintable
+   destination (same contract as buildQueryHandleUrl). */
+export function buildNavSetUrl(
+  dest: string,
+  ttlMs: number = NAVH_TTL_MS,
+  rootClientId?: string,
+): { url: string; token: string } | null {
+  const token = encodeNavHandle(dest, ttlMs, rootClientId);
+  const tail = token === null ? null : cleanCommitTail(dest);
+  if (!token || !tail) return null;
+  return {
+    url: NAVSET_PATH + "?h=" + token + "&u=" + b64uEncode(ENC.encode(tail)),
+    token,
+  };
+}
+
+/*/** A stored-handle decode for a clean committed URL: the token comes
+   from the SW's nav store (navstore.ts; Chromium never exposes the
+   Cookie header to a SW fetch handler, so a cookie transport is
+   unreadable there), the destination is the token's origin + the
+   committed path + the cleaned search. Same fail-closed rules as
+   decodeQueryHandle (route-shaped pathnames refuse, impostors never
+   verify). opts.expired recovers derived context (#633 trust); the
+   committed decode stays live-only. */
+
+export function decodeCommittedHandle(
+  u: URL,
+  token: string,
+  opts?: { expired?: boolean },
+): { destination: string; rootClientId?: string } | null {
+  if (queryHandlePathShaped(u.pathname)) return null;
+  const o = decodeNavHandle(token, opts);
+  if (typeof o !== "string") return null;
+  let originOnly = false;
+  try { originOnly = new URL(o).origin === o; } catch { originOnly = false; }
+  if (!originOnly) return null;
+  const kept = stripEngineNavq(u.search.startsWith("?") ? u.search.slice(1) : u.search);
+  const cleaned = kept.length > 0 ? "?" + kept.join("&") : "";
+  return {
+    destination: o + restoreLeadingSlashes(u.pathname) + cleaned,
+    rootClientId: decodeNavHandleRoot(token) ?? undefined,
+  };
 }
 
 /** Keyed per-origin site identity (#32 hardening on #55's key): a

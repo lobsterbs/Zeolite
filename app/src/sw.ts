@@ -70,6 +70,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady } from "./request";
+import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
    respondWith seam, so a split-origin host that runs COOP/COEP
@@ -275,6 +276,13 @@ self.addEventListener("activate", (e) => {
         await wispTransport.ready();
       } catch {
         /* transport-missing: the suite records it, as before */
+      }
+      /* Re-hydrate the nav-handle store (#731): a worker restart must not
+         strand a clean committed URL. Best-effort like the steps above. */
+      try {
+        await navHydrate();
+      } catch {
+        /* navstore-missing: the next mint re-populates the map */
       }
     })(),
   );

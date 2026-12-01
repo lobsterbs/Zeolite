@@ -24,7 +24,7 @@ pub mod policy;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::{
-    extract::{connect_info::ConnectInfo, Request, State},
+    extract::{connect_info::ConnectInfo, RawQuery, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -1034,6 +1034,76 @@ async fn engine_bypass_notice() -> Response {
         .into_response()
 }
 
+/// Minimal base64url (no padding) decoder, stdlib only: the navset
+/// route's u param is a b64u-encoded clean tail and this crate has no
+/// base64 dependency.
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut nbits = 0u32;
+    for b in s.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        } as u32;
+        buf = (buf << 6) | v;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push((buf >> nbits) as u8);
+        }
+    }
+    if nbits >= 6 {
+        return None; // dangling partial byte: not valid b64u
+    }
+    Some(out)
+}
+
+/// Stored-handle nav mint fallback (Zeolite #731): the engine SW answers
+/// /zlsw/navset itself (302 to the clean tail + nav-store record), so this
+/// route only fires when the worker is not controlling the navigation. It
+/// decodes the b64u clean tail u and 302s to it, nothing more; the SW
+/// MAC-verifies the h token when the clean tail is served, so a forged h
+/// fails closed there. The tail must be a same-origin ASCII path (no
+/// scheme, no protocol-relative "//", no header bytes).
+async fn zl_navset(RawQuery(q): RawQuery) -> Response {
+    let q = q.unwrap_or_default();
+    let mut h = "";
+    let mut u = "";
+    for part in q.split('&') {
+        if let Some(v) = part.strip_prefix("h=") {
+            h = v;
+        } else if let Some(v) = part.strip_prefix("u=") {
+            u = v;
+        }
+    }
+    let h_ok = !h.is_empty()
+        && h.len() <= 4096
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let tail = b64url_decode(u)
+        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|t| {
+            t.starts_with('/')
+                && !t.starts_with("//")
+                && t.len() <= 8192
+                && t.is_ascii()
+                && !t.bytes().any(|b| b == b'\r' || b == b'\n')
+        });
+    let (Some(tail), true) = (tail, h_ok) else {
+        return (StatusCode::NOT_FOUND, "bad navset").into_response();
+    };
+    axum::response::Response::builder()
+        .status(StatusCode::FOUND)
+        .header(axum::http::header::LOCATION, tail)
+        .body(axum::body::Body::empty())
+        .expect("navset response build")
+}
+
 pub fn build_app(shared: Arc<Shared>) -> Router {
     // Name the active resolver at startup: the pinned-DNS choice
     // (src/dns.rs) must be visible in every embedder's logs.
@@ -1050,6 +1120,9 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
         .route("/__zl_nav__/*rest", get(engine_bypass_notice))
         .route("/__zl_prel__/*rest", get(engine_bypass_notice))
         .route("/__zl_navh__/*rest", get(engine_bypass_notice))
+        // #731: navset fallback for navigations the SW does not control;
+        // the SW itself answers /zlsw/navset when controlling.
+        .route("/zlsw/navset", get(zl_navset))
         .fallback_service(
             tower_http::services::ServeDir::new(static_dir).append_index_html_on_directories(true),
         )
@@ -2411,6 +2484,18 @@ pub async fn shutdown_signal() {
 mod tests {
     use super::*;
     use sha2::Digest;
+
+    #[test]
+    fn b64url_roundtrip_and_rejects() {
+        assert_eq!(
+            b64url_decode("L2Rpci9sYW5kaW5nLmh0bWw").unwrap(),
+            b"/dir/landing.html"
+        );
+        assert_eq!(b64url_decode("").unwrap(), b"");
+        assert!(b64url_decode("a").is_none()); // dangling partial byte
+        assert!(b64url_decode("a b").is_none());
+        assert!(b64url_decode("a===").is_none());
+    }
 
     #[test]
     fn sensitive_paths_refused() {

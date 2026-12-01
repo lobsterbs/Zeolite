@@ -8,6 +8,7 @@
    getters are lazy and resolved at request time, never at module
    eval, so the call may precede the declarations it closes over. */
 import { siteRules, ruleFor, type SiteRule, type LocationPolicy } from "./siteconfig";
+import { queryRoutesEnabled } from "./swstate";
 import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-targeting";
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
@@ -15,7 +16,7 @@ import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
 import { docKind, jsBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
 import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
-import { buildQueryHandleUrl, currentPrefix, NAVH_TTL_MS } from "./codec";
+import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
 import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 import { sriScanner } from "./sri";
 import { importmapScanner } from "./importmaps";
@@ -321,7 +322,7 @@ export function rewriteStream(
         /* #708 run 23: the eval Proxy arms only the bscframe sentinel
            document on an eval-shim site; every other document keeps
            native eval. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off") + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled()) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
@@ -379,7 +380,13 @@ export function rewriteStream(
         const emitOut = (out: string): string => {
           const fresh = drainBase();
           if (fresh !== null) {
-            const handle = buildQueryHandleUrl(fresh, BASE_HANDLE_TTL_MS);
+            /* Stored-handle transport: with queryRoutes on, the emitted base
+               tag is the CLEAN path (no token) - runtime relative resolutions
+               produce clean engine paths the escaped-fetch arm resolves via
+               the client context. Without queryRoutes the query-shape mint
+               stays, as before. */
+            const clean = queryRoutesEnabled() ? cleanCommitTail(fresh) : null;
+            const handle = clean ?? buildQueryHandleUrl(fresh, BASE_HANDLE_TTL_MS);
             if (handle !== null) pendingBaseHandle = handle;
           }
           if (pendingBaseHandle === null) return out;

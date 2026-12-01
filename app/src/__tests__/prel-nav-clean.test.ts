@@ -34,7 +34,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, navhCleanFromPrel, routeReady } from "../request";
-import { b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, setRouteKey, setScheme } from "../codec";
+import { b64uDecode, b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
@@ -223,7 +223,7 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     setQueryRoutes(false);
   });
 
-  it("mints the query shape when queryRoutes is on", () => {
+  it("mints the navset route when queryRoutes is on (stored-handle transport)", () => {
     setQueryRoutes(true);
     const base = buildNavHandleUrl(DEST)!;
     const parent = new URL(base, ORIGIN).pathname;
@@ -232,9 +232,14 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
       SEI_DEST,
     );
     expect(clean).not.toBeNull();
-    expect(clean!.startsWith("/search?q=what+is+a+hurricane&sei=SEI1&zlNavh=")).toBe(true);
+    expect(clean!.startsWith("/zlsw/navset?h=")).toBe(true);
+    expect(clean!.includes("zlNavh=")).toBe(false);
     expect(clean!.includes("/__zl_navh__/")).toBe(false);
-    expect(decodeClientUrl(new URL(clean!, ORIGIN))).toBe(SEI_DEST);
+    /* the navset tail carries the clean committed path inside u */
+    const ns = new URL(clean!, ORIGIN);
+    const tailBytes = b64uDecode(ns.searchParams.get("u") || "");
+    const tail = tailBytes ? new TextDecoder().decode(tailBytes) : null;
+    expect(tail).toBe("/search?q=what+is+a+hurricane&sei=SEI1");
   });
 
   it("falls back to the NAVH path form on an engine-internal collision", () => {

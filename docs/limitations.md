@@ -425,8 +425,14 @@ native location read (this section's class) still sees it. The page's own
 re-emission of that URL decodes back to the clean virtual state (toVirtual
 routes the query shape through fromNative), so the token no longer
 propagates into the virtual view, the embedder-reported URL, or the
-shell's tab surfaces; the committed token itself stays native-readable,
-the honest ceiling while the handle rides the query. The forgeable document
+shell's tab surfaces. Stored-handle transport (engine 3.4.32) moves the handle
+off the query entirely: the committed URL is the clean real path+query
+and the token lives in the SW nav store (in-memory + IndexedDB) the page
+realm (and same-origin child realms such as /_/bscframe reading
+parent.location.href) cannot read, so the committed token is no longer
+native-readable. The engine
+HOST in bare reads stays native-visible (the split-origin design), the
+remaining honest ceiling. The forgeable document
 surfaces ARE virtualized (#238, #532): `document.URL` and
 `documentURI` reads rename to the virtual location view
 (`__zl.href`) and `document.baseURI` reads to `__zl.baseURI`

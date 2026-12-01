@@ -55,7 +55,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -95,7 +95,7 @@ applyPostMessage(w);
 applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
    routed SPAs see their real path without a document reload. */
-applyVloc(w, ZL.vpath, ZL.locationOrigin);
+applyVloc(w, ZL.vpath, ZL.locationOrigin, ZL.queryRoutes === "on");
 /* #726 residual wave: the Object.prototype dispatch for alias-receiver
    location reads (the globals pass re-targets them; locmap resolves
    this realm's window/document to the virtual view, every other

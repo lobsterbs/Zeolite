@@ -40,7 +40,7 @@ import { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCac
 import { setFingerprint, setSiteEnabled } from "../swstate";
 import { establishContext, resolveRelative } from "../vctx";
 import { VCTX } from "../swstate";
-import { b64uEncode, decodeClientUrl, encodeDestLegacy, setScheme } from "../codec";
+import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
 
 describe("reqDest (#82 seam)", () => {
   it("falls back to sec-fetch-dest when destination is empty (Firefox, #40)", () => {
@@ -941,14 +941,14 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     const { ev, armed } = mkEvent(ORIGIN + "/dir/img.png", "esc-46b");
     handleFetch(ev);
     const served = await armed[0]!;
-    /* #511: a bare-path GET navigation with a settled context answers
-       the visible query-shape handle form now, so the document owns a
-       readable URL; the redirect target decodes back to the exact
-       context destination the direct serve used. */
+    /* #511 + stored-handle transport: a bare-path GET navigation with a settled
+       context answers the navset mint route now; the SW then lands the
+       clean tail + nav-store record. No token in a committed URL. */
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/dir/img.png?zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe("https://prev.example/dir/img.png");
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe("https://prev.example");
   });
 });
 
