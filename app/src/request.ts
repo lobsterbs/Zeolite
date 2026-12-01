@@ -14,7 +14,7 @@
    this module keeps calling decideTransport/refineWithContent at the
    same seams the old handler did. */
 /// <reference lib="webworker" />
-import { b64uDecode, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, cleanCommitTail, cookieNavHandleToken, decodeClientUrl, decodeCookieHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, navSetCookie, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { b64uDecode, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, cookieNavHandleToken, decodeClientUrl, decodeCookieHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
 import { markProxiedClient } from "./cpgate";
 
 import { decodeBody, mapLocationHeader, mapRefreshHeader, stripHostile, utf8ContentType } from "./headers";
@@ -2336,15 +2336,14 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     token + real path + real query. Null = the destination does
     not parse, or no handle can be minted and no parent token
     exists to fall back on (the prel decode then serves it). */
-/** Cookie-transport commit headers for a SW-side 302 mint: one redirect
-    to the CLEAN tail (no token in the URL) plus the HttpOnly nav cookie
-    carrying a fresh origin-only handle. Null = no route key or a
-    non-mintable destination; callers keep the NAVH path form. */
-function navCommitHeaders(dest: string, rootClientId?: string): { location: string; "set-cookie": string } | null {
-  const token = encodeNavHandle(dest, NAVH_TTL_MS, rootClientId);
-  const tail = token === null ? null : cleanCommitTail(dest);
-  if (!token || !tail) return null;
-  return { location: tail, "set-cookie": navSetCookie(token) };
+/** Cookie-transport commit location for a SW-side 302 mint: the navset
+    route, which the origin server answers with 302 to the clean tail +
+    the HttpOnly cookie (SW responses cannot set cookies). Null = no
+    route key or a non-mintable destination; callers keep the NAVH path
+    form. */
+function navCommitLocation(dest: string, rootClientId?: string): string | null {
+  const ns = buildNavSetUrl(dest, NAVH_TTL_MS, rootClientId);
+  return ns ? ns.url : null;
 }
 
 export function navhCleanFromPrel(pathname: string, dest: string): string | null {
@@ -2840,47 +2839,19 @@ export function scheduleJarClientPrune(): void {
 
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
+  /* Cookie transport mint route (#714 run-25 conviction, #728 residual):
+     /zlsw/navset?h=<token>&u=<b64u clean tail> passes THROUGH to the
+     origin server, which answers one same-origin 302 to the clean tail
+     and sets the HttpOnly zlNavh cookie. SW-synthesized responses cannot
+     set cookies (verified: Chromium ignores Set-Cookie on respondWith
+     responses), so the cookie must come from the network. The token in
+     h= is MAC-verified by the SW when the clean tail is later served
+     (the cookie arm below); it is never committed to a page-visible
+     URL. */
+  if (url.pathname === NAVSET_PATH) return;
   /* Cookie transport: the nav handle may ride the request's Cookie
      header instead of the URL query (clean committed URL). */
   const ckTok = cookieNavHandleToken(e.request.headers);
-  /* Cookie transport mint route (#714 run-25 conviction, #728 residual):
-     /zlsw/navset?h=<token>&u=<b64u clean tail>. Shell/page navigations
-     land here; the engine answers one same-origin 302 to the CLEAN tail
-     and sets the HttpOnly nav cookie, so the committed URL never carries
-     the token (page JS and same-origin child realms cannot read it).
-     Fail-closed: a bad token or tail strands as a navigation 404. */
-  if (url.pathname === NAVSET_PATH) {
-    e.respondWith((async () => {
-      const h = rawQueryParam(url.search, "h");
-      const uTail = rawQueryParam(url.search, "u");
-      const tok = h ? decodeNavHandle(h) : null;
-      let originOnly = false;
-      if (tok) {
-        try { originOnly = new URL(tok).origin === tok; } catch { originOnly = false; }
-      }
-      let tail: string | null = null;
-      if (uTail) {
-        const b = b64uDecode(uTail);
-        if (b) {
-          try {
-            const s = new TextDecoder("utf-8", { fatal: true }).decode(b);
-            if (s.startsWith("/")) tail = s;
-          } catch { tail = null; }
-        }
-      }
-      if (!h || !originOnly || !tail) return navOutcome(e, url, 404, "route", "zeolite: bad navset");
-      inheritJarClient(e.clientId || undefined, e.resultingClientId || undefined, NAVH + "/" + h);
-      /* the fragment rides inside the tail; if the mint route itself
-         carried one, re-join it (browsers also preserve it across a
-         fragmentless 302, this makes it explicit) */
-      const loc = tail.includes("#") ? tail : tail + url.hash;
-      return new Response(null, {
-        status: 302,
-        headers: { location: loc, "set-cookie": navSetCookie(h) },
-      });
-    })());
-    return;
-  }
   let cookieClientId = inheritJarClient(
     e.clientId || undefined,
     e.resultingClientId || undefined,
@@ -3296,15 +3267,13 @@ export function handleFetch(e: FetchEvent): void {
           qExp.destination +
           restoreLeadingSlashes(url.pathname) +
           (qRest.length > 0 ? "?" + qRest.join("&") : "");
-        /* Cookie transport: re-mint as a clean tail + HttpOnly cookie,
-           never a token in the URL. Fallback: the navset mint route
-           (the next hop 302s to the clean tail itself). */
-        const qNav = navCommitHeaders(qFull, qExp.rootClientId);
-        const qNs = qNav === null ? buildNavSetUrl(qFull, NAVH_TTL_MS, qExp.rootClientId) : null;
-        const qCommit = qNav ?? (qNs ? { location: qNs.url, "set-cookie": "" } : null);
-        if (qCommit) {
+        /* Cookie transport: re-mint through the navset route; the origin
+           server 302s to the clean tail and refreshes the HttpOnly
+           cookie. Never a token in a committed URL. */
+        const qFresh =
+          navCommitLocation(qFull, qExp.rootClientId) ?? buildNavHandleUrl(qFull, NAVH_TTL_MS);
+        if (qFresh) {
           const qtid = DIAG.trace(e.resultingClientId || e.clientId);
-          const qFresh = qCommit.location;
           netLogPush({
             method: e.request.method,
             traceId: qtid,
@@ -3318,9 +3287,7 @@ export function handleFetch(e: FetchEvent): void {
             transport: "engine",
             detail: { internalUrl: qFresh, ttfb: 0 },
           });
-          const h: Record<string, string> = { location: qFresh };
-          if (qCommit["set-cookie"]) h["set-cookie"] = qCommit["set-cookie"];
-          return new Response(null, { status: 302, headers: h });
+          return new Response(null, { status: 302, headers: { location: qFresh } });
         }
         /* a verified expiry that cannot re-mint (route key degraded)
            strands like the NAVH class - never a guess */
@@ -3664,12 +3631,12 @@ export function handleFetch(e: FetchEvent): void {
            the prel decode already resolved the full destination,
            so the clean form needs nothing from the parent. */
         if (e.request.method === "GET" && e.request.mode === "navigate") {
-          /* Cookie transport: prefer the clean tail + HttpOnly cookie
-             commit; the legacy clean-handle form stays as fallback. */
+          /* Cookie transport: redirect through the navset mint route; the
+             origin server lands the clean tail + HttpOnly cookie. */
           const navc = queryRoutesEnabled()
-            ? navCommitHeaders(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
+            ? navCommitLocation(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
             : null;
-          const clean = navc ? navc.location : navhCleanFromPrel(url.pathname, navpDest);
+          const clean = navc ?? navhCleanFromPrel(url.pathname, navpDest);
           if (clean) {
             const traceId = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3685,9 +3652,7 @@ export function handleFetch(e: FetchEvent): void {
               transport: "engine",
               detail: { internalUrl: clean, ttfb: 0 },
             });
-            const h: Record<string, string> = { location: clean };
-            if (navc) h["set-cookie"] = navc["set-cookie"];
-            return new Response(null, { status: 302, headers: h });
+            return new Response(null, { status: 302, headers: { location: clean } });
           }
         }
         dest0 = navpDest;
@@ -3734,10 +3699,10 @@ export function handleFetch(e: FetchEvent): void {
            flows. */
         const navFull = url.search ? mergeRouteSearch(nav, url.search) : nav;
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
-          /* Cookie transport: clean tail + HttpOnly cookie, no token in
-             the committed URL. */
-          const navc = queryRoutesEnabled() ? navCommitHeaders(navFull) : null;
-          const navLoc = navc ? navc.location : buildNavHandleUrl(navFull, NAVH_TTL_MS);
+          /* Cookie transport: redirect through the navset mint route. */
+          const navLoc =
+            (queryRoutesEnabled() ? navCommitLocation(navFull) : null) ??
+            buildNavHandleUrl(navFull, NAVH_TTL_MS);
           if (navLoc) {
             const ntid = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3753,9 +3718,7 @@ export function handleFetch(e: FetchEvent): void {
               transport: "engine",
               detail: { internalUrl: navLoc, ttfb: 0 },
             });
-            const h: Record<string, string> = { location: navLoc };
-            if (navc) h["set-cookie"] = navc["set-cookie"];
-            return new Response(null, { status: 302, headers: h });
+            return new Response(null, { status: 302, headers: { location: navLoc } });
           }
         }
         dest0 = nav;
@@ -4112,9 +4075,9 @@ export function handleFetch(e: FetchEvent): void {
             e.request.mode === "navigate" &&
             !queryHandleToken(url.search)
           ) {
-            /* Cookie transport: clean tail + HttpOnly cookie. */
-            const ctxc = queryRoutesEnabled() ? navCommitHeaders(ctxDest) : null;
-            if (ctxc) {
+            /* Cookie transport: redirect through the navset mint route. */
+            const ctxLoc = queryRoutesEnabled() ? navCommitLocation(ctxDest) : null;
+            if (ctxLoc) {
               const traceId = DIAG.trace(e.resultingClientId || e.clientId);
               netLogPush({
                 method: e.request.method,
@@ -4127,12 +4090,9 @@ export function handleFetch(e: FetchEvent): void {
                 bytes: 0,
                 verdict: "engine: context navigation redirected to the visible handle form",
                 transport: "engine",
-                detail: { internalUrl: ctxc.location, ttfb: 0 },
+                detail: { internalUrl: ctxLoc, ttfb: 0 },
               });
-              return new Response(null, {
-                status: 302,
-                headers: { location: ctxc.location, "set-cookie": ctxc["set-cookie"] },
-              });
+              return new Response(null, { status: 302, headers: { location: ctxLoc } });
             }
           }
           dest0 = ctxDest;

@@ -40,7 +40,7 @@ import { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCac
 import { setFingerprint, setSiteEnabled } from "../swstate";
 import { establishContext, resolveRelative } from "../vctx";
 import { VCTX } from "../swstate";
-import { b64uEncode, cookieNavHandleToken, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
+import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
 
 describe("reqDest (#82 seam)", () => {
   it("falls back to sec-fetch-dest when destination is empty (Firefox, #40)", () => {
@@ -942,16 +942,13 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     handleFetch(ev);
     const served = await armed[0]!;
     /* #511 + cookie transport: a bare-path GET navigation with a settled
-       context answers the CLEAN tail now (no token in the committed
-       URL), the fresh handle on the HttpOnly cookie. */
+       context answers the navset mint route now; the server lands the
+       clean tail + HttpOnly cookie. No token in a committed URL. */
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc).toBe("/dir/img.png");
-    const ck = cookieNavHandleToken(
-      new Headers({ cookie: served.headers.get("set-cookie") ?? "" }),
-    );
-    expect(ck).not.toBeNull();
-    expect(decodeNavHandle(ck!)).toBe("https://prev.example");
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe("https://prev.example");
   });
 });
 

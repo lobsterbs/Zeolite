@@ -472,12 +472,15 @@ async function main() {
     assert(pg.url().startsWith(ENGINE + "/dir/landing.html"), "navigation did not land on the clean form: " + pg.url());
     assert(!pg.url().includes("zlNavh="), "nav token in the committed URL: " + pg.url());
     assert(!pg.url().includes("/__zl_nav__/"), "the marker route stayed in the committed URL: " + pg.url());
-    /* Exactly one redirect hop: the marker request answered a
-       redirect, the handle request answered the document. */
+    /* Cookie transport: two hops - marker -> navset mint route (server
+       302 + HttpOnly cookie) -> clean committed tail. */
     const prev = resp?.request()?.redirectedFrom?.();
-    assert(prev, "the marker route served the document in place (no 302 to the handle form)");
-    assert(!prev.redirectedFrom(), "more than one redirect hop: " + prev.url());
-    assert(prev.url().startsWith(ENGINE + "/__zl_nav__/"), "redirect chain did not start at the marker route: " + prev.url());
+    assert(prev, "the marker route served the document in place (no 302)");
+    assert(prev.url().startsWith(ENGINE + "/zlsw/navset?h="), "hop 1 did not land on the navset route: " + prev.url());
+    const first = prev.redirectedFrom();
+    assert(first, "missing the marker hop");
+    assert(first.url().startsWith(ENGINE + "/__zl_nav__/"), "redirect chain did not start at the marker route: " + first.url());
+    assert(!first.redirectedFrom(), "more than two redirect hops: " + first.url());
     return "302 to " + pg.url().slice(0, 44) + "...";
   });
 

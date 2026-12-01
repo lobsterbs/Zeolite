@@ -39,7 +39,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
-import { b64uEncode, cookieNavHandleToken, decodeNavHandle, setRouteKey, setScheme } from "../codec";
+import { b64uEncode, buildNavSetUrl, decodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
 
@@ -101,13 +101,11 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* cookie transport: the CLEAN tail, handle on the HttpOnly cookie */
-    expect(loc).toBe(PATH);
-    const ck = cookieNavHandleToken(
-      new Headers({ cookie: served.headers.get("set-cookie") ?? "" }),
-    );
-    expect(ck).not.toBeNull();
-    expect(decodeNavHandle(ck!)).toBe(HOME);
+    /* cookie transport: the 302 lands on the navset mint route; the
+       server then 302s to the clean tail + HttpOnly cookie */
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe(HOME);
     /* nothing went upstream on the bare-path request itself */
     expect(transportMock.calls).toBe(0);
   });
@@ -147,15 +145,13 @@ describe("bare-path context navigation redirects to the visible query-shape form
   });
 
   it("serves the committed clean form through the cookie handle branch on the next hop", async () => {
-    /* the redirect target itself decodes and serves: the cookie
-       branch owns the clean URL, so the 302 loop closes in one hop */
-    const { ev, armed } = mkEvent(ORIGIN + PATH, "navigate", "document");
-    handleFetch(ev);
-    const served = await armed[0]!;
-    const loc = served.headers.get("location")!;
-    const sc = served.headers.get("set-cookie")!;
-    const second = mkEvent(new URL(loc, ORIGIN).href, "navigate", "document");
-    (second.ev.request as { headers: Headers }).headers.set("cookie", sc);
+    /* hop 1: bare path 302s to the navset route; the server would 302 to
+       the clean tail and set the cookie. Simulate the cookie-armed
+       clean-tail request directly: the cookie branch owns the clean URL,
+       so the loop closes */
+    const ns = buildNavSetUrl(HOME + PATH)!;
+    const second = mkEvent(ORIGIN + PATH, "navigate", "document");
+    (second.ev.request as { headers: Headers }).headers.set("cookie", "zlNavh=" + ns.token);
     handleFetch(second.ev);
     const doc = await second.armed[0]!;
     expect(doc.status).toBe(200);

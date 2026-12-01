@@ -7,7 +7,6 @@ import {
   decodeNavHandle,
   decodeNavHandlePath,
   decodePath,
-  b64uDecode,
   encodeDest,
   encodeNavHandle,
   mintableDest,

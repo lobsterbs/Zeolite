@@ -1113,13 +1113,9 @@ export function buildNavSetUrl(
   };
 }
 
-/** The Set-Cookie value that parks a nav handle on the engine origin.
-   HttpOnly so page JS (and same-origin child realms) cannot read it;
-   short Max-Age matching the handle TTL. */
-export function navSetCookie(token: string): string {
-  return NAVCK_NAME + "=" + token +
-    "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + Math.floor(NAVH_TTL_MS / 1000);
-}
+/* The origin server's /zlsw/navset route sets the handle cookie with
+   "<NAVCK_NAME>=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=120"
+   (SW-synthesized responses cannot set cookies; see request.ts). */
 
 /** The nav handle token riding a request's Cookie header, or null. */
 export function cookieNavHandleToken(headers: Headers): string | null {

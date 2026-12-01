@@ -24,7 +24,7 @@ pub mod policy;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::{
-    extract::{connect_info::ConnectInfo, Request, State},
+    extract::{connect_info::ConnectInfo, RawQuery, Request, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -1034,6 +1034,47 @@ async fn engine_bypass_notice() -> Response {
         .into_response()
 }
 
+/// Cookie-transport nav mint (Zeolite #731): the engine SW passes
+/// /zlsw/navset through to the network because SW-synthesized responses
+/// cannot set cookies (verified on Chromium: Set-Cookie on respondWith
+/// is ignored). The server echoes the handle token h into an HttpOnly
+/// cookie and 302s to the clean tail u. The SW MAC-verifies the token
+/// when the clean tail is served, so a forged h fails closed there; u
+/// must be a same-origin ASCII path (no scheme, no protocol-relative
+/// "//", no header bytes).
+async fn zl_navset(RawQuery(q): RawQuery) -> Response {
+    let mut h = "";
+    let mut u = "";
+    for part in q.split('&') {
+        if let Some(v) = part.strip_prefix("h=") {
+            h = v;
+        } else if let Some(v) = part.strip_prefix("u=") {
+            u = v;
+        }
+    }
+    let h_ok = !h.is_empty()
+        && h.len() <= 4096
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let u_ok = u.starts_with('/')
+        && !u.starts_with("//")
+        && u.len() <= 8192
+        && u.is_ascii()
+        && !u.bytes().any(|b| b == b'\r' || b == b'\n');
+    if !h_ok || !u_ok {
+        return (StatusCode::NOT_FOUND, "bad navset").into_response();
+    }
+    axum::response::Response::builder()
+        .status(StatusCode::FOUND)
+        .header(axum::http::header::LOCATION, u)
+        .header(
+            axum::http::header::SET_COOKIE,
+            format!("zlNavh={h}; Path=/; HttpOnly; SameSite=Lax; Max-Age=120"),
+        )
+        .body(axum::body::Body::empty())
+        .expect("navset response build")
+}
+
 pub fn build_app(shared: Arc<Shared>) -> Router {
     // Name the active resolver at startup: the pinned-DNS choice
     // (src/dns.rs) must be visible in every embedder's logs.
@@ -1050,6 +1091,9 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
         .route("/__zl_nav__/*rest", get(engine_bypass_notice))
         .route("/__zl_prel__/*rest", get(engine_bypass_notice))
         .route("/__zl_navh__/*rest", get(engine_bypass_notice))
+        // #731: the cookie-transport nav mint route is server-owned (the
+        // SW passes it through so the cookie comes from the network).
+        .route("/zlsw/navset", get(zl_navset))
         .fallback_service(
             tower_http::services::ServeDir::new(static_dir).append_index_html_on_directories(true),
         )
