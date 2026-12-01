@@ -109,10 +109,10 @@ describe("boundedBodyWithMidbodyRetry (mid-body cut class)", () => {
     const a = midbodyBackoffMsFor("zl-tmx3swspi-su");
     const b = midbodyBackoffMsFor("zl-tmx3swsru-sv");
     expect(a).toBe(midbodyBackoffMsFor("zl-tmx3swspi-su"));
-    expect(a).toBeGreaterThanOrEqual(2000);
-    expect(a).toBeLessThan(4000);
-    expect(b).toBeGreaterThanOrEqual(2000);
-    expect(b).toBeLessThan(4000);
+    expect(a).toBeGreaterThanOrEqual(500);
+    expect(a).toBeLessThan(1000);
+    expect(b).toBeGreaterThanOrEqual(500);
+    expect(b).toBeLessThan(1000);
     expect(a).not.toBe(b);
   });
 });

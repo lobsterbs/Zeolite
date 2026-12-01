@@ -277,9 +277,13 @@ export function withBodyStallDeadline(
    the body or the original honest error stands. A retry answering a
    different status is a verdict change, not a recovery, and serves
    nothing. Streaming paths (HTML, CSS, passthrough) cannot retry:
-   bytes already flowed; this is the buffered-path answer. */
-const MIDBODY_RETRY_BACKOFF_MS = 2_000;
-const MIDBODY_RETRY_JITTER_MS = 2_000;
+   bytes already flowed; this is the buffered-path answer. #730 live
+   evidence: the isolated refetches answered in 100-350 ms, so
+   the 2-4 s floor was mostly dead wait; with the large-body
+   gate below keeping the burst from forming, [0.5, 1) s is the
+   floor. */
+const MIDBODY_RETRY_BACKOFF_MS = 500;
+const MIDBODY_RETRY_JITTER_MS = 500;
 
 /** Deterministic per-request jitter in [backoff, backoff+jitter):
     siblings cut by the same burst retry spread out, and one trace
@@ -326,6 +330,102 @@ export async function boundedBodyWithMidbodyRetry(
     }
   }
 }
+/* #730, the second half: the retry above recovers a cut body, but
+   the cut happens because many large buffered reads pull through
+   the one wisp transport socket at once (the live tiktok first load
+   cut seven 261-733 KB bundles mid-transfer while ~150 subresources
+   rode the same socket). Gate the large-body class: a couple of
+   large buffered reads ride at a time, small and unknown-length
+   bodies pass ungated, and a waiter past its budget fails open -
+   the gate can slow a burst, never deadlock one. */
+const LARGE_BODY_BYTES = 200 * 1024;
+const LARGE_BODY_CONCURRENCY = 2;
+const LARGE_BODY_WAIT_BUDGET_MS = 6_000;
+
+/** Pure and parameterizable so the gate tests drive it without
+    timers (issue #730). */
+export function makeLargeBodyGate(
+  maxConcurrent: number,
+  minBytes: number,
+  waitBudgetMs: number,
+  sleep: (ms: number) => Promise<void>,
+): { acquire(bytes: number | null): Promise<() => void> } {
+  let active = 0;
+  const waiters: Array<{ alive: boolean; fire: () => void }> = [];
+  const settle = (): void => {
+    while (active < maxConcurrent) {
+      const w = waiters.shift();
+      if (!w) return;
+      if (!w.alive) continue; /* a budget-expired waiter takes no slot */
+      w.alive = false;
+      active++;
+      w.fire();
+    }
+  };
+  const ticket = (): (() => void) => {
+    let released = false;
+    return () => {
+      if (released) return; /* a double release is a no-op */
+      released = true;
+      active--;
+      settle();
+    };
+  };
+  return {
+    async acquire(bytes) {
+      if (maxConcurrent < 1 || bytes === null || bytes < minBytes) return () => undefined;
+      if (active < maxConcurrent) {
+        active++;
+        return ticket();
+      }
+      let taken = false;
+      let resolveSlot: () => void = (): void => undefined;
+      const entry: { alive: boolean; fire: () => void } = {
+        alive: true,
+        fire: () => {
+          taken = true;
+          resolveSlot();
+        },
+      };
+      const slot = new Promise<void>((resolve) => {
+        resolveSlot = resolve;
+      });
+      waiters.push(entry);
+      await Promise.race([slot, sleep(waitBudgetMs)]);
+      if (!taken) {
+        entry.alive = false; /* settle() skips it: no slot leaks */
+        return () => undefined;
+      }
+      return ticket();
+    },
+  };
+}
+
+const largeBodyGate = makeLargeBodyGate(
+  LARGE_BODY_CONCURRENCY,
+  LARGE_BODY_BYTES,
+  LARGE_BODY_WAIT_BUDGET_MS,
+  (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+);
+
+function contentLengthOf(resp: Response): number | null {
+  const raw = resp.headers.get("content-length");
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Hold a large-body read slot across the whole read (the midbody
+    retry's refetch pulls a large body too). */
+export async function withLargeBodyGate<T>(resp: Response, read: () => Promise<T>): Promise<T> {
+  const release = await largeBodyGate.acquire(contentLengthOf(resp));
+  try {
+    return await read();
+  } finally {
+    release();
+  }
+}
+
 
 /* #532: deliver the effective document base to the owning page as a
    zl:vbase control message (the HOSTLESS form, the same #144
@@ -2800,7 +2900,7 @@ export function handleFetch(e: FetchEvent): void {
         } catch { /* honest fallback: an empty token still isolates */ }
         const resp = await fetch(e.request);
         const ct = resp.headers.get("content-type") ?? "";
-        const bb = await boundedBody(resp.body);
+        const bb = await withLargeBodyGate(resp, () => boundedBody(resp.body));
         const head =
           "self.__ZL_PREFIX__=" + JSON.stringify(currentPrefix()) + ";\n" +
           "self.__ZL_SITE__=" + JSON.stringify(site) + ";\n" +
@@ -6805,7 +6905,8 @@ export function handleFetch(e: FetchEvent): void {
                boundedBodyWithMidbodyRetry) classifies as TRANSPORT, not
                a rewrite failure. */
             curStage = "UPSTREAM_RESPONSE";
-            const bbW = await boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target);
+            const bbW = await withLargeBodyGate(resp, () =>
+              boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
             curStage = "REWRITE_STARTED";
             if (bbW.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
@@ -6881,7 +6982,8 @@ export function handleFetch(e: FetchEvent): void {
                specifier, literal and location passes skip it. */
             /* Same burst-cut lane as the worker seam above. */
             curStage = "UPSTREAM_RESPONSE";
-            const bbS = await boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target);
+            const bbS = await withLargeBodyGate(resp, () =>
+              boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
             curStage = "REWRITE_STARTED";
             if (bbS.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
