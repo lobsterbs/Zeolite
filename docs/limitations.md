@@ -271,8 +271,8 @@ outside this verification. The virtual sites remain browser-same-origin.
 On a site gated by siteconfig `location-origin "virtual"` (today
 only accounts.google.com), the renamed location reads report the
 page's true upstream origin through the #130 marker
-(worker-recovered, fail-closed). Runtime eval (#726) is ARMED for accounts.google.com as of 3.4.29
-(run 23), with SCOPED semantics. The eval-shim siteconfig key
+(worker-recovered, fail-closed). Runtime eval (#726) is DISARMED for accounts.google.com again as
+of 3.4.31 (run 24). The eval-shim siteconfig key
 (default "off") must read "on" before any runtime seam installs,
 on top of the #725 location-origin "virtual" opt-in; no other
 site sets it. The scope-safe seams - the renamer warmup (the
@@ -291,8 +291,27 @@ loadable; until 3.4.27 the wasm seam parser silently dropped the
 unknown eval-shim child, so live runs never saw the key read
 "on" and none of these lanes armed (the TS fallback parser knows
 the key, which is why vitest stayed green; the #708 bscframe
-probe capture showed es=none in every probed realm). Honest
-residual, newly accepted: the bg VM runs inside the marked
+probe capture showed es=none in every probed realm).
+Run-24 verdict (3.4.31): the run-23 scoped re-arm still broke
+the operator's identifier page UI - full paint, floating-label
+overlap over typed input, dead submit, zero console rows, the
+ring stalled before any botguard row - so the lane is disarmed
+again. The arm/disarm correlation on the only live environment
+is 2-for-2 in both directions (pin 230 armed-broken, 231
+disarmed-fine, 233 scoped-armed-broken). The local exoneration
+chain could not reproduce the death: fresh-load and warm-profile
+lanes under the exact shipped seam set wire the UI and process
+the submit, a forced page-wide eval Proxy with broken
+direct-eval scope still leaves the wiring alive, and the
+operator's exact boq-identity bundle plus all identifier inline
+scripts parse clean through the live renamer (only the intended
+location virtualization differs; the __zl reads answer
+identically in-realm). The scope-safe seams all arm under the
+one key, so no per-seam attribution exists yet; the required
+discriminator is a key split with one seam armed at a time, each
+gated by an operator rerun. The bscframe sentinel scoping
+machinery stays in the code, inert while the key reads "off".
+Honest residual, newly accepted: the bg VM runs inside the marked
 frame realm, and its own syntactically direct evals lose scope
 under the wrapper like any other realm's would.
 Run-17 semantics, kept: a subframe realm's renamer call keeps

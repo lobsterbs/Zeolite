@@ -20,16 +20,21 @@ site "play2048.co" {
 // (worker-delivered, fail-closed), every other origin keeps the
 // native view.
 //
-// #726 run 23: eval-shim re-armed with scoped semantics. The
-// scope-breaking eval Proxy installs ONLY in the /_/bscframe
-// sentinel document (the SW marks it; every other document on
-// this site keeps native eval), so the pin-230 direct-eval
-// scope loss cannot recur in the page realm. The scope-safe
-// runtime seams (renamer warmup, TrustedScript mint rename,
-// Function shadow, script-text rename) arm page-wide under this
-// key. The 3.4.28 fetch-seam fix (navExcluded covers the
-// renamer assets) is what makes the warmup loadable again.
+// #726 run 24: eval-shim disarmed again. The run-23 scoped
+// re-arm still broke the operator's identifier page UI (label
+// overlap, dead submit, zero console rows), so the arm/disarm
+// correlation on the live environment is 2-for-2 both ways.
+// Local exoneration could not reproduce it: fresh-load and
+// warm-profile lanes with the exact shipped seam set (and even
+// a forced page-wide eval Proxy) wire the UI, and the
+// operator's exact boq-identity bundle plus the identifier
+// inline scripts parse clean through the live renamer (only
+// the intended location virtualization differs). The seams
+// share this one key, so the next discriminator is a per-seam
+// bisect (split keys, one seam at a time, operator rerun
+// each); the bscframe sentinel scoping machinery stays in the
+// code, inert while this key reads "off".
 site "accounts.google.com" {
   location-origin "virtual"
-  eval-shim "on"
+  eval-shim "off"
 }
