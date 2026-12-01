@@ -1043,6 +1043,7 @@ async fn engine_bypass_notice() -> Response {
 /// must be a same-origin ASCII path (no scheme, no protocol-relative
 /// "//", no header bytes).
 async fn zl_navset(RawQuery(q): RawQuery) -> Response {
+    let q = q.unwrap_or_default();
     let mut h = "";
     let mut u = "";
     for part in q.split('&') {
