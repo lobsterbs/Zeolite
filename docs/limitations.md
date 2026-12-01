@@ -271,37 +271,30 @@ outside this verification. The virtual sites remain browser-same-origin.
 On a site gated by siteconfig `location-origin "virtual"` (today
 only accounts.google.com), the renamed location reads report the
 page's true upstream origin through the #130 marker
-(worker-recovered, fail-closed). Runtime eval (#726) is DISARMED for accounts.google.com as of
-3.4.28 (run 22): the eval-shim siteconfig key (default "off")
-must read "on" before the realm's eval is wrapped at all, on top
-of the #725 location-origin "virtual" opt-in; no other site sets
-it. Until 3.4.27 the wasm seam parser silently dropped the
+(worker-recovered, fail-closed). Runtime eval (#726) is ARMED for accounts.google.com as of 3.4.29
+(run 23), with SCOPED semantics. The eval-shim siteconfig key
+(default "off") must read "on" before any runtime seam installs,
+on top of the #725 location-origin "virtual" opt-in; no other
+site sets it. The scope-safe seams - the renamer warmup (the
+evalrw.js sibling chain, its wasm preload against the mint race),
+the TrustedScript mint rename (run 19), the window.Function
+shadow (run 20), and the script-text rename - arm page-wide on a
+gated site. The one scope-breaking seam, the eval Proxy, arms
+ONLY the /_/bscframe sentinel document (the SW marks it at the
+rewrite seam): a syntactically direct eval under the wrapper runs
+in global scope (node-proven, spec-guaranteed while
+intercepting), which at pin 230 broke the identifier page's UI
+wiring silently (label overlap on blur, dead submit, zero console
+errors), so no page realm wraps eval. The 3.4.28 fetch-seam fix
+(navExcluded covers the renamer assets) is what makes the warmup
+loadable; until 3.4.27 the wasm seam parser silently dropped the
 unknown eval-shim child, so live runs never saw the key read
 "on" and none of these lanes armed (the TS fallback parser knows
 the key, which is why vitest stayed green; the #708 bscframe
-probe capture showed es=none in every probed realm). 3.4.27
-parsed the key and pin 230 armed the lanes for real on the live
-origin, which convicted both of the run-17 ring's dismissed
-verdicts in new form. First, the renamer-arming wasm 404: the
-renamer assets do live on the content origin, but the glue's
-window.fetch is the patched bootstrap fetch, whose makeRel
-re-emit turned the engine-absolute wasm URL into a page-route
-prel tail; the worker decoded the tail against the virtual origin
-and Google answered a real 404, so __zlRG never published (the
-pin-230 live capture, seq 37). 3.4.28 excludes the #726 assets
-from the re-emit (navExcluded), so the glue fetch stays
-engine-origin and the renamer publishes where the lane is armed. Second, the wrapper is not transparent for
-syntactically direct evals (node-proven): direct-eval semantics
-apply only when the callee is the original %eval% intrinsic, so
-a direct eval under the wrapper runs in global scope - local
-reads break and local writes leak to the realm global - a
-spec-guaranteed corruption no fail-closed path undoes while
-intercepting. Run 22 convicted this live: at pin 230 the
-identifier page's wiring died silently (the sign-in label
-overlapped the typed text on blur and the submit button went
-dead, zero console errors), so 3.4.28 disarms the lane for
-accounts.google.com rather than accept the residual; a
-spec-compatible interception path is the only re-arming route.
+probe capture showed es=none in every probed realm). Honest
+residual, newly accepted: the bg VM runs inside the marked
+frame realm, and its own syntactically direct evals lose scope
+under the wrapper like any other realm's would.
 Run-17 semantics, kept: a subframe realm's renamer call keeps
 top/parent.location reads native (those name the embedder's
 location, not the frame's own; renaming them flipped

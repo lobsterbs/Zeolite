@@ -55,7 +55,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -101,14 +101,15 @@ applyVloc(w, ZL.vpath, ZL.locationOrigin);
    this realm's window/document to the virtual view, every other
    receiver keeps its own native semantics). */
 applyLocMap(w);
-/* #726: runtime eval virtualization (the eval wrapper plus the
-   run-20 TrustedScript and Function seams) install only for a site that opted
-   into virtual origin reporting AND set eval-shim "on"; inert
-   everywhere else. No shipped site sets the key today: run 22
-   disarmed accounts.google.com (the pin-230 live conviction -
-   the wrapper's direct-eval scope loss broke the identifier page
-   UI), leaving the lane opt-in only. */
-applyEvalShim(w, ZL.locationOrigin, ZL.evalShim);
+/* #726: runtime eval virtualization. The scope-safe seams (the
+   renamer warmup plus the run-19/20 TrustedScript and Function
+   lanes) install for a site that opted into virtual origin
+   reporting AND set eval-shim "on"; the scope-breaking eval
+   Proxy installs only when the SW marked this document the
+   bscframe sentinel (#708 run 23) - the pin-230 conviction was
+   the wrapper's direct-eval scope loss breaking the identifier
+   page UI, so no page realm wraps eval. */
+applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy);
 /* #708: runtime script-text virtualization - a program arriving as
    the TEXT of a page-created script element (textContent/text set,
    then appendChild) executed natively through the #726 seams; the

@@ -108,13 +108,28 @@ export const ANCHOR_DL_WATCHER =
   '}catch(e){}}' +
   'document.addEventListener("click",h,true)})();';
 
+/** #708 run 23: the bscframe sentinel predicate. The eval Proxy
+    (the one scope-breaking runtime seam) arms ONLY for the
+    document the SW rewrites from this upstream path - the adopted
+    realm the attestation evals into. Pure, fail-closed on any
+    unparseable destination. */
+export function bscframeDoc(dest: string): boolean {
+  try {
+    return new URL(dest).pathname === "/_/bscframe";
+  } catch {
+    return false;
+  }
+}
+
 /** The inline init script spliced into the rewritten stream head
     AFTER the doctype (quirks fix; it used to ride the very first
     chunk, before the doctype, which forced quirks mode on every
     proxied document). An active fingerprint profile rides the same
     splice (1.8). #236 adds the hostless vpath the virtual location
-    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites; #726 run 18 adds the eval-shim arm key (default off, the runtime eval wrapper disarmed). */
-export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off"): string {
+    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites; #726 run 18 adds the eval-shim arm key (default off, the runtime eval
+    wrapper disarmed); #708 run 23 adds the eval-proxy doc scope (the
+    bscframe sentinel document only). */
+export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off"): string {
   const virtualPath = vPath(dest);
   let hash = "";
   try {
@@ -133,7 +148,7 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   /* #725: the origin-reporting mode rides the init only when the
      site opted in; a mode string carries no destination data, so
      the #32 leak property is unchanged. */
-  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on" } = {
+  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on" } = {
     site: siteToken(dest),
     vpath: virtualPath,
   };
@@ -144,6 +159,9 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
      carries no destination data, so the #32 leak property is
      unchanged. */
   if (evalShim === "on") init.evalShim = "on";
+  /* #708 run 23: the eval-Proxy doc scope - a mode string, no
+     destination data, riding only the sentinel document. */
+  if (evalProxy === "on") init.evalProxy = "on";
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +
     fragmentFix +

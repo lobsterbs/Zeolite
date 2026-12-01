@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { initScript, siteToken, initSplicePoint, SPA404_WATCHER, BLOCKED_NOTICE_WATCHER, ANCHOR_DL_WATCHER } from "../pageload";
+import { bscframeDoc, initScript, siteToken, initSplicePoint, SPA404_WATCHER, BLOCKED_NOTICE_WATCHER, ANCHOR_DL_WATCHER } from "../pageload";
 import { b64uEncode, setRouteKey } from "../codec";
 
 const DEST = "https://real.site/deep/page?q=1";
@@ -209,3 +209,22 @@ describe("initScript location-origin flag (#725)", () => {
     expect(initScript(DEST, null, "virtual", "off")).not.toContain("evalShim");
   });
 });
+
+describe("bscframe sentinel scope (#708 run 23)", () => {
+  it("matches only the bscframe sentinel path", () => {
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe")).toBe(true);
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe?x=1")).toBe(true);
+    expect(bscframeDoc("https://accounts.google.com/v3/signin/identifier")).toBe(false);
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe/x")).toBe(false);
+    expect(bscframeDoc("https://engine.host/j/opaque")).toBe(false);
+    expect(bscframeDoc("not-a-url")).toBe(false);
+  });
+
+  it("emits the eval-proxy arm only when passed on", () => {
+    expect(initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on")).toContain('"evalProxy":"on"');
+    const page = initScript("https://accounts.google.com/v3/signin/identifier", null, "virtual", "on", "off");
+    expect(page).not.toContain("evalProxy");
+    expect(page).toContain('"evalShim":"on"');
+  });
+});
+

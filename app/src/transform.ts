@@ -14,7 +14,7 @@ import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
 import { docKind, jsBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
-import { initScript, initSplicePoint, vPath } from "./pageload";
+import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
 import { buildQueryHandleUrl, currentPrefix, NAVH_TTL_MS } from "./codec";
 import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 import { sriScanner } from "./sri";
@@ -318,7 +318,10 @@ export function rewriteStream(
            emits <script src> tags (crates/rewriter html::emit_injections),
            so a style element goes through this splice instead - the
            smallest seam that keeps the rewriter untouched. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim) + cosmeticStyle : "";
+        /* #708 run 23: the eval Proxy arms only the bscframe sentinel
+           document on an eval-shim site; every other document keeps
+           native eval. */
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off") + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */

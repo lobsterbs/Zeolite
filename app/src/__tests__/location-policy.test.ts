@@ -33,12 +33,13 @@ describe("location rewrite policy (#456)", () => {
     expect(ruleFor(rules, "https://www.accounts.google.com/signin").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://play2048.co/").locationOrigin).toBeUndefined();
     expect(ruleFor(rules, "https://example.com/").locationOrigin).toBeUndefined();
-    /* #726 run 22: the eval-shim lane reads "off" for the Google
-       sign-in origin. Pin 230 armed it for real and the wrapper's
-       direct-eval scope loss broke the identifier page UI (label
-       overlap on blur, dead submit); the lane is opt-in only. */
-    expect(ruleFor(rules, "https://accounts.google.com/").evalShim).toBe("off");
-    expect(ruleFor(rules, "https://www.accounts.google.com/signin").evalShim).toBe("off");
+    /* #726 run 23: the eval-shim lane reads "on" for the Google
+       sign-in origin with scoped semantics - the scope-breaking
+       eval Proxy arms only the bscframe sentinel document, so the
+       pin-230 direct-eval scope loss cannot recur in the page
+       realm. */
+    expect(ruleFor(rules, "https://accounts.google.com/").evalShim).toBe("on");
+    expect(ruleFor(rules, "https://www.accounts.google.com/signin").evalShim).toBe("on");
     expect(ruleFor(rules, "https://play2048.co/").evalShim).toBeUndefined();
   });
 
