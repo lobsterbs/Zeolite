@@ -14,7 +14,8 @@
    this module keeps calling decideTransport/refineWithContent at the
    same seams the old handler did. */
 /// <reference lib="webworker" />
-import { b64uDecode, b64uEncode, buildNavHandleUrl, buildQueryHandleUrl, decodeClientUrl, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { b64uDecode, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, cleanCommitTail, cookieNavHandleToken, decodeClientUrl, decodeCookieHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, navSetCookie, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { markProxiedClient } from "./cpgate";
 
 import { decodeBody, mapLocationHeader, mapRefreshHeader, stripHostile, utf8ContentType } from "./headers";
 import { parseKdl } from "./kdl";
@@ -2164,8 +2165,10 @@ export function challengeReanchorUrl(fixed: string, rootBinding?: string): strin
     return null;
   }
   if (!d) return null;
-  const q = queryRoutesEnabled() ? buildQueryHandleUrl(d, NAVH_TTL_MS, rootBinding) : null;
-  if (q) return q;
+  /* Cookie transport: the re-anchor rides the navset mint route (the SW
+     302s to the clean tail + HttpOnly cookie), never a token in the URL. */
+  const ns = queryRoutesEnabled() ? buildNavSetUrl(d, NAVH_TTL_MS, rootBinding) : null;
+  if (ns) return ns.url;
   const h = buildNavHandleUrl(d, NAVH_TTL_MS, rootBinding);
   if (h) return h;
   return encodeDest(d);
@@ -2333,6 +2336,17 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     token + real path + real query. Null = the destination does
     not parse, or no handle can be minted and no parent token
     exists to fall back on (the prel decode then serves it). */
+/** Cookie-transport commit headers for a SW-side 302 mint: one redirect
+    to the CLEAN tail (no token in the URL) plus the HttpOnly nav cookie
+    carrying a fresh origin-only handle. Null = no route key or a
+    non-mintable destination; callers keep the NAVH path form. */
+function navCommitHeaders(dest: string, rootClientId?: string): { location: string; "set-cookie": string } | null {
+  const token = encodeNavHandle(dest, NAVH_TTL_MS, rootClientId);
+  const tail = token === null ? null : cleanCommitTail(dest);
+  if (!token || !tail) return null;
+  return { location: tail, "set-cookie": navSetCookie(token) };
+}
+
 export function navhCleanFromPrel(pathname: string, dest: string): string | null {
   const cut = pathname.indexOf(NAVP);
   if (cut < 0) return null;
@@ -2826,10 +2840,51 @@ export function scheduleJarClientPrune(): void {
 
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
+  /* Cookie transport: the nav handle may ride the request's Cookie
+     header instead of the URL query (clean committed URL). */
+  const ckTok = cookieNavHandleToken(e.request.headers);
+  /* Cookie transport mint route (#714 run-25 conviction, #728 residual):
+     /zlsw/navset?h=<token>&u=<b64u clean tail>. Shell/page navigations
+     land here; the engine answers one same-origin 302 to the CLEAN tail
+     and sets the HttpOnly nav cookie, so the committed URL never carries
+     the token (page JS and same-origin child realms cannot read it).
+     Fail-closed: a bad token or tail strands as a navigation 404. */
+  if (url.pathname === NAVSET_PATH) {
+    e.respondWith((async () => {
+      const h = rawQueryParam(url.search, "h");
+      const uTail = rawQueryParam(url.search, "u");
+      const tok = h ? decodeNavHandle(h) : null;
+      let originOnly = false;
+      if (tok) {
+        try { originOnly = new URL(tok).origin === tok; } catch { originOnly = false; }
+      }
+      let tail: string | null = null;
+      if (uTail) {
+        const b = b64uDecode(uTail);
+        if (b) {
+          try {
+            const s = new TextDecoder("utf-8", { fatal: true }).decode(b);
+            if (s.startsWith("/")) tail = s;
+          } catch { tail = null; }
+        }
+      }
+      if (!h || !originOnly || !tail) return navOutcome(e, url, 404, "route", "zeolite: bad navset");
+      inheritJarClient(e.clientId || undefined, e.resultingClientId || undefined, NAVH + "/" + h);
+      /* the fragment rides inside the tail; if the mint route itself
+         carried one, re-join it (browsers also preserve it across a
+         fragmentless 302, this makes it explicit) */
+      const loc = tail.includes("#") ? tail : tail + url.hash;
+      return new Response(null, {
+        status: 302,
+        headers: { location: loc, "set-cookie": navSetCookie(h) },
+      });
+    })());
+    return;
+  }
   let cookieClientId = inheritJarClient(
     e.clientId || undefined,
     e.resultingClientId || undefined,
-    url.href,
+    ckTok !== null ? NAVH + "/" + ckTok : url.href,
   );
   async function recoverJarClientRoot(): Promise<void> {
     if (!e.clientId || jarClientHasRoot(e.clientId)) return;
@@ -2839,7 +2894,7 @@ export function handleFetch(e: FetchEvent): void {
         cookieClientId = inheritJarClient(
           e.clientId,
           e.resultingClientId || undefined,
-          sourceClient.url,
+          ckTok !== null ? NAVH + "/" + ckTok : sourceClient.url,
         );
         try {
           const sourceUrl = new URL(sourceClient.url);
@@ -2848,7 +2903,10 @@ export function handleFetch(e: FetchEvent): void {
             (isEnginePath(sourceUrl.pathname) ||
               sourceUrl.pathname.startsWith(NAVH + "/") ||
               /* Injector phase 2: a query-shape client is proxied. */
-              queryHandleToken(sourceUrl.search) !== null)
+              queryHandleToken(sourceUrl.search) !== null ||
+              /* Cookie transport: a cookie-carried handle marks the
+                 client proxied too. */
+              ckTok !== null)
           ) markJarClientUnbound(e.clientId);
         } catch {
           /* An unparseable client URL cannot establish a proxied root. */
@@ -3194,15 +3252,19 @@ export function handleFetch(e: FetchEvent): void {
          garbage token takes neither arm: the ordinary chain below
          keeps its native behavior, so a host page that happens to
          carry the param name never breaks. */
-      const qHandle = decodeQueryHandle(url);
+      /* The cookie token is MAC-verified by decodeCookieHandle, same
+         fail-closed rules as the query arm. */
+      const qHandle =
+        decodeQueryHandle(url) ?? (ckTok !== null ? decodeCookieHandle(url, ckTok) : null);
       /* #611: the request rides a minted browsing-context handle (a
          NAVH route or a committed query route): the pane's own
          navigation re-driven by the navguard, an engine-minted
          popup, or a genuine subframe's own cross-origin link click
          (its navguard mints the same shape). The initiating
          client's surface class is the tiebreaker; the shape alone
-         is deliberately not trusted. */
-      const reqMintedHandle = qHandle !== null || url.pathname.startsWith(NAVH + "/");
+         is deliberately not trusted. A cookie-carried handle counts
+         too. */
+      const reqMintedHandle = qHandle !== null || ckTok !== null || url.pathname.startsWith(NAVH + "/");
       /* #708 run 21: the browsing-surface vouch for this request's
          establish seams - resolved once below, only for minted
          iframe-destination navigations, and shared by the serve seam
@@ -3216,7 +3278,7 @@ export function handleFetch(e: FetchEvent): void {
       const qTok =
         qHandle !== null || queryHandlePathShaped(url.pathname)
           ? null
-          : queryHandleToken(url.search);
+          : queryHandleToken(url.search) ?? ckTok;
       const qExp =
         qTok !== null && e.request.method === "GET" && e.request.mode === "navigate"
           ? decodeExpiredNavHandle(qTok)
@@ -3234,9 +3296,15 @@ export function handleFetch(e: FetchEvent): void {
           qExp.destination +
           restoreLeadingSlashes(url.pathname) +
           (qRest.length > 0 ? "?" + qRest.join("&") : "");
-        const qFresh = buildQueryHandleUrl(qFull, NAVH_TTL_MS, qExp.rootClientId);
-        if (qFresh) {
+        /* Cookie transport: re-mint as a clean tail + HttpOnly cookie,
+           never a token in the URL. Fallback: the navset mint route
+           (the next hop 302s to the clean tail itself). */
+        const qNav = navCommitHeaders(qFull, qExp.rootClientId);
+        const qNs = qNav === null ? buildNavSetUrl(qFull, NAVH_TTL_MS, qExp.rootClientId) : null;
+        const qCommit = qNav ?? (qNs ? { location: qNs.url, "set-cookie": "" } : null);
+        if (qCommit) {
           const qtid = DIAG.trace(e.resultingClientId || e.clientId);
+          const qFresh = qCommit.location;
           netLogPush({
             method: e.request.method,
             traceId: qtid,
@@ -3250,7 +3318,9 @@ export function handleFetch(e: FetchEvent): void {
             transport: "engine",
             detail: { internalUrl: qFresh, ttfb: 0 },
           });
-          return new Response(null, { status: 302, headers: { location: qFresh } });
+          const h: Record<string, string> = { location: qFresh };
+          if (qCommit["set-cookie"]) h["set-cookie"] = qCommit["set-cookie"];
+          return new Response(null, { status: 302, headers: h });
         }
         /* a verified expiry that cannot re-mint (route key degraded)
            strands like the NAVH class - never a guess */
@@ -3527,7 +3597,8 @@ export function handleFetch(e: FetchEvent): void {
            routes. A bad route is never guessed. */
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
-        const navpTok = queryHandleToken(url.search);
+        /* Cookie transport: the handle may ride the request cookie. */
+        const navpTok = queryHandleToken(url.search) ?? ckTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
            handle; the parked document URL (the referrer) carries zlNavh,
@@ -3538,7 +3609,7 @@ export function handleFetch(e: FetchEvent): void {
           let refTok: string | null = null;
           try {
             const ref = e.request.referrer;
-            refTok = ref ? queryHandleToken(new URL(ref).search) : null;
+            refTok = ref ? queryHandleToken(new URL(ref).search) ?? ckTok : null;
           } catch {
             refTok = null;
           }
@@ -3593,7 +3664,12 @@ export function handleFetch(e: FetchEvent): void {
            the prel decode already resolved the full destination,
            so the clean form needs nothing from the parent. */
         if (e.request.method === "GET" && e.request.mode === "navigate") {
-          const clean = navhCleanFromPrel(url.pathname, navpDest);
+          /* Cookie transport: prefer the clean tail + HttpOnly cookie
+             commit; the legacy clean-handle form stays as fallback. */
+          const navc = queryRoutesEnabled()
+            ? navCommitHeaders(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
+            : null;
+          const clean = navc ? navc.location : navhCleanFromPrel(url.pathname, navpDest);
           if (clean) {
             const traceId = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3609,7 +3685,9 @@ export function handleFetch(e: FetchEvent): void {
               transport: "engine",
               detail: { internalUrl: clean, ttfb: 0 },
             });
-            return new Response(null, { status: 302, headers: { location: clean } });
+            const h: Record<string, string> = { location: clean };
+            if (navc) h["set-cookie"] = navc["set-cookie"];
+            return new Response(null, { status: 302, headers: h });
           }
         }
         dest0 = navpDest;
@@ -3656,10 +3734,10 @@ export function handleFetch(e: FetchEvent): void {
            flows. */
         const navFull = url.search ? mergeRouteSearch(nav, url.search) : nav;
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
-          const navClean = queryRoutesEnabled()
-            ? buildQueryHandleUrl(navFull, NAVH_TTL_MS)
-            : null;
-          const navLoc = navClean ?? buildNavHandleUrl(navFull, NAVH_TTL_MS);
+          /* Cookie transport: clean tail + HttpOnly cookie, no token in
+             the committed URL. */
+          const navc = queryRoutesEnabled() ? navCommitHeaders(navFull) : null;
+          const navLoc = navc ? navc.location : buildNavHandleUrl(navFull, NAVH_TTL_MS);
           if (navLoc) {
             const ntid = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3675,7 +3753,9 @@ export function handleFetch(e: FetchEvent): void {
               transport: "engine",
               detail: { internalUrl: navLoc, ttfb: 0 },
             });
-            return new Response(null, { status: 302, headers: { location: navLoc } });
+            const h: Record<string, string> = { location: navLoc };
+            if (navc) h["set-cookie"] = navc["set-cookie"];
+            return new Response(null, { status: 302, headers: h });
           }
         }
         dest0 = nav;
@@ -4032,8 +4112,9 @@ export function handleFetch(e: FetchEvent): void {
             e.request.mode === "navigate" &&
             !queryHandleToken(url.search)
           ) {
-            const ctxClean = queryRoutesEnabled() ? buildQueryHandleUrl(ctxDest) : null;
-            if (ctxClean) {
+            /* Cookie transport: clean tail + HttpOnly cookie. */
+            const ctxc = queryRoutesEnabled() ? navCommitHeaders(ctxDest) : null;
+            if (ctxc) {
               const traceId = DIAG.trace(e.resultingClientId || e.clientId);
               netLogPush({
                 method: e.request.method,
@@ -4046,9 +4127,12 @@ export function handleFetch(e: FetchEvent): void {
                 bytes: 0,
                 verdict: "engine: context navigation redirected to the visible handle form",
                 transport: "engine",
-                detail: { internalUrl: ctxClean, ttfb: 0 },
+                detail: { internalUrl: ctxc.location, ttfb: 0 },
               });
-              return new Response(null, { status: 302, headers: { location: ctxClean } });
+              return new Response(null, {
+                status: 302,
+                headers: { location: ctxc.location, "set-cookie": ctxc["set-cookie"] },
+              });
             }
           }
           dest0 = ctxDest;
@@ -4286,7 +4370,7 @@ export function handleFetch(e: FetchEvent): void {
              request's own zlNavh lineage carries the cookie-profile
              root binding into the fresh mint. */
           if (e.request.mode === "navigate" && e.request.method === "GET") {
-            const navhTok = queryHandleToken(url.search);
+            const navhTok = queryHandleToken(url.search) ?? ckTok;
             const root = navhTok ? decodeNavHandleRoot(navhTok) ?? undefined : undefined;
             challengeReanchor = challengeReanchorUrl(fixed, root);
           }
@@ -4971,6 +5055,9 @@ export function handleFetch(e: FetchEvent): void {
 
       if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
         const newClient = e.resultingClientId || e.clientId;
+        /* Cookie transport: a proxied document's committed URL is
+           host-shaped, so the sender gate needs this registry mark. */
+        if (e.request.mode === "navigate") markProxiedClient(newClient);
         /* #596: the destination decides the client kind the guest
            clients facade reports (window vs worker shapes). */
         const clientKind = e.request.destination === "worker" || e.request.destination === "sharedworker" ? e.request.destination : "window";

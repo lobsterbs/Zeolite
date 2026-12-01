@@ -30,7 +30,7 @@ declare const self: ServiceWorkerGlobalScope;
 
 import { DIAG } from "./diag";
 import { decodeClientUrl } from "./codec";
-import { senderIsHostPage } from "./cpgate";
+import { isProxiedClientId, senderIsHostPage } from "./cpgate";
 import type { ActionOp } from "./extensions/action";
 import type { DownloadOp } from "./extensions/downloads";
 import type { NotifyOp } from "./extensions/notifications";
@@ -55,6 +55,9 @@ export async function windowClients(): Promise<WinClient[]> {
     engine route. Proxied pages live on those routes; anything that
     fails to parse is treated as untrusted. */
 export function isHostClient(c: WinClient): boolean {
+  /* Cookie transport: a proxied page's committed URL is host-shaped;
+     the SW-side registry decides, the URL allowlist alone cannot. */
+  if (isProxiedClientId((c as { id?: string }).id)) return false;
   return senderIsHostPage(c.url, self.location.origin);
 }
 

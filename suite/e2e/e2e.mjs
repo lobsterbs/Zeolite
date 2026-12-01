@@ -468,7 +468,9 @@ async function main() {
     const tail = Buffer.from(ORIGIN_B + "/dir/landing.html", "utf8").toString("base64url");
     const resp = await pg.goto(ENGINE + "/__zl_nav__/" + tail);
     eq(await pg.locator("#zl-landing").textContent(), "zl-landing", "landing served through the handle route");
-    assert(pg.url().startsWith(ENGINE + "/dir/landing.html?zlNavh="), "navigation did not land on the visible handle form: " + pg.url());
+    /* cookie transport: the committed URL is the CLEAN real path, no token */
+    assert(pg.url().startsWith(ENGINE + "/dir/landing.html"), "navigation did not land on the clean form: " + pg.url());
+    assert(!pg.url().includes("zlNavh="), "nav token in the committed URL: " + pg.url());
     assert(!pg.url().includes("/__zl_nav__/"), "the marker route stayed in the committed URL: " + pg.url());
     /* Exactly one redirect hop: the marker request answered a
        redirect, the handle request answered the document. */
@@ -670,15 +672,18 @@ async function main() {
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     }), dest);
     assert(handle.ok, "navHandle refused: " + JSON.stringify(handle));
-    assert(String(handle.url).startsWith("/dir/landing.html?zlNavh="), "handle route shape: " + handle.url);
-    /* #144 is native now: the real path IS the committed pathname;
-       the keyed token stays opaque behind ?zlNavh= */
+    /* cookie transport: the mint reply is the navset route; the committed
+       URL afterwards is the clean real path, the token rides the cookie */
+    assert(String(handle.url).startsWith("/zlsw/navset?h="), "handle route shape: " + handle.url);
+    assert(!String(handle.url).includes("zlNavh="), "query token in the mint route: " + handle.url);
+    /* #144 is native now: the real path IS the committed pathname */
     assert(!JSON.stringify(handle).includes("7102"), "handle reply leaks the destination: " + JSON.stringify(handle));
     const pg2 = await context.newPage();
     attachRecorder(pg2);
     await pg2.goto(ENGINE + handle.url);
     eq(await pg2.locator("#zl-landing").textContent(), "zl-landing", "handle navigation served the target");
-    assert(pg2.url().startsWith(ENGINE + "/dir/landing.html?zlNavh="), "handle navigation left the route: " + pg2.url());
+    assert(pg2.url().startsWith(ENGINE + "/dir/landing.html"), "handle navigation did not land on the clean form: " + pg2.url());
+    assert(!pg2.url().includes("zlNavh="), "nav token page-visible in the committed URL: " + pg2.url());
     /* #144: the real path is visible in location.pathname, so a
        pathname-routing SPA sees a routable suffix, and a
        location-relative fetch resolves against the page's own
@@ -687,7 +692,7 @@ async function main() {
     assert(pn.includes("/dir/landing.html"), "#144 path suffix not visible in location.pathname: " + pn);
     const rel = await pg2.evaluate(() => fetch("img.png").then((r) => r.status).catch(() => "err"));
     eq(String(rel), "200", "relative fetch from the handle page: " + rel);
-    return "navigated via /<real path>?zlNavh=<keyed token>";
+    return "navigated via the clean committed URL, handle on the HttpOnly cookie";
   });
 
   await check("handle: a proxied page cannot mint navigation handles (#63/#41 gate)", async () => {

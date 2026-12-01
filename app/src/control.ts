@@ -2,11 +2,11 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildQueryHandleUrl, currentPrefix, decodeClientUrl, encodeDest, mintableDest, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, mintableDest, NAVH, setScheme, validSchemePrefix, routeCodec } from "./codec";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
-import { PAGE_MESSAGES, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
+import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
@@ -422,6 +422,10 @@ function senderIsProxiedPage(e: ExtendableMessageEvent): boolean {
      page, so it gets the proxied-page refusal. */
   const src = e.source as Client | null;
   if (!src || !src.url) return true;
+  /* Cookie transport: a proxied page's committed URL is host-shaped
+     (the nav handle rides an HttpOnly cookie now), so the URL alone
+     cannot classify it - the SW-side client registry can. */
+  if (isProxiedClientId(src.id)) return true;
   return !senderIsHostPage(src.url, self.location.origin);
 }
 
@@ -886,10 +890,16 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         msg.nav === true && contextOf(VCTX, sourceId)?.browsingSurface === true
           ? sourceId
           : undefined;
-      const qh = msg.nav === true && queryRoutesEnabled()
-        ? buildQueryHandleUrl(body, undefined, mintRoot)
+      /* Cookie transport: a nav-bound mint returns the navset route, so
+         the page's location write lands on /zlsw/navset and the SW 302s
+         to the clean tail + HttpOnly cookie (no token in the committed
+         URL). */
+      const ns = msg.nav === true && queryRoutesEnabled()
+        ? buildNavSetUrl(msg.dest, undefined, mintRoot)
         : null;
-      const route = qh !== null ? qh + tail : encodeDest(body) + tail;
+      /* the navset tail carries the fragment inside u; the 302 the SW
+         answers re-joins it, so the route needs no separate hash */
+      const route = ns !== null ? ns.url : encodeDest(body) + tail;
       /* #609: the reply names the codec the route was minted with,
          so a caller tells an opaque keyed route from a compat-mode
          legacy one without probing the shape. */
@@ -947,18 +957,23 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       /* Injector phase 2: with queryRoutes on, the committed handle
          rides the query string (<real path>?<real query>&zlNavh=
          <token>), so location.pathname reads the real path natively -
-         the LegacyUnforgeable class no shim can fix. A mint-refused
-         collision (an engine-internal path) falls back to the NAVH
-         form so the host keeps a usable handle. */
-      const url = queryRoutesEnabled()
-        ? buildQueryHandleUrl(msg.dest, undefined, sourceClientId) ??
-          buildNavHandleUrl(msg.dest, undefined, sourceClientId)
-        : buildNavHandleUrl(msg.dest, undefined, sourceClientId);
+         the LegacyUnforgeable class no shim can fix. Cookie transport
+         (#714 run-25 conviction): the shell navigates to the navset
+         mint route instead; the SW answers one 302 to the CLEAN tail
+         and sets the HttpOnly nav cookie, so the committed URL carries
+         no token and the page realm (and same-origin child realms like
+         /_/bscframe reading parent.location.href) never see it. A
+         mint-refused collision (an engine-internal path) falls back
+         to the NAVH form so the host keeps a usable handle. */
+      const ns = queryRoutesEnabled()
+        ? buildNavSetUrl(msg.dest, undefined, sourceClientId)
+        : null;
+      const url = ns ? ns.url : buildNavHandleUrl(msg.dest, undefined, sourceClientId);
       if (url === null) {
         reply({ ok: false, error: "navHandle unavailable: no route key (storage degraded); keep the legacy ?url= embed" });
         break;
       }
-      registerJarNavHandle(url, sourceClientId);
+      registerJarNavHandle(ns ? NAVH + "/" + ns.token : url, sourceClientId);
       /* #609: the handle is keyed by construction (the refusal
          above covers the keyless case); the codec field says so. */
       reply({ ok: true, url, codec: "keyed" });

@@ -39,7 +39,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
-import { b64uEncode, decodeClientUrl, setRouteKey, setScheme } from "../codec";
+import { b64uEncode, cookieNavHandleToken, decodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
 
@@ -101,9 +101,13 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith(PATH + "?zlNavh=")).toBe(true);
-    /* the clean form decodes back to the context destination */
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(HOME + PATH);
+    /* cookie transport: the CLEAN tail, handle on the HttpOnly cookie */
+    expect(loc).toBe(PATH);
+    const ck = cookieNavHandleToken(
+      new Headers({ cookie: served.headers.get("set-cookie") ?? "" }),
+    );
+    expect(ck).not.toBeNull();
+    expect(decodeNavHandle(ck!)).toBe(HOME);
     /* nothing went upstream on the bare-path request itself */
     expect(transportMock.calls).toBe(0);
   });
@@ -142,14 +146,16 @@ describe("bare-path context navigation redirects to the visible query-shape form
     expect(transportMock.urls).toEqual([HOME + PATH]);
   });
 
-  it("serves the committed query form through the handle branch on the next hop", async () => {
-    /* the redirect target itself decodes and serves: the qHandle
-       branch owns the tokened URL, so the 302 loop closes in one hop */
+  it("serves the committed clean form through the cookie handle branch on the next hop", async () => {
+    /* the redirect target itself decodes and serves: the cookie
+       branch owns the clean URL, so the 302 loop closes in one hop */
     const { ev, armed } = mkEvent(ORIGIN + PATH, "navigate", "document");
     handleFetch(ev);
     const served = await armed[0]!;
     const loc = served.headers.get("location")!;
+    const sc = served.headers.get("set-cookie")!;
     const second = mkEvent(new URL(loc, ORIGIN).href, "navigate", "document");
+    (second.ev.request as { headers: Headers }).headers.set("cookie", sc);
     handleFetch(second.ev);
     const doc = await second.armed[0]!;
     expect(doc.status).toBe(200);

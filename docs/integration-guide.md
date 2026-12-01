@@ -203,11 +203,17 @@ browser-visible URL and is on a deprecation path. Use the handle flow:
 3. Navigate to the answered `/__zl_navh__/<token>` route. Expired handles
    re-mint on GET navigations; a parent parked on the opaque prel form
    is answered with a same-origin redirect to the visible handle form.
-4. With `queryRoutes: true` the answer is the query shape instead:
-   `<real path>?<real query>&zlNavh=<token>`. The committed pathname
+4. With `queryRoutes: true` the answer is the navset mint route
+   `/zlsw/navset?h=<token>&u=<b64u clean tail>`: the worker answers one
+   same-origin 302 to the CLEAN `<real path>?<real query>` and sets the
+   nav handle as an HttpOnly cookie (`zlNavh`). The committed pathname
    is the real destination path, so native `location.pathname` reads
-   work without any shim (the LegacyUnforgeable fix). Destinations
-   whose paths collide with engine-internal paths keep the NAVH form.
+   work without any shim (the LegacyUnforgeable fix), and the token is
+   never page-visible (cookie transport, #714 run-25 conviction).
+   Reloads and back/forward re-read the handle from the cookie. SW-side
+   redirect mints (marker, prel, context, expired re-mint) answer the
+   clean tail plus `Set-Cookie` directly. Destinations whose paths
+   collide with engine-internal paths keep the NAVH form.
 
 ### The committed-URL constraint (read this twice)
 

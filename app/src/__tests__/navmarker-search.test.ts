@@ -35,7 +35,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
-import { b64uEncode, decodeClientUrl, setRouteKey, setScheme } from "../codec";
+import { b64uEncode, cookieNavHandleToken, decodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
@@ -105,9 +105,14 @@ describe("marker-route search union (#633 dropped params)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(
-      "https://accounts.example/ServiceLogin?hl=en&passive=true&sso_reload=true",
+    /* cookie transport: clean tail keeps the unioned search, handle on
+       the cookie, never in the URL */
+    expect(loc).toBe("/ServiceLogin?hl=en&passive=true&sso_reload=true");
+    const ck = cookieNavHandleToken(
+      new Headers({ cookie: served.headers.get("set-cookie") ?? "" }),
     );
+    expect(ck).not.toBeNull();
+    expect(decodeNavHandle(ck!)).toBe("https://accounts.example");
     expect(transportMock.calls).toBe(0);
   });
 

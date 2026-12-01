@@ -204,8 +204,11 @@ async function runMode(mode) {
     spaHandle = h.url;
     if (mode) {
       const u = new URL(ENGINE + h.url);
-      eq(u.pathname, "/spa/home", "committed pathname is not the real path: " + h.url);
-      assert(u.searchParams.get("zlNavh"), "zlNavh token missing: " + h.url);
+      /* cookie transport: query mode mints the navset route; the token
+         is in h=, never in a page-visible committed URL */
+      eq(u.pathname, "/zlsw/navset", "mint route is not the navset route: " + h.url);
+      assert(u.searchParams.get("h"), "navset handle token missing: " + h.url);
+      assert(!String(h.url).includes("zlNavh="), "query token in the mint route: " + h.url);
       assert(!String(h.url).includes("/__zl_navh__/"), "path-form handle in query mode: " + h.url);
     } else {
       assert(String(h.url).startsWith("/__zl_navh__/"), "handle route shape: " + h.url);

@@ -37,16 +37,43 @@ vi.mock("../transport", () => ({
 import { handleFetch, routeReady } from "../request";
 import { dispatchCore, type ControlMessage } from "../control";
 import {
+  b64uDecode,
   b64uEncode,
+  buildNavSetUrl,
   buildQueryHandleUrl,
+  cleanCommitTail,
+  cookieNavHandleToken,
   decodeClientUrl,
+  decodeCookieHandle,
+  decodeNavHandle,
   encodeDest,
+  encodeNavHandle,
   decodeExpiredNavHandle,
   decodeQueryHandle,
+  NAVH_TTL_MS,
   queryHandleToken,
+  rawQueryParam,
   setRouteKey,
   setScheme,
 } from "../codec";
+
+/* Cookie transport (#714 run-25 conviction): behind the queryRoutes
+   opt-in the mint returns the navset route /zlsw/navset?h=<token>&u=
+   <b64u clean tail>, and SW-side 302 mints answer clean tail +
+   Set-Cookie instead of a tokened URL. Decode a minted navset URL. */
+function navsetTail(url: string, origin: string): { token: string; tail: string } | null {
+  const u = new URL(url, origin);
+  if (u.pathname !== "/zlsw/navset") return null;
+  const h = rawQueryParam(u.search, "h");
+  const ut = rawQueryParam(u.search, "u");
+  if (!h || !ut) return null;
+  const b = b64uDecode(ut);
+  if (!b) return null;
+  return { token: h, tail: new TextDecoder().decode(b) };
+}
+function cookieTokenOf(resp: Response): string | null {
+  return cookieNavHandleToken(new Headers({ cookie: resp.headers.get("set-cookie") ?? "" }));
+}
 import { senderIsHostPage, senderIsProxiedPath } from "../cpgate";
 import { setQueryRoutes } from "../swstate";
 import { applyVloc } from "../bootstrap/vloc";
@@ -275,8 +302,12 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:navHandle" } as unknown as ControlMessage), after.reply),
     );
     const url = (after.replies[0] as { url: string }).url;
-    expect(url.startsWith("/page?q=1&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(url, ORIGIN))).toBe("https://s.example/page?q=1");
+    /* cookie transport: the navset mint route, token in h, clean tail
+       (no token in the committed URL) in u */
+    const ns = navsetTail(url, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://s.example");
+    expect(ns!.tail).toBe("/page?q=1");
 
     /* zl:ping echoes the live opt-in */
     const ping = mkReplies();
@@ -331,8 +362,10 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), after.reply),
     );
     const route = (after.replies[0] as { route: string }).route;
-    expect(route.startsWith("/6ae3/play/42?zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(route, ORIGIN))).toBe("https://b.example/6ae3/play/42");
+    const ns = navsetTail(route, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
+    expect(ns!.tail).toBe("/6ae3/play/42");
   });
 
   it("keeps the re-emission mint path-formed behind the queryRoutes opt-in (zl:mint)", async () => {
@@ -364,10 +397,11 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), frag.reply),
     );
     const route = (frag.replies[0] as { route: string }).route;
-    expect(route.startsWith("/p?a=1&zlNavh=")).toBe(true);
-    expect(route.endsWith("#f2")).toBe(true);
-    expect(decodeClientUrl(new URL(route, ORIGIN))).toBe("https://b.example/p?a=1#f2");
-    expect(decodeQueryHandle(new URL(route, ORIGIN))?.destination).toBe("https://b.example/p?a=1");
+    /* the fragment rides inside the navset tail (u), never as a token */
+    const ns = navsetTail(route, ORIGIN);
+    expect(ns).not.toBeNull();
+    expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
+    expect(ns!.tail).toBe("/p?a=1#f2");
   });
 
   it("falls back to the path-form route when the query mint refuses an engine path (zl:mint)", async () => {
@@ -403,8 +437,12 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/search?q=sei&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe("https://www.google.com/search?q=sei");
+    /* cookie transport: the re-mint lands on the CLEAN tail, the fresh
+       handle rides the HttpOnly cookie */
+    expect(loc).toBe("/search?q=sei");
+    const ck = cookieTokenOf(served);
+    expect(ck).not.toBeNull();
+    expect(decodeNavHandle(ck!)).toBe("https://www.google.com");
     /* nothing went upstream on the expired request itself */
     expect(transportMock.calls).toBe(0);
   });
@@ -424,8 +462,10 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/%2Fp?q=1&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe("https://host.tld//p?q=1");
+    expect(loc).toBe("/%2Fp?q=1");
+    const ck = cookieTokenOf(served);
+    expect(ck).not.toBeNull();
+    expect(decodeNavHandle(ck!)).toBe("https://host.tld");
     expect(transportMock.calls).toBe(0);
   });
 
@@ -527,5 +567,68 @@ describe("vloc query-shape history virtualization", () => {
     const w = makeWin(ORIGIN + "/?zlNavh=tok123");
     applyVloc(w, undefined);
     expect((w.__zl as { pathname: string }).pathname).toBe("/");
+  });
+});
+
+describe("cookie transport (#714 run-25 conviction, #728 residual)", () => {
+  it("navset mint 302s to the clean tail and sets the HttpOnly cookie", async () => {
+    const ns = buildNavSetUrl("https://s.example/page?q=1")!;
+    const { ev, armed } = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    /* the committed URL carries NO token */
+    expect(served.headers.get("location")).toBe("/page?q=1");
+    const sc = served.headers.get("set-cookie") ?? "";
+    expect(sc).toContain("zlNavh=");
+    expect(sc).toContain("HttpOnly");
+    const ck = cookieTokenOf(served);
+    expect(ck).not.toBeNull();
+    expect(decodeNavHandle(ck!)).toBe("https://s.example");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("a bad navset token strands as a 404, never a redirect", async () => {
+    const { ev, armed } = mkEvent(ORIGIN + "/zlsw/navset?h=zzz&u=zzz", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(served.headers.get("location")).toBeNull();
+    expect(served.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("a clean committed URL with the nav cookie serves through the cookie branch", async () => {
+    const ns = buildNavSetUrl("https://s.example/page?q=1")!;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const { ev, armed } = mkEvent(ORIGIN + "/page?q=1", "navigate", "document");
+    (ev.request as { headers: Headers }).headers.set("cookie", "zlNavh=" + ns.token);
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://s.example/page?q=1");
+  });
+
+  it("a clean URL without the cookie is not a proxied serve", async () => {
+    const { ev, armed } = mkEvent(ORIGIN + "/page?q=1", "navigate", "document");
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("codec: cleanCommitTail strips engine tokens; decodeCookieHandle fail-closes", () => {
+    const live = buildQueryHandleUrl("https://s.example/p?a=1")!;
+    const tok = queryHandleToken(new URL(live, ORIGIN).search)!;
+    /* a destination that rode through a decode carries the old token;
+       the clean tail strips it */
+    const dest = "https://s.example/p?a=1&zlNavh=" + tok;
+    expect(cleanCommitTail(dest)).toBe("/p?a=1");
+    const good = encodeNavHandle("https://s.example", NAVH_TTL_MS);
+    const u = new URL(ORIGIN + "/p?a=1");
+    expect(decodeCookieHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
+    expect(decodeCookieHandle(u, "garbage")).toBeNull();
+    /* an expired cookie token does not serve (committed decode live-only) */
+    const exp = encodeNavHandle("https://s.example", -1)!;
+    expect(decodeCookieHandle(u, exp)).toBeNull();
+    expect(decodeCookieHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");
   });
 });
