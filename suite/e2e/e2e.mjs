@@ -600,11 +600,13 @@ async function main() {
         zl: j.zl,
       };
     }`);
-    /* #236: the native URL re-anchors through the entry route (never
-       a bare engine-origin path again), the virtual location carries
-       exactly what the router pushed. */
+    /* #236 + stored-handle transport: the native URL re-commits the
+       CLEAN real path (never a token, never a prel park), the virtual
+       location carries exactly what the router pushed. */
     assert(out.href.startsWith(ENGINE), "SPA URL left the engine origin: " + out.href);
-    assert(out.href.includes("/__zl_prel__/"), "pushState did not re-anchor: " + out.href);
+    eq(new URL(out.href).pathname, "/spa-here", "pushState did not commit the clean path: " + out.href);
+    assert(!out.href.includes("zlNavh="), "pushState committed a token: " + out.href);
+    assert(!out.href.includes("/__zl_prel__/"), "pushState parked on the prel route: " + out.href);
     eq(out.virt, ENGINE + "/spa-here", "the virtual location the router reads");
     eq(out.zl, "api", "rerouted fetch body");
     return out.virt + " @ " + out.href.slice(0, 48);
@@ -634,7 +636,10 @@ async function main() {
     });
     const pushed = frame.url();
     assert(pushed.startsWith(ENGINE), "pushed URL left the engine origin: " + pushed);
-    assert(pushed.includes("/__zl_prel__/"), "pushed URL is not re-anchored: " + pushed);
+    /* stored-handle transport: the pushed URL is the clean virtual
+       path itself, no token, no prel park */
+    eq(new URL(pushed).pathname + new URL(pushed).search, "/spa/about?q=1", "pushed URL is not the clean path: " + pushed);
+    assert(!pushed.includes("zlNavh="), "pushed URL carries a token: " + pushed);
     assert(!pushed.includes("7101"), "pushed URL leaks the fixture origin: " + pushed);
     /* the deep link is the re-anchored engine route itself: a fresh
        top-level load of it must decode back to /spa/about?q=1 */
@@ -661,9 +666,8 @@ async function main() {
     /* A host page at the engine scope root asks the worker for a
        handle - the adoption path a host app takes instead of the
        plaintext ?url= embed. The Injector is always on, so the
-       reply is the query shape: the real path committed natively,
-       the opaque keyed token in ?zlNavh=, and the destination
-       host never decodable from the URL. */
+       reply is the navset mint route; the SW lands the clean real
+       path with no token anywhere page-visible. */
     await pg.goto(ENGINE + "/");
     const dest = ORIGIN_B + "/dir/landing.html";
     const handle = await pg.evaluate((d) => new Promise((res) => {
@@ -1313,9 +1317,9 @@ async function main() {
     }`);
     /* Trusted input: the navguard only routes user-driven clicks. */
     await frameX.locator("#zl-nav-go").click();
-    /* The navguard serves the trusted click at a navh handle route
-       (/nav-cookie.html?zlNavh=...), not an opaque /j/ route, so the
-       frame search matches the route by prefix, not via frameWith. */
+    /* The navguard serves the trusted click at the clean committed
+       path (/nav-cookie.html, no token), not an opaque /j/ route, so
+       the frame search matches by prefix, not via frameWith. */
     const navFrame = await waitFor("nav-cookie frame", 45000, async () => {
       for (const f of pageX.frames()) {
         try {
