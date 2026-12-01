@@ -8154,70 +8154,107 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!isMicrosoftLoginHost(u.host)) return target;
   if (!isMicrosoftAuthorizePath(u.pathname)) return target;
-  const m = /([?&])redirect_uri=([^&]*)/.exec(u.search);
-  if (!m || !m[2]) return target;
-  let dec: string;
-  try {
-    dec = decodeURIComponent(m[2]);
-  } catch {
-    return target;
-  }
-  /* The value is a full URL: only a redirect_uri whose ORIGIN names
-     THIS deployment is ours to fix (the #112 match set, compared
-     post-parse so explicit default-port forms normalize); any other
-     value is a page the app genuinely registered. */
-  let du: URL;
   let eo: URL;
   try {
-    du = new URL(dec);
     eo = new URL(engineOrigin);
   } catch {
     return target;
   }
-  if (du.origin !== eo.origin) return target;
-  /* No honest fallback exists: without a decoded page origin the
-     token round-trip has nowhere honest to land, so the request
-     passes through unchanged. */
+  const ri = /([?&])redirect_uri=([^&]*)/.exec(u.search);
+  const st = /([?&])state=([^&]*)/.exec(u.search);
+  if ((!ri || !ri[2]) && (!st || !st[2])) return target;
+  /* The honest page origin both rewrites land on: the decoded
+     referrer's origin, or - when the initiating document was itself
+     a stored login page (#634 sso_reload auto-replay) - the root home
+     the caller passes (#706 zlNavh lineage). A login-host root home,
+     a non-http root home, an undecodable referrer or no referrer at
+     all leave pageBase null and every rewrite fail-closed passes
+     through unchanged. */
+  let pageBase: string | null = null;
   const parent = referrerOrigin(referrer, initiator);
-  if (!parent) return target;
-  /* #634: a parent that is itself one of the gate's login hosts
-     means the initiating document was a stored authorize page (the
-     sso_reload flow the browser re-drives from app state on every
-     open): a login host never registered this redirect_uri, so a
-     rewrite here mints a value the ESTS hop rejects with
-     invalid_request. #706: the request's own MAC-verified zlNavh
-     lineage names the root browsing context, and its established
-     context names the origin the chain actually started from (the
-     app page behind the proxy) - the caller passes that home in.
-     No root home (a native app tab, a missing route key, a missing
-     context) or a root home that is itself a login host keeps the
-     honest fail-closed pass-through. */
-  let pu: URL;
-  try {
-    pu = new URL(parent);
-  } catch {
-    return target;
-  }
-  if (isMicrosoftLoginHost(pu.host)) {
-    if (!rootHome || !/^https?:\/\//i.test(rootHome)) return target;
-    let ru: URL;
+  if (parent) {
     try {
-      ru = new URL(rootHome);
+      const pu = new URL(parent);
+      if (isMicrosoftLoginHost(pu.host)) {
+        if (rootHome && /^https?:\/\//i.test(rootHome)) {
+          try {
+            const ru = new URL(rootHome);
+            if (!isMicrosoftLoginHost(ru.host)) pageBase = ru.origin;
+          } catch {
+            /* non-URL root home: fail-closed */
+          }
+        }
+      } else {
+        pageBase = pu.origin;
+      }
     } catch {
-      return target;
+      /* undecodable parent: fail-closed */
     }
-    if (isMicrosoftLoginHost(ru.host)) return target;
-    return u.href.replace(
-      m[0],
-      m[1] + "redirect_uri=" + encodeURIComponent(ru.origin + du.pathname + (du.search || "")),
-    );
   }
-  return u.href.replace(
-    m[0],
-    m[1] + "redirect_uri=" + encodeURIComponent(parent + du.pathname + (du.search || "")),
-  );
+  let out = u.href;
+  let changed = false;
+  /* #431: only a redirect_uri whose ORIGIN names THIS deployment is
+     ours to fix (the #112 match set, compared post-parse so explicit
+     default-port forms normalize); any other value is a page the app
+     genuinely registered and round-trips untouched. */
+  if (ri && ri[2] && pageBase) {
+    let dec: string | null = null;
+    try {
+      dec = decodeURIComponent(ri[2]);
+    } catch {
+      dec = null;
+    }
+    if (dec) {
+      try {
+        const du = new URL(dec);
+        if (du.origin === eo.origin) {
+          out = out.replace(
+            ri[0],
+            ri[1] + "redirect_uri=" + encodeURIComponent(pageBase + du.pathname + (du.search || "")),
+          );
+          changed = true;
+        }
+      } catch {
+        /* not a URL: not ours */
+      }
+    }
+  }
+  /* Live Outlook capture (2026-12-01): MSAL appends the initiating
+     page's own URL as the "|"-tail of state (base64url), and with a
+     native location that tail names THIS engine origin, so the
+     authorize request leaks the proxy origin upstream inside state.
+     Scrub only a tail that decodes to a URL whose origin is exactly
+     this deployment, landing it on the same honest page origin; the
+     id segment and every other byte round-trip untouched. */
+  if (st && st[2] && pageBase) {
+    let dec: string | null = null;
+    try {
+      dec = decodeURIComponent(st[2]);
+    } catch {
+      dec = null;
+    }
+    if (dec) {
+      const parts = dec.split("|");
+      const tail = parts[parts.length - 1].replace(/=+$/, "");
+      const text = b64uDecodeText(tail);
+      if (text) {
+        try {
+          const tu = new URL(text);
+          if (tu.origin === eo.origin) {
+            const rebuilt = pageBase + tu.pathname + (tu.search || "");
+            const enc = b64uEncode(new TextEncoder().encode(rebuilt));
+            const newState = (parts.length > 1 ? parts.slice(0, -1).join("|") + "|" : "") + enc;
+            out = out.replace(st[0], st[1] + "state=" + encodeURIComponent(newState));
+            changed = true;
+          }
+        } catch {
+          /* tail is not a URL: pass through */
+        }
+      }
+    }
+  }
+  return changed ? out : target;
 }
-
 /** #634: the OAuth2 token exchange presents the redirect_uri the
     authorize step used (RFC 6749 4.1.3: they MUST be identical, and
     AAD enforces it with AADSTS50011). The #431 seam rewrites the

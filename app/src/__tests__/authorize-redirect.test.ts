@@ -143,6 +143,62 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
     const inUrl = auth(ENGINE + "/mail/");
     expect(virtualAuthorizeRedirect(inUrl, ENGINE + h, ENGINE)).toBe(inUrl);
   });
+  it("scrubs the engine origin out of the state tail, keeping the id segment and a real redirect_uri", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode(JSON.stringify({ id: "01a2337e", meta: { interactionType: "redirect" } })));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&redirect_uri=" +
+      encodeURIComponent("https://outlook.live.com/mail/") +
+      "&state=" + encodeURIComponent(idSeg + "|" + tail) +
+      "&response_type=code";
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE);
+    const expectTail = b64uEncode(ENC.encode("https://outlook.office.com/mail/"));
+    expect(out).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&redirect_uri=" +
+        encodeURIComponent("https://outlook.live.com/mail/") +
+        "&state=" + encodeURIComponent(idSeg + "|" + expectTail) +
+        "&response_type=code",
+    );
+  });
+
+  it("scrubs a leading-position state param too", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=" +
+      encodeURIComponent(idSeg + "|" + tail) +
+      "&client_id=9199bf20";
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE);
+    expect(out).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=" +
+        encodeURIComponent(idSeg + "|" + b64uEncode(ENC.encode("https://outlook.office.com/mail/"))) +
+        "&client_id=9199bf20",
+    );
+  });
+
+  it("leaves a state tail naming another origin, or not a URL, byte-unchanged", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const otherTail = b64uEncode(ENC.encode("https://outlook.live.com/mail/"));
+    const url1 = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + otherTail);
+    expect(virtualAuthorizeRedirect(url1, ref, ENGINE)).toBe(url1);
+    const notUrl = b64uEncode(ENC.encode("not a url"));
+    const url2 = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + notUrl);
+    expect(virtualAuthorizeRedirect(url2, ref, ENGINE)).toBe(url2);
+  });
+
+  it("fails closed on the state scrub when the referrer never decodes", () => {
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url = auth(ENGINE + "/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + tail);
+    expect(virtualAuthorizeRedirect(url, ENGINE + "/zl/garbage!!", ENGINE)).toBe(url);
+  });
+
 });
 
 /* #634: the token exchange presents the SAME redirect_uri the
@@ -320,6 +376,18 @@ describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
     expect(virtualAuthorizeTokenBody(inBody, ref, ENGINE, undefined, null)).toBe(inBody);
     expect(virtualAuthorizeTokenBody(inBody, ref, ENGINE, undefined, "https://login.live.com")).toBe(inBody);
   });
+  it("scrubs the state tail onto the root home when the parent is a login host", () => {
+    const ref = loginParentRef();
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + tail);
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE, undefined, ROOT);
+    expect(out).toBe(
+      auth("https://outlook.live.com/mail/") + "&state=" +
+        encodeURIComponent(idSeg + "|" + b64uEncode(ENC.encode(ROOT + "/mail/"))),
+    );
+  });
+
 });
 
 /* #706 (AADSTS9000411): the ESTS sign-in document runs in-frame under
