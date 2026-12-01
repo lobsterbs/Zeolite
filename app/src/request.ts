@@ -2414,13 +2414,17 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
      mint the zl:navHandle verb uses. A mint-refused collision
      (engine-internal path) or missing route key falls through to the
      NAVH path form below; the #383 fail-closed contract is intact. */
+  /* Stored-handle transport: the clean form rides the navset mint
+     route (clean tail + nav-store record), never a token in the
+     committed URL. Mint-refused collision or missing route key falls
+     through to the NAVH path form below; the #383 fail-closed
+     contract is intact. */
   if (queryRoutesEnabled()) {
-    const q = buildQueryHandleUrl(
+    const ns = navCommitLocation(
       dest,
-      NAVH_TTL_MS,
       token ? decodeNavHandleRoot(token) ?? undefined : undefined,
     );
-    if (q !== null) return q;
+    if (ns !== null) return ns;
   }
 
   /* #385: mint a FRESH handle for the clean form: the parent token
@@ -4325,7 +4329,7 @@ export function handleFetch(e: FetchEvent): void {
       if (navPath !== null && navPath !== target) {
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
           const mpClean = queryRoutesEnabled()
-            ? buildQueryHandleUrl(navPath, NAVH_TTL_MS)
+            ? navCommitLocation(navPath)
             : null;
           const mpLoc = mpClean ?? buildNavHandleUrl(navPath, NAVH_TTL_MS);
           if (mpLoc) {
