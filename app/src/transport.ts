@@ -597,8 +597,12 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
     }
     /* #415: remember which client generation serves this request */
     const curlGen = curlGeneration;
+    /* #733: one dispatch slot spans the attempt and its reset+retry,
+       so the retry adds no await hop to the recovery chain (the #415
+       tests drain a fixed microtask budget) and the reset window
+       never holds two slots. */
+    await acquireDispatchSlot(dest, traceId);
     try {
-      await acquireDispatchSlot(dest, traceId);
       const started = startWispMetric();
       let succeeded = false;
       try {
@@ -610,7 +614,6 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         return resp;
       } finally {
         finishWispMetric(started, succeeded);
-        releaseDispatchSlot();
       }
     } catch (err) {
       if (!isConnectClassError(deliveryCause(err)) && !(deliveryCause(err) instanceof WispStallError)) throw err;
@@ -669,7 +672,6 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         });
       }
       try {
-        await acquireDispatchSlot(dest, traceId);
         const retryStarted = startWispMetric();
         let retrySucceeded = false;
         try {
@@ -678,7 +680,6 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
           return response;
         } finally {
           finishWispMetric(retryStarted, retrySucceeded);
-          releaseDispatchSlot();
         }
       } catch (err2) {
         /* #226: a stall on the fresh connection is the strongest
@@ -687,6 +688,8 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         if (deliveryCause(err2) instanceof WispStallError) recordStall();
         throw err2;
       }
+    } finally {
+      releaseDispatchSlot();
     }
   } finally {
     loadLeave(dest);
