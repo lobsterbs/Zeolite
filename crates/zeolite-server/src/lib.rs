@@ -2492,7 +2492,10 @@ mod tests {
 
     #[test]
     fn b64url_roundtrip_and_rejects() {
-        assert_eq!(b64url_decode("L2Rpci9sYW5kaW5nLmh0bWw").unwrap(), b"/dir/landing.html");
+        assert_eq!(
+            b64url_decode("L2Rpci9sYW5kaW5nLmh0bWw").unwrap(),
+            b"/dir/landing.html"
+        );
         assert_eq!(b64url_decode("").unwrap(), b"");
         assert!(b64url_decode("a").is_none()); // dangling partial byte
         assert!(b64url_decode("a b").is_none());
