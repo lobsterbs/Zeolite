@@ -21,6 +21,16 @@ pub fn has_origin_pinning_regex(js: &str) -> bool {
     js.contains("^https?:") || js.contains("^https?\\:")
 }
 
+/// Rewrite URL-like string literals in a <script> body, with the
+/// per-site JSON-unicode-escape gate armed (#714: Google's
+/// AF_initDataCallback jsdata spells '=' and '&' as \\u003d/\\u0026
+/// inside its URL literals; the unescaped VALUE is probed and routed).
+/// Implies the forced pass (no #449 pin gate) - the opt-in is a
+/// per-site siteconfig decision, same owner-host scope as #618.
+pub fn rewrite_script_unescaped(js: &str, enc: &dyn Fn(&str) -> String) -> String {
+    rewrite_literals(js, enc, true, true)
+}
+
 /// Rewrite URL-like string literals in a <script> body.
 pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     // #449: an origin-pinning body keeps its URL literals verbatim:
@@ -30,7 +40,7 @@ pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     if has_origin_pinning_regex(js) {
         return js.to_string();
     }
-    rewrite_literals(js, enc, true)
+    rewrite_literals(js, enc, true, false)
 }
 
 /// #618: the relaxation arm - run the URL-literal pass even on an
@@ -41,12 +51,12 @@ pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
 /// are unreadable, which breaks the page. The caller decides (the
 /// owner page host, never a third-party CDN's).
 pub fn rewrite_script_forced(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    rewrite_literals(js, enc, true)
+    rewrite_literals(js, enc, true, false)
 }
 
 /// Rewrite URL-like string literals in an inline event handler value.
 pub fn rewrite_inline(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    rewrite_literals(js, enc, false)
+    rewrite_literals(js, enc, false, false)
 }
 
 /// Regex-vs-division disambiguation: the longest keyword that can
@@ -54,7 +64,12 @@ pub fn rewrite_inline(js: &str, enc: &dyn Fn(&str) -> String) -> String {
 /// identifier and cannot be one of these.
 pub(crate) const MAX_KEYWORD: usize = 11;
 
-fn rewrite_literals(js: &str, enc: &dyn Fn(&str) -> String, allow_template: bool) -> String {
+fn rewrite_literals(
+    js: &str,
+    enc: &dyn Fn(&str) -> String,
+    allow_template: bool,
+    unescape_unicode: bool,
+) -> String {
     let mut out = String::with_capacity(js.len() + 64);
     let b = js.as_bytes();
     let mut i = 0;
@@ -131,17 +146,29 @@ fn rewrite_literals(js: &str, enc: &dyn Fn(&str) -> String, allow_template: bool
                 // classifying; anything else stays untouched
                 // (conservative default).
                 let unesc = json_unescape(inner);
-                let probe = unesc.as_deref().unwrap_or(inner);
+                // #714: with the per-site opt-in, JSON-style \uXXXX
+                // escapes unescape too (the ds:5 CheckConnection
+                // handshake URL). The emitted output is the engine
+                // route, so the escapes never re-enter the page
+                // source; without the opt-in this resolves to None
+                // and the verbatim bail below holds byte-for-byte.
+                let cand = unesc.clone().or_else(|| {
+                    if unescape_unicode {
+                        json_unicode_unescape(inner)
+                    } else {
+                        None
+                    }
+                });
+                let probe = cand.as_deref().unwrap_or(inner);
                 // A template with substitutions is dynamic: encoding
                 // its text would freeze '${...}' into a static
                 // route.
                 let dyn_tmpl = q == '\u{60}' && inner.contains("${");
                 if !dyn_tmpl && looks_like_url(probe) {
                     out.push(q);
-                    if let Some(u) = unesc {
-                        out.push_str(&enc(u.trim()));
-                    } else {
-                        out.push_str(&rewrite_quoted_body(inner, enc));
+                    match cand {
+                        Some(u) => out.push_str(&enc(u.trim())),
+                        None => out.push_str(&rewrite_quoted_body(inner, enc)),
                     }
                     out.push(q);
                 } else if !dyn_tmpl && unesc.is_none() && looks_like_rel_asset(inner) {
@@ -463,6 +490,60 @@ fn json_unescape(inner: &str) -> Option<String> {
     Some(u)
 }
 
+/// #714 token-diff: JSON-style unicode escapes. Google's
+/// AF_initDataCallback jsdata spells '=' and '&' as \\u003d/\\u0026
+/// inside its URL literals (the ds:5 CheckConnection handshake URL on
+/// accounts.google.com), so the literal carries backslashes and
+/// rewrite_quoted_body keeps it verbatim; the page's own origin
+/// comparisons then see the real origin while the runtime frame seam
+/// routes the navigation to the engine origin, and the handshake dies
+/// (MI613e args[23][0] = ""). Unescape \\/ and \\uXXXX ONLY, and only
+/// when every resulting char is a printable ASCII non-delimiter
+/// (never a quote, backslash or control char, so the re-emitted route
+/// cannot change how the literal parses); any other escape returns
+/// None and the literal keeps the verbatim bail.
+fn json_unicode_unescape(inner: &str) -> Option<String> {
+    if !inner.contains('\\') {
+        return None;
+    }
+    let b = inner.as_bytes();
+    let mut out = String::with_capacity(inner.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' {
+            if i + 1 < b.len() && b[i + 1] == b'/' {
+                out.push('/');
+                i += 2;
+                continue;
+            }
+            if i + 1 < b.len() && b[i + 1] == b'u' {
+                if let Some(hex) = inner.get(i + 2..i + 6) {
+                    if let Some(ch) = u16::from_str_radix(hex, 16)
+                        .ok()
+                        .and_then(|v| char::from_u32(v as u32))
+                    {
+                        if (' '..='~').contains(&ch)
+                            && ch != '"'
+                            && ch != '\''
+                            && ch != '\\'
+                            && ch != '`'
+                        {
+                            out.push(ch);
+                            i += 6;
+                            continue;
+                        }
+                    }
+                }
+            }
+            return None; // unknown or unsafe escape: keep the verbatim bail
+        }
+        let ch = inner[i..].chars().next()?;
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    Some(out)
+}
+
 /// Escaping: if the original literal contained no escapes, the rewrite is
 /// plain. If it did (rare for URLs), leave the literal untouched: broken
 /// JS is worse than an un-rewritten URL, and the runtime bootstrap still
@@ -747,6 +828,47 @@ mod tests {
         let js = "var a = \"https:\\\\nother.example/x\";";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains("https:\\\\nother.example/x"), "{}", out);
+    }
+
+    #[test]
+    fn unicode_escaped_url_literal_stays_verbatim_by_default() {
+        // #714: the ds:5 CheckConnection handshake literal on
+        // accounts.google.com spells '=' and '&' as \u003d/\u0026.
+        // Without the per-site opt-in the literal keeps the verbatim
+        // bail - byte-identical to every pre-#714 rewrite (the
+        // non-gated byte-identity guard for the whole feature).
+        let js = r#"AF_initDataCallback({key: 'ds:5', data:[["https://accounts.youtube.com/accounts/CheckConnection?pmpo\u003dhttps://accounts.google.com\u0026v\u003d-505003611","youtube"]]});"#;
+        assert_eq!(rewrite_script(js, &|u| format!("[{u}]")), js);
+    }
+
+    #[test]
+    fn unicode_escaped_url_literal_routes_with_optin() {
+        // #714: with the opt-in the UNESCAPED value is probed and
+        // routed; the escapes never re-enter the output (the emitted
+        // form is the engine route).
+        let js = r#"AF_initDataCallback({key: 'ds:5', data:[["https://accounts.youtube.com/accounts/CheckConnection?pmpo\u003dhttps://accounts.google.com\u0026v\u003d-505003611","youtube"]]});"#;
+        let out = rewrite_script_unescaped(js, &|u| format!("[{u}]"));
+        assert!(
+            out.contains(
+                r#"[https://accounts.youtube.com/accounts/CheckConnection?pmpo=https://accounts.google.com&v=-505003611]"#
+            ),
+            "{out}"
+        );
+        assert!(!out.contains("\\u003d"), "{out}");
+    }
+
+    #[test]
+    fn unsafe_unicode_escapes_keep_the_verbatim_bail_even_with_optin() {
+        // The safe-char gate: a \u escape mapping to a quote, backslash
+        // or control char must never unescape (the re-emitted literal
+        // would parse differently); unknown escapes bail the same way.
+        let js =
+            r#"var a = "https://safe.example/x\u0000y"; var b = "https://quote.example/\u0022z";"#;
+        assert_eq!(rewrite_script_unescaped(js, &|u| format!("[{u}]")), js);
+        // Capital-hex escapes unescape fine.
+        let js2 = r#"var c = "https://caps.example/x\u0026y=1";"#;
+        let out = rewrite_script_unescaped(js2, &|u| format!("[{u}]"));
+        assert!(out.contains("[https://caps.example/x&y=1]"), "{out}");
     }
 
     #[test]

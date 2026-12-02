@@ -106,6 +106,11 @@ interface JsRewriter {
   /* #618: opt out of the #449 origin-pinning literal skip for this
      instance (owner-page decision; see originPinningRelaxed). */
   set_origin_pinning_skip?(on: boolean): void;
+  /* #714: per-site escape-aware literal pass (siteconfig
+     js-literal-unescape): JSON-style \uXXXX URL literals unescape
+     before the URL probe. Optional: older wasm keeps the verbatim
+     bail. */
+  set_literal_unescape?(on: boolean): void;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -350,6 +355,10 @@ export function rewriteStream(
         /* #618: the document's own host relaxes the #449 literal
            skip for this rewriter instance (inline scripts included). */
         if (originPinningRelaxed(base)) rw.set_origin_pinning_skip?.(false);
+        /* #714: the site rule arms the escape-aware literal pass
+           (the ds:5 CheckConnection handshake literal). Older wasm
+           without the setter keeps the verbatim bail: fail-safe. */
+        if (rule.literalUnescape === "on") rw.set_literal_unescape?.(true);
         /* #529: opt-in token-level decision tracing; off by default
            the wasm instance records and allocates nothing. */
         if (tracingEnabled()) rw.set_trace?.(true);
@@ -748,7 +757,8 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
   const mod = await rewriter();
   // The owner page chooses policy; a third-party CDN's hostname must not.
   // #456 gate 4: the learned mark rides the same owner-page rule.
-  const policy = resolveLocationPolicy(pageBase, pageBase ? ruleFor(await siteRules(), pageBase) : {});
+  const ownerRule = pageBase ? ruleFor(await siteRules(), pageBase) : {};
+  const policy = resolveLocationPolicy(pageBase, ownerRule);
   const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined);
   /* #618: the owner page's host relaxes the #449 literal skip for
      this one-shot pass. #451: the caller may pass the same relaxation
@@ -756,6 +766,10 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
      script URL, not the resolution base). Older WASM without the
      setter keeps the skip: fail-safe to the current behavior. */
   if (originPinningRelaxed(pageBase) || relaxPinnedLiteral) rw.set_origin_pinning_skip?.(false);
+  /* #714: the same owner-page rule arms the escape-aware literal
+     pass here too (Google's module chunks carry escaped URL
+     literals); older wasm keeps the verbatim bail. */
+  if (ownerRule.literalUnescape === "on") rw.set_literal_unescape?.(true);
   try {
     if (configureLocation(rw, policy) && rw.rewrite_script) {
       const out = rw.rewrite_script(js);

@@ -117,6 +117,11 @@ pub struct Rewriter {
     /// origin-pinning bodies (the caller decided the owner page
     /// needs it). Default true = the #449 skip.
     origin_pinning_skip: bool,
+    /// #714: per-site opt-in (#714 token-diff, `js-literal-unescape`):
+    /// URL literals carrying JSON-style \uXXXX escapes unescape
+    /// before the URL probe (the ds:5 CheckConnection handshake
+    /// literal). Default off = the verbatim bail, byte-identical.
+    literal_unescape: bool,
 }
 
 impl Rewriter {
@@ -142,6 +147,7 @@ impl Rewriter {
             raw_pass_closing: false,
             trace: std::cell::RefCell::new(None),
             origin_pinning_skip: true,
+            literal_unescape: false,
         }
     }
 
@@ -160,6 +166,14 @@ impl Rewriter {
     /// third-party CDN's); see app/src/transform.ts.
     pub fn set_origin_pinning_skip(&mut self, on: bool) {
         self.origin_pinning_skip = on;
+    }
+
+    /// #714: per-site opt-in (siteconfig `js-literal-unescape`): URL
+    /// literals carrying JSON-style \uXXXX escapes unescape before the
+    /// URL probe and route like any literal. Default off keeps the
+    /// escaped-verbatim bail byte-identical for every other origin.
+    pub fn set_literal_unescape(&mut self, on: bool) {
+        self.literal_unescape = on;
     }
 
     /// #529: opt-in token-level decision tracing for this instance.
@@ -708,7 +722,11 @@ impl Rewriter {
         if !self.cfg.rewrite_js_literals {
             return js.to_string();
         }
-        let rewritten = if self.origin_pinning_skip {
+        let rewritten = if self.literal_unescape {
+            /* #714: per-site escape-aware arm (implies the #618
+            relaxation). */
+            crate::js::rewrite_script_unescaped(js, &|u| self.enc_literal(u))
+        } else if self.origin_pinning_skip {
             crate::js::rewrite_script(js, &|u| self.enc_literal(u))
         } else {
             /* #618: relaxed instance - the literal pass runs even on
@@ -1087,7 +1105,11 @@ impl Rewriter {
                             // URL-literal pass (same order as the server
                             // engine's pipeline) so folded guards and
                             // navigation sinks apply to the final body.
-                            let rewritten = if self.origin_pinning_skip {
+                            let rewritten = if self.literal_unescape {
+                                /* #714: per-site escape-aware arm
+                                (implies the #618 relaxation). */
+                                crate::js::rewrite_script_unescaped(&raw, &|u| self.enc_literal(u))
+                            } else if self.origin_pinning_skip {
                                 crate::js::rewrite_script(&raw, &|u| self.enc_literal(u))
                             } else {
                                 /* #618: relaxed instance. */

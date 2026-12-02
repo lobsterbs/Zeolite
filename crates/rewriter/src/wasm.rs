@@ -63,6 +63,16 @@ impl JsRewriter {
         self.inner.set_origin_pinning_skip(on);
     }
 
+    /// #714: per-site opt-in (siteconfig `js-literal-unescape`): URL
+    /// literals carrying JSON-style \uXXXX escapes unescape before the
+    /// URL probe (the ds:5 CheckConnection handshake literal on
+    /// accounts.google.com). Default off: escaped literals keep the
+    /// verbatim bail, byte-identical for every other origin.
+    #[wasm_bindgen(js_name = "set_literal_unescape")]
+    pub fn set_literal_unescape(&mut self, on: bool) {
+        self.inner.set_literal_unescape(on);
+    }
+
     pub fn rewrite_script(&self, source: String) -> String {
         self.inner.rewrite_js_body(&source)
     }

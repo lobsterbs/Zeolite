@@ -51,4 +51,18 @@ site "accounts.google.com" {
   eval-shim "off"
   eval-shim-renamer "on"
   eval-shim-proxy "on"
+  // #714 token-diff: the identifier page's ds:5 AF_initDataCallback
+  // jsdata carries the accounts.youtube.com/accounts/CheckConnection
+  // handshake URL as a string literal with JSON-style escapes
+  // (pmpo\u003d...). The literal pass keeps any escaped literal
+  // verbatim, so the page's ZVfTqd postMessage handler compares the
+  // hidden iframe's event.origin (the engine origin the runtime
+  // frame seam commits at) against the unrewritten accounts.youtube.com
+  // URL and drops the reply; MI613e then sends args[23][0] = ""
+  // where an accepted flow sends "youtube:<n>". Arming this key makes
+  // the literal unescape before its URL probe and route to the same
+  // engine-origin view the frame commits at, so the origin comparison
+  // matches. Scoped to this site; every other origin keeps the
+  // verbatim bail byte-identical.
+  js-literal-unescape "on"
 }

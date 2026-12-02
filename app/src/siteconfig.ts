@@ -50,6 +50,13 @@ export interface SiteRule {
       bscframeDoc), so it can never install in a page realm. */
   evalShimRenamer?: "on" | "off";
   evalShimProxy?: "on" | "off";
+  /** #714 token-diff: "on" arms the escape-aware JS literal pass for
+      this site: URL literals carrying JSON-style \\uXXXX escapes (the
+      ds:5 CheckConnection handshake URL in Google's
+      AF_initDataCallback jsdata) unescape before the URL probe and
+      route like any literal. Default "off" keeps the escaped-verbatim
+      bail, byte-identical for every other origin. */
+  literalUnescape?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -154,6 +161,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "eval-shim-proxy") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.evalShimProxy = mode;
+      }
+      else if (child.name === "js-literal-unescape") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalUnescape = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;
