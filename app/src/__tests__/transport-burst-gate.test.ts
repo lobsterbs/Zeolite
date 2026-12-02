@@ -40,9 +40,10 @@ vi.mock("../libcurl-transport-vendored", () => ({
 }));
 
 import { transportResetForTests, wispTransport } from "../transport";
-import { relayRegister } from "../relayfetch";
+import { relayRegister, relayUnregisterForTests } from "../relayfetch";
 
 beforeEach(() => {
+  relayUnregisterForTests();
   transportResetForTests(15);
   h.calls = 0;
   h.inFlight = 0;
@@ -168,6 +169,66 @@ describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, goo
     expect(await probe).toBe("ok");
     for (const res of extras.splice(0)) res();
     await Promise.allSettled(extraReqs);
+    await new Promise<void>((r) => setTimeout(r, 10));
+  });
+});
+
+
+describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
+  it("a waiter that fails open rides the relay when one is registered; the wisp never sees the overflow", async () => {
+    transportResetForTests(1000, 30);
+    relayRegister(new FakePort() as unknown as MessagePort);
+    const holders: Array<() => void> = [];
+    h.fetchImpl = (d: string) => {
+      if (d.includes("/hold/")) return new Promise<Response>((res) => holders.push(() => res(new Response("ok", { status: 200 }))));
+      return Promise.resolve(new Response("ok", { status: 200 }));
+    };
+    const held = Array.from({ length: 128 }, (_, i) =>
+      wispTransport.fetch("https://a.example/hold/" + i).then(() => "held", () => "err"));
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(128);
+    const extras = Array.from({ length: 50 }, (_, i) =>
+      wispTransport.fetch("https://a.example/x/" + i).then((r) => r.status, (e: Error) => String(e)));
+    await new Promise<void>((r) => setTimeout(r, 120));
+    /* the gate held at 128 wisp dispatches; the 50 queued waiters
+       failed open past the 30ms budget and rode the relay instead of
+       piling onto the socket (old code: h.calls 178 here) */
+    expect(h.calls).toBe(128);
+    expect((await Promise.all(extras)).filter((s) => s === 200).length).toBe(50);
+    for (const res of holders.splice(0)) res();
+    await Promise.allSettled(held);
+    await new Promise<void>((r) => setTimeout(r, 10));
+  });
+
+  it("a failed-open request releases no phantom slot: the gate still bounds the wisp after an overflow drains", async () => {
+    transportResetForTests(1000, 30);
+    const holders: Array<() => void> = [];
+    h.fetchImpl = (d: string) => {
+      if (d.includes("/hold/")) return new Promise<Response>((res) => holders.push(() => res(new Response("ok", { status: 200 }))));
+      return Promise.resolve(new Response("ok", { status: 200 }));
+    };
+    const held = Array.from({ length: 128 }, (_, i) =>
+      wispTransport.fetch("https://a.example/hold/" + i).then(() => "held", () => "err"));
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(128);
+    /* no relay registered: the overflow fails open to the wisp */
+    const extra = wispTransport.fetch("https://a.example/extra").then(() => "ok", () => "err");
+    await new Promise<void>((r) => setTimeout(r, 80));
+    expect(h.calls).toBe(129);
+    /* the overflow completed holding no slot, so the counter must
+       still sit at the cap: a probe queues instead of dispatching at
+       once (leaky code decremented on the fail-open release and the
+       probe dispatches immediately) */
+    const before = h.calls;
+    const probe = wispTransport.fetch("https://a.example/probe").then(() => "ok", () => "err");
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(before); /* leaky code: before + 1 */
+    /* let the probe fail open past its budget and settle, then drain */
+    await new Promise<void>((r) => setTimeout(r, 40));
+    await probe;
+    await extra;
+    for (const res of holders.splice(0)) res();
+    await Promise.allSettled(held);
     await new Promise<void>((r) => setTimeout(r, 10));
   });
 });

@@ -324,12 +324,20 @@ const dispatchWaiters: Array<() => void> = [];
    later request paid the full wait budget (live symptom 2026-12-02:
    google.com first load and the sign-in navigation stalled on engine
    3.4.33). */
-function acquireDispatchSlot(dest: string, traceId?: string): Promise<void> {
+/* #730/#733 residual: the ticket records whether the request left
+   the gate holding a slot. A fail-open waiter holds none, so its
+   release must be a no-op - releasing unconditionally handed the
+   next waiter a phantom slot (over-admitting past the cap) or
+   decremented the counter while the real holders still ran. */
+interface DispatchTicket {
+  held: boolean;
+}
+function acquireDispatchSlot(dest: string, traceId?: string): Promise<DispatchTicket> {
   if (dispatchInFlight < WISP_DISPATCH_CONCURRENCY) {
     dispatchInFlight++;
-    return Promise.resolve();
+    return Promise.resolve({ held: true });
   }
-  return new Promise<void>((resolve) => {
+  return new Promise<DispatchTicket>((resolve) => {
     const timer = setTimeout(() => {
       const i = dispatchWaiters.indexOf(wake);
       if (i >= 0) dispatchWaiters.splice(i, 1);
@@ -341,17 +349,18 @@ function acquireDispatchSlot(dest: string, traceId?: string): Promise<void> {
         traceId,
         requestId: traceId,
       });
-      resolve();
+      resolve({ held: false });
     }, WISP_DISPATCH_WAIT_BUDGET_MS);
     const wake = () => {
       clearTimeout(timer);
-      resolve();
+      resolve({ held: true });
     };
     dispatchWaiters.push(wake);
   });
 }
 
-function releaseDispatchSlot(): void {
+function releaseDispatchSlot(ticket: DispatchTicket): void {
+  if (!ticket.held) return; /* a fail-open request holds no slot */
   const next = dispatchWaiters.shift();
   if (next) {
     next(); /* the slot transfers to the woken waiter */
@@ -609,7 +618,39 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
        so the retry adds no await hop to the recovery chain (the #415
        tests drain a fixed microtask budget) and the reset window
        never holds two slots. */
-    await acquireDispatchSlot(dest, traceId);
+    const ticket = await acquireDispatchSlot(dest, traceId);
+    /* #730/#733 residual (live probe 2026-12-02: discord.com/login
+       form at ~111s on 3.4.33 + the leak fix): a sustained first-load
+       burst still re-wedged the wisp - every queued waiter failed
+       open after the budget and piled onto the socket at once, the
+       pre-gate wedge shape delayed by the wait. A fail-open waiter
+       now rides the embedder relay when one is registered (the
+       relay lane measured ~260 req/s sustained against the wedged
+       wisp's ~10-25); without a channel it still fails open to the
+       wisp honestly, so standalone embeds keep the old behavior.
+       This sits before the attempt try on purpose: a relay error
+       must propagate honestly, not trigger the shared wisp
+       reset+retry. */
+    if (!ticket.held && relayAvailable()) {
+      const rr = await cooldownRelayFetch(dest, init, traceId);
+      if (rr) {
+        DIAG.emit({
+          category: "TRANSPORT",
+          severity: "info",
+          message: "dispatch gate overflow rode the relay",
+          url: dest,
+          traceId,
+          requestId: traceId,
+        });
+        return rr;
+      }
+      DIAG.emit({
+        category: "TRANSPORT",
+        severity: "info",
+        message: "dispatch gate overflow: relay could not carry this request; trying wisp",
+        url: dest,
+      });
+    }
     try {
       const started = startWispMetric();
       let succeeded = false;
@@ -697,7 +738,7 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         throw err2;
       }
     } finally {
-      releaseDispatchSlot();
+      releaseDispatchSlot(ticket);
     }
   } finally {
     loadLeave(dest);
