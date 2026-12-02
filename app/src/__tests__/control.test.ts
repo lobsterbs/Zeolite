@@ -55,7 +55,8 @@ import { DIAG } from "../diag";
 import { netLogPush } from "../netlog";
 import { parseKdl } from "../kdl";
 import { experimentalSnapshot, resetExperimentalForTests } from "../experimental-flags";
-import { recordRealmOrigin, realmOriginFor, realmOriginReset } from "../swstate";
+import { recordRealmOrigin, realmOriginFor, realmOriginReset, VCTX } from "../swstate";
+import { establishContext } from "../vctx";
 
 /* Derives the case labels from the dispatcher's own source, the way the
    wiring sees it after vitest's transform (unminified). */
@@ -662,5 +663,34 @@ describe("zl:wsOpen engine-local retarget (#279)", () => {
     });
     await handleControlEvent(ev, deps);
     expect(wsOpenUrls).toEqual(["wss://other.example/chat"]);
+  });
+});
+
+describe("zl:getEmbedder clean-URL fallback (#739)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("self", { location: { origin: "https://w.example.org" } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    VCTX.clear();
+  });
+
+  it("answers the serve-time vctx URL when the client sits at a clean URL no route decodes", async () => {
+    /* #731 commits panes at clean URLs; decodeClientUrl returns null
+       there, so the embedsync handshake fail-closed and the shell
+       lost title, favicon and URL sync on every proxied page. The
+       reply must fall back to the navigate seam's own record. */
+    establishContext(VCTX, "c1", "https://discord.com/login");
+    const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({
+      ok: true, url: "https://discord.com/login", clientId: "c1",
+    });
+  });
+
+  it("stays fail-closed when neither a decodable route nor a context exists", async () => {
+    const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({ ok: true, url: null, clientId: "c1" });
   });
 });

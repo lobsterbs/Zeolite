@@ -1364,6 +1364,16 @@ case "zl:tracing":
           url = null;
         }
       }
+      /* #739: #731 commits panes at clean URLs no codec route decodes,
+         so decodeClientUrl returns null and the embedsync handshake
+         fail-closed (no title, favicon or URL sync on any proxied
+         page). Fall back to the serve-time per-client VirtualContext
+         the navigate seam established: still worker-recovered truth,
+         never a page claim. */
+      if (url === null) {
+        const ctx = contextOf(VCTX, src?.id);
+        if (ctx) url = ctx.currentUrl;
+      }
       reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
