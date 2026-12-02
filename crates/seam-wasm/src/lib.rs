@@ -117,6 +117,22 @@ mod tests {
     }
 
     #[test]
+    fn siteconfig_literal_unescape_reaches_the_json() {
+        // #714 pin-244 miss: the wasm seam parser is the worker's
+        // preferred siteconfig path; a key missing here silently
+        // disarms the rewriter's escape-aware literal pass even when
+        // the served kdl and the TS fallback parser both carry it.
+        let j = parse_siteconfig_js(
+            "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  js-literal-unescape \"on\"\n}\nsite \"off.test\" { js-literal-unescape \"off\" }\nsite \"bad.test\" { js-literal-unescape \"sometimes\" }",
+        )
+        .unwrap();
+        assert_eq!(
+            j,
+            "{\"accounts.google.com\":{\"locationOrigin\":\"virtual\",\"literalUnescape\":\"on\"},\"bad.test\":{},\"off.test\":{\"literalUnescape\":\"off\"}}"
+        );
+    }
+
+    #[test]
     fn parse_failure_is_none() {
         assert_eq!(parse_rules_js("block \""), None);
         assert_eq!(parse_siteconfig_js("site \""), None);

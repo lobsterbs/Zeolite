@@ -8,7 +8,8 @@ use zeolite_config::kdl::parse_kdl;
 use zeolite_config::rules::location_policy;
 use zeolite_config::rules::KdlData::{List, Map, Str};
 use zeolite_config::{
-    parse_rules, rules_from_nodes, LocationMode, LocationOriginMode, LocationPolicy, SiteRule,
+    parse_rules, rules_from_nodes, EvalShimMode, LocationMode, LocationOriginMode, LocationPolicy,
+    SiteRule,
 };
 
 /// The shipped /rules.kdl fixture (app/public/rules.kdl).
@@ -256,6 +257,25 @@ fn ships_virtual_origin_for_the_google_signin_origin_only() {
         Some(LocationOriginMode::Virtual)
     );
     assert_eq!(rules["play2048.co"].location_origin, None);
+}
+
+#[test]
+fn parses_js_literal_unescape_like_the_eval_shim_family() {
+    // #714 pin-244 miss: the wasm seam parser is the worker's
+    // preferred siteconfig path, so this mirror must know every key
+    // the TS grammar ships. on/off parse; a bad mode skips the child
+    // (never silently enabled); the shipped fixture's Google rule
+    // carries the key.
+    let kdl = "site \"a.com\" { js-literal-unescape \"on\" }\nsite \"b.org\" { js-literal-unescape \"off\" }\nsite \"c.io\" { js-literal-unescape \"sometimes\" }\nsite \"d.io\" { js-literal-unescape }";
+    let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
+    assert_eq!(rules["a.com"].literal_unescape, Some(EvalShimMode::On));
+    assert_eq!(rules["b.org"].literal_unescape, Some(EvalShimMode::Off));
+    assert_eq!(rules["c.io"].literal_unescape, None);
+    assert_eq!(rules["d.io"].literal_unescape, None);
+    let shipped = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
+    // the fixture in this test predates the key on purpose (byte-frozen
+    // corpus); the key must simply be absent, not an error
+    assert_eq!(shipped["accounts.google.com"].literal_unescape, None);
 }
 
 #[test]

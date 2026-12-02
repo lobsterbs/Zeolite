@@ -306,6 +306,11 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
         out.push_str("\"evalShimProxy\":");
         jstr(eval_mode_str(es), out);
     }
+    if let Some(es) = &rule.literal_unescape {
+        comma(out, &mut first);
+        out.push_str("\"literalUnescape\":");
+        jstr(eval_mode_str(es), out);
+    }
     if let Some(v) = &rule.inject {
         comma(out, &mut first);
         out.push_str("\"inject\":");
