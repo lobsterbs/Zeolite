@@ -34,10 +34,16 @@ export function applyEvalShim(
   evalShim?: "on" | "off",
   evalProxy?: "on" | "off",
   load: (u: string) => Promise<unknown> = (u) => import(u),
+  evalShimRenamer?: "on" | "off",
 ): void {
-  /* site gate: #725 opt-in plus the run-18 arm key - the
-     scope-safe lanes install only when BOTH read armed. */
-  if (originMode !== "virtual" || evalShim !== "on") return;
+  /* site gate: #725 opt-in plus the arm keys. The legacy eval-shim
+     key arms every seam page-wide; the split renamer key (#708 run
+     28 per-seam bisect) arms only the warmup below, and the eval
+     Proxy at the bottom still requires the SW's bscframe-sentinel
+     document mark, so a page realm never wraps eval. */
+  if (originMode !== "virtual") return;
+  const pageShim = evalShim === "on";
+  if (!pageShim && evalShimRenamer !== "on") return;
   if (w.__zlEvalShim) return; /* once per realm */
   const nat = w.eval;
   if (typeof nat !== "function") return;
@@ -131,7 +137,7 @@ export function applyEvalShim(
      scope is preserved - this seam arms page-wide. */
   try {
     const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
-    if (tt && typeof tt.createPolicy === "function") {
+    if (pageShim && tt && typeof tt.createPolicy === "function") {
       const natCP = tt.createPolicy.bind(tt);
       const wrappedCP = new Proxy(tt.createPolicy, {
         apply(_target: unknown, _thisArg: unknown, args: unknown[]) {
@@ -194,7 +200,7 @@ export function applyEvalShim(
      page-wide. */
   try {
     const natF = w.Function as ((...a: unknown[]) => unknown) | undefined;
-    if (typeof natF === "function") {
+    if (pageShim && typeof natF === "function") {
       const shadowTokens =
         /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
       const renameFArgs = (args: unknown[]): unknown[] => {

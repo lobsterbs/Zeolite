@@ -253,6 +253,10 @@ pub struct SiteRule {
     pub location_rewrite: Option<LocationPolicy>,
     pub location_origin: Option<LocationOriginMode>,
     pub eval_shim: Option<EvalShimMode>,
+    /// #708 run 28 bisect: per-seam arm keys mirroring the TS
+    /// eval-shim-renamer / eval-shim-proxy siteconfig keys.
+    pub eval_shim_renamer: Option<EvalShimMode>,
+    pub eval_shim_proxy: Option<EvalShimMode>,
     pub inject: Option<Vec<String>>,
     pub block: Option<Vec<String>>,
     pub plugins: Option<Vec<String>>,
@@ -340,18 +344,34 @@ fn apply_location_origin(rule: &mut SiteRule, child: &KdlNode) {
     }
 }
 
-/// eval-shim child: "on" arms the eval/Function/TrustedScript
-/// seams for the site, "off" keeps them off. A bad mode skips the
-/// child, never a silently enabled one (same contract as
-/// location-origin).
-fn apply_eval_shim(rule: &mut SiteRule, child: &KdlNode) {
+/// eval-shim family: "on" arms the seam(s) for the site, "off"
+/// keeps them off. A bad mode skips the child, never a silently
+/// enabled one (same contract as location-origin).
+fn set_eval_mode(slot: &mut Option<EvalShimMode>, child: &KdlNode) {
     let mode = match child.args.first() {
         Some(KdlValue::Str(s)) => EvalShimMode::parse(s),
         _ => None,
     };
     if let Some(mode) = mode {
-        rule.eval_shim = Some(mode);
+        *slot = Some(mode);
     }
+}
+
+/// eval-shim child: "on" arms the eval/Function/TrustedScript
+/// seams for the site page-wide, "off" keeps them off.
+fn apply_eval_shim(rule: &mut SiteRule, child: &KdlNode) {
+    set_eval_mode(&mut rule.eval_shim, child);
+}
+
+/// eval-shim-renamer child: arms only the renamer warmup seam.
+fn apply_eval_shim_renamer(rule: &mut SiteRule, child: &KdlNode) {
+    set_eval_mode(&mut rule.eval_shim_renamer, child);
+}
+
+/// eval-shim-proxy child: arms the eval Proxy, still hard-ANDed
+/// with the bscframe-sentinel document mark on the TS side.
+fn apply_eval_shim_proxy(rule: &mut SiteRule, child: &KdlNode) {
+    set_eval_mode(&mut rule.eval_shim_proxy, child);
 }
 
 /// KDL site nodes -> rules map (rulesFromNodes, #265): host keys
@@ -388,6 +408,8 @@ pub fn rules_from_nodes(nodes: &[KdlNode]) -> SiteRules {
                 "location-rewrite" => apply_location_rewrite(&mut rule, child),
                 "location-origin" => apply_location_origin(&mut rule, child),
                 "eval-shim" => apply_eval_shim(&mut rule, child),
+                "eval-shim-renamer" => apply_eval_shim_renamer(&mut rule, child),
+                "eval-shim-proxy" => apply_eval_shim_proxy(&mut rule, child),
                 "inject" => rule.inject = Some(strs),
                 "block" => rule.block = Some(strs),
                 "plugins" => rule.plugins = Some(strs),

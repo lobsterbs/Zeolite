@@ -52,4 +52,24 @@ describe("siteconfig eval-shim key (#726 run 18)", () => {
     expect(rules["off.example"]?.evalShim).toBe("off");
     expect(rules["bad.example"]?.evalShim).toBeUndefined();
   });
+
+  it("parses the per-seam split keys (#708 run 28)", () => {
+    const rules = rulesFromNodes(
+      parseKdl([
+        'site "split.example" {',
+        '  eval-shim-renamer "on"',
+        '  eval-shim-proxy "on"',
+        '}',
+        'site "bad.example" {',
+        '  eval-shim-renamer "maybe"',
+        '  eval-shim-proxy "nope"',
+        '}',
+      ].join("\n")),
+    );
+    expect(rules["split.example"]?.evalShimRenamer).toBe("on");
+    expect(rules["split.example"]?.evalShimProxy).toBe("on");
+    expect(rules["split.example"]?.evalShim).toBeUndefined();
+    expect(rules["bad.example"]?.evalShimRenamer).toBeUndefined();
+    expect(rules["bad.example"]?.evalShimProxy).toBeUndefined();
+  });
 });

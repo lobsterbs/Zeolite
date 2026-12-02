@@ -296,6 +296,16 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
         out.push_str("\"evalShim\":");
         jstr(eval_mode_str(es), out);
     }
+    if let Some(es) = &rule.eval_shim_renamer {
+        comma(out, &mut first);
+        out.push_str("\"evalShimRenamer\":");
+        jstr(eval_mode_str(es), out);
+    }
+    if let Some(es) = &rule.eval_shim_proxy {
+        comma(out, &mut first);
+        out.push_str("\"evalShimProxy\":");
+        jstr(eval_mode_str(es), out);
+    }
     if let Some(v) = &rule.inject {
         comma(out, &mut first);
         out.push_str("\"inject\":");
