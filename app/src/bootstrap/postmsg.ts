@@ -1,45 +1,33 @@
-/* Same-site frame messaging repair (#128, #130, #131, #132).
-
-
-   Every engine-routed document is served from one real origin, so
-   cross-frame calls name their target by VIRTUAL origin: the
-   reCAPTCHA anchor calls parent.postMessage(msg, pageVO), the page
-   answers through anchor.contentWindow.postMessage(msg, vo).
-   Unproxied those origins match; proxied the browser drops every
-   one of them. Provider-direct frames would restore the match but
-   leak the user's IP to the upstream site (#32 class, ruled out),
-   so frames stay engine-routed and the repair is sender-side:
-
-   - own slot: a foreign targetOrigin is rewritten to the real
-     engine origin and delivered natively, in the standard order
-     for every call shape; every other shape replays the exact
-     argument list so native overload resolution keeps its own
-     semantics (a bare legacy port call drops its ports on
-     self-delivery and preserves them cross-frame, exactly what
-     the unproxied browser does - measured 2026-10-10).
-   - parent half (#131): a child whose parent carries the stashed
-     native (__zlNativePM) shadows window.parent with a Proxy whose
-     postMessage executes the parent's native from the CHILD realm,
-     so the browser stamps the genuine caller as ev.source.
-   - child half (#132): contentWindow on the iframe/frame
-     prototypes returns a cached Proxy whose postMessage executes
-     the CHILD stashed native from THIS realm, so parent->child
-     calls land with ev.source = the parent, not the child itself.
-     The cache is module scope, mintable on demand
-     (mintChildProxy) and scanned per frame element
-     (childProxyByFrame), so vorigin relabel presents the SAME
-     identity to a strict listener even when the event beats the
-     realm first post-bootstrap contentWindow read.
-   - parity drop (#132): a parseable targetOrigin the recipient's
-     __zlVO does not match is DROPPED, exactly what the unproxied
-     browser does (self-echo phantoms die here). Marker pending or
-     absent: deliver, never break messaging on the race.
-
-   Recipient-side, vorigin.ts re-labels ev.origin with ev.source's
-   virtual origin and ev.source with the shared child proxy.
-   Residuals: window.top and window.frames[i] are LegacyUnforgeable
-   and keep receiver-side behavior (a top-path cross-realm call
-   still delivers with the top realm's source). */
+/* Same-site frame messaging repair (#128, #130, #131, #132). Every
+   engine-routed document shares one real origin, so cross-frame calls name
+   their target by VIRTUAL origin: the reCAPTCHA anchor calls
+   parent.postMessage(msg, pageVO); the page answers via
+   contentWindow.postMessage(msg, vo). Unproxied they match; proxied, the
+   browser drops them. Provider-direct frames would restore the match but leak
+   the user's IP (#32 class, ruled out), so frames stay engine-routed and the
+   repair is sender-side:
+   - own slot: a foreign targetOrigin is rewritten to the real engine origin,
+     delivered natively in the standard order for every shape; other shapes
+     replay the exact argument list, keeping native overload resolution (a bare
+     legacy port call drops its ports on self-delivery, preserves them
+     cross-frame, matching the unproxied browser; measured 2026-10-10).
+   - parent half (#131): a child whose parent carries the stashed native
+     (__zlNativePM) shadows window.parent with a Proxy whose postMessage
+     executes the parent's native from the CHILD realm, so the browser stamps
+     the genuine caller as ev.source.
+   - child half (#132): contentWindow on the iframe/frame prototypes returns a
+     cached Proxy whose postMessage executes the CHILD stashed native here, so
+     parent->child calls land with ev.source = the parent. The cache is module
+     scope (mintChildProxy, childProxyByFrame), so vorigin relabel gives a
+     strict listener the SAME identity even when the event beats the first
+     post-bootstrap read; parity drop: a parseable targetOrigin the recipient's
+     __zlVO does not match is DROPPED (self-echo phantoms die here); marker
+     pending or absent: deliver, never break on the race.
+   Recipient-side, vorigin.ts re-labels ev.origin from ev.source's virtual
+   origin, ev.source with the shared child proxy. Residual: window.top and
+   window.frames[i] are LegacyUnforgeable; a top-path cross-realm call delivers
+   with the top realm's source.
+ */
 import { NativeURL } from "./anchorshim";
 type AnyRecord = Record<string, any>;
 

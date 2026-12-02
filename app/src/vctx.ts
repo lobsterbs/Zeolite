@@ -56,15 +56,30 @@ export interface VirtualContext {
       proxied surface, not an independent browsing surface. Absent or
       false keeps top-level semantics (fail closed). */
   subframe?: boolean;
-  /** #708 (run 21): the INITIATOR vouched this client as the tab's
-      browsing surface - the host shell drove its pane here, or an
-      already-vouched pane re-drove itself (the token root carries
-      the chain). The #611 mainSurface class is a Sec-Fetch SHAPE
-      class, not this: the navguard re-drives child-realm
-      navigations (the CheckConnection iframe) through the same
-      query-handle shape, so shape alone cannot tell the pane from
-      a child widget (run 21). Absent or false means child
-      semantics for the nav-realm tier (fail closed). */
+  /** #708 (run 21): does the navigation's provenance vouch the NEW client as the
+   tab's browsing surface? The #611 shape class cannot answer this: the navguard
+   re-drives child-realm navigations through the same query-handle shape, so run
+   21's CheckConnection widget carried mainSurface true and the tier kept it.
+   The honest oracle is WHO drove the navigation: the initiator's own context is
+   already vouched (the pane re-driving itself; the chain never starts from a
+   widget, because a widget's context is never vouched); the token carries a
+   rootClientId, and roots are bound only by provenance (the #41 host gate at
+   zl:navHandle, the host shell, or a requester whose own context was vouched,
+   the zl:mint propagation), so a root this worker CANNOT see (clients resolves
+   definite null: the cross-origin host shell, or a dead continuation root of a
+   vouched mint) IS the host-side vouch, and a visible root vouches exactly when
+   the #41 gate's OWN host-page classifier admits it (senderIsHostPage): the
+   single-origin host shell AND the split-origin bridge (the /zlsw-register boot
+   page, a NESTED host-path client relaying the shell's mints) are both the
+   host's agents. #708 run 23: the run-21 stance refused that bridge, so a
+   split-origin pane was NEVER vouched and the tier was vacuous whenever the
+   widget established first. The gate admits only host-path clients to mint, so
+   the classifier that guards the mint is the classifier that vouches the root;
+   a proxied page can never sit on a host-path client URL. Anything else (a
+   rootless page mint, the widget class; a visible root the gate would refuse; a
+   lookup that rejects or outlives the budget) fails closed to a widget stamp.
+   Pure: the map, the clients facade and the budget are parameters.
+ */
   browsingSurface?: boolean;
 }
 
@@ -367,54 +382,36 @@ export function establishFromClientUrl(
      widget here. */
   return establishContext(map, clientId, target, "window", mainSurface, subframe, browsingSurface);
 }
-/** #708 (run 8): a context-less same-origin SUBFRAME navigation - a
-    parser- or script-created iframe whose src no rewriter arm minted
-    (Google botguard /_/bscframe on the committed query-handle
-    sign-in page) - arrives with neither a bearing clientId nor a
-    referrer any codec arm decodes, so the #101 escape answered it
-    with the origin SPA catch-all and the host shell rendered inside
-    the botguard frame. The page that created the frame is still
-    live in this worker: its window context is the only honest home
-    left, under the same #687 unambiguity rule the cdn-cgi arm
-    uses - every live window context on ONE upstream origin, else
-    the frame cannot be attributed and the request keeps the
-    honest escape.
-
-    #708 run 12: the rule above raced. The sign-in page's
-    accounts.youtube.com CheckConnection iframe is itself an
-    iframe-destination navigation whose src decodes, so the
-    establish seam installs a WINDOW context for it; when it lands
-    before the botguard navigation the strict pool turns ambiguous
-    and the frame escapes (runs 10-12; run 9 won on a warm page
-    cache). Tier used here, nowhere else: a context stamped subframe
-    is a child of a proxied surface, not an independent browsing
-    surface, so the tiered pass skips it before failing. Two
-    top-level windows on different origins stay ambiguous, and the
-    cdn-cgi capability arm keeps the strict rule.
-
-    #708 run 20/21: the tier raced on the pane shell twice. The
-    browsing page commits inside a pane frame, so the establish seam
-    stamps it subframe (destination iframe) WITH the #611 mainSurface
-    class (minted handle). Run 20's tier skipped every subframe and
-    went vacuous; run 21's tier kept every subframe whose mainSurface
-    shape was true - but the navguard re-drives the CheckConnection
-    child realm through the same query-handle shape, so the widget
-    carried the class too, the pool stayed ambiguous, and the frame
-    escaped both times. The tier now keeps subframe contexts whose
-    browsingSurface is true - the INITIATOR's vouch resolved at the
-    establish seam (the shell-driven pane, not a child widget). The
-    seam also prunes dead client contexts before this pass, so a
-    stale foreign entry cannot poison it.
-
-    Narrower than the #101 cdn-cgi arm on purpose:
-    - GET iframe navigations only. A top-level document navigation
-      to a bare path may be an address-bar load of the host app and
-      must keep the passthrough (the #511 location-write class
-      already recovers through its own client context).
-    - the host-owned origin-root surfaces (the boot page guest-host
-      iframe, the engine asset vocabulary) answer from the origin
-      server, never from the proxied site.
-    Pure, total, map-parameterized like the rest of this module. */
+/** #708 (run 8): a context-less same-origin SUBFRAME navigation, a parser- or
+   script-created iframe whose src no rewriter arm minted (Google botguard
+   /_/bscframe, the query-handle sign-in page) arrives with no bearing clientId
+   and no decodable referrer, so the #101 escape answered it with the origin SPA
+   catch-all, rendering the host shell inside the frame. The creating page is
+   still live here; its window context is the only honest home left, under the
+   #687 unambiguity rule the cdn-cgi arm uses (all live window contexts on ONE
+   upstream origin, else the frame cannot be attributed). #708 run 12: the rule
+   raced. The sign-in page's accounts.youtube.com CheckConnection iframe is
+   itself an iframe-destination navigation with a decodable src, so the
+   establish seam installs a WINDOW context for it; landing before the botguard
+   navigation turns the pool ambiguous and the frame escapes. Tier used here,
+   nowhere else: a subframe-stamped context is a child of a proxied surface, not
+   an independent browsing surface; the tiered pass skips it before failing. Two
+   top-level windows on different origins stay ambiguous; the cdn-cgi capability
+   arm keeps the strict rule. #708 run 20/21: the tier raced on the pane shell
+   twice. The browsing page commits inside a pane frame, so the establish seam
+   stamps it subframe WITH the #611 mainSurface class (minted handle). Run 20's
+   tier skipped every subframe and went vacuous; run 21's kept every subframe
+   whose mainSurface shape was true, but the navguard re-drives the
+   CheckConnection child realm through the same query-handle shape, so the
+   widget carried the class too and the frame escaped again. The tier now keeps
+   subframe contexts whose browsingSurface is true (the INITIATOR's vouch
+   resolved at the establish seam); the seam prunes dead client contexts first.
+   Narrower than the #101 cdn-cgi arm on purpose: GET iframe navigations only (a
+   top-level navigation to a bare path may be an address-bar load of the host
+   app and must keep the passthrough; #511 recovers via its own client context),
+   and host-owned origin-root surfaces (boot page guest-host iframe, engine
+   assets) answer from the origin server, never the proxied site.
+ */
 export function navRealmDest(
   map: Map<string, VirtualContext>,
   method: string,

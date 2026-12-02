@@ -1,39 +1,32 @@
-/* Virtual browser API isolation beyond storage/cookies (issue #37).
-
-   The engine serves every virtual site from one real origin, so any
-   engine-origin-wide browser channel or context-lifetime value leaks
-   across virtual sites unless it is explicitly scoped:
-
-   - storage events: a raw "storage" event carries the prefixed key of
-     whichever virtual site wrote it. Only this site's keys are
-     delivered, prefix stripped, storageArea pointing at the page's own
-     scoped Storage; another site's writes and engine-own keys are
-     dropped before a page listener ever sees them.
-   - BroadcastChannel: channel names are origin-wide; every channel is
-     moved onto a site-prefixed real name (the page-visible .name keeps
-     the page's spelling), so two virtual sites never hear each other.
-   - window.name: one browsing context is reused across virtual sites
-     and the raw value survives the switch. It is scoped through the
-     (already site-scoped) sessionStorage: reloads and same-site
-     navigations keep it, another virtual site starts from empty. A
-     fresh context seeds its real browsing-context name from the frame
-     element (#132 follow-up: gstatic's recaptcha bframe resolves its
-     anchor by name, parent.frames["a-<id>"], so an empty name broke
-     the widget's cross-frame channel); top-level windows have no
-     frame element and still start from empty.
-   - cookieStore: #534 replaces the #37 removal with a per-virtual-
-     site facade over the authoritative jar: get/getAll/set/delete,
-     change events and expiry semantics ride the same zl:docCookie
-     control channel as document.cookie, never the native
-     engine-origin CookieStore. The record omits the upstream Domain
-     string (the page host is opaque), a page-supplied Domain is
-     ignored (host-only admission), and HttpOnly records are never
-     exposed (the #337 rule).
-
-   Every install is defineProperty-based: on a read-only context the
-   API stays native and the gap is documented (docs/matrix.md). Plain
-   assignment against accessor-only Window properties silently
-   no-ops in the classic sloppy-mode bundle - the #35 lesson. */
+/* Virtual browser API isolation beyond storage/cookies (issue #37). The engine
+   serves every virtual site from one real origin, so any engine-origin-wide
+   browser channel or context-lifetime value leaks across virtual sites unless
+   explicitly scoped:
+   - storage events: a raw "storage" event carries the writing site's prefixed
+     key; only this site's keys are delivered, prefix stripped, storageArea the
+     page's own scoped Storage; other sites' writes and engine-own keys drop
+     before a page listener sees them. BroadcastChannel: channel names are
+     origin-wide; every channel moves onto a site-prefixed real name (the
+     page-visible .name keeps the page's spelling), so two virtual sites never
+     hear each other.
+   - window.name: one browsing context is reused across virtual sites; the raw
+     value survives the switch, scoped through the (site-scoped) sessionStorage:
+     reloads and same-site navigations keep it; another virtual site starts
+     empty. A fresh context seeds its real browsing-context name from the frame
+     element (#132 follow-up: gstatic's recaptcha bframe resolves its anchor by
+     name, parent.frames["a-<id>"]; an empty name broke the channel); top-level
+     windows have no frame element and start empty.
+   - cookieStore: #534 replaces the #37 removal with a per-virtual-site facade
+     over the authoritative jar: get/getAll/set/delete, change events and expiry
+     semantics ride the zl:docCookie control channel as document.cookie, never
+     the native engine-origin CookieStore. The record omits the upstream Domain
+     string (page host opaque), a page-supplied Domain is ignored (host-only
+     admission), and HttpOnly records are never exposed (the #337 rule).
+   Every install is defineProperty-based: on a read-only context the API stays
+   native; the gap is documented (docs/matrix.md). Plain assignment against
+   accessor-only Window properties silently no-ops in the classic sloppy bundle,
+   the #35 lesson.
+ */
 
 import type { ScopedStorages } from "./storage";
 import { applyCookieStore } from "./cookiestore";

@@ -1,48 +1,32 @@
-/* Virtual location (#236, paired with the #235 AST rename).
-
-   Pathname-routed SPAs (SvelteKit-class client routers) match
-   their route tables against location.pathname, which the
-   engine replaced with the opaque route; every in-app route
-   match failed and each navigation degraded to a full document
-   load (the wave-25 Brave Ask entry). window.location is
-   LegacyUnforgeable, so no runtime hook can change what the
-   native location reads return; #235 renames location reads in
-   page JS to __zl, and this module installs __zl as a
-   location-like view over the REAL path:
-
-   - pathname/search/hash come from virtual state seeded by the
-     injected __ZL.vpath (the destination path without any
-     host, the same #144 relaxation that makes NAVH handle URLs
-     carry the real path visibly: the host stays opaque), or
-     parsed back off the native NAVH/NAVP route URL.
-   - origin/protocol/host stay the native engine values by default,
-     so origin-derived re-emits keep the #157 own-origin anchor; a
-     siteconfig-gated site (#725) reports the realm's true upstream
-     origin through the #130 marker instead, while every internal
-     re-anchor keeps using the native engine origin.
-   - history.pushState/replaceState re-anchor the virtual path
-     through the entry route as <entry>/__zl_prel__/<encoded
-     path>, the #101 parent-relative marker the SW decodes:
-     history entries stay engine-local and a reload of any of
-     them deep-links straight back to the same virtual path
-     (deep-link restore by construction, no extra state).
-   - popstate/hashchange re-parse the virtual path off the
-     native URL, registered before any page listener can be, so
-     page popstate handlers always read the updated view.
-   - assign/replace/reload (and href writes) drive the native
-     location with the re-anchored route; a cross-origin or
-     opaque value passes through natively and the navguard
-     navigate seam owns that class.
-   - hash/search/pathname member writes carry view setters
-     (#182): hash mirrors natively (a real history entry and
-     hashchange stay real), search/pathname re-anchor and
-     navigate like assign.
-
-   Honest limits: bare top/parent reads stay native (#235 keeps
-   frame-buster identity), so top.location still exposes the
-   opaque route to comparisons; writes to location itself stay
-   native for the same reason. Without an entry route (an
-   engine-origin root document) nothing installs. */
+/* Virtual location (#236, paired with the #235 AST rename). Pathname-routed
+   SPAs match route tables against location.pathname, which the engine replaced
+   with the opaque route; in-app matches failed and navigations degraded to full
+   document loads (wave-25 Brave Ask entry). window.location is
+   LegacyUnforgeable, so no hook can change native reads; #235 renames location
+   reads to __zl, and this module installs it as a location-like view over the
+   REAL path:
+   - pathname/search/hash come from virtual state seeded by the injected
+     __ZL.vpath (the destination path without any host, the #144 NAVH
+     relaxation; host opaque), or parsed off the native NAVH/NAVP route URL.
+   - origin/protocol/host stay the native engine values by default, keeping the
+     #157 own-origin anchor for origin-derived re-emits; a siteconfig-gated site
+     (#725) reports the true upstream origin via the #130 marker instead.
+   - history.pushState/replaceState re-anchor the virtual path through the entry
+     route as <entry>/__zl_prel__/<encoded path>, the #101 parent-relative
+     marker the SW decodes: history entries stay engine-local and reloads
+     deep-link back to the same path. popstate/hashchange re-parse the virtual
+     path off the native URL, registered before any page listener, so handlers
+     read the updated view.
+   - assign/replace/reload drive the native location with the re-anchored route;
+     cross-origin/opaque values pass natively (navguard navigate seam owns that
+     class). hash/search/pathname writes carry view setters (#182): hash mirrors
+     natively (real history entry, real hashchange), search/pathname re-anchor
+     like assign.
+   Honest limits: bare top/parent reads stay native (#235 keeps frame-buster
+   identity), so top.location exposes the opaque route to comparisons; location
+   writes stay native too. Without an entry route (an engine-origin root
+   document) nothing installs.
+ */
 
 import { NAVP } from "./navguard";
 import { NativeURL } from "./anchorshim";

@@ -1,68 +1,33 @@
-/* Zeolite extension subsystem: declarativeNetRequest (#521, slice 1).
-
-   Declarative request interception for extensions, evaluated inside the
-   engine's fetch pipeline BEFORE webRequest listeners run (Chrome's
-   documented ordering: webRequest observers see DNR-modified headers).
-
-   Slice 1 scope, honestly cut:
-   - Actions: block, allow, modifyHeaders (request + response headers)
-     and, since slice 2, redirect: the engine re-enters its own pipeline
-     with the redirect target as the new proxied destination, so the
-     redirect never navigates natively and cannot leak the tunnel.
-     upgradeScheme (slice 3) rides the slice-2 redirect seam: the
-     upgraded target (http -> https, ws -> wss, same host) re-enters
-     the engine pipeline, so no synthetic native navigation and no
-     tunnel leak. allowAllRequests (slice 3) arms a bounded,
-     TTL-scoped frame bypass keyed on the document origin the engine
-     facts carry (the initiator origin for requests generated from
-     the matched document; Chrome's true frame-subtree identity is
-     unavailable), silencing the OWNING extension's rules on those
-     requests; other extensions keep their verdicts.
-   - Rules: session (in-memory), dynamic (persisted per extension to
-     IndexedDB, #594's alarms pattern) and static rulesets (package files
-     named by the manifest's declarative_net_request.rule_resources,
-     loaded lazily; invalid static rules are silently ignored, exactly as
-     Firefox documents).
-   - Typed surface (slice 4): the reserved ruleset ids and the
-     remaining quota constants, isRegexSupported (answers for the
-     engine's own JavaScript-RegExp matcher, not Firefox's RE2),
-     per-ruleset static rule enable/disable persisted with the
-     dynamic rules (a disabled id never loads and frees its quota
-     share), and the read-only testMatchOutcome dry run of the real
-     matcher.
-   - Resource types: the engine reports webRequest types via wrType();
-     fetch and XHR surface as "xmlhttprequest" there (sec-fetch-dest
-     "empty"), so rules typed "xmlhttprequest" match a tunnel fetch as
-     they would in a real browser; truly unknown destinations report
-     "other".
-   - Quota constants are engine-defined approximations of the documented
-     Chrome values (MDN fixes no cross-browser numbers): dynamic+session
-     combined cap 5000, guaranteed minimum static rules 5000, max 100
-     static rulesets, max 50 enabled static rulesets.
-
-   Matching model (per MDN, recorded as the module's ground truth):
-   - Within one extension, highest priority wins; at equal priority the
-     action class order is allow > allowAllRequests > block >
-     upgradeScheme > redirect > modifyHeaders; at equal priority AND
-     equal action, session > dynamic > static (Firefox tie-break).
-   - Across extensions, block beats allow and redirect alike, so the
-     engine-level verdict is block-or-nothing (allow only carves
-     exceptions out of the same extension's own lower-priority-class
-     block). A redirect survives only when no extension blocks, and the
-     first extension in provider order whose best rule redirects wins.
-   - modifyHeaders from an extension applies only when that extension's
-     best matching rule is a modifyHeaders one and its host permissions
-     cover the request URL (and, for sub_frame requests, the initiator
-     origin). An allow from another extension does not suppress it.
-   - With the "declarativeNetRequestWithHostAccess" permission every
-     action (block and allow included) additionally requires a host
-     permission on the request URL.
-
-   The permission view is injected through a provider (#282's live-view
-   pattern generalized): control.ts wires it over the manager singleton,
-   so matching reads live enabled state, host permissions and declared
-   static rulesets on every request. No provider, no rules apply -
-   honest degradation, never a thrown call in the fetch path. */
+/* declarativeNetRequest (#521 slice 1): declarative request interception in the
+   engine's fetch pipeline BEFORE webRequest listeners run (Chrome's documented
+   ordering: observers see DNR-modified headers).
+   - Actions: block, allow, modifyHeaders (request + response); slice 2 adds
+     redirect: the engine re-enters its own pipeline at the target, never
+     navigating natively (no tunnel leak); upgradeScheme (slice 3) rides that
+     seam (http -> https, ws -> wss, same host). allowAllRequests (slice 3) arms
+     a bounded TTL-scoped frame bypass on the engine-carried document origin
+     (initiator origin; Chrome's real frame-subtree identity is hidden),
+     silencing only the owning extension's rules.
+   - Rules: session (in-memory), dynamic (IndexedDB per extension, #594's alarms
+     pattern), static rulesets (manifest rule_resources, lazy; invalid ones
+     ignored as Firefox documents). Slice 4: reserved ids, quota constants,
+     isRegexSupported (engine JS-RegExp, not RE2), per-ruleset static
+     enable/disable, and read-only testMatchOutcome.
+   - Resource types via wrType(): fetch/XHR surface as "xmlhttprequest", so
+     those rules match a tunnel fetch; unknown destinations report "other".
+     Quota constants are engine approximations of Chrome's documented values.
+   Matching: within one extension, highest priority wins; ties order allow >
+   allowAllRequests > block > upgradeScheme > redirect > modifyHeaders, then
+   session > dynamic > static. Across extensions block beats allow and redirect
+   (block-or-nothing); the first provider-order extension whose best rule
+   redirects wins. modifyHeaders needs its extension's best rule to be
+   modifyHeaders with host permission on the URL;
+   "declarativeNetRequestWithHostAccess" adds a host-permission requirement to
+   every action.
+   Permission view via provider (#282 live-view): control.ts wires it over the
+   manager singleton. No provider, no rules apply; honest degradation, never a
+   thrown call.
+ */
 
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbPut, idbDelete, STORE_DNR, STORE_FILES } from "./idb";

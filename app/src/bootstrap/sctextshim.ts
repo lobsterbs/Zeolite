@@ -1,63 +1,32 @@
-/* Runtime script-text virtualization (the ScramJet-proven #708 lane).
-
-   The #726 eval shim renames programs that arrive through eval, the
-   Function constructor, or the Trusted Types mint. A program that
-   arrives as the TEXT of a script element the page itself creates -
-   s = document.createElement("script"); s.textContent = payload;
-   head.appendChild(s) - passes none of those seams: the text write is
-   a plain accessor call, and the response-time rewriter never saw
-   the string. The payload then executes with NATIVE location reads
-   and mints its attestation for the committed engine origin.
-
-   ScramJet proved this exact lane is BotGuard-critical: their
-   January 2026 hardcoded accounts.google.com hack (hiding iframe
-   contentWindow from botguard) was removable only after commit
-   79b4e449 (2026-05-24) trapped HTMLScriptElement.prototype
-   .textContent alongside Node.prototype.textContent - Chromium
-   gives HTMLScriptElement.prototype its own textContent accessor,
-   so a Node-only trap is shadowed and script text set through the
-   own descriptor executes unrewritten - after which they declared
-   botguard fully supported and deleted both hacks (9763d2a4).
-
-   This seam closes the lane for sites that armed the #726 keys
-   (locationOrigin === "virtual" AND evalShim === "on"): the SAME
-   eval-shim siteconfig arm, no new key - identical threat class,
-   identical site set, byte-identical everywhere else. For script
-   elements only, the textContent and text setters pipe string
-   values through the page-side globals renamer (window.__zlRG,
-   published by evalrw.js) before the native accessor stores them;
-   the getters return the ORIGINAL text, so a read-back probe sees
-   the bytes it wrote, never a rename. The rename is the exact
-   globals pass a served script body gets, called with the realm's
-   frame flag exactly like the eval lane.
-
-   Honest limits, deliberate:
-   - scripts inserted through Element.innerHTML never execute
-     (the HTML fragment parser marks them non-executable), so no
-     innerHTML trap is needed for this lane; ScramJet rewrites that
-     path anyway for their read-back model, which Zeolite lacks.
-   - a payload appended as a child NODE (s.append("..."),
-     appendChild(textNode)) bypasses this seam; ScramJet's passing
-     state does not trap that either, and BotGuard's observed shape
-     writes textContent. Documented residual.
-   - the renamer readiness race is the eval lane's own mint race: a
-     text set before __zlRG publishes fail-closes to the native
-     bytes, and that element's text never passes the seam again.
-     The setter binds late (reads __zlRG at call time), so any set
-     after the publish renames.
-   - the wrapped accessors are Proxies over the native callees: a
-     descriptor probe sees the same V8 Proxy shape ceiling the eval
-     shim documents ("function () { [native code] }", no name).
-   - element type gate: only a type that denotes executable
-     JavaScript renames (absent/empty, "module", or a JavaScript
-     MIME essence); a data block (type="application/json" and
-     friends) keeps its bytes untouched.
-   - the WeakMap stores the last SET value: after node surgery
-     (el.firstChild.data = "...") a read-back still returns the
-     pre-surgery original. No page observed does this.
-   - cross-realm elements (an iframe's script inserted into this
-     document) fail the instanceof gate and stay native; that
-     realm's own bootstrap owns them. */
+/* Runtime script-text virtualization (the ScramJet-proven #708 lane). The #726
+   eval shim covers eval, the Function constructor and Trusted Types mints. A
+   program arriving as the TEXT of a page-created script element passes none of
+   them: the write is a plain accessor call the rewriter never saw, so the
+   payload executes with NATIVE location reads at the committed engine origin.
+   ScramJet proved the lane BotGuard-critical: their January 2026
+   accounts.google.com hack fell only after commit 79b4e449 (2026-05-24) trapped
+   HTMLScriptElement.prototype.textContent alongside Node.prototype.textContent
+   (Chromium gives HTMLScriptElement its own accessor, so a Node-only trap is
+   shadowed and own-descriptor text executes unrewritten); they then deleted
+   both hacks (9763d2a4).
+   Closes the lane for sites that armed the #726 keys (locationOrigin ===
+   "virtual" AND evalShim === "on"): the SAME eval-shim arm, no new key. For
+   script elements only, the textContent and text setters pipe string values
+   through the page-side globals renamer (window.__zlRG, published by evalrw.js)
+   before the native accessor stores them; the getters return the ORIGINAL text,
+   so a read-back probe sees the bytes it wrote. The rename is the exact globals
+   pass a served script body gets, with the realm's frame flag.
+   Deliberate limits: innerHTML-inserted scripts never execute (the fragment
+   parser marks them non-executable). A payload appended as a child NODE
+   bypasses this seam (ScramJet does not trap that either; BotGuard writes
+   textContent). The readiness race is the eval lane's: a set before __zlRG
+   publishes fail-closes to native bytes; the setter binds late (reads __zlRG at
+   call time), so later sets rename. Element-type gate: only
+   executable-JavaScript types rename (absent/empty, "module", a JS MIME
+   essence); data blocks keep their bytes. The WeakMap stores the last SET
+   value, so node surgery leaves a stale read-back. Cross-realm elements fail
+   the instanceof gate and stay native (their realm's bootstrap owns them).
+ */
 
 type AnyRecord = Record<string, unknown>;
 type Callable = (...a: unknown[]) => unknown;
