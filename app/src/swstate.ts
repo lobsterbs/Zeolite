@@ -29,6 +29,7 @@ import {
 import { ruleFor, ruleProfile, siteRules } from "./siteconfig";
 import { httpsUpgraded } from "./config";
 import { currentEngine } from "./transport";
+import { loadEmbedderOrigin, saveEmbedderOrigin } from "./embedderstore";
 
 /* #617: name the RUNNING build at bundle build time. CI stamps
    VITE_ZEOLITE_BUILD_ID (the workflow run id, the same id the dist
@@ -98,17 +99,42 @@ export function setRouteKey(key: string | null): void {
 }
 
 /* #107 phase 2: the embedder (shell) origin the boot page registered
-   via zl:embedderOrigin. Memory-only like the relay ports; the stray
-   top-level fold (Xylene #299) uses it so a recaptured window folds
-   to the SHELL origin, never rests on the engine origin. */
+   via zl:embedderOrigin. The stray top-level fold (Xylene #299) uses
+   it so a recaptured window folds to the SHELL origin, never rests on
+   the engine origin. Xylene #299 follow-up (2026-12-02 live escape):
+   the record is mirrored to durable storage (embedderstore) and
+   restored at module init, so a restarted worker keeps the stray
+   top-level gate from its first fetch instead of running unregistered
+   until the boot page's zl:relayLost heal re-posts it. */
 let embedderOriginState = "";
+let embedderRestorePending = true;
+void loadEmbedderOrigin()
+  .then((o) => {
+    if (o && !embedderOriginState) embedderOriginState = o;
+  })
+  .catch(() => {
+    /* storage unavailable: memory-only, the previous behavior */
+  })
+  .finally(() => {
+    embedderRestorePending = false;
+  });
 
 export function getEmbedderOrigin(): string {
   return embedderOriginState;
 }
 
+/** True when the stray top-level gate must recapture EVERY bare-path
+    top-level load: an embedder is registered, or the durable restore
+    is still pending at cold start (fail closed - a cold-started
+    worker must not serve a stray load before it knows whether it is
+    embedded). */
+export function embedderGateActive(): boolean {
+  return embedderOriginState !== "" || embedderRestorePending;
+}
+
 export function setEmbedderOrigin(o: string): void {
   embedderOriginState = o;
+  void saveEmbedderOrigin(o);
 }
 
 export function isHttpsUpgrade(): boolean {
@@ -261,8 +287,8 @@ export function setCoi(on: boolean): void {
 
 /* Debugger wave, slice 3 (#717 discriminator): opt-in upstream
    request-body prefix capture. Off by default; a host zl:config push
-   arms it. Ephemeral like coi: a worker restart reverts it, the host
-   re-sends its choice on boot. When armed, request.ts records the
+   arms it. Ephemeral like coi: a worker restart reverts it, the
+   host re-sends its choice on boot. When armed, request.ts records the
    first 16KB of the outgoing body (post-surgery, the bytes actually
    sent upstream) onto the netlog row, redacted at netLogPush time by
    redactSecrets. One-shot ReadableStream bodies are skipped: reading
@@ -273,7 +299,7 @@ export function bodyCaptureEnabled(): boolean {
   return bodyCaptureArmed;
 }
 
-export function setBodyCapture(on: boolean): void {
+export function setBodyCaptureArmed(on: boolean): void {
   bodyCaptureArmed = on;
 }
 
@@ -308,12 +334,11 @@ export function setReloadBypass(on: boolean): void {
   reloadBypass = on;
 }
 
-/* Lazy images (always on, #413): the rewriter injects
-   loading="lazy" on <img> tags that lack one, so below-the-fold
-   images defer until they approach the viewport. Ephemeral like
-   adblock: resets on SW restart, so the module default itself
-   carries the intent - a host zl:config stays the runtime
-   opt-out. */
+/* Lazy images (always on, #413): the rewriter injects loading="lazy"
+   on <img> tags that lack one, so below-the-fold images defer until
+   they approach the viewport. Ephemeral like adblock: resets on SW
+   restart, so the module default itself carries the intent - a host
+   zl:config stays the runtime opt-out. */
 let imageLazy = true;
 
 export function isImageLazy(): boolean {
