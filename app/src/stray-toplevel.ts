@@ -217,3 +217,4 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
   if (shellWin) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
   return new Response(null, { status: 302, headers: { location: foldTarget } });
 }
+
