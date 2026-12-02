@@ -328,6 +328,24 @@ describe("jar merge mode (2.2)", () => {
     expect(cookieHeaderFor("https://a.example/")).toBe("conf=newer");
   });
 
+  it("detects identity conflicts across buckets, never duplicating an identity", () => {
+    /* A Domain cookie admitted via www.example.com lives in that
+       origin's bucket; merging the same identity under the apex
+       bucket must conflict, not add a second copy that would attach
+       twice in the Cookie header. */
+    applySetCookie("https://www.example.com/", resp(["k=v1; Domain=example.com"]));
+    const apexId = registerOrigin("https://example.com").id;
+    const imported: Array<[string, unknown[]]> = [
+      [apexId, [{ name: "k", value: "v2", domain: "example.com", hostOnly: false, path: "/", secure: false, httpOnly: false, sameSite: null, expires: 0, created: Date.now() }]],
+    ];
+    const r = jarMerge(imported, "import-wins");
+    expect(r.conflicts).toBe(1);
+    expect(r.cookies).toBe(0);
+    const h = cookieHeaderFor("https://example.com/");
+    expect(h).toBe("k=v2");
+    expect(h!.split("k=").length - 1).toBe(1);
+  });
+
   it("drops malformed records without admitting them", () => {
     const aId = registerOrigin("https://a.example").id;
     const bad = [

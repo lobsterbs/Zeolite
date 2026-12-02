@@ -30,9 +30,14 @@ of a response and admits each cookie with:
   directory); request matching is RFC 6265 path-match.
 - `Secure`: admitted only from a secure response origin (https, or a
   loopback host such as `localhost`, #191); a Secure cookie set over
-  plain http is refused. Secure cookies attach only to https (or
-  loopback) requests.
-- Name prefixes (#191, RFC 6265bis 4.1.3, case-sensitive): `__Secure-`
+  plain http is refused. Attach is https-only with NO loopback
+  exception: a pinned #191 deviation, stricter than browsers (Chrome
+  does send Secure cookies to http://localhost); the same gate hides
+  Secure cookies from `document.cookie` on a loopback page. The
+  admission side keeps the loopback grant, so the two halves
+  intentionally differ.
+- Name prefixes (#191, RFC 6265bis 4.1.3, case-INSENSITIVE, matching
+  what Chrome and Firefox ship): `__Secure-`
   needs `Secure`; `__Host-` needs `Secure`, `Path=/` and no `Domain`
   attribute (host-only). A set that breaks these is refused, including
   a deletion, so a sibling subdomain cannot plant a `__Host-` cookie
@@ -85,7 +90,16 @@ SameSite enforcement on. Off by default. Under `"approx"`:
 - the site context is the request initiator recovered from the
   referrer: same-site (or unknown) initiator attaches everything;
 - cross-site initiator drops strict, and allows lax only on
-  top-level navigations.
+  top-level SAFE-method navigations (a cross-site POST navigation
+  carries no Lax cookies, matching 6265bis; the old Lax+POST grace
+  is gone in browsers).
+- there is no cookie partitioning (no CHIPS `Partitioned` attribute,
+  no per-top-level-site partition key) and no third-party cookie
+  blocking model: with the policy off (the default) every matching
+  cookie attaches on every request, cross-site included. Real
+  browsers partition third-party cookies and block them in several
+  default modes; the engine is deliberately more permissive so
+  proxied logins work, at the cost of browser-parity privacy.
 
 This is an approximation, honestly: every proxied request is
 engine-initiated, the engine only sees the referrer. The
@@ -249,12 +263,14 @@ consume another profile's pool):
 - **4096 bytes per cookie** (name + value, UTF-8). An oversized
   cookie is refused whole (`rejected: "size"`), the browser behavior
   for a too-large Set-Cookie; deletions are never size-gated.
-- **50 live cookies per stored Domain.** "Per domain" counts by the
-  cookie's stored Domain (the host for host-only cookies, the Domain
-  attribute otherwise) - exactly the granularity one origin's write
-  power reaches, since a page can only scope cookies to its own host
-  or a parent domain.
-- **3000 live cookies per profile** across all domains.
+- **180 live cookies per stored Domain** (Chromium parity,
+  kDomainMaxCookies = 180; the old 50 was stricter than every shipping
+  browser). "Per domain" counts by the cookie's stored Domain (the
+  host for host-only cookies, the Domain attribute otherwise) -
+  exactly the granularity one origin's write power reaches, since a
+  page can only scope cookies to its own host or a parent domain.
+- **3300 live cookies per profile** across all domains (Chromium
+  kMaxCookies = 3300; Firefox uses 3000).
 
 Eviction order (deterministic, documented): expired cookies first,
 then soonest expiry-time first with session cookies (no expiry)
@@ -264,6 +280,11 @@ cap after that store, the next-best candidates go. Per-domain
 overflow therefore never drops another domain's cookies, and the
 per-domain cap bounds what one origin can contribute before global
 enforcement ever runs.
+
+Eviction is pure RFC 6265 6.1 order (expiry, then creation); the jar
+keeps no last-access field, so Chromium's recency protection from
+global purge (kSafeFromGlobalPurgeDays) is not modeled - a documented
+residual, not a correctness bug.
 
 Enforcement runs after every admission and again at persist time, so
 the durable record stays bounded even when an over-cap jar reached
