@@ -299,7 +299,7 @@ export function bodyCaptureEnabled(): boolean {
   return bodyCaptureArmed;
 }
 
-export function setBodyCaptureArmed(on: boolean): void {
+export function setBodyCapture(on: boolean): void {
   bodyCaptureArmed = on;
 }
 
@@ -334,11 +334,12 @@ export function setReloadBypass(on: boolean): void {
   reloadBypass = on;
 }
 
-/* Lazy images (always on, #413): the rewriter injects loading="lazy"
-   on <img> tags that lack one, so below-the-fold images defer until
-   they approach the viewport. Ephemeral like adblock: resets on SW
-   restart, so the module default itself carries the intent - a host
-   zl:config stays the runtime opt-out. */
+/* Lazy images (always on, #413): the rewriter injects
+   loading="lazy" on <img> tags that lack one, so below-the-fold
+   images defer until they approach the viewport. Ephemeral like
+   adblock: resets on SW restart, so the module default itself
+   carries the intent - a host zl:config stays the runtime
+   opt-out. */
 let imageLazy = true;
 
 export function isImageLazy(): boolean {
