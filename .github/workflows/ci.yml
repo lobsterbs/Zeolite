@@ -400,7 +400,9 @@ jobs:
           # bootstrap.js (the ScramJet-proven textContent/text trap
           # for gated sites, WeakMap read-back, fail-closed);
           # measured 57111, baseline 55756.
-          if [ "$SIZE" -ge 58368 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 58368)"; exit 1; fi
+          # Raised 58368 -> 59392 for the #714 ancestor-view + bluetooth
+          # lanes (both ride bootstrap/evalshim.ts); measured 58944.
+          if [ "$SIZE" -ge 59392 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 59392)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
