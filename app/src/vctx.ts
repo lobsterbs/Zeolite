@@ -56,30 +56,9 @@ export interface VirtualContext {
       proxied surface, not an independent browsing surface. Absent or
       false keeps top-level semantics (fail closed). */
   subframe?: boolean;
-  /** #708 (run 21): does the navigation's provenance vouch the NEW client as the
-   tab's browsing surface? The #611 shape class cannot answer this: the navguard
-   re-drives child-realm navigations through the same query-handle shape, so run
-   21's CheckConnection widget carried mainSurface true and the tier kept it.
-   The honest oracle is WHO drove the navigation: the initiator's own context is
-   already vouched (the pane re-driving itself; the chain never starts from a
-   widget, because a widget's context is never vouched); the token carries a
-   rootClientId, and roots are bound only by provenance (the #41 host gate at
-   zl:navHandle, the host shell, or a requester whose own context was vouched,
-   the zl:mint propagation), so a root this worker CANNOT see (clients resolves
-   definite null: the cross-origin host shell, or a dead continuation root of a
-   vouched mint) IS the host-side vouch, and a visible root vouches exactly when
-   the #41 gate's OWN host-page classifier admits it (senderIsHostPage): the
-   single-origin host shell AND the split-origin bridge (the /zlsw-register boot
-   page, a NESTED host-path client relaying the shell's mints) are both the
-   host's agents. #708 run 23: the run-21 stance refused that bridge, so a
-   split-origin pane was NEVER vouched and the tier was vacuous whenever the
-   widget established first. The gate admits only host-path clients to mint, so
-   the classifier that guards the mint is the classifier that vouches the root;
-   a proxied page can never sit on a host-path client URL. Anything else (a
-   rootless page mint, the widget class; a visible root the gate would refuse; a
-   lookup that rejects or outlives the budget) fails closed to a widget stamp.
-   Pure: the map, the clients facade and the budget are parameters.
- */
+  /** #708 (run 21): the navigation's provenance vouches the NEW client as
+      the tab's browsing surface; the full oracle lives on vouchesBrowsingSurface
+      below. */
   browsingSurface?: boolean;
 }
 
@@ -272,39 +251,32 @@ export async function pruneDeadWindowContexts(
 }
 
 
-/** #708 (run 21): does the navigation's provenance vouch the NEW
-    client as the tab's browsing surface? The #611 shape class cannot
-    answer this: the navguard re-drives child-realm navigations
-    through the same query-handle shape, so run 21's CheckConnection
-    widget carried mainSurface true and the tier kept it. The honest
-    oracle is WHO drove the navigation:
-    - the initiator's own context is already vouched (the pane
-      re-driving itself - the chain never starts from a widget,
-      because a widget's context is never vouched);
-    - the token carries a rootClientId. Roots are bound only by
-      provenance - the #41 host gate at zl:navHandle (the host shell)
-      or a requester whose own context was vouched (the zl:mint
-      propagation) - so a root this worker CANNOT see (clients
-      resolves definite null: the cross-origin host shell, or a dead
-      continuation root of a vouched mint) IS the host-side vouch,
-      and a visible root vouches exactly when the #41 gate's OWN
-      host-page classifier admits it (senderIsHostPage): the
-      single-origin host shell AND the split-origin bridge - the
-      /zlsw-register boot page, a NESTED host-path client that
-      relays the shell's mints - are both the host's agents.
-      #708 run 23: the run-21 stance (top-level, outside the
-      engine's own paths) refused that bridge, so a split-origin
-      pane was NEVER vouched and the tier was vacuous whenever the
-      widget established first. The gate admits only host-path
-      clients to mint, so the classifier that guards the mint is
-      the same classifier that vouches the root; a proxied page
-      can never sit on a host-path client URL.
-    Anything else - a rootless page mint (the widget class), a
-    visible root the gate would refuse (a proxied query-handle or
-    engine-route client), a lookup that rejects or outlives the
-    budget - fails closed to a widget stamp. Pure: the map, the
-    clients facade and the budget are
-    parameters. */
+/** #708 (run 21): does the navigation's provenance vouch the NEW client as the
+   tab's browsing surface? The #611 shape class cannot answer this: the
+   navguard re-drives child-realm navigations through the same query-handle
+   shape, so run 21's CheckConnection widget carried mainSurface true and the
+   tier kept it. The honest oracle is WHO drove the navigation: the
+   initiator's own context is already vouched (the pane re-driving itself; the
+   chain never starts from a widget, because a widget's context is never
+   vouched); the token carries a rootClientId, and roots are bound only by
+   provenance (the #41 host gate at zl:navHandle, the host shell, or a
+   requester whose own context was vouched, the zl:mint propagation), so a
+   root this worker CANNOT see (clients resolves definite null: the
+   cross-origin host shell, or a dead continuation root of a vouched mint) IS
+   the host-side vouch, and a visible root vouches exactly when the #41 gate's
+   OWN host-page classifier admits it (senderIsHostPage): the single-origin
+   host shell AND the split-origin bridge (the /zlsw-register boot page, a
+   NESTED host-path client relaying the shell's mints) are both the host's
+   agents. #708 run 23: the run-21 stance refused that bridge, so a
+   split-origin pane was NEVER vouched and the tier was vacuous whenever the
+   widget established first. The gate admits only host-path clients to mint,
+   so the classifier that guards the mint is the classifier that vouches the
+   root; a proxied page can never sit on a host-path client URL. Anything else
+   (a rootless page mint, the widget class; a visible root the gate would
+   refuse; a lookup that rejects or outlives the budget) fails closed to a
+   widget stamp. Pure: the map, the clients facade and the budget are
+   parameters.
+ */
 export async function vouchesBrowsingSurface(
   map: Map<string, VirtualContext>,
   clients: { get(id: string): Promise<unknown> },
