@@ -11,21 +11,24 @@
    window to the shell root with one same-origin 302, so the user never
    rests top-level on a content URL unless they navigated there
    themselves. Wired in sw.ts ahead of handleFetch; requests the engine
-   can attribute (the #511 context arm, the proxied-client registry,
-   the navstore arm, the referrer arm) keep their existing ladder
-   behavior, and every engine-owned surface (nav markers, the /zlsw
-   mount, the /zl-* routes, the active route prefix with any tail) is
-   excluded so engine routes and error pages answer normally. One hole
-   closed 2026-12-02 (operator rule, Xylene #299 follow-up): a pane
-   assigning top.location to a bare content path navigates the
-   EXISTING shell window, so a decodable referrer alone must not
-   exempt it - only a navigation that creates a NEW client (a popup
-   window) may use the referrer arm. The fold target is the shell
-   root, or the embedder origin root when a split-origin shell
-   registered itself (zl:embedderOrigin), so a recaptured window
-   never rests top-level on the engine/content origin. Pure
-   predicates are exported so the regression check can pin every
-   exclusion. */
+   can attribute in STANDALONE mode (no registered embedder: the
+   #511 context arm, the proxied-client registry, the navstore arm,
+   the referrer arm) keep their existing ladder behavior, and every
+   engine-owned surface (nav markers, the /zlsw mount, the /zl-*
+   routes, the active route prefix with any tail) is excluded so
+   engine routes and error pages answer normally. Embedded mode is
+   absolute (operator rule, Xylene #299): with a registered embedder
+   origin every stray top-level load is recaptured - the 2026-12-02
+   live incident had a proxied pane's window.open (a NEW client)
+   carry a same-origin decodable referrer that the referrer arm
+   trusted, so the popup was served 200 top-level at the content
+   URL. The embedder origin is also restored from durable storage at
+   boot (embedderstore), so a restarted worker keeps the gate from
+   its first fetch. The fold target is the shell root, or the
+   embedder origin root when a split-origin shell registered itself
+   (zl:embedderOrigin), so a recaptured window never rests top-level
+   on the engine/content origin. Pure predicates are exported so the
+   regression check can pin every exclusion. */
 
 import { engineOwnedPath, legacyRouteShaped, queryHandleToken, referrerDest } from "./codec";
 import { isProxiedClientId } from "./cpgate";
@@ -34,7 +37,7 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { getEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, getEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -67,19 +70,22 @@ export function isStrayTopLevelLoad(
 }
 
 /** True when the engine's own attribution arms can name a home for
-    this request: the target client's virtual context (a proxied
-    window navigating itself), the cookie-transport proxied-client
-    registry, or - only for a navigation that CREATES a new client
-    (a popup window) - a decodable engine-route referrer. Those
+    this request - STANDALONE mode only (no registered embedder): the
+    target client's virtual context (a proxied window navigating
+    itself), the cookie-transport proxied-client registry, the
+    navstore arm, or a decodable engine-route referrer. Those
     requests keep the ordinary #511/#33 ladder inside handleFetch.
-    A navigation of an EXISTING window the engine does not know as
-    proxied is the embedder shell itself, and it is never attributed:
-    a pane assigning top.location to a bare content path (the MSAL
-    authorize breakout) must not commit the shell top-level onto a
-    content URL. The shell-breakout arm is gated on a registered
-    embedder origin (zl:embedderOrigin) so standalone (?url=)
-    deployments keep serving top-level loads. */
+    EMBEDDED mode (a registered embedder origin, zl:embedderOrigin,
+    restored durably at boot) attributes NOTHING: the operator rule
+    (Xylene #299) is absolute - no popup and no existing-window
+    navigation may rest the top window on a bare content path, and a
+    same-origin decodable referrer is exactly what a proxied pane
+    carries when it breaks out via window.open or top.location (live
+    incident 2026-12-02: the popup was served 200 top-level on the
+    content origin). The gate also fails closed while the durable
+    embedder restore is still pending at cold start. */
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
+  if (embedderGateActive()) return false;
   const cid = e.clientId;
   if (cid && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
   /* navstore arm: a pushed clean URL (a stored nav handle minted for
@@ -88,14 +94,10 @@ export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
      instead of being recaptured - even when the navigating window is
      the shell itself. Only engine-minted paths ever have records. */
   if (navGetSync(cid || e.resultingClientId || "", url)) return true;
-  /* Shell-breakout arm, gated on a registered embedder: with no
-     embedder (standalone ?url= mode) there is no shell to fold into,
-     so an existing-window navigation keeps the original referrer-arm
-     behavior and top-level loads are served as before. */
-  if (getEmbedderOrigin() !== "") {
-    const createsClient = !!e.resultingClientId && e.resultingClientId !== cid;
-    if (cid && !createsClient) return false;
-  }
+  /* Standalone referrer arm: with no registered embedder there is no
+     shell to fold into, so top-level loads keep the original
+     attribution behavior. In embedded mode the gate above already
+     returned false. */
   if (e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
@@ -215,4 +217,3 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
   if (shellWin) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
   return new Response(null, { status: 302, headers: { location: foldTarget } });
 }
-
