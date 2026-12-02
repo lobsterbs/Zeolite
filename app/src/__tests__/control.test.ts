@@ -116,7 +116,7 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
     resetExperimentalForTests();
     const selected = {
       adaptiveTransit: true, hybridLocation: true,
-      cspTranslation: true, virtualSW: true,
+      cspTranslation: true,
     };
     const { ev, posted } = mkEvent("https://w.example.org/", {
       type: "zl:config", prefix: "/j/", experimental: selected,
@@ -126,16 +126,16 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
     expect(posted[0]).toMatchObject({
       ok: true, experimental: { requested: selected,
         effective: { adaptiveTransit: false, hybridLocation: true,
-          cspTranslation: true, virtualSW: false } },
+          cspTranslation: true } },
     });
     const ping = mkEvent("https://w.example.org/j/token", { type: "zl:ping" });
     await handleControlEvent(ping.ev, deps);
     expect(ping.posted[0]).toMatchObject({
       ok: true, experimental: { requested: selected,
-        effective: { cspTranslation: true, virtualSW: false } },
+        effective: { cspTranslation: true } },
     });
     const bad = mkEvent("https://w.example.org/", {
-      type: "zl:config", prefix: "/j/", experimental: { virtualSW: "true" },
+      type: "zl:config", prefix: "/j/", experimental: { cspTranslation: "true" },
     });
     await handleControlEvent(bad.ev, deps);
     expect(bad.posted[0]).toMatchObject({ ok: false, error: "unknown or non-boolean experimental flag" });
@@ -146,11 +146,11 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
   it("refuses proxied attempts to enable an experimental feature", async () => {
     resetExperimentalForTests();
     const { ev, posted } = mkEvent("https://w.example.org/j/abc", {
-      type: "zl:config", experimental: { virtualSW: true },
+      type: "zl:config", experimental: { cspTranslation: true },
     });
     await handleControlEvent(ev, deps);
     expect(posted).toEqual([{ ok: false, error: "host-only control message" }]);
-    expect(experimentalSnapshot().requested.virtualSW).toBe(false);
+    expect(experimentalSnapshot().requested.cspTranslation).toBe(false);
   });
 
   it("rejects zl:doctor from proxied pages before examining boot state", async () => {
