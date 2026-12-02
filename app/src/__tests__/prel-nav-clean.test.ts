@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* URL fidelity for prel navigations (the Google sei reload class):
    a GET navigation that arrives on a __zl_prel__ tail under a NAVH
@@ -36,7 +36,7 @@ vi.mock("../transport", () => ({
 import { handleFetch, navhCleanFromPrel, routeReady } from "../request";
 import { b64uDecode, b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, encodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { navPut, navStoreReset } from "../navstore";
-import { setQueryRoutes } from "../swstate";
+import { realmOriginFor, realmOriginReset, setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -281,6 +281,81 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
    /_/bscframe BotGuard sentinel unserved. The nav store holds the
    parent's MAC-verified handle; the decode recovers the origin and
    the tail resolves against it. */
+describe("stored-handle bare-path commit records the realm origin (#708 vo lane)", () => {
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+    realmOriginReset();
+  });
+  afterEach(() => {
+    realmOriginReset();
+  });
+
+  it("records the origin for the committed client when the seam serves a bare path (pin-247 sentinel shape)", async () => {
+    /* the navset 302 chain wrote the records for both clients */
+    const token = encodeNavHandle("https://accounts.google.com")!;
+    for (const cid of ["frame-1", "frame-1-new"]) {
+      navPut(cid, new URL(ORIGIN + "/_/bscframe"), {
+        token,
+        exp: Date.now() + 60_000,
+        origin: "https://accounts.google.com",
+        at: Date.now(),
+      });
+    }
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + "/_/bscframe",
+        method: "GET",
+        mode: "navigate",
+        destination: "iframe",
+        credentials: "same-origin",
+        referrer: ORIGIN + "/v3/signin/identifier?continue=x",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    /* the vo reply lane: senderOrigin fails on the clean path, the
+       realm record answers accounts.google.com */
+    expect(realmOriginFor("frame-1-new")).toBe("https://accounts.google.com");
+  });
+
+  it("does not record for a decodable commit (senderOrigin already answers)", async () => {
+    setQueryRoutes(false);
+    const base = buildNavHandleUrl(DEST)!;
+    const parent = new URL(base, ORIGIN).pathname;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + parent,
+        method: "GET",
+        mode: "navigate",
+        destination: "iframe",
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-2",
+      resultingClientId: "frame-2-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(realmOriginFor("frame-2-new")).toBe(null);
+  });
+});
+
 describe("prel under a clean stored-handle parent (nav-store fallback, #708)", () => {
   const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";
   const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";

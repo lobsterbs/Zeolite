@@ -3621,6 +3621,17 @@ export function handleFetch(e: FetchEvent): void {
            query (the token rode the search string), so
            routeCarriesQuery stays false: no merge, no doubled query. */
         dest0 = qHandle.destination;
+        /* #725/#708: a bare clean-path commit (the stored-handle
+           sentinel class, live pin 247: /_/bscframe served through the
+           navset 302 chain) never decodes as a client URL, so the
+           virtual-origin reply's senderOrigin fails closed for it -
+           and this seam resolved the true destination worker-side.
+           Record it, the same trust the fallback branch's #725
+           recording carries; decodable commits are skipped (their
+           senderOrigin already answers). */
+        if (decodeClientUrl(url) === null) {
+          recordRealmOrigin(e.resultingClientId || e.clientId || "", dest0);
+        }
       } else if (url.pathname.includes(NAVP)) {
         /* #101: a root-relative or relative input re-emitted by the
            page or a guarded child realm as <parent route>/<NAVP>/
