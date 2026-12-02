@@ -70,6 +70,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady } from "./request";
+import { recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
@@ -297,6 +298,17 @@ startUpdateChecks();
    funneled through withCorp without touching the engine's internal
    branches (redirects, rewrite streams, error pages, cache hits). */
 self.addEventListener("fetch", (e) => {
+  /* Xylene #299: a stray top-level load of a bare content path
+     (a noopener popup aimed at the engine origin carries no client
+     fields and no referrer, so no attribution arm can name a home)
+     would otherwise serve the host shell AT the content URL.
+     Recapture it as an in-app tab and fold the window to the shell
+     root; requests the engine can attribute keep handleFetch.
+     The gate is sync so respondWith is called in the listener. */
+  if (shouldRecaptureStrayTopLevel(e)) {
+    e.respondWith(recaptureStrayTopLevel(e));
+    return;
+  }
   handleFetch(
     new Proxy(e, {
       get(target, prop) {

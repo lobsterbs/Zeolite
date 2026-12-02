@@ -1,0 +1,197 @@
+import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/* Xylene #299: a stray top-level load of a bare content path (the
+   MSAL authorize URL built from the real window.location.origin,
+   opened as a noopener popup so no client fields and no referrer
+   survive) must never rest the top window on the content URL. The
+   sw.ts guard recaptures the destination as an in-app tab (zlescape)
+   and folds the window to the shell root with one same-origin 302.
+   These tests pin the pure predicate's exclusions, the attribution
+   pass-through (the #511/#33 arms keep attributed requests), and the
+   wire behavior. */
+
+const transportMock = vi.hoisted(() => ({ calls: 0 }));
+
+vi.mock("../transport", () => ({
+  currentEngine: () => "libcurl",
+  wispTransport: {
+    ready: async () => {},
+    fetch: async () => {
+      transportMock.calls++;
+      return new Response("mock", { headers: { "content-type": "text/html" } });
+    },
+  },
+}));
+
+import { establishContext, contextOf } from "../vctx";
+import { VCTX } from "../swstate";
+import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "../stray-toplevel";
+import { routeReady } from "../request";
+import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
+
+describe("stray top-level content URL recapture (Xylene #299)", () => {
+  const ORIGIN = "https://shell.example";
+  const KEY = b64uEncode(Uint8Array.from({ length: 16 }, (_, i) => i));
+  const STRAY_PATH = "/common/oauth2/v2.0/authorize";
+  const STRAY_QS = "?client_id=cid&redirect_uri=https%3A%2F%2Foutlook.live.com%2Fmail%2F";
+  const PAGE = "https://outlook.live.com/mail/";
+
+  const postMessage = vi.fn();
+  let windowClients: Array<Record<string, unknown>> = [];
+
+  const shellClient = (url: string) => ({ type: "window", frameType: "top-level", url, postMessage });
+
+  const mkEvent = (routeUrl: string, opts: { clientId?: string; replacesClientId?: string; referrer?: string; method?: string; mode?: string; destination?: string } = {}) => {
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: opts.method ?? "GET",
+        mode: opts.mode ?? "navigate",
+        destination: opts.destination ?? "document",
+        credentials: "same-origin",
+        referrer: opts.referrer ?? "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: opts.clientId ?? "",
+      resultingClientId: (opts.clientId ?? "") + "-new",
+      replacesClientId: opts.replacesClientId ?? "",
+      respondWith: () => {},
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return ev;
+  };
+
+  beforeAll(async () => {
+    await routeReady;
+  });
+
+  beforeEach(() => {
+    setScheme("/j/");
+    setRouteKey(KEY);
+    postMessage.mockClear();
+    VCTX.clear();
+    windowClients = [shellClient(ORIGIN + "/")];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("wires the guard ahead of handleFetch in sw.ts", () => {
+    const sw = readFileSync(new URL("../sw.ts", import.meta.url), "utf8");
+    const lis = sw.indexOf('self.addEventListener("fetch"');
+    expect(lis).toBeGreaterThanOrEqual(0);
+    const guardAt = sw.indexOf("shouldRecaptureStrayTopLevel(e)", lis);
+    const handleAt = sw.indexOf("handleFetch(", lis);
+    expect(guardAt).toBeGreaterThanOrEqual(0);
+    expect(guardAt).toBeLessThan(handleAt);
+    expect(sw).toContain('from "./stray-toplevel"');
+  });
+
+  describe("isStrayTopLevelLoad predicate", () => {
+    it("flags a GET document navigation to a bare content path", () => {
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", STRAY_PATH, STRAY_QS, "/")).toBe(true);
+    });
+    it("passes the shell root and engine surfaces", () => {
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/index.html", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/guest-host.html", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/sw.js", "", "/")).toBe(false);
+    });
+    it("passes non-document and non-GET shapes", () => {
+      expect(isStrayTopLevelLoad("GET", "navigate", "iframe", "/mail/", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "cors", "document", "/mail/", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("POST", "navigate", "document", "/mail/", "", "/")).toBe(false);
+    });
+    it("passes query-route and legacy-route shapes", () => {
+      const h = buildQueryHandleUrl(PAGE);
+      expect(h).not.toBeNull();
+      const q = h!.includes("?") ? h!.slice(h!.indexOf("?")) : "";
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/mail/", q, "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zl/" + b64uEncode(Uint8Array.from([1, 2, 3, 4])), "", "/")).toBe(false);
+    });
+  });
+
+  it("recaptures a clientless stray top-level load: 302 to the root, zlescape to the shell", async () => {
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("/");
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith({ lb: "zlescape", data: { dest: ORIGIN + STRAY_PATH + STRAY_QS } });
+  });
+
+  it("reconstructs the destination against the unambiguous live window home", async () => {
+    establishContext(VCTX, "pane-1", PAGE, "window", false, false, false);
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, {});
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(postMessage).toHaveBeenCalledWith({
+      lb: "zlescape",
+      data: { dest: "https://outlook.live.com" + STRAY_PATH + STRAY_QS },
+    });
+  });
+
+  it("passes requests the engine can attribute (client context) to handleFetch", () => {
+    establishContext(VCTX, "pane-1", PAGE, "window", false, false, false);
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-1" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("passes requests with a decodable engine-route referrer to handleFetch", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("still folds the URL when no shell window is reachable, without posting", async () => {
+    windowClients = [];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, {});
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("/");
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("leaves iframe navigations, the shell root and foreign origins alone", () => {
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { destination: "iframe" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", {}))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent("https://outlook.live.com/common/oauth2/v2.0/authorize", {}))).toBe(false);
+  });
+
+  it("prefers the replaced shell client when one exists", async () => {
+    const replaced = shellClient(ORIGIN + "/");
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) => (id === "shell-9" ? replaced : null),
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-1", replacesClientId: "shell-9" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+});

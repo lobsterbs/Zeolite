@@ -1,0 +1,158 @@
+/* Xylene #299: stray top-level loads of bare content paths. A proxied
+   page can break out into a popup or a fresh top-level context aimed
+   straight at a plain engine-origin path (the MSAL authorize URL is
+   built from the real window.location.origin), and a noopener popup
+   carries no client fields and no referrer, so none of the engine's
+   attribution arms (client context, referrer, realm) can name a home
+   for the path. Without a guard the SPA fallback then serves the host
+   shell AT the content URL and the user rests top-level on it. The
+   guard recaptures the destination as an in-app tab (the #416 zlescape
+   channel, reconstructed against the live window home) and folds this
+   window to the shell root with one same-origin 302, so the user never
+   rests top-level on a content URL unless they navigated there
+   themselves. Wired in sw.ts ahead of handleFetch; requests the engine
+   can attribute (the #511 context arm, the referrer arm) keep their
+   existing ladder behavior. Pure predicates are exported so the
+   regression check can pin every exclusion. */
+
+import { isEngineAsset, legacyRouteShaped, queryHandleToken, referrerDest } from "./codec";
+import { DIAG } from "./diag";
+import { raceBoot } from "./lifecycle";
+import { netLogPush } from "./netlog";
+import { classifyRtype, reqDest } from "./request";
+import { VCTX } from "./swstate";
+import { contextOf, unambiguousWindowContext } from "./vctx";
+
+declare const self: ServiceWorkerGlobalScope;
+
+const STRAY_LOOKUP_BUDGET_MS = 1_500;
+
+/** True when a request is a GET top-level document navigation to a
+    same-origin bare path that is not the shell root or an engine
+    surface. Pure so tests can pin every exclusion. */
+export function isStrayTopLevelLoad(
+  method: string,
+  mode: string,
+  destination: string,
+  pathname: string,
+  search: string,
+  scopeRoot: string,
+): boolean {
+  if (method !== "GET") return false;
+  if (mode !== "navigate") return false;
+  if (destination !== "document") return false;
+  if (pathname === scopeRoot || pathname === "/index.html" || pathname === "/guest-host.html") return false;
+  if (queryHandleToken(search) !== null) return false;
+  if (legacyRouteShaped(pathname)) return false;
+  if (isEngineAsset(pathname)) return false;
+  return true;
+}
+
+/** True when the engine's own attribution arms can name a home for
+    this request (the initiator client's virtual context, or a
+    decodable engine-route referrer). Those requests keep the
+    ordinary #511/#33 ladder inside handleFetch. */
+export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
+  if (contextOf(VCTX, e.clientId)?.currentUrl) return true;
+  if (e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
+  return false;
+}
+
+/** The sync gate wired ahead of handleFetch in sw.ts: a stray
+    top-level load is recaptured only when it is a bare-path document
+    navigation the engine cannot attribute. */
+export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return false;
+  const scopeRoot = new URL(self.registration.scope).pathname;
+  if (!isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) return false;
+  if (strayTopLevelAttributed(e, url)) return false;
+  return true;
+}
+
+/** Reconstruct the real destination the page aimed at: the unambiguous
+    live window home (a single proxied tab names the origin the page
+    built the URL against), else the raw engine URL - the pane realm
+    arms re-resolve that shape when it reopens as a tab. */
+function strayRecoverBase(url: URL): string | null {
+  const wctx = unambiguousWindowContext(VCTX);
+  if (wctx && wctx.currentUrl) return wctx.currentUrl;
+  return null;
+}
+
+/** The recapture response: post the destination to the shell window
+    (zlescape, the #416 channel) and fold this window to the shell
+    root with one same-origin 302. */
+export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
+  const url = new URL(e.request.url);
+  const scopeRoot = new URL(self.registration.scope).pathname;
+  const stid = DIAG.trace(e.resultingClientId || e.clientId);
+  let strayDest = url.href;
+  const base = strayRecoverBase(url);
+  if (base) {
+    try {
+      const d = new URL(url.pathname + url.search, base).href;
+      if (/^https?:$/i.test(new URL(d).protocol)) strayDest = d;
+    } catch {
+      /* keep the raw engine URL */
+    }
+  }
+  /* Find the shell window: the replaced client when there is one,
+     else any live top-level window parked on the shell root. */
+  let shellWin = null as null | Awaited<ReturnType<typeof self.clients.get>>;
+  const replacesRaw = (e as FetchEvent & { replacesClientId?: string }).replacesClientId;
+  const isShellUrl = (raw: string): boolean => {
+    try {
+      const cu = new URL(raw, self.location.origin);
+      return cu.origin === self.location.origin && (cu.pathname === scopeRoot || cu.pathname === "/index.html");
+    } catch {
+      return false;
+    }
+  };
+  if (typeof replacesRaw === "string" && replacesRaw !== "") {
+    try {
+      const c = await raceBoot(self.clients.get(replacesRaw), "stray shell lookup", STRAY_LOOKUP_BUDGET_MS);
+      if (c && c.type === "window" && c.url && isShellUrl(c.url)) shellWin = c;
+    } catch {
+      /* clients.get failed: fall through to the scan */
+    }
+  }
+  if (!shellWin) {
+    try {
+      const wins = await raceBoot(self.clients.matchAll({ includeUncontrolled: true, type: "window" }), "stray shell scan", STRAY_LOOKUP_BUDGET_MS);
+      for (const c of wins ?? []) {
+        if (c.type === "window" && c.url && isShellUrl(c.url)) {
+          shellWin = c;
+          break;
+        }
+      }
+    } catch {
+      /* no shell window reachable */
+    }
+  }
+  netLogPush({
+    method: e.request.method,
+    traceId: stid,
+    path: url.pathname + url.search,
+    dest: strayDest,
+    status: 302,
+    rtype: classifyRtype(reqDest(e.request), ""),
+    ms: 0,
+    bytes: 0,
+    verdict: "escape: stray top-level content URL recaptured, folded to the shell root (Xylene #299)",
+    transport: "engine",
+    detail: { internalUrl: scopeRoot, ttfb: 0 },
+  });
+  DIAG.emit({
+    traceId: stid,
+    requestId: stid,
+    category: "SERVICE_WORKER",
+    severity: "info",
+    stage: "REQUEST_INTERCEPTED",
+    message: "stray top-level content URL recaptured as a tab and folded to the shell root (Xylene #299)",
+    url: strayDest,
+  });
+  if (shellWin) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
+  return new Response(null, { status: 302, headers: { location: scopeRoot } });
+}
+
