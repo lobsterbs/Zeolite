@@ -27,7 +27,8 @@ vi.mock("../transport", () => ({
 
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
-import { VCTX } from "../swstate";
+import { setEmbedderOrigin, VCTX } from "../swstate";
+import { navPut, navStoreReset } from "../navstore";
 import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
@@ -72,6 +73,8 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   beforeEach(() => {
     setScheme("/j/");
     setRouteKey(KEY);
+    setEmbedderOrigin("");
+    navStoreReset();
     postMessage.mockClear();
     VCTX.clear();
     windowClients = [shellClient(ORIGIN + "/")];
@@ -127,6 +130,26 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/mail/", q, "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zl/" + b64uEncode(Uint8Array.from([1, 2, 3, 4])), "", "/")).toBe(false);
     });
+    it("passes every nav-guard marker surface", () => {
+      const tail = b64uEncode(Uint8Array.from([9, 8, 7, 6]));
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/__zl_nav__/" + tail, "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/__zl_navh__/x", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/__zl_prel__/x", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/__zl_anything__/x", "", "/")).toBe(false);
+    });
+    it("passes the /zlsw mount and the /zl-* routes", () => {
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/navset", "?h=abc", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw-register", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/devtools.html", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zl-ext/abc/__page.js", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zl-cs/abc/app.js", "", "/")).toBe(false);
+    });
+    it("passes malformed route tails under the active prefix and the legacy zl segment", () => {
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/j/@@", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/j/deep/tail@@", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zl/@@", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/j/" + b64uEncode(Uint8Array.from([1, 2, 3, 4])), "", "/")).toBe(false);
+    });
   });
 
   it("recaptures a clientless stray top-level load: 302 to the root, zlescape to the shell", async () => {
@@ -173,6 +196,33 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const h = buildQueryHandleUrl(PAGE)!;
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "popup-9", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("passes a navstore-attributed pushed clean path to handleFetch (deep-link reload, #236)", () => {
+    const clean = new URL(ORIGIN + "/spa/about?q=1");
+    navPut("pane-1", clean, { token: "t", exp: Date.now() + 60000, origin: "https://outlook.live.com", at: Date.now() });
+    /* the reload's client id need not be the minting client: the
+       global path key serves it */
+    const ev = mkEvent(ORIGIN + "/spa/about?q=1", { clientId: "pane-9", resultingClientId: "pane-9" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("folds to the embedder origin root when a split-origin shell registered", async () => {
+    setEmbedderOrigin("https://app.example");
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the same-origin scope root when the embedder is the engine origin itself", async () => {
+    setEmbedderOrigin(ORIGIN);
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("/");
   });
 
   it("still passes an existing PROXIED window navigating itself, referrer or not", () => {

@@ -97,6 +97,20 @@ export function setRouteKey(key: string | null): void {
   routeKeyB64 = key;
 }
 
+/* #107 phase 2: the embedder (shell) origin the boot page registered
+   via zl:embedderOrigin. Memory-only like the relay ports; the stray
+   top-level fold (Xylene #299) uses it so a recaptured window folds
+   to the SHELL origin, never rests on the engine origin. */
+let embedderOriginState = "";
+
+export function getEmbedderOrigin(): string {
+  return embedderOriginState;
+}
+
+export function setEmbedderOrigin(o: string): void {
+  embedderOriginState = o;
+}
+
 export function isHttpsUpgrade(): boolean {
   return httpsUpgrade;
 }
