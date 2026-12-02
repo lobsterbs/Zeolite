@@ -4,6 +4,7 @@ import {
   b64uEncode,
   encodeDest,
   encodeDestLegacy,
+  decodeClientUrl,
   decodePath,
   isEngineAsset,
   isEnginePath,
@@ -381,5 +382,45 @@ describe("legacyRouteShaped (#389)", () => {
     expect(legacyRouteShaped("/zl/tail/extra")).toBe(false);
     expect(legacyRouteShaped("/r/AAAA")).toBe(false);
     expect(legacyRouteShaped("/")).toBe(false);
+  });
+});
+
+describe("decodeClientUrl split-route recovery (#732)", () => {
+  /* The rewriter mints keyed JS literals with a non-root path as the
+     path-preserving split route /j/<origin-token><verbatim path>.
+     Strict decodePath rejects the tail (the "/" after the token is
+     not b64u); decodeClientUrl must fall back to recoverPath exactly
+     like the fetch seam does, or zl:decodeRoutes nulls routes the SW
+     can actually fetch. */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
+
+  it("decodes a file-shaped literal split route to its destination", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/module_meta/common-login/vmok-manifest.json";
+    expect(decodePath(route)).toBeNull();
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBe(
+      "https://www.tiktok.com/module_meta/common-login/vmok-manifest.json",
+    );
+  });
+
+  it("keeps the route search on the recovered destination", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/dir/sw.js?scope=/dir/";
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBe(
+      "https://www.tiktok.com/dir/sw.js?scope=/dir/",
+    );
+  });
+
+  it("fails closed when the minting key left the decode history", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/dir/sw.js";
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(9))]);
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBeNull();
   });
 });
