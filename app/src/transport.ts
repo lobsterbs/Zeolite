@@ -314,6 +314,16 @@ const WISP_DISPATCH_CONCURRENCY = 128;
 let dispatchInFlight = 0;
 const dispatchWaiters: Array<() => void> = [];
 
+/* Slot accounting: the immediate branch below owns the ONLY
+   increment. A queued waiter must NOT increment on resolve: when
+   releaseDispatchSlot wakes it, the slot has already been transferred
+   (no decrement happened), and when its budget expires it failed open
+   and holds no slot at all. Incrementing on either path permanently
+   inflated dispatchInFlight past the cap after ~128 handoffs or
+   fail-opens, wedging the gate for the rest of the worker's life - every
+   later request paid the full wait budget (live symptom 2026-12-02:
+   google.com first load and the sign-in navigation stalled on engine
+   3.4.33). */
 function acquireDispatchSlot(dest: string, traceId?: string): Promise<void> {
   if (dispatchInFlight < WISP_DISPATCH_CONCURRENCY) {
     dispatchInFlight++;
@@ -338,8 +348,6 @@ function acquireDispatchSlot(dest: string, traceId?: string): Promise<void> {
       resolve();
     };
     dispatchWaiters.push(wake);
-  }).then(() => {
-    dispatchInFlight++;
   });
 }
 

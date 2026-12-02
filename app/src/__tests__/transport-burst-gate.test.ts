@@ -109,3 +109,65 @@ describe("retry honors the stall-storm cooldown (#733)", () => {
     expect(h.calls).toBe(3);
   });
 });
+
+describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, google.com 2026-12-02)", () => {
+  it("a handed-off slot does not inflate the gate: after a >cap burst drains, the next request acquires immediately", async () => {
+    transportResetForTests(1000, 50);
+    const resolvers: Array<() => void> = [];
+    h.fetchImpl = () => new Promise<Response>((res) => resolvers.push(() => res(new Response("ok", { status: 200 }))));
+    const reqs = Array.from({ length: 256 }, (_, i) =>
+      wispTransport.fetch("https://a.example/" + i).then((r) => r.text(), (e: Error) => String(e)));
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(128); /* 128 dispatched, 2 queued */
+    /* drain every dispatch, including the two woken waiters, which push
+       fresh resolvers when they dispatch */
+    for (let round = 0; round < 8 && resolvers.length; round++) {
+      for (const res of resolvers.splice(0)) res();
+      await new Promise<void>((r) => setTimeout(r, 5));
+    }
+    await Promise.all(reqs);
+    await new Promise<void>((r) => setTimeout(r, 10));
+    /* all slots released; the counter must be back below the cap, so a
+       probe dispatches at once instead of waiting out the 50ms budget */
+    h.fetchImpl = () => Promise.resolve(new Response("ok", { status: 200 }));
+    const before = h.calls;
+    const probe = wispTransport.fetch("https://a.example/probe").then((r) => r.text());
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(before + 1); /* leaky code: probe still queued at 10ms */
+    expect(await probe).toBe("ok");
+    await new Promise<void>((r) => setTimeout(r, 80));
+  });
+
+  it("a failed-open waiter does not inflate the gate: after the holders drain, the next request acquires immediately", async () => {
+    transportResetForTests(1000, 50);
+    const holders: Array<() => void> = [];
+    const extras: Array<() => void> = [];
+    h.fetchImpl = (d: string) => {
+      if (d.includes("/hold/")) return new Promise<Response>((res) => holders.push(() => res(new Response("ok", { status: 200 }))));
+      if (d.includes("/extra/")) return new Promise<Response>((res) => extras.push(() => res(new Response("ok", { status: 200 }))));
+      return Promise.resolve(new Response("ok", { status: 200 }));
+    };
+    const held = Array.from({ length: 128 }, (_, i) =>
+      wispTransport.fetch("https://a.example/hold/" + i).then(() => "held", () => "err"));
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(128);
+    const extraReqs = Array.from({ length: 128 }, (_, i) =>
+      wispTransport.fetch("https://a.example/extra/" + i).then(() => "ok", () => "err"));
+    await new Promise<void>((r) => setTimeout(r, 90)); /* past the 50ms budget: all extras failed open and dispatched */
+    expect(h.calls).toBe(256);
+    for (const res of holders.splice(0)) res();
+    await Promise.allSettled(held);
+    await new Promise<void>((r) => setTimeout(r, 10));
+    /* leaky code leaves the counter at the cap here (the 128 fail-open
+       increments survived the holder drain); fixed code is back at 0.
+       Either way a probe must dispatch immediately now. */
+    const before = h.calls;
+    const probe = wispTransport.fetch("https://a.example/probe2").then((r) => r.text());
+    await new Promise<void>((r) => setTimeout(r, 10));
+    expect(h.calls).toBe(before + 1); /* leaky code: probe still queued at 10ms */
+    expect(await probe).toBe("ok");
+    for (const res of extras.splice(0)) res();
+    await Promise.allSettled(extraReqs);
+    await new Promise<void>((r) => setTimeout(r, 10));
+  });
+});
