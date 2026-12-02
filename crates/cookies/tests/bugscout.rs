@@ -18,8 +18,8 @@
 //!    5.2 grammar is ignored, not ingested.
 
 use zeolite_cookies::{
-    parse_http_url, parse_set_cookie, Cookie, Jar, Origin, Profile, Reject, StoreOutcome,
-    COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
+    parse_http_url, parse_set_cookie, Cookie, Jar, MergeRule, Origin, Profile, Reject,
+    StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
 };
 
 const NOW: i64 = 1_735_689_600_000;
@@ -130,29 +130,36 @@ fn secure_and_host_prefixes_match_case_insensitively() {
 #[test]
 fn profile_sweep_domain_pass_precedes_total_pass() {
     let mut p = Profile::new();
-    /* Bucket b1: 60 session cookies on one domain (10 over the
-    per-domain cap). */
-    let d: Vec<Cookie> = (0..60).map(|i| sc("k", "v", "d.example", i)).collect();
+    /* Bucket b1: per-domain cap + 10 session cookies on one domain
+    (10 over the per-domain cap). */
+    let d: Vec<Cookie> = (0..COOKIE_MAX_PER_DOMAIN + 10)
+        .map(|i| sc("k", "v", "d.example", i as i64))
+        .collect();
     p.set_bucket("b1", d);
-    /* Bucket b2: 59 domains at exactly the per-domain cap:
-    2950 cookies, no per-domain excess. */
+    /* Bucket b2: other domains with no per-domain excess, sized so
+    the profile total is exactly COOKIE_MAX_TOTAL + 10 before the
+    sweep. */
+    let others = COOKIE_MAX_TOTAL - COOKIE_MAX_PER_DOMAIN;
+    let domains = others / COOKIE_MAX_PER_DOMAIN + 1;
     let mut e: Vec<Cookie> = Vec::new();
-    for j in 0..59usize {
-        for k in 0..COOKIE_MAX_PER_DOMAIN {
-            e.push(sc(
-                "k",
-                "v",
-                &format!("e{j}.example"),
-                1000 + (j * 50 + k) as i64,
-            ));
+    let mut created = 1000i64;
+    for j in 0..domains {
+        let take = if j + 1 == domains {
+            others - j * COOKIE_MAX_PER_DOMAIN
+        } else {
+            COOKIE_MAX_PER_DOMAIN
+        };
+        for _ in 0..take {
+            e.push(sc("k", "v", &format!("e{j}.example"), created));
+            created += 1;
         }
     }
     p.set_bucket("b2", e);
 
     let evicted = p.sweep(None, NOW);
-    /* Total was 3010 (10 over); the domain pass evicts exactly 10
-    and the total pass then sees exactly the cap: 10 unique
-    evictions, 3000 cookies left, no over-eviction. */
+    /* The domain pass evicts exactly the 10 over-cap d.example
+    cookies; the total pass then sees exactly the cap: 10 unique
+    evictions, COOKIE_MAX_TOTAL cookies left, no over-eviction. */
     assert_eq!(
         evicted.len(),
         10,
@@ -195,4 +202,30 @@ fn attribute_values_with_control_characters_are_ignored() {
     let ok = parse_set_cookie("a=1; Path=/x; Domain=evil.com").unwrap();
     assert_eq!(ok.path.as_deref(), Some("/x"));
     assert_eq!(ok.domain.as_deref(), Some("evil.com"));
+}
+
+/* ---- 5. merge identity spans buckets (#337 parity) ---- */
+
+#[test]
+fn merge_conflict_spans_buckets() {
+    let mut p = Profile::new();
+    /* A Domain cookie admitted via www.example.com lives in that
+    origin's bucket. */
+    p.store(
+        "W",
+        &org("https://www.example.com/"),
+        "k=v1; Domain=example.com",
+        false,
+        NOW,
+        NO_PS,
+    );
+    /* Importing the same identity under the apex bucket must be a
+    conflict, not a second copy that would attach twice. */
+    let c = sc("k", "v2", "example.com", NOW + 1);
+    let entries = vec![("A".to_string(), vec![c])];
+    let (jars, cookies, conflicts) = p.merge(&entries, MergeRule::ImportWins);
+    assert_eq!((jars, cookies, conflicts), (1, 0, 1));
+    let (matched, _) = p.match_request(&org("https://example.com/"), NOW + 10);
+    assert_eq!(matched.len(), 1, "one identity must never attach twice");
+    assert_eq!(matched[0].value, "v2");
 }

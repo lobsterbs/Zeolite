@@ -13,10 +13,12 @@
 use crate::parse::{parse_set_cookie, SameSite, SetCookie};
 use crate::url::Origin;
 
-/// 6.1: at least 4096 bytes per cookie, 50 per domain, 3000 total.
+/// 6.1: at least 4096 bytes per cookie. Count caps are Chromium
+/// parity (kDomainMaxCookies = 180, kMaxCookies = 3300); the old
+/// 50/3000 was stricter than every shipping browser.
 pub const COOKIE_MAX_BYTES: usize = 4096;
-pub const COOKIE_MAX_PER_DOMAIN: usize = 50;
-pub const COOKIE_MAX_TOTAL: usize = 3000;
+pub const COOKIE_MAX_PER_DOMAIN: usize = 180;
+pub const COOKIE_MAX_TOTAL: usize = 3300;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cookie {

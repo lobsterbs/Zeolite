@@ -577,7 +577,7 @@ fn fresh_cookie_survives_its_own_admission() {
 #[test]
 fn total_cap_evicts_earliest_created_overall() {
     let mut jar = Jar::new();
-    /* 60 domains x 50 cookies = exactly the cap */
+    /* 60 domains x COOKIE_MAX_PER_DOMAIN cookies; the sweep caps the jar at COOKIE_MAX_TOTAL */
     for d in 0..60 {
         let host = format!("d{}.example", d);
         store_n(&mut jar, &host, COOKIE_MAX_PER_DOMAIN, |i| {
