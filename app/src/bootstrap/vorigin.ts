@@ -1,38 +1,31 @@
-/* Per-realm virtual-origin marker + message-event origin filter (#130).
-
-   The engine serves every virtual site from one real origin, so a
-   natively delivered frame message arrives with the ENGINE origin
-   and a real ev.source. This module makes the page-realm surface
-   look unproxied:
-
+/* Per-realm virtual-origin marker + message-event origin filter (#130). The
+   engine serves every virtual site from one real origin, so a natively
+   delivered frame message arrives with the ENGINE origin and a real
+   ev.source; this module makes the page-realm surface look unproxied:
    - the marker: the bootstrap asks the engine controller
-     (zl:getVirtualOrigin) for THIS client's own virtual origin,
-     recovered worker-side from the client's engine route, never from
-     a page-supplied claim, and installs it as a non-enumerable
-     window.__zlVO.
-   - the filter: page-registered "message" listeners (addEventListener
-     and window.onmessage) receive events whose source is re-labelled
-     with the shared contentWindow proxy when the sender is a child
-     this realm has already read through contentWindow (#132
-     identity: gstatic's channel establisher checks ev.source ===
-     iframe.contentWindow, and the shimmed getter hands out the
-     proxy). ev.origin deliberately stays the native ENGINE origin
-     (#132 follow-up: recipients such as the reCAPTCHA channel
-     establishers derive the origin they expect from the rewritten
-     src/co= URLs, which point at the engine; a virtual-origin
-     relabel made every origin check fail and the setup port was
-     never taken, so the widget timed out). Events from the engine
-     itself (worker pushes, unmarked frames, native child realms)
-     keep their native origin and source.
-
-   Honest tradeoffs, deliberate (#32 relaxation, user-authorized):
-   page-realm scripts can read their own site's origin from __zlVO at
-   runtime (the destination still never enters the injected init
-   script); the marker no longer drives an origin relabel (see the
-   filter note above), it only feeds the sender-side parity checks
-   in postmsg. Without a controller, or when the reply never lands,
-   the module installs nothing and listeners keep the native
-   engine-origin view. */
+     (zl:getVirtualOrigin) for THIS client's own virtual origin, recovered
+     worker-side from the client's engine route, never from a page-supplied
+     claim, and installs it as a non-enumerable window.__zlVO.
+   - the filter: page-registered "message" listeners (addEventListener and
+     window.onmessage) receive events whose source is re-labelled with the
+     shared contentWindow proxy when the sender is a child this realm has
+     already read through contentWindow (#132 identity: gstatic's channel
+     establisher checks ev.source === iframe.contentWindow, and the shimmed
+     getter hands out the proxy). ev.origin deliberately stays the native
+     ENGINE origin (#132 follow-up: recipients such as the reCAPTCHA channel
+     establishers derive the origin they expect from the rewritten src/co=
+     URLs, which point at the engine; a virtual-origin relabel made every
+     origin check fail and the setup port was never taken, so the widget timed
+     out). Events from the engine itself (worker pushes, unmarked frames,
+     native child realms) keep their native origin and source.
+   Deliberate tradeoffs (#32 relaxation, user-authorized): page-realm scripts
+   can read their own site's origin from __zlVO at runtime (the destination
+   still never enters the injected init script); the marker no longer drives
+   an origin relabel (see the filter note), it only feeds the sender-side
+   parity checks in postmsg. Without a controller, or when the reply never
+   lands, the module installs nothing and listeners keep the native
+   engine-origin view.
+ */
 
 import { swc } from "./siteid";
 import { childProxyByFrame } from "./postmsg";

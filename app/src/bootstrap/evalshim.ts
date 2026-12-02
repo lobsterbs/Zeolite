@@ -1,35 +1,28 @@
-/* Runtime eval virtualization (#726, the #725 residual).
-
-   Served JS is renamed statically, but a runtime string program
-   never passes the rewriter: eval'd into the adopted /_/bscframe
-   realm its bare location reads kept the committed engine origin.
-
-   Two gates (#708 run 23):
-   - evalShim "on" (siteconfig, site-wide): the renamer warmup
-     (the evalrw.js sibling chain plus a wasm preload against
-     the mint race), the TrustedScript mint rename (run 19: wrap
-     trustedTypes.createPolicy - the loader's programs arrive as
-     mints and native eval unwraps them), and the window.Function
-     shadow (run 20). None touch eval itself, so all are
+/* Runtime eval virtualization (#726, the #725 residual). Served JS is renamed
+   statically, but a runtime string program never passes the rewriter: eval'd
+   into the adopted /_/bscframe realm its bare location reads kept the
+   committed engine origin.
+   - evalShim "on" (siteconfig, site-wide): the renamer warmup (the evalrw.js
+     sibling chain plus a wasm preload against the mint race), the
+     TrustedScript mint rename (run 19: wrap trustedTypes.createPolicy, the
+     loader's programs arrive as mints and native eval unwraps them), and the
+     window.Function shadow (run 20). None touch eval itself, so all are
      scope-safe and arm page-wide.
-   - evalProxy "on" (the SW marks ONLY the /_/bscframe sentinel
-     document): the eval Proxy - the ONE scope-breaking seam. A
-     syntactically direct eval under it runs in global scope
-     (spec-guaranteed; the pin-230 live conviction broke the
-     identifier page UI), so it never installs in a page realm.
-
-   Shared contract: fail-closed before the renamer lands, on any
-   renamer error, and on every non-gated site; parse-only
-   fallback (a runtime throw propagates, never re-runs the bytes);
-   renamer calls carry the realm's frame flag (top/parent.location
-   stays native); wrappers are Proxies over the native callee
-   (native-code toString); marks install non-enumerable.
-   #714: the marked sentinel realm additionally installs the
-   frame-ancestor view (installAncestorView below) so the VM's
-   top/parent reads answer the virtual origin instead of throwing
-   on the split-origin shell.
-   Residuals: derived-constructor escapes and Workers stay
-   native. */
+   - evalProxy "on" (the SW marks ONLY the /_/bscframe sentinel document): the
+     eval Proxy, the ONE scope-breaking seam. A syntactically direct eval
+     under it runs in global scope (spec-guaranteed; the pin-230 live
+     conviction broke the identifier page UI), so it never installs in a page
+     realm.
+   Shared contract: fail-closed before the renamer lands, on any renamer
+   error, and on every non-gated site; parse-only fallback (a runtime throw
+   propagates, never re-runs the bytes); renamer calls carry the realm's frame
+   flag (top/parent.location stays native); wrappers are Proxies over the
+   native callee (native-code toString); marks install non-enumerable. #714:
+   the marked sentinel realm additionally installs the frame-ancestor view
+   (installAncestorView below) so the VM's top/parent reads answer the virtual
+   origin instead of throwing on the split-origin shell. Residuals:
+   derived-constructor escapes and Workers stay native.
+ */
 
 
 import { NativeURL } from "./anchorshim";

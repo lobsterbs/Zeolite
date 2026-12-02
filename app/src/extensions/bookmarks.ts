@@ -1,36 +1,29 @@
-/* Zeolite extension subsystem: browser.bookmarks (#520 slice).
-
-   A real bookmark tree per extension, persisted to the subsystem's
-   IndexedDB store (STORE_BOOKMARKS) so it survives worker restarts
-   exactly like the alarm table (#594). Implements Firefox's full
-   member surface: create/get/getChildren/getRecent/getTree/getSubTree/
-   search/move/update/remove/removeTree with onCreated/onRemoved/
-   onChanged/onMoved.
-
-   Firefox semantics this honors (from the @types/firefox-webext-browser
-   143.0.1 signatures and the MDN contract):
-   - create() defaults to the Other Bookmarks folder ("unfiled_____")
-     and to an empty title; a url makes a bookmark, no url a folder,
-     and type "separator" creates a separator;
-   - remove() refuses a folder that still has children (removeTree is
-     the recursive form, and per Firefox's documented behavior a
-     recursive removal fires a single onRemoved for the folder and
-     none for its contents);
-   - move() cannot place a node inside itself, and fires onMoved
-     whenever the (parent, index) position changes;
-   - update() changes title/url only, and a url only on bookmarks;
-   - search() matches a word string against urls and titles, and the
-     object form filters url/title verbatim (folders have no url);
-   - get()/getChildren()/getRecent() return nodes without children;
-     getTree()/getSubTree() return the deep hierarchy.
-
-   Honest deviations, all documented in COMPAT under "bookmarks.*":
-   the four roots are synthesized with empty titles (the engine has no
-   localized bookmark UI), node ids are engine-generated opaque
-   strings, and onChildrenReordered stays unmounted (Firefox marks it
-   unsupported). Persistence is best-effort exactly like the alarms
-   table: a store that cannot be opened or written degrades to the
-   in-memory tree, never to a failed call. */
+/* Zeolite extension subsystem: browser.bookmarks (#520 slice). A real
+   bookmark tree per extension, persisted to the subsystem's IndexedDB store
+   (STORE_BOOKMARKS) so it survives worker restarts exactly like the alarm
+   table (#594). Implements Firefox's full member surface:
+   create/get/getChildren/getRecent/getTree/getSubTree/search/move/update/remove/removeTree
+   with onCreated/onRemoved/onChanged/onMoved.
+   Firefox semantics honored (from the @types/firefox-webext-browser 143.0.1
+   signatures and the MDN contract): create() defaults to the Other Bookmarks
+   folder ("unfiled_____") and an empty title, a url makes a bookmark, no url
+   a folder, type "separator" a separator; remove() refuses a folder that
+   still has children (removeTree is the recursive form, and per Firefox's
+   documented behavior a recursive removal fires a single onRemoved for the
+   folder and none for its contents); move() cannot place a node inside itself
+   and fires onMoved whenever the (parent, index) position changes; update()
+   changes title/url only, a url only on bookmarks; search() matches a word
+   string against urls and titles, the object form filters url/title verbatim
+   (folders have no url); get()/getChildren()/getRecent() return nodes without
+   children, getTree()/getSubTree() the deep hierarchy.
+   Honest deviations, all documented in COMPAT under "bookmarks.*": the four
+   roots are synthesized with empty titles (the engine has no localized
+   bookmark UI), node ids are engine-generated opaque strings, and
+   onChildrenReordered stays unmounted (Firefox marks it unsupported).
+   Persistence is best-effort exactly like the alarms table: a store that
+   cannot be opened or written degrades to the in-memory tree, never to a
+   failed call.
+ */
 
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbDelete, idbPut, STORE_BOOKMARKS } from "./idb";

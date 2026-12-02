@@ -1,38 +1,31 @@
-/* Zeolite extension subsystem: argument schemas + validation (#516,
-   slices 3 + 5).
-
-   #516 slice 2 made the mounted surface self-describing against
-   Firefox member by member; slice 3 added the argument contract.
-   ARG_SCHEMAS is a machine-readable table: per mounted method of the
-   covered namespaces (alarms, action, bookmarks, browserAction,
-   browsingData, contextMenus + menus, cookies, declarativeNetRequest,
-   downloads, extension, history, i18n, identity, management,
-   notifications,
-   permissions, pageAction, runtime, scripting, storage, tabs,
-   topSites, windows), the
-   accepted argument count and the JS kind every position may carry.
-   installArgValidation() wraps the mounted methods so out-of-contract
-   calls reject with a TypeError before any engine work happens, and
-   the conformance test (arg-schemas.test.ts) enforces that the table
-   covers every mounted method of those namespaces 1:1 - a new method
-   without a schema fails CI.
-
-   The table describes the MOUNTED contract (what the engine really
-   accepts today). Where that deliberately differs from Firefox's
-   schema signature, `ff` carries Firefox's [minArgs, maxArgs] (from
-   the @types/firefox-webext-browser 143.0.1 signatures) and `note`
-   says why the engine shape differs - deviations stay visible, never
-   silent. Nested storage areas are keyed by dotted path
-   (storage.local.get). Honest gaps that remain open for later slices:
-   Firefox's StorageArea.getKeys is not mounted (recorded here, feeds
-   #520), and return-value/enum validation is not covered yet.
-
-   The counts are EFFECTIVE argument counts: trailing arguments the
-   caller explicitly forwarded as undefined are trimmed (JS calls f(a,
-   undefined) with arguments.length 2 - Tampermonkey's MV2 init chain
-   died on exactly that until the 2026-11-20 arity fix), and one
-   trailing function beyond max resolves to the optional WebExtension
-   response callback (sliced and honored; see resolveCallArgs). */
+/* Zeolite extension subsystem: argument schemas + validation (#516, slices 3
+   + 5). #516 slice 2 made the mounted surface self-describing against Firefox
+   member by member; slice 3 added the argument contract. ARG_SCHEMAS is a
+   machine-readable table: per mounted method of the covered namespaces
+   (alarms, action, bookmarks, browserAction, browsingData, contextMenus +
+   menus, cookies, declarativeNetRequest, downloads, extension, history, i18n,
+   identity, management, notifications, permissions, pageAction, runtime,
+   scripting, storage, tabs, topSites, windows), the accepted argument count
+   and the JS kind every position may carry.
+   installArgValidation() wraps the mounted methods so out-of-contract calls
+   reject with a TypeError before any engine work happens; the conformance
+   test (arg-schemas.test.ts) enforces that the table covers every mounted
+   method of those namespaces 1:1 (a new method without a schema fails CI).
+   The table describes the MOUNTED contract (what the engine really accepts
+   today). Where that deliberately differs from Firefox's schema signature,
+   `ff` carries Firefox's [minArgs, maxArgs] (from the
+   @types/firefox-webext-browser 143.0.1 signatures) and `note` says why the
+   engine shape differs; deviations stay visible, never silent. Nested storage
+   areas are keyed by dotted path (storage.local.get). Honest gaps open for
+   later slices: Firefox's StorageArea.getKeys is not mounted (recorded here,
+   feeds #520), and return-value/enum validation is not covered yet.
+   The counts are EFFECTIVE argument counts: trailing arguments the caller
+   explicitly forwarded as undefined are trimmed (JS calls f(a, undefined)
+   with arguments.length 2; Tampermonkey's MV2 init chain died on exactly that
+   until the 2026-11-20 arity fix), and one trailing function beyond max
+   resolves to the optional WebExtension response callback (sliced and
+   honored; see resolveCallArgs).
+ */
 
 export type ArgKind = "string" | "number" | "boolean" | "object" | "array" | "function" | "null" | "any";
 
