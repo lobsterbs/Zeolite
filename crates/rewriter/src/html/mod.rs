@@ -565,6 +565,21 @@ impl Rewriter {
                 self.trace_rec("js-literal", "literal-split-routed");
                 return o;
             }
+            /* #732: a FILE-shaped literal (.../vmok-manifest.json) must
+            keep its path visible too. Pages resolve relative URLs
+            against such literals at runtime (new URL(entry, base)
+            in module federation); against an opaque /j/<token>
+            route, resolution replaces the token segment and the
+            result is undecodable, so the entry fetch gets the
+            engine HTML shell instead of the script and the app
+            never hydrates. The origin-token + verbatim-path split
+            decodes via recoverPath back to origin + path, so
+            resolution semantics survive (the shape script-src has
+            used since #296). */
+            if let Some(split) = self.enc_literal_final(bare) {
+                self.trace_rec("js-literal", "literal-split-routed");
+                return split;
+            }
         }
         self.trace_rec(
             if script {
@@ -611,6 +626,23 @@ impl Rewriter {
             return None; // recoverPath cap is 2048; keep headroom
         }
         Some(format!("{}{}{}{}", self.cfg.origin, prefix, token, rest))
+    }
+
+    /// #732: path-preserving split for FILE-shaped JS literals under
+    /// the keyed codec. Same mint as enc_script_final (origin token +
+    /// verbatim path/query), but a root-only destination keeps the
+    /// opaque token: there is no path segment for URL resolution to
+    /// replace, and a bare "/j/<token>/" tail does not decode.
+    fn enc_literal_final(&self, bare: &str) -> Option<String> {
+        let scheme_end = bare.find("://")? + 3;
+        let host_end = bare[scheme_end..]
+            .find(['/', '?'])
+            .map(|i| i + scheme_end)?;
+        let rest = &bare[host_end..];
+        if !rest.starts_with('/') || rest == "/" {
+            return None;
+        }
+        self.enc_script_final(bare)
     }
 
     /// #554: route a URL-like PREFIX key (an import map key or scope
@@ -3846,22 +3878,71 @@ document.write('<script src=x></script>');
             "whole-directory token absent: {}",
             out
         );
-        // Root-only and file literals keep the plain single-token form.
+        // Root-only literals keep the plain single-token form.
         assert!(
             out.contains(&format!("'{}'", c.encode_url("https://www.google.com/"))),
             "root-only literal unchanged: {}",
             out
         );
+        // #732: file literals keep their path visible after the origin
+        // token, so runtime new URL(rel, literal) still resolves to a
+        // decodable route.
+        let oroot = c.encode_url("https://www.google.com");
         assert!(
-            out.contains(&format!(
+            out.contains(&format!("'{oroot}/x.js'")),
+            "file literal split with visible path: {}",
+            out
+        );
+        assert!(
+            !out.contains(&format!(
                 "'{}'",
                 c.encode_url("https://www.google.com/x.js")
             )),
-            "file literal unchanged: {}",
+            "opaque whole-file token must be gone: {}",
             out
         );
     }
 
+    /// #732 (tiktok.com dead UI): a FILE-shaped JS literal under the
+    /// keyed codec must keep its path visible after the origin token.
+    /// Pages resolve relative URLs against such literals at runtime
+    /// (new URL(remoteEntry, manifestUrl) in module federation):
+    /// against an opaque /j/<token> route, URL resolution replaces the
+    /// token segment, the result is undecodable, and the entry fetch
+    /// gets the engine HTML shell instead of JS (RUNTIME-007, no
+    /// hydration). The split form token(origin) + verbatim path decodes
+    /// via recoverPath back to origin + path, preserving resolution
+    /// semantics; the same shape script-src has used since #296.
+    #[test]
+    fn js_literal_file_keeps_path_visible_732() {
+        let mut c = cfg();
+        c.origin = "https://engine.example".to_string();
+        c.codec = Codec::Keyed {
+            prefix: "/j/".into(),
+            key: core::array::from_fn(|i| i as u8),
+        };
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://www.tiktok.com/");
+        let js = "var m='https://www.tiktok.com/module_meta/common-login/vmok-manifest.json';";
+        let out = r.rewrite_js_body(js);
+        let key = core::array::from_fn(|i| i as u8);
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(
+            &key,
+            b"https://www.tiktok.com",
+        ));
+        let want =
+            format!("https://engine.example/j/{token}/module_meta/common-login/vmok-manifest.json");
+        assert!(
+            out.contains(&format!("'{want}'")),
+            "file literal must be split-routed with the path visible: {out}"
+        );
+        assert!(
+            !out.contains(
+                &c.encode_url("https://www.tiktok.com/module_meta/common-login/vmok-manifest.json")
+            ),
+            "opaque whole-file token must be gone: {out}"
+        );
+    }
     #[test]
     fn external_script_body_routes_pass_through() {
         // #46: the specifier pass runs first at the seam, so the body
