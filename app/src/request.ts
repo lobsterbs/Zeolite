@@ -15,7 +15,7 @@
    same seams the old handler did. */
 /// <reference lib="webworker" />
 import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
-import { navGet, navGetSync, navPut, type NavRec } from "./navstore";
+import { navGet, navGetPath, navGetSync, navPut, type NavRec } from "./navstore";
 import { markProxiedClient } from "./cpgate";
 
 import { decodeBody, mapLocationHeader, mapRefreshHeader, stripHostile, utf8ContentType } from "./headers";
@@ -3693,6 +3693,19 @@ export function handleFetch(e: FetchEvent): void {
                 }
               } catch {
                 /* next candidate; a store failure keeps the 404 */
+              }
+            }
+            /* #708: the live 21-39 strand missed both exact keys - the
+               guard's parent is the bare pathname (no search) and
+               sentinel frames send no referrer - so the pathname scope
+               is the last chance. Token still MAC-verified. */
+            if (!navpBase) {
+              try {
+                const prec = await navGetPath(new URL(parentPath, self.location.origin));
+                const pdest = prec ? decodeNavHandle(prec.token) : null;
+                if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
+              } catch {
+                /* no pathname record: the 404 stands */
               }
             }
           }

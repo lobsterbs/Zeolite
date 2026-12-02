@@ -74,6 +74,16 @@ function ckey(clientId: string, u: URL): string {
 function pkey(u: URL): string {
   return "p:" + u.pathname + u.search;
 }
+/* #708: pathname scope (search-less). A committed path's record keys
+   on the full path+search, but a prel whose parent is the bare
+   pathname (the iframe-src guard emits no search, and sentinel
+   frames send no referrer) cannot reconstruct it - the live
+   21-39-18-821Z strand /v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe
+   missed both exact keys. navPut records the pathname scope too, with
+   the same ambiguity rule as the global path scope. */
+function ppkey(u: URL): string {
+  return "pp:" + u.pathname;
+}
 
 function readRec(v: NavRec | GlobalRec | undefined): NavRec | null {
   if (!v) return null;
@@ -114,6 +124,30 @@ export async function navGet(clientId: string, u: URL): Promise<NavRec | null> {
   }
 }
 
+/** #708 pathname-scope read for the NAVP fallback: the committed search
+    is unrecoverable from the strand, so the lookup keys the pathname
+    alone. Same trust as every other read: the caller MAC-verifies the
+    record's token. */
+export async function navGetPath(u: URL): Promise<NavRec | null> {
+  const k = ppkey(u);
+  const hit = readRec(mem.get(k));
+  if (hit) return hit;
+  if (typeof indexedDB === "undefined") return null;
+  try {
+    const d = await db();
+    const v = await new Promise<NavRec | GlobalRec | undefined>((resolve, reject) => {
+      const tx = d.transaction("k", "readonly");
+      const rq = tx.objectStore("k").get(k);
+      rq.onsuccess = () => resolve(rq.result as NavRec | GlobalRec | undefined);
+      rq.onerror = () => reject(rq.error ?? new Error("zl-nav get failed"));
+    });
+    if (v) mem.set(k, v);
+    return readRec(v);
+  } catch {
+    return null;
+  }
+}
+
 /** Record a minted handle for a clean committed URL. Write-through to
    IndexedDB is fire-and-forget; the memory copy serves the redirect
    hop that immediately follows. */
@@ -132,6 +166,21 @@ export function navPut(clientId: string, u: URL, rec: NavRec): void {
     g = { rec, ambiguous: false };
   }
   mem.set(pk, g);
+  /* #708: the pathname scope, same ambiguity merge as the global path
+     key - two origins committing the same pathname mark it ambiguous
+     and every contextless read fails closed. */
+  const ppk = ppkey(u);
+  const ppPrev = mem.get(ppk);
+  let ppg: GlobalRec;
+  if (ppPrev && "rec" in ppPrev) {
+    ppg = { rec: ppPrev.rec, ambiguous: ppPrev.ambiguous || ppPrev.rec.origin !== rec.origin };
+    if (!ppPrev.ambiguous && ppPrev.rec.origin === rec.origin) ppg.rec = rec;
+  } else if (ppPrev) {
+    ppg = { rec, ambiguous: ppPrev.origin !== rec.origin };
+  } else {
+    ppg = { rec, ambiguous: false };
+  }
+  mem.set(ppk, ppg);
   if (typeof indexedDB === "undefined") return;
   void db()
     .then(
@@ -140,6 +189,7 @@ export function navPut(clientId: string, u: URL, rec: NavRec): void {
           const tx = d.transaction("k", "readwrite");
           tx.objectStore("k").put(rec, ck);
           tx.objectStore("k").put(g, pk);
+          tx.objectStore("k").put(ppg, ppk);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error ?? new Error("zl-nav put failed"));
           tx.onabort = () => reject(tx.error ?? new Error("zl-nav put aborted"));

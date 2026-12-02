@@ -396,3 +396,87 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
     expect(transportMock.calls).toBe(0);
   });
 });
+
+/* The live run-21-39 shape (pin 246): the pane's record is keyed with
+   its full committed search (?continue=...&dsh=...&hl=en), but the
+   strand's parent is the BARE pathname (the iframe-src guard emits no
+   search) and the sentinel frame sends no referrer - both exact keys
+   missed and the nav-store fallback returned null. The pathname scope
+   (written alongside every commit) recovers the record. */
+describe("prel pathname scope (search-less parent, #708 run 21-39)", () => {
+  const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";
+  const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";
+  const STRAND = "/v3/signin/identifier/__zl_prel__/" + encodeURIComponent("/_/bscframe");
+
+  const putParent = (token: string) =>
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+
+  const mkStrand = (mode: string, destination: string, referrer = "") => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + STRAND,
+        method: "GET",
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer,
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+  });
+
+  it("recovers a search-keyed parent record through the pathname scope (no referrer, live shape)", async () => {
+    putParent(encodeNavHandle(PARENT_DEST)!);
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    const lu = new URL(served.headers.get("location")!, ORIGIN);
+    expect(lu.pathname).toBe("/zlsw/navset");
+    const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
+    expect(tail).toBe("/_/bscframe");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("marks the pathname scope ambiguous across origins and fails closed", async () => {
+    putParent(encodeNavHandle(PARENT_DEST)!);
+    navPut("pane-2", new URL(ORIGIN + "/v3/signin/identifier?other=1"), {
+      token: encodeNavHandle("https://mail.example.com/v3/signin/identifier?other=1")!,
+      exp: Date.now() + 60_000,
+      origin: "https://mail.example.com",
+      at: Date.now(),
+    });
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("fails closed on a tampered pathname-scope token", async () => {
+    const tok = encodeNavHandle(PARENT_DEST)!;
+    putParent(tok.slice(0, -1) + (tok.endsWith("A") ? "B" : "A"));
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+});
