@@ -30,12 +30,13 @@ const recaptcha = "https://www.google.com/recaptcha/api2/anchor?co=" + co(ENGINE
 const hcaptcha = "https://api.hcaptcha.com/checksiteconfig?host=engine.example&sitekey=fixture";
 const ogs = "https://ogs.google.com/widget/app/so?origin=" + encodeURIComponent(ENGINE);
 let clientUrl: string | null;
+let windows: Array<{ id: string; url: string }> = [];
 beforeEach(async () => {
   await routeReady;
-  setScheme("/j/"); setRouteKey(KEY); VCTX.clear(); upstream.requests = []; clientUrl = null;
+  setScheme("/j/"); setRouteKey(KEY); VCTX.clear(); upstream.requests = []; clientUrl = null; windows = [];
   vi.stubGlobal("self", {
     location: { origin: ENGINE }, registration: { scope: ENGINE + "/" },
-    clients: { get: async () => clientUrl ? { id: "widget-page", url: clientUrl } : null },
+    clients: { get: async () => clientUrl ? { id: "widget-page", url: clientUrl } : null, matchAll: async () => windows },
   });
   vi.stubGlobal("caches", { open: async () => ({ match: async () => undefined, put: async () => {}, keys: async () => [] }) });
 });
@@ -51,6 +52,18 @@ async function request(target: string, referrer: string) {
   expect(upstream.requests).toHaveLength(1);
   return upstream.requests[0];
 }
+async function frameRequest(target: string, referrer: string) {
+  let promise!: Promise<Response>;
+  handleFetch({
+    request: { url: ENGINE + encodeDestLegacy(target), method: "GET", destination: "iframe", mode: "navigate", credentials: "same-origin", referrer, body: null, headers: new Headers() },
+    clientId: "", resultingClientId: "fresh-frame",
+    respondWith: (p: Promise<Response>) => { promise = p; }, waitUntil: () => {},
+  } as unknown as FetchEvent);
+  expect((await promise).status).toBe(200);
+  expect(upstream.requests).toHaveLength(1);
+  return upstream.requests[0];
+}
+
 describe("query-route virtual Referer (#435)", () => {
   it("does not send engine tokens upstream or change real query bytes", () => {
     const route = buildQueryHandleUrl(PAGE)!;
@@ -96,5 +109,20 @@ describe("widget identity from browser-held context (#436)", () => {
   it("keeps a correct site parameter despite another recovery context", () => {
     const target = recaptcha.replace(co(ENGINE + ":443"), co("https://correct.example:443"));
     expect(virtualRecaptchaCo(target, "", ENGINE, PAGE)).toBe(target);
+  });
+});
+describe("frame navigation parent attribution (#748)", () => {
+  it("borrows the parent pane context when the referrer names a known window client", async () => {
+    establishContext(VCTX, "widget-page", PAGE);
+    const paneUrl = ENGINE + "/browse"; /* clean URL: no decodable token */
+    windows = [{ id: "widget-page", url: paneUrl }];
+    const sent = await frameRequest(recaptcha, paneUrl);
+    expect(new URL(sent.url).searchParams.get("co")).toBe(co("https://shop.example:443"));
+  });
+  it("fails closed when no window client matches the referrer", async () => {
+    establishContext(VCTX, "widget-page", PAGE);
+    windows = [{ id: "widget-page", url: ENGINE + "/browse" }];
+    const sent = await frameRequest(recaptcha, ENGINE + "/elsewhere");
+    expect(new URL(sent.url).searchParams.get("co")).toBe(co(ENGINE + ":443"));
   });
 });

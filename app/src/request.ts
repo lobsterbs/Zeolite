@@ -4518,6 +4518,34 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
+      /* #748: a frame navigation's clientId is the frame being
+         created, not the parent pane, so neither VCTX nor
+         clients.get attributes it; on clean-URL panes the referrer
+         carries no decodable token either. The referrer still names
+         the parent pane's engine URL: match it against window
+         clients (iframes are window clients) and borrow that
+         client's context, so every #112-family widget seam (co=,
+         ogs, hCaptcha host) rides frame navigations too. No match
+         fails closed, exactly like the blocks above. */
+      if (
+        initiator === undefined &&
+        e.request.mode === "navigate" &&
+        (e.request.destination === "iframe" || e.request.destination === "frame")
+      ) {
+        try {
+          if (e.request.referrer) {
+            const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "initiator frame parent scan", PRE_DEADLINE_BOUND_MS);
+            const parent = wins?.find((c) => c.url === e.request.referrer);
+            if (parent) {
+              const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+              if (pctx) initiator = pctx.currentUrl;
+            }
+          }
+        } catch {
+          /* initiator stays unknown */
+        }
+      }
+
       /* #611: main-surface tab navigation. The pane's own navigation
          (the navguard re-drive) arrives as a minted-handle request
          from the pane's client, whose context was stamped main
