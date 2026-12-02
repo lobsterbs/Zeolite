@@ -1,41 +1,33 @@
-/* #527: engine-side CSP source-list enforcement (opt-in, cspTranslation).
-
-   The browser-visible translation (csp-translation.ts) can only hand the
-   proxied document a deny-only policy: serving an upstream source list to
-   the browser would either block every engine route (the hosts never
-   match) or grant the shared engine origin (weakening every virtual site
-   that lives on it). Origin/path source lists and 'self' therefore have
-   NO safe browser-side translation.
-
-   This module enforces them at the engine boundary instead, the same
-   seam #531 uses for SRI: the fetch handler knows the DECODED upstream
-   URL of every route and the document's own virtual origin, so the
-   upstream policy is matched against exactly the truth the direct
-   browser matches it against. 'self' is the document's virtual origin
-   - never the engine origin - so no shared-origin grant is possible.
-
-   Guarantees:
-   - Never broadens: a blocked load answers a network error, the same
-     shape a direct CSP violation produces.
-   - Never falsely blocks: a directive whose list carries nonce/hash/
-     strict-dynamic tokens stays unenforced (the element's nonce cannot
-     be verified at the fetch seam); a source expression the parser
-     does not fully understand degrades the whole directive to
-     unenforced. Every degrade is a false allow, never a false block.
-   - Memory-only per-client registry (like #531/#33): a worker restart
-     or a page-cache document serve (the stored view is hostile-header
-     stripped) leaves the client unenforced. A navigation clears the
-     client's plan before the new document can install one, so no
-     document ever inherits a stale policy.
-
-   Matching follows CSP3 host-source semantics: a plain host matches
-   exactly that host; *.host matches subdomains only; an absent port
-   matches only the scheme's default port; a trailing "/" makes the
-   path a prefix, otherwise the path must match exactly; query and
-   fragment never participate; an absent scheme matches the page's own
-   scheme. ponytail: the path compare is raw (no percent-decoding) and
-   IPv6 host literals stay unverifiable; upgrade if a live policy
-   needs them. */
+/* #527: engine-side CSP source-list enforcement (opt-in, cspTranslation). The
+   browser-visible translation (csp-translation.ts) can only hand the proxied
+   document a deny-only policy: serving an upstream source list to the browser
+   would either block every engine route (the hosts never match) or grant the
+   shared engine origin (weakening every virtual site that lives on it).
+   Origin/path source lists and 'self' therefore have NO safe browser-side
+   translation.
+   This module enforces them at the engine boundary instead, the same seam
+   #531 uses for SRI: the fetch handler knows the DECODED upstream URL of
+   every route and the document's own virtual origin, so the upstream policy
+   is matched against exactly the truth the direct browser matches it against.
+   'self' is the document's virtual origin, never the engine origin, so no
+   shared-origin grant is possible.
+   Guarantees: never broadens (a blocked load answers a network error, the
+   same shape a direct CSP violation produces); never falsely blocks (a
+   directive whose list carries nonce/hash/strict-dynamic tokens stays
+   unenforced, since the element's nonce cannot be verified at the fetch seam;
+   a source expression the parser does not fully understand degrades the whole
+   directive to unenforced; every degrade is a false allow, never a false
+   block); memory-only per-client registry (a restart or a page-cache document
+   serve leaves the client unenforced; a navigation clears the client's plan
+   before the new document can install one).
+   Matching follows CSP3 host-source semantics: a plain host matches exactly
+   that host; *.host matches subdomains only; an absent port matches only the
+   scheme's default port; a trailing "/" makes the path a prefix, otherwise
+   the path must match exactly; query and fragment never participate; an
+   absent scheme matches the page's own scheme. ponytail: the path compare is
+   raw (no percent-decoding) and IPv6 host literals stay unverifiable; upgrade
+   if a live policy needs them.
+ */
 
 const MAX_POLICY_BYTES = 8192;
 const MAX_DIRECTIVES = 64;

@@ -1,49 +1,33 @@
-/* WISP v2.1 password authentication, client side (#496).
-
-   The server offers PasswordAuth as INFO extension 0x02 with a
-   [required u8] metadata payload; the client replies with an INFO
-   whose extension 0x02 payload is [user_len u8][user][password]
-   (wisp-core extension.rs / frame.rs, the canonical codec). The
-   shipped SW wisp client lives inside the vendored libcurl-transport
-   bundle, which is never forked; but the bundle creates its wisp
-   WebSocket through this scope's WebSocket constructor, the same
-   seam the #74 wisp watcher wraps.
-
+/* WISP v2.1 password authentication, client side (#496). The server offers
+   PasswordAuth as INFO extension 0x02 with a [required u8] payload; the
+   client answers with an INFO whose 0x02 payload is [user_len
+   u8][user][password] (wisp-core extension.rs/frame.rs, the canonical codec).
+   The shipped SW wisp client lives inside the vendored libcurl-transport
+   bundle and creates its wisp WebSocket through this scope's WebSocket
+   constructor, the seam the #74 watcher wraps.
    Two adapter modes, selected by the caller's subprotocols:
-
-   1. v1 upgrade (both shipped engines: the libcurl bundle calls
-      new WebSocket(url) with no subprotocol and opens streams with
-      wisp v1 CONNECT packets). For a credentialed endpoint the
-      wrapper appends the "wisp" subprotocol so the server speaks
-      v2, answers the server's opening INFO itself with a
-      PasswordAuth client INFO, holds every vendor frame until the
-      server's handshake CONTINUE, then releases them in order and
-      passes everything through. The handshake frames propagate to
-      the vendor: its v1 state machine tolerates them (an unknown
-      INFO type is a warning, CONTINUE on stream 0 sets its send
-      buffer size) and it flips connected on its FIRST message,
-      which is what unblocks the engine's stream creation
-      (libcurl-transport WispConnection). The vendor's v1 flow has no
-      CONTINUE frames, so the wrapper also grants the v2 server
-      per-stream send credits on the vendor's behalf (without
-      credits the server relays no DATA).
-   2. v2 native (a future vendor that requests "wisp" itself): the
-      wrapper rewrites the first outgoing frame when it is a
-      decodable wisp v2 client INFO on stream 0, preserving the
-      vendor's own extensions and appending PasswordAuth; every
-      later frame passes through untouched.
-
-   Fail-closed rules (#496): credentials are memory-only (a worker
-   restart drops them, the host re-pushes); ws:// is accepted only
-   for loopback (local fixtures), wss:// everywhere else; when
-   credentials are configured for an endpoint, a socket that cannot
-   complete an authenticated v2 handshake within the deadline is
-   closed instead of connecting unauthenticated (no silent
-   downgrade). The secret never enters URLs, subprotocols,
-   diagnostics or replies: zl:wispAuth and zl:ping report mode,
-   endpoint and the last redacted outcome only. Server close
-   reasons map to stable outcomes: 0xc0 invalid-credential, 0xc2
-   auth-required, 0xc1 auth-unsupported. */
+   - v1 upgrade (both shipped engines open streams with v1 CONNECT packets):
+     the wrapper appends the "wisp" subprotocol so the server speaks v2,
+     answers the opening INFO itself with a PasswordAuth client INFO, holds
+     every vendor frame until the handshake CONTINUE, then releases them in
+     order. Handshake frames propagate to the vendor: its v1 state machine
+     tolerates them (unknown INFO is a warning, CONTINUE on stream 0 sets its
+     send buffer) and it flips connected on its FIRST message
+     (libcurl-transport WispConnection). The v1 flow has no CONTINUE frames,
+     so the wrapper grants the v2 server per-stream send credits on the
+     vendor's behalf (without credits no DATA relays).
+   - v2 native (a future vendor requesting "wisp" itself): the first outgoing
+     frame is rewritten when it is a decodable v2 client INFO on stream 0,
+     preserving the vendor's extensions and appending PasswordAuth; later
+     frames pass through untouched.
+   Fail-closed (#496): credentials memory-only (a restart drops them, the host
+   re-pushes); ws:// loopback only, wss:// elsewhere; an endpoint that cannot
+   complete an authenticated v2 handshake inside the deadline is closed, never
+   downgraded silently. The secret never enters URLs, subprotocols,
+   diagnostics or replies: zl:wispAuth and zl:ping report mode, endpoint and
+   the last redacted outcome only. Close reasons: 0xc0 invalid-credential,
+   0xc2 auth-required, 0xc1 auth-unsupported.
+ */
 
 import { normalizeWispUrl } from "./config";
 import { DIAG } from "./diag";

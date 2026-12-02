@@ -1,50 +1,33 @@
-/* Module-worker import specifier routing (Phase 13, 2.3 Selenide).
-
-   Classic workers get importScripts routing in the prelude. Module
-   workers cannot be patched that way: static import specifiers are
-   resolved before the prelude (or any module code) runs, and import()
-   is host syntax, not a patchable global. The service worker therefore
-   rewrites import/export-from specifiers in the module worker body at
+/* Module-worker import specifier routing. Classic workers get importScripts
+   routing in the prelude. Module workers cannot: static specifiers resolve
+   before any code runs and import() is host syntax, not a patchable global.
+   The SW rewrites import/export-from specifiers in module worker bodies at
    serve time:
-
-   - absolute http(s) specifiers become engine routes (otherwise they
-     escape the engine as cross-origin requests that fail),
-   - relative specifiers become engine routes too (they would resolve
-     against the engine route and be recovered via the request
-     referrer, but routing them here keeps every specifier one hop and
-     consistent with the classic-worker story),
-   - bare specifiers (node-style package names) pass through: without
-     a resolver there is nothing honest to map them to (same
-     documented limit as pages). #554: the serve seams may pass a
-     page-import-map resolver; a hit routes the mapped target, a
-     miss keeps the bare specifier verbatim (the native failure),
-   - opaque (data:/blob:), engine-local and already-encoded engine
-     routes pass through untouched (the decode-side unwrap peels any
-     stale binding).
-
-   #124: the matcher used to be one regex over the raw text, and its
-   pattern could fire inside an ordinary string: "No matches from "
-   .concat(w," payloads") - the regex paired the first string's
-   closing quote with the next string's opening quote, swallowed the
-   code between them as a "specifier" and replaced it with an engine
-   route, which broke the whole script's parse (Twitch player-core
-   ChunkLoadError). The matcher is now a quote-parity-aware scanner
-   with the same context rules as the wasm literal pass (strings with
-   escapes, line/block comments, the regex/division heuristic);
-   specifiers are rewritten only in code context.
-
-   Honest limits, all missed-rewrite (never corruption): template
-   literals scan with ${ } substitution awareness (#134: an opaque
-   first-backtick scan inverted parity on nested templates and a
-   phantom line comment then swallowed play2048's entry chunk), but
-   their substitution EXPRESSIONS are never rewritten and a regex
-   literal inside a substitution is not discriminated;
-   from/import as property names (x.from = "...") are left alone;
-   the regex/division discrimination is heuristic (same
-   keyword/preceding-byte rule as the wasm scanner, tuned so false
-   positives copy verbatim and false negatives only miss rewrites that
-   the runtime bootstrap and decode-side referrer recovery still
-   handle). */
+   - absolute http(s) and relative specifiers become engine routes (absolute
+     would escape the engine as failing cross-origin requests; relative
+     resolves against the engine route and is recovered via the request
+     referrer; routing keeps every specifier one hop);
+   - bare specifiers pass through (nothing honest maps them without a
+     resolver). #554: serve seams may pass a page-import-map resolver; a hit
+     routes the mapped target, a miss keeps the specifier verbatim (the native
+     failure); opaque (data:/blob:), engine-local and already-encoded routes
+     pass untouched (decode-side unwrap peels stale bindings).
+   #124: the old matcher was one regex over raw text and could fire inside an
+   ordinary string, swallowing the code between two strings as a "specifier"
+   and replacing it with an engine route, breaking the parse (Twitch
+   player-core ChunkLoadError). The matcher is now a quote-parity-aware
+   scanner with the wasm pass's context rules; rewrites happen only in code
+   context.
+   Limits, all missed-rewrite (never corruption): template literals scan with
+   ${ } substitution awareness (#134: an opaque first-backtick scan inverted
+   parity on nested templates and a phantom line comment swallowed play2048's
+   entry chunk), but substitution EXPRESSIONS are never rewritten and a regex
+   inside a substitution is not discriminated; from/import as property names
+   stay untouched; regex/division discrimination is heuristic (same
+   keyword/preceding-byte rule as the wasm pass): false positives copy
+   verbatim, false negatives only miss rewrites the bootstrap and referrer
+   recovery handle.
+ */
 
 
 import { encodeDest, isEnginePath, setScheme } from "./codec";
