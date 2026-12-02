@@ -70,7 +70,10 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     await routeReady;
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    /* let the module-init durable embedder restore settle so the
+       fail-closed pending flag is cleared before each test */
+    await new Promise((r) => setTimeout(r, 0));
     setScheme("/j/");
     setRouteKey(KEY);
     setEmbedderOrigin("");
@@ -199,13 +202,29 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
   });
 
+  it("recaptures a POPUP (a NEW client) with a decodable same-origin referrer once an embedder is registered (2026-12-02 live escape)", () => {
+    setEmbedderOrigin(ORIGIN);
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "popup-9", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
+  it("recaptures even a proxied window self-navigating to a bare path once an embedder is registered (the embedder gate precedes the context arms)", () => {
+    setEmbedderOrigin(ORIGIN);
+    establishContext(VCTX, "pane-2", PAGE, "window", false, false, false);
+    markProxiedClient("pane-2");
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-2", resultingClientId: "pane-2", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
   it("keeps standalone behavior with no registered embedder: an existing-window navigation is decided by the referrer arm, as before the follow-up", () => {
     const h = buildQueryHandleUrl(PAGE)!;
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
 
-  it("still passes a popup navigation (a NEW client) with a decodable referrer", () => {
+  it("still passes a popup navigation (a NEW client) with a decodable referrer in STANDALONE mode (no embedder)", () => {
     const h = buildQueryHandleUrl(PAGE)!;
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "popup-9", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
