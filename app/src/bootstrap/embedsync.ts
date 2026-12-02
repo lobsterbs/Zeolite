@@ -162,6 +162,33 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
     try { (parent as { postMessage(m: unknown, o: string): void }).postMessage(m, origin); }
     catch { /* embedder gone */ }
   };
+  /* The embedder's view switch pauses the hidden pane's own players:
+     pause() fires the element's own pause event, so the site player
+     (TikTok's overlay included) stays in sync. Only elements this
+     handler paused are resumed, so nothing the user or the site
+     paused separately starts playing. ponytail: top document
+     only; same-origin nested frames and WebAudio graphs stay out
+     of reach, add a tree walk if a real site needs it. */
+  let mediaPausedByUs: HTMLMediaElement[] = [];
+  const setMediaPaused = (paused: boolean): void => {
+    const doc = w.document as Document | undefined;
+    if (!doc || typeof doc.querySelectorAll !== "function") return;
+    if (paused) {
+      mediaPausedByUs = [];
+      for (const el of doc.querySelectorAll("video, audio")) {
+        const m = el as HTMLMediaElement;
+        if (m.paused || m.ended) continue;
+        try { m.pause(); } catch { /* realm policy */ }
+        mediaPausedByUs.push(m);
+      }
+      return;
+    }
+    for (const m of mediaPausedByUs.splice(0)) {
+      if (m.ended || !m.paused) continue;
+      try { void Promise.resolve(m.play()).catch(() => { /* autoplay refused */ }); }
+      catch { /* play blocked */ }
+    }
+  };
   const emit = (): void => {
     if (!origin || !cur) return;
     const doc = w.document as Document | undefined;
@@ -236,8 +263,13 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
           "message",
           ((ev: MessageEvent) => {
             if (ev.origin !== origin || ev.source !== parent) return;
-            const d = ev.data as { lb?: string; data?: { pid?: unknown; closed?: unknown } } | null;
-            if (!d || d.lb !== "popupState" || typeof d.data?.pid !== "string") return;
+            const d = ev.data as { lb?: string; data?: { pid?: unknown; closed?: unknown; paused?: unknown } } | null;
+            if (!d || typeof d.lb !== "string") return;
+            if (d.lb === "mediaState" && typeof d.data?.paused === "boolean") {
+              setMediaPaused(d.data.paused);
+              return;
+            }
+            if (d.lb !== "popupState" || typeof d.data?.pid !== "string") return;
             const f = byPid.get(d.data.pid);
             if (f && d.data.closed === true) shut.add(f);
           }) as EventListener,
