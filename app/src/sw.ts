@@ -1,35 +1,28 @@
-/* Zeolite service worker: fetch interception, header surgery,
-   streaming rewriter, wisp transport, SiteConfig rules, plugin
-   hooks, netLog. Engine-local routes under a rotatable prefix
-   (default /j/, zl:config since #17; scheme fixed "b64u" since
-   #32). Engine assets (sw.js, bootstrap.js, devtools, ...) and the
-   wisp endpoint pass through untouched; prefix/scheme decisions go
-   through ./codec (was hardcoded here).
-
-   Control plane (postMessage, replies on the given port):
-     zl:config prefix | zl:mint dest | zl:navHandle dest
-     zl:rules ua rules | zl:jarProfile profile | zl:siteRoute
-     site enabled | zl:teardown | zl:getNetLog since cursor
-     zl:tracing enabled | zl:wsOpen url protocols
-     zl:docCookie set | zl:fingerprint profile
-     zl:recordStart recId | zl:recordStop
-     zl:find dest cmd pattern options | zl:ping (replies
-     { ok, version, degraded, prefix, scheme })
-     zl:spa404 (page own-404 watcher report, #456 gate 4)
-     zl:sameSite policy | zl:importSession mode rule
-     zl:getJars | zl:clearJar profile origin
-     zl:downloadState id status | zl:listMenus extId
-     zl:loadState host (loading indicator poll)
-     zl:relayRegister port (embedder fetch relay, #137); #354: zl:relayLost broadcast asks the embedder to re-register after an idle restart
-     zl:wispRegister url (public wisp endpoint for route "wisp", #168)
-
-   Host-only gate (#41): proxied pages are SW clients too, so
-   control messages are host-only; a proxied document may send only
-   its own page-facing messages (zl:docCookie, zl:wsOpen, zl:ext,
-   zl:ping).
-
-   The rewriter wasm (wasm-bindgen output of crates/rewriter) is
-   emitted by the build pipeline to src/rewriter_wasm/. */
+/* Zeolite service worker: fetch interception, header surgery, streaming
+   rewriter, wisp transport, SiteConfig rules, plugin hooks, netLog.
+   Engine-local routes under a rotatable prefix (default /j/, zl:config since
+   #17; scheme fixed "b64u" since #32). Engine assets (sw.js, bootstrap.js,
+   devtools, ...) and the wisp endpoint pass through untouched; prefix/scheme
+   decisions go through ./codec (was hardcoded here).
+   Control plane (postMessage, replies on the given port): zl:config prefix |
+   zl:mint dest | zl:navHandle dest | zl:rules ua rules | zl:jarProfile
+   profile | zl:siteRoute site enabled | zl:teardown | zl:getNetLog since
+   cursor | zl:tracing enabled | zl:wsOpen url protocols | zl:docCookie set |
+   zl:fingerprint profile | zl:recordStart recId | zl:recordStop | zl:find
+   dest cmd pattern options | zl:ping (replies { ok, version, degraded,
+   prefix, scheme }) | zl:spa404 (page own-404 watcher report, #456 gate 4) |
+   zl:sameSite policy | zl:importSession mode rule | zl:getJars | zl:clearJar
+   profile origin | zl:downloadState id status | zl:listMenus extId |
+   zl:loadState host (loading indicator poll) | zl:relayRegister port
+   (embedder fetch relay, #137); #354: zl:relayLost broadcast asks the
+   embedder to re-register after an idle restart | zl:wispRegister url (public
+   wisp endpoint for route "wisp", #168).
+   Host-only gate (#41): proxied pages are SW clients too, so control messages
+   are host-only; a proxied document may send only its own page-facing
+   messages (zl:docCookie, zl:wsOpen, zl:ext, zl:ping).
+   The rewriter wasm (wasm-bindgen output of crates/rewriter) is emitted by
+   the build pipeline to src/rewriter_wasm/.
+ */
 
 /// <reference lib="webworker" />
 import { initCookiesWasm, jarLoad } from "./cookies";
