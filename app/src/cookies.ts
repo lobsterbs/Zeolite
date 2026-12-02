@@ -53,7 +53,9 @@ export type JarConflictRule = "import-wins" | "keep-existing" | "keep-newest";
 export interface CookieRequestContext {
   /** Decoded initiator URL (the page that caused this request), when known. */
   initiator?: string;
-  /** True for top-level navigations (sec-fetch-dest: document). */
+  /** True for top-level SAFE-method navigations only (destination
+      document plus GET/HEAD); cross-site Lax attaches on those alone,
+      per 6265bis (no Lax+POST). */
   navigation?: boolean;
   /** #267: SW client id of the requester; scopes the jar profile. */
   clientId?: string;
@@ -666,7 +668,8 @@ function siteOfHost(host: string): string {
    same key browsers use: scheme plus registrable domain, so an http
    initiator and an https request are cross-site even on the same
    registrable domain. Same-site or unknown initiator passes;
-   cross-site passes only lax on a top-level navigation. */
+   cross-site passes lax only on a top-level safe-method navigation
+   (6265bis: no Lax+POST). */
 function sameSiteAllows(c: Cookie, u: ParsedUrl, ctx?: CookieRequestContext): boolean {
   if (sameSitePolicy !== "approx") return true;
   const effective = c.sameSite ?? "lax";
@@ -779,10 +782,14 @@ export function parseCookieDate(s: string): number | null {
     An oversized cookie is refused outright (browsers refuse the
     whole Set-Cookie); deletions are never size-gated. */
 export const COOKIE_MAX_BYTES = 4096;
-/** Maximum live cookies per stored Domain, per profile. */
-export const COOKIE_MAX_PER_DOMAIN = 50;
-/** Maximum live cookies per profile across all domains. */
-export const COOKIE_MAX_TOTAL = 3000;
+/** Maximum live cookies per stored Domain, per profile. Chromium
+    parity: kDomainMaxCookies = 180 (purge target 150); the old 50 was
+    stricter than every shipping browser and silently evicted cookies
+    consent/CMP stacks legitimately set. */
+export const COOKIE_MAX_PER_DOMAIN = 180;
+/** Maximum live cookies per profile across all domains. Chromium
+    parity: kMaxCookies = 3300 (Firefox uses 3000). */
+export const COOKIE_MAX_TOTAL = 3300;
 /** bis Cookie Lifetime Limits: the maximum remaining cookie lifetime
     (400 days in seconds). Longer Max-Age/Expires values cap here. */
 const COOKIE_AGE_LIMIT_SECONDS = 34560000;
@@ -2063,15 +2070,31 @@ export function jarMerge(
     runPersist().catch(persistDiag);
     return r;
   }
-  let jarsTouched = 0;
   let cookies = 0;
   let conflicts = 0;
   const namespace = namespaceForClient(clientId);
+  /* Identity is name+domain+hostOnly+path and lives ACROSS buckets,
+     the same rule admission uses (#337): a conflict is detected
+     wherever the existing copy sits, so a merge can never create a
+     second copy of one identity that would then attach twice in the
+     Cookie header. */
+  const findIdentity = (c: Cookie): { key: string; idx: number; existing: Cookie } | null => {
+    let best: { key: string; idx: number; existing: Cookie } | null = null;
+    for (const [k, list] of jars) {
+      if (!inProfile(k, namespace)) continue;
+      for (let i = 0; i < list.length; i++) {
+        const x = list[i];
+        if (x.name === c.name && x.domain === c.domain && x.hostOnly === c.hostOnly && x.path === c.path) {
+          if (!best || x.created < best.existing.created) best = { key: k, idx: i, existing: x };
+        }
+      }
+    }
+    return best;
+  };
+  const touchedKeys = new Set<string>();
   for (const entry of entries) {
     if (!Array.isArray(entry) || !validImportKey(entry[0]) || !Array.isArray(entry[1])) continue;
     const key = entry[0];
-    const jar = jars.get(jarKey(key, namespace)) ?? [];
-    let touched = false;
     for (const raw of entry[1]) {
       /* 2026-10-11 audit: the same stored-cookie shape gate jarLoad
          uses. The old loose check admitted records missing
@@ -2080,28 +2103,25 @@ export function jarMerge(
          request-header path purged it as expired. */
       if (!isStoredCookie(raw)) continue;
       const c = raw;
-      const sameCookie = (x: Cookie) =>
-        x.name === c.name && x.domain === c.domain && x.hostOnly === c.hostOnly && x.path === c.path;
-      const idx = jar.findIndex(sameCookie);
-      if (idx >= 0) {
+      const hit = findIdentity(c);
+      if (hit) {
         conflicts++;
-        if (rule === "import-wins") jar[idx] = c as Cookie;
-        else if (rule === "keep-newest" && typeof c.created === "number" && c.created > jar[idx].created) {
-          jar[idx] = c as Cookie;
-        }
+        const list = jars.get(hit.key)!;
+        if (rule === "import-wins") list[hit.idx] = c;
+        else if (rule === "keep-newest" && c.created > list[hit.idx].created) list[hit.idx] = c;
+        touchedKeys.add(hit.key);
       } else {
-        jar.push(c as Cookie);
+        const k = jarKey(key, namespace);
+        const jar = jars.get(k) ?? [];
+        jar.push(c);
+        jars.set(k, jar);
         cookies++;
+        touchedKeys.add(k);
       }
-      touched = true;
-    }
-    if (touched) {
-      jars.set(jarKey(key, namespace), jar);
-      jarsTouched++;
     }
   }
   runPersist().catch(persistDiag);
-  return { jars: jarsTouched, cookies, conflicts };
+  return { jars: touchedKeys.size, cookies, conflicts };
 }
 
 /** Teardown: cookies do not survive an engine switch. */

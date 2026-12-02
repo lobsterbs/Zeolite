@@ -5922,8 +5922,13 @@ export function handleFetch(e: FetchEvent): void {
             /* Issue D: a top-level navigation is mode "navigate"
                (destination "document"); the header alone was false on
                browsers that omit Fetch Metadata, which dropped Lax
-               cookies from cross-site logins under sameSite approx. */
-            navigation: e.request.mode === "navigate" || dest === "document",
+               cookies from cross-site logins under sameSite approx.
+               6265bis: Lax attaches only on top-level SAFE-method
+               navigations, so a cross-site form POST must not carry
+               Lax cookies (the Lax+POST grace is gone in browsers). */
+            navigation:
+              (e.request.mode === "navigate" || dest === "document") &&
+              (e.request.method === "GET" || e.request.method === "HEAD"),
           };
           /* Issue #276: Request.credentials governs the virtual jar.
              omit sends and stores nothing; include is unconditional;
