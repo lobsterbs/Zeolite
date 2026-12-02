@@ -34,7 +34,8 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, navhCleanFromPrel, routeReady } from "../request";
-import { b64uDecode, b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, setRouteKey, setScheme } from "../codec";
+import { b64uDecode, b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, encodeNavHandle, setRouteKey, setScheme } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
 import { setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
@@ -267,5 +268,131 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     expect(clean).not.toBeNull();
     expect(clean!.startsWith("/__zl_navh__/")).toBe(true);
     expect(clean!.includes("zlNavh=")).toBe(false);
+  });
+});
+
+/* #708 sentinel class: the runtime iframe-src guard re-emits a
+   root-relative input as <pane path>/__zl_prel__/<encoded>. When the
+   pane committed on the stored-handle CLEAN form (queryRoutes), the
+   parent path carries no token in its search, the requesting frame is
+   a brand-new client with no virtual context, and the prel used to
+   die at "zeolite: bad route" - the live run-19-32 strand
+   /v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe that left the
+   /_/bscframe BotGuard sentinel unserved. The nav store holds the
+   parent's MAC-verified handle; the decode recovers the origin and
+   the tail resolves against it. */
+describe("prel under a clean stored-handle parent (nav-store fallback, #708)", () => {
+  const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";
+  const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";
+  const TAIL = encodeURIComponent("/_/bscframe");
+
+  const mkNavEvent = (url: string, mode: string, destination: string, referrer: string, method = "GET") => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url,
+        method,
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer,
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+  });
+
+  it("resolves a bscframe-shaped prel against the pane's stored handle (was: 404 bad route)", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    expect(token).not.toBeNull();
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    /* the frame's client id is NOT the minting client: the global
+       path key (with the referrer's own search) serves it */
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    /* queryRoutes on: the visible form is the navset route; its u
+       param carries the b64u clean committed path */
+    const lu = new URL(loc, ORIGIN);
+    expect(lu.pathname).toBe("/zlsw/navset");
+    const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
+    expect(tail).toBe("/_/bscframe");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("keeps the prel decode for non-navigation fetches through the store", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "cors",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://accounts.google.com/_/bscframe");
+  });
+
+  it("fails closed on a tampered store token (MAC does not verify)", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token: token.slice(0, -1) + (token.endsWith("A") ? "B" : "A"),
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("keeps the 404 when no store record exists (no widening)", async () => {
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
   });
 });

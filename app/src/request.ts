@@ -3655,6 +3655,48 @@ export function handleFetch(e: FetchEvent): void {
             navpBase = ctx && /^https?:/i.test(ctx.targetOrigin) ? ctx.targetOrigin : null;
           }
         }
+        /* #708 sentinel class: the prel parent can be a CLEAN
+           stored-handle commit (queryRoutes committed the pane's real
+           path with the token only in the nav store, never in the
+           search; live run-19-32: /v3/signin/identifier/__zl_prel__/
+           %2F_%2Fbscframe died here and the /_/bscframe sentinel was
+           never served, so the BotGuard realm never armed). The
+           referrer's own path+search (same-origin only) and the bare
+           parent path are the record keys; the token is MAC-verified
+           by decodeNavHandle, and an ambiguous global entry reads
+           null - the same store and trust the clean-path document
+           lookups already grant. No record, or a tampered token:
+           null, the 404 stands. */
+        if (!navpBase) {
+          const pcut = url.pathname.indexOf(NAVP);
+          if (pcut > 0) {
+            const parentPath = url.pathname.slice(0, pcut);
+            const pu: URL[] = [];
+            try {
+              const ref = new URL(e.request.referrer);
+              if (ref.origin === self.location.origin && ref.pathname === parentPath) pu.push(ref);
+            } catch {
+              /* no usable referrer: the pathname-only candidate stands */
+            }
+            try {
+              pu.push(new URL(parentPath, self.location.origin));
+            } catch {
+              /* the parent path is not a URL: no store lookup */
+            }
+            for (const cand of pu) {
+              try {
+                const rec = await navGet(e.clientId || e.resultingClientId || "", cand);
+                const dest = rec ? decodeNavHandle(rec.token) : null;
+                if (dest && /^https?:/i.test(dest)) {
+                  navpBase = dest;
+                  break;
+                }
+              } catch {
+                /* next candidate; a store failure keeps the 404 */
+              }
+            }
+          }
+        }
         /* #707: HTML effective-base semantics for RELATIVE prel tails.
            The transform registered the document's folded <base>
            (hostless) for this client while the document streamed, and
