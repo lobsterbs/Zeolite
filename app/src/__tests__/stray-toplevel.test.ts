@@ -186,10 +186,23 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
 
-  it("recaptures a pane breakout: an existing non-proxied (shell) window navigating itself, even with a decodable referrer", () => {
+  it("recaptures a pane breakout once a shell embedder is registered: an existing non-proxied (shell) window navigating itself, even with a decodable referrer", () => {
+    setEmbedderOrigin(ORIGIN);
     const h = buildQueryHandleUrl(PAGE)!;
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
+  it("recaptures an existing-shell-window navigation with no referrer once an embedder is registered", () => {
+    setEmbedderOrigin(ORIGIN);
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
+  it("keeps standalone behavior with no registered embedder: an existing-window navigation is decided by the referrer arm, as before the follow-up", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
 
   it("still passes a popup navigation (a NEW client) with a decodable referrer", () => {

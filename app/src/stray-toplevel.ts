@@ -76,7 +76,9 @@ export function isStrayTopLevelLoad(
     proxied is the embedder shell itself, and it is never attributed:
     a pane assigning top.location to a bare content path (the MSAL
     authorize breakout) must not commit the shell top-level onto a
-    content URL. */
+    content URL. The shell-breakout arm is gated on a registered
+    embedder origin (zl:embedderOrigin) so standalone (?url=)
+    deployments keep serving top-level loads. */
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   const cid = e.clientId;
   if (cid && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
@@ -86,8 +88,14 @@ export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
      instead of being recaptured - even when the navigating window is
      the shell itself. Only engine-minted paths ever have records. */
   if (navGetSync(cid || e.resultingClientId || "", url)) return true;
-  const createsClient = !!e.resultingClientId && e.resultingClientId !== cid;
-  if (cid && !createsClient) return false;
+  /* Shell-breakout arm, gated on a registered embedder: with no
+     embedder (standalone ?url= mode) there is no shell to fold into,
+     so an existing-window navigation keeps the original referrer-arm
+     behavior and top-level loads are served as before. */
+  if (getEmbedderOrigin() !== "") {
+    const createsClient = !!e.resultingClientId && e.resultingClientId !== cid;
+    if (cid && !createsClient) return false;
+  }
   if (e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
