@@ -1468,3 +1468,259 @@ installWispAuthSocket();
    guards a packet for an unknown stream when its id is nonzero. A wisp
    CLOSE on the control stream (id 0) - which zeolite-server sends for
    every handshake rejection (wisp_core::handshake_reject: 0xc0
+   AuthBadCredentials, 0xc1 AuthBadSignature, 0xc2 AuthRequired,
+   InvalidInfo) - reaches close_stream(undefined) and throws "Cannot set
+   properties of undefined (setting 'open')" out of the vendor's
+   message listener. The throw aborts on_ws_msg before its
+   connecting-to-open dispatch, so the initiating WispWebSocket never
+   opens and the shared WispConnection stays wedged in the bundle's
+   _wisp_connections cache under the same URL; every later proxied
+   socket reuses the wedged connection and fails instantly until a
+   reset() busts the cache key (live pin 160: each close_stream throw
+   immediately preceded an ERR_FAILED burst). The bundle is never
+   forked, so the reachable seam is the socket it constructs from this
+   scope. This wrapper hides control-stream CLOSE frames from the
+   vendor's message listener: the #496 auth wrapper is installed before
+   it, so its listener runs first and still maps the auth outcomes and
+   fails closed, and the server closes the websocket right after a
+   handshake rejection, so the vendor's own close-event path
+   (on_ws_close: live streams closed, shared connection evicted from
+   the cache) runs cleanly instead of wedging. The vendor already
+   ignores CLOSE for unknown nonzero streams itself (warn + return), so
+   only the control stream needs hiding. Epoxy's wasm speaks full wisp
+   v2 itself and needs its frames intact: the guard arms only for the
+   libcurl engine. */
+
+/** #639: pure wisp frame classifier - is this a CLOSE on the control
+    stream? Layout [type u8][stream u32 LE][payload], CLOSE is type 4.
+    Unit-gated in __tests__/transport-select.test.ts. */
+export function isStreamZeroClose(b: Uint8Array): boolean {
+  return b.length >= 5 && b[0] === 4 && b[1] === 0 && b[2] === 0 && b[3] === 0 && b[4] === 0;
+}
+
+const CLOSE_GUARD_FLAG = "__zlWispCloseGuard";
+
+interface CloseGuardGlobal {
+  WebSocket?: typeof WebSocket;
+  location?: { href: string };
+}
+
+/* Binary message payloads (the vendor sets binaryType "arraybuffer");
+   views and buffers both decode to bytes. */
+function closeGuardBytes(d: unknown): Uint8Array | null {
+  if (d instanceof ArrayBuffer) return new Uint8Array(d);
+  if (ArrayBuffer.isView(d)) {
+    const v = d as ArrayBufferView;
+    return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  }
+  return null;
+}
+
+/** Wrap the scope's WebSocket so wisp control-stream CLOSE frames
+    never reach the vendor's message listener (#639). Idempotent; a
+    no-op where no WebSocket exists. Must be installed AFTER
+    installWispAuthSocket, so the auth wrapper's listener sees a frame
+    before this guard hides it from the vendor. */
+export function installWispCloseGuard(g: CloseGuardGlobal = globalThis as CloseGuardGlobal): void {
+  const Orig = g.WebSocket;
+  if (!Orig || (Orig as unknown as Record<string, unknown>)[CLOSE_GUARD_FLAG]) return;
+  class ZlWispCloseGuardWebSocket extends Orig {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols);
+      try {
+        /* epoxy's wasm speaks full wisp v2 and needs its own frames */
+        if (engine !== "libcurl") return;
+        const base = g.location?.href ?? "https://localhost/";
+        const target = new URL(String(url), base);
+        const sameEndpoint = (raw: string | null): boolean => {
+          if (!raw) return false;
+          const p = new URL(raw, base);
+          return target.origin === p.origin && target.pathname === p.pathname;
+        };
+        if (!sameEndpoint(lastCfg?.websocket ?? null) && !sameEndpoint(altUrl)) return;
+        /* The vendor registers its message listener after the socket is
+           constructed, so this listener runs before it. */
+        this.addEventListener("message", (ev: MessageEvent) => {
+          const bytes = closeGuardBytes(ev.data);
+          if (bytes !== null && isStreamZeroClose(bytes)) {
+            ev.stopImmediatePropagation();
+          }
+        });
+      } catch {
+        /* not a parseable URL: none of our business */
+      }
+    }
+  }
+  (ZlWispCloseGuardWebSocket as unknown as Record<string, unknown>)[CLOSE_GUARD_FLAG] = true;
+  g.WebSocket = ZlWispCloseGuardWebSocket as typeof WebSocket;
+}
+
+installWispCloseGuard();
+
+export async function init(cfg: { websocket: string }): Promise<void> {
+  lastCfg = cfg;
+  setTransportState("connecting", "init " + engine);
+  try {
+    if (engine === "epoxy") {
+      await getEpoxy(cfg);
+    } else {
+      await getClient(cfg);
+    }
+  } catch (err) {
+    setTransportState("dead", "init failed");
+    throw err;
+  }
+  setTransportState("connected", "init ok " + engine);
+}
+
+export async function fetch(url: string, init?: RequestInit): Promise<Response> {
+  if (engine === "epoxy") {
+    /* A UA-default change (setEpoxyUserAgent) drops the singletons
+       after init; rebuild lazily from the last config so the next
+       request carries the current wire default. An unconfigured
+       transport keeps the honest "call init first" error. The fetch
+       param is also named `init` and shadows the module init(), so
+       the rebuild rides getEpoxy directly - the same arm init()
+       takes for this engine. */
+    if (!epoxyClient && lastCfg) await getEpoxy(lastCfg);
+    if (!epoxyClient) throw new Error("zeolite: transport not initialized (call init first)");
+    const clientFetch = async (): Promise<Response & { rawHeaders?: unknown }> => {
+      if (!epoxyClient && lastCfg) await getEpoxy(lastCfg);
+      if (!epoxyClient) throw new Error("zeolite: transport not initialized (call init first)");
+      return (await epoxyClient.fetch(
+        url,
+        epoxyFetchOptions(init),
+      )) as Response & { rawHeaders?: unknown };
+    };
+    /* A TLS-layer refusal of a derived voice falls back to the native
+       hello for this worker and retries once (see the fallback lane
+       comment at the voice setters); a pinned voice keeps its honest
+       failure. A refused handshake precedes any application data, so
+       the request was never delivered and the retry cannot resend it. */
+    let res: Response & { rawHeaders?: unknown };
+    try {
+      res = await clientFetch();
+    } catch (err) {
+      if (epoxyIdentityVoice !== null || epoxyVoiceFallbackArmed || !epoxyTlsRefusalError(err)) throw err;
+      if (epoxyIdentityForUa(epoxyUserAgent) === 0) throw err;
+      epoxyVoiceFallbackArmed = true;
+      epoxyClient = null;
+      epoxyInitPromise = null;
+      DIAG.emit({
+        category: "TRANSPORT",
+        severity: "warning",
+        stage: "UPSTREAM_REQUEST",
+        deliveryState: "definitely-not-delivered",
+        deliveryTransport: "wisp",
+        message:
+          "TLS voice refused; auto-fallback to native: " +
+          (err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 80)),
+      });
+      res = await clientFetch();
+    }
+    /* Rebuild so rawHeaders is the Zeolite pair shape (epoxy's own
+       rawHeaders object maps name -> value | values; set-cookie pairs
+       survive past the forbidden-header filter) and resp.headers
+       carries the same pairs. Abort signals are not part of the epoxy
+       surface; that limit is documented above, not faked. */
+    const pairs = epoxyRawHeadersToPairs((res as Response & { rawHeaders?: unknown }).rawHeaders);
+    const h = new Headers();
+    for (const [k, v] of pairs) h.append(k, v);
+    const resp = new Response(res.body as BodyInit | null, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: h,
+    });
+    (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = pairs;
+    return resp;
+  }
+  if (!client) throw new Error("zeolite: transport not initialized (call init first)");
+  const c = client;
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers: RawHeaders = [];
+  if (init?.headers) {
+    const h = new Headers(init.headers as HeadersInit);
+    h.forEach((value, key) => {
+      headers.push([key, value]);
+    });
+  }
+  const signal = init?.signal ?? undefined;
+  const res = await libcurlRequest(c, new URL(url), method, init?.body ?? null, headers, signal);
+  const h2 = new Headers();
+  for (const [k, v] of res.headers) h2.append(k, v);
+  /* Null-body statuses (#92/#96): a 204/304 Response may not carry
+     even an empty stream (TypeError), and the client hands back
+     whatever the session built - normalize to the only legal
+     shape. Semantically identical: these statuses have no body by
+     definition. */
+  const nullBody = res.status === 204 || res.status === 304;
+  const resp = new Response(nullBody ? null : (res.body as BodyInit | null), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: h2,
+  });
+  /* Response construction drops set-cookie (fetch spec: forbidden
+     response-header name), so the cookie jar can never read it off
+     resp.headers. The transport's raw pairs survive here instead. */
+  (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = res.headers;
+  return resp;
+}
+
+/* WebSocket (1.3 Carbide). LibcurlClient.connect terminates TLS and
+   runs the ws handshake over a raw wisp TCP stream, which is the same
+   proven path proxied HTTPS uses. */
+export interface WsHandlers {
+  onopen(protocol: string): void;
+  onmessage(data: Blob | ArrayBuffer | string): void;
+  onclose(code: number, reason: string): void;
+  onerror(error: string): void;
+}
+export interface WsHandle {
+  send(data: Blob | ArrayBuffer | string): void;
+  close(code: number, reason?: string): void;
+}
+export function openWebSocket(
+  url: string,
+  protocols: string[],
+  h: WsHandlers,
+  requestHeaders: RawHeaders = [],
+): WsHandle {
+  /* Epoxy engine (#64): connect_websocket exists on the full build
+     (verified: websocket.rs sits behind the "full" feature). The
+     minimal build has no WS surface, so a deployment that vendored
+     minimal fails honestly here - no silent fallback, no faked API. */
+  if (engine === "epoxy") {
+    if (!epoxyClient) throw new Error(EPOXY_MISSING);
+    if (!epoxyHandlers || typeof epoxyClient.connect_websocket !== "function") {
+      throw new Error("zeolite: epoxy build has no WebSocket API (vendor the full epoxy variant)");
+    }
+    const handlers = epoxyHandlers;
+    const c = epoxyClient;
+    return epoxyWsHandle(
+      h,
+      handlers,
+      (constructed, u, p, hdrs) => c.connect_websocket!(constructed, u, p, hdrs),
+      url,
+      protocols,
+      requestHeaders,
+    );
+  }
+  if (!client) throw new Error(MISSING);
+  const [send, close] = client.connect(
+    new URL(url),
+    protocols,
+    requestHeaders,
+    (protocol) => h.onopen(protocol),
+    (data) => h.onmessage(data),
+    (code, reason) => h.onclose(code, reason),
+    (error) => h.onerror(error),
+  );
+  /* No ping/lastPongAt seam (#61) and no drainAt write-acceptance seam
+     (#546): connect() (dist 2.0.6, libcurl.js 0.7.5) exposes no WS
+     control-frame surface and no accepted-bytes counter, so the wsbridge
+     keepalive watchdog stays off and page bufferedAmount stays
+     bridge-queue accounting against this transport. If a future
+     transport build grows either seam, add the optional methods to the
+     returned handle and the bridge arms itself. */
+  return { send, close };
+}
