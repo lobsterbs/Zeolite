@@ -314,6 +314,17 @@ machinery stays in the code, inert while the key reads "off".
 Honest residual, newly accepted: the bg VM runs inside the marked
 frame realm, and its own syntactically direct evals lose scope
 under the wrapper like any other realm's would.
+Run-28 bisect (3.4.33+): the key is split. `eval-shim-renamer "on"`
+arms only the renamer warmup (__zlRG publish, behaviorally inert
+alone); `eval-shim-proxy "on"` arms the eval Proxy but transform
+still hard-ANDs the /_/bscframe sentinel document mark, so the
+Proxy can never install in a page realm. The legacy `eval-shim`
+key keeps its page-wide meaning (TrustedScript, Function,
+script-text) and stays "off" for accounts.google.com. Live run-28
+evidence (pin 238): with all keys off the bscframe realm showed
+es=none/rg=undefined and every native+eval location read answering
+the engine origin, while ScramJet (full per-realm rewrite, single
+origin) passes sign-in on the same IP.
 Run-17 semantics, kept: a subframe realm's renamer call keeps
 top/parent.location reads native (those name the embedder's
 location, not the frame's own; renaming them flipped

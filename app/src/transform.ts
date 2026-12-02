@@ -322,7 +322,12 @@ export function rewriteStream(
         /* #708 run 23: the eval Proxy arms only the bscframe sentinel
            document on an eval-shim site; every other document keeps
            native eval. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, rule.evalShim === "on" && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled()) + cosmeticStyle : "";
+        /* #708 run 28: the eval Proxy arms when EITHER the legacy
+           page-wide eval-shim key or the split eval-shim-proxy key
+           reads "on" - and still only on the bscframe sentinel
+           document, so it can never install in a page realm. The
+           renamer arm key rides as its own mode string. */
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */

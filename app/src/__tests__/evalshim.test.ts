@@ -493,3 +493,45 @@ describe("applyEvalShim scoped arming (#708 run 23)", () => {
   });
 });
 
+describe("applyEvalShim per-seam split (#708 run 28)", () => {
+  it("renamer key alone arms the warmup but keeps eval, Function and TrustedScript native", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const natF = function nop() {};
+    w.Function = natF;
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "off", load, "on");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
+    expect(w.eval).toBe(native);
+    expect(w.Function).toBe(natF);
+    expect(w.__zlEvalShim).toBeUndefined();
+  });
+
+  it("sentinel mark + renamer key (site key off) wraps eval - the bscframe-only arm", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    expect(w.eval).not.toBe(native);
+    expect(w.__zlEvalShim).toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("sentinel mark without the renamer key and site key off installs nothing", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "off");
+    expect(w.eval).toBe(native);
+    expect(load).not.toHaveBeenCalled();
+    expect(w.__zlEvalShim).toBeUndefined();
+  });
+
+  it("legacy site key still arms every seam (back-compat)", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const natF = function nop() {};
+    w.Function = natF;
+    applyEvalShim(w, "virtual", "on", "off", vi.fn(() => Promise.resolve()));
+    expect(w.Function).not.toBe(natF);
+    expect(w.eval).toBe(native); /* proxy needs the sentinel mark */
+  });
+});
+

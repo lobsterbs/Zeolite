@@ -40,6 +40,16 @@ export interface SiteRule {
       assets live on the content origin), and the spec-guaranteed
       direct-eval scope break stands as the accepted residual. */
   evalShim?: "on" | "off";
+  /** #708 run 28 bisect: per-seam arm keys, all default "off". The
+      legacy evalShim "on" arms every seam page-wide; the split keys
+      arm one seam each so a page-UI-breaking seam can be left off
+      while the bscframe-sentinel eval Proxy is re-armed:
+      evalShimRenamer arms the renamer warmup (__zlRG publish),
+      evalShimProxy arms the eval Proxy but only on documents where
+      transform.ts derived the bscframe-sentinel mark (it hard-ANDs
+      bscframeDoc), so it can never install in a page realm. */
+  evalShimRenamer?: "on" | "off";
+  evalShimProxy?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -136,6 +146,14 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "eval-shim") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.evalShim = mode;
+      }
+      else if (child.name === "eval-shim-renamer") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShimRenamer = mode;
+      }
+      else if (child.name === "eval-shim-proxy") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShimProxy = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

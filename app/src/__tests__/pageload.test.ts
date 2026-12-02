@@ -226,5 +226,11 @@ describe("bscframe sentinel scope (#708 run 23)", () => {
     expect(page).not.toContain("evalProxy");
     expect(page).toContain('"evalShim":"on"');
   });
+
+  it("emits the split renamer arm key only when passed on (#708 run 28)", () => {
+    expect(initScript(DEST, null, "virtual", "off", "off", false, "on")).toContain('"evalShimRenamer":"on"');
+    expect(initScript(DEST, null, "virtual")).not.toContain("evalShimRenamer");
+    expect(initScript(DEST, null, "virtual", "off", "off", false, "off")).not.toContain("evalShimRenamer");
+  });
 });
 
