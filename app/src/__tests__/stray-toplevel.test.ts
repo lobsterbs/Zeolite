@@ -26,6 +26,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { establishContext, contextOf } from "../vctx";
+import { markProxiedClient } from "../cpgate";
 import { VCTX } from "../swstate";
 import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "../stray-toplevel";
 import { routeReady } from "../request";
@@ -43,7 +44,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
 
   const shellClient = (url: string) => ({ type: "window", frameType: "top-level", url, postMessage });
 
-  const mkEvent = (routeUrl: string, opts: { clientId?: string; replacesClientId?: string; referrer?: string; method?: string; mode?: string; destination?: string } = {}) => {
+  const mkEvent = (routeUrl: string, opts: { clientId?: string; resultingClientId?: string; replacesClientId?: string; referrer?: string; method?: string; mode?: string; destination?: string } = {}) => {
     const ev = {
       request: {
         url: routeUrl,
@@ -56,7 +57,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
         headers: new Headers(),
       },
       clientId: opts.clientId ?? "",
-      resultingClientId: (opts.clientId ?? "") + "-new",
+      resultingClientId: opts.resultingClientId ?? ((opts.clientId ?? "") + "-new"),
       replacesClientId: opts.replacesClientId ?? "",
       respondWith: () => {},
       waitUntil: () => {},
@@ -159,6 +160,26 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   it("passes requests with a decodable engine-route referrer to handleFetch", () => {
     const h = buildQueryHandleUrl(PAGE)!;
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("recaptures a pane breakout: an existing non-proxied (shell) window navigating itself, even with a decodable referrer", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
+  it("still passes a popup navigation (a NEW client) with a decodable referrer", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "popup-9", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("still passes an existing PROXIED window navigating itself, referrer or not", () => {
+    establishContext(VCTX, "pane-2", PAGE, "window", false, false, false);
+    markProxiedClient("pane-2");
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-2", resultingClientId: "pane-2", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
 

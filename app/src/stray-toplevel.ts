@@ -12,10 +12,16 @@
    rests top-level on a content URL unless they navigated there
    themselves. Wired in sw.ts ahead of handleFetch; requests the engine
    can attribute (the #511 context arm, the referrer arm) keep their
-   existing ladder behavior. Pure predicates are exported so the
-   regression check can pin every exclusion. */
+   existing ladder behavior. One hole closed 2026-12-02 (operator rule,
+   Xylene #299 follow-up): a pane assigning top.location to a bare
+   content path navigates the EXISTING shell window, so a decodable
+   referrer alone must not exempt it - only a navigation that creates
+   a NEW client (a popup window) may use the referrer arm. Pure
+   predicates are exported so the regression check can pin every
+   exclusion. */
 
 import { isEngineAsset, legacyRouteShaped, queryHandleToken, referrerDest } from "./codec";
+import { isProxiedClientId } from "./cpgate";
 import { DIAG } from "./diag";
 import { raceBoot } from "./lifecycle";
 import { netLogPush } from "./netlog";
@@ -49,11 +55,21 @@ export function isStrayTopLevelLoad(
 }
 
 /** True when the engine's own attribution arms can name a home for
-    this request (the initiator client's virtual context, or a
-    decodable engine-route referrer). Those requests keep the
-    ordinary #511/#33 ladder inside handleFetch. */
+    this request: the target client's virtual context (a proxied
+    window navigating itself), the cookie-transport proxied-client
+    registry, or - only for a navigation that CREATES a new client
+    (a popup window) - a decodable engine-route referrer. Those
+    requests keep the ordinary #511/#33 ladder inside handleFetch.
+    A navigation of an EXISTING window the engine does not know as
+    proxied is the embedder shell itself, and it is never attributed:
+    a pane assigning top.location to a bare content path (the MSAL
+    authorize breakout) must not commit the shell top-level onto a
+    content URL. */
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
-  if (contextOf(VCTX, e.clientId)?.currentUrl) return true;
+  const cid = e.clientId;
+  if (cid && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
+  const createsClient = !!e.resultingClientId && e.resultingClientId !== cid;
+  if (cid && !createsClient) return false;
   if (e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
