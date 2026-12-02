@@ -359,22 +359,34 @@ page-visible topology difference against ScramJet's accepted
 realm (issuecomment-7348809838): inside the adopted /_/bscframe
 sentinel a native `top.location` read THROWS SecurityError (top
 is the cross-origin shell) and `parent.location` reads the bare
-engine root. The marked sentinel realm now installs a shared
-stand-in ancestor window (top === parent, like a real
-direct-child frame) whose location reports the realm's virtual
-origin (__zlVO) over the native parent path; until the marker
-lands, or on any unreadable native window, the accessors return
-the native windows (the pre-fix behavior). Scoped by
-construction to the bscframe sentinel mark on a location-origin
-"virtual" site; page realms and non-gated sites keep native
-top/parent. Honest residuals: the stand-in's getters are page
-code (a getOwnPropertyDescriptor probe sees a non-native getter
-identity, the same class as every other shim mark); the pane
-realm's own top/parent reads stay native (the sentinel mark
-never fires there); native (unrenamed) location reads in the
-sentinel realm still see the engine origin (#418
-LegacyUnforgeable class); and a mint that reads top/parent
-before __zlVO lands sees the native windows.
+engine root. window.top/parent are [LegacyUnforgeable] own
+accessors - defineProperty on them THROWS in real Chromium
+(verified live; the first window-surface attempt was dead on
+arrival, its jsdom tests passing only because jsdom allows the
+redefine) - so the fix lives in the CODE: the sentinel-mode
+renamer pass (rewrite_globals_sentinel, wasm) renames bare
+top/parent reads and window/self/globalThis.top/parent member
+reads to the bootstrap's __zlAnc stand-in, defined only in the
+marked sentinel realm; the stand-in's location is a SEPARATE
+object from the realm's own virtual view, so
+top.location === location stays false (the run-16 frame lie does
+not return), and its origin members report the realm's virtual
+origin (__zlVO) over the native parent path once the marker
+lands - the native parent values before that, never a fabricated
+origin. Fail-closed: without a readable parent location the
+stand-in is not defined and the eval Proxy keeps the sentinel
+flag off (frame-mode bytes). Scoped by construction to the
+bscframe sentinel mark on a location-origin "virtual" site;
+page realms and non-gated sites keep native top/parent and no
+__zlAnc. Honest residuals: __zlAnc is a page-visible non-
+enumerable global (getOwnPropertyNames still lists it, the same
+class as every other shim mark); a sentinel document's STATIC
+scripts still rename in top mode (the static pass never gained
+frame awareness - the VM's eval lane is the fixed surface);
+native (unrenamed) location reads in the sentinel realm still
+see the engine origin (#418 LegacyUnforgeable class); and a mint
+that reads top/parent before __zlVO lands sees the native parent
+values, not the virtual origin.
 
 #714 bluetooth lane: the armed gated realms delete
 Navigator.prototype.bluetooth (the ScramJet del parity; NC builder

@@ -235,6 +235,17 @@ pub fn rewrite_globals_frame_export(js: String) -> String {
     crate::js::globals::rewrite_globals_frame(&js)
 }
 
+/// #708/#714: the sentinel-realm variant for the page-side eval shim:
+/// bare top/parent reads rename to the bootstrap's __zlAnc stand-in
+/// (window.top/parent are [LegacyUnforgeable] - no defineProperty can
+/// shadow them), whose location reports the realm's virtual origin.
+/// top.location === location stays false: the stand-in's location is
+/// a separate object from __zl (the run-16 frame lie must not return).
+#[wasm_bindgen(js_name = "rewriteGlobalsSentinel")]
+pub fn rewrite_globals_sentinel_export(js: String) -> String {
+    crate::js::globals::rewrite_globals_sentinel(&js)
+}
+
 /// One-shot CSS pass for complete strings (style blocks). Standalone
 /// stylesheets use the streaming JsCssRewriter below instead.
 #[wasm_bindgen(js_name = "rewriteCss")]

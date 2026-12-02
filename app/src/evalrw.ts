@@ -21,18 +21,29 @@
    fingerprint tell (Object.keys(window) on a real browser never
    lists it).
 
+   #708/#714: a third, optional sentinel flag selects the
+   sentinel-realm pass - bare top/parent reads rename to __zlAnc
+   (the bootstrap's stand-in; window.top/parent are
+   [LegacyUnforgeable], so the rename is the only channel), whose
+   location is a SEPARATE object from __zl, so top.location ===
+   location stays false (the run-16 frame lie must not return).
+
    Deliberately no other surface: URL literals stay untouched (the
    page realm must never mint keyed routes - an unkeyed route is
    refused fail-closed at decode and would break the eval'd
    program's fetches), so this exposes the globals pass only, the
    exact location-read renames a served script body gets. */
-import init, { rewriteGlobals, rewriteGlobalsFrame } from "./rewriter_wasm/rewriter_wasm.js";
+import init, { rewriteGlobals, rewriteGlobalsFrame, rewriteGlobalsSentinel } from "./rewriter_wasm/rewriter_wasm.js";
 
 init().then(
   () => {
-    const rg = (js: string, frame?: boolean): string => {
+    const rg = (js: string, frame?: boolean, sentinel?: boolean): string => {
       try {
-        return frame ? rewriteGlobalsFrame(js) : rewriteGlobals(js);
+        return sentinel
+          ? rewriteGlobalsSentinel(js)
+          : frame
+            ? rewriteGlobalsFrame(js)
+            : rewriteGlobals(js);
       } catch {
         return js; /* fail closed: the program runs native */
       }

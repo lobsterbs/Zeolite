@@ -60,6 +60,14 @@ use oxc_span::{GetSpan, SourceType, Span};
 /// purpose: renamed minified bundles carry one occurrence per read.
 pub const VLOC: &str = "__zl";
 
+/// #708/#714: the bootstrap's frame-ancestor stand-in for the
+/// adopted /_/bscframe sentinel realm (evalshim.ts defines it).
+/// Sentinel mode renames bare top/parent reads here - never to VLOC:
+/// the stand-in's location is a SEPARATE object from the realm's own
+/// virtual view, so top.location === location stays false (the run-16
+/// frame lie must not return).
+pub const ANC: &str = "__zlAnc";
+
 /// document.URL/documentURI reads rename to the virtual href,
 /// not the virtual location object: they are string reflections
 /// of the page URL (#238).
@@ -134,14 +142,39 @@ pub fn rewrite_globals(js: &str) -> String {
 /// pass never uses this mode: a top document's top.location IS its
 /// own location, so the classic rename stays correct there.
 pub fn rewrite_globals_frame(js: &str) -> String {
-    rewrite_with_reason_frame(js, MAX_BYTES, true).0
+    rewrite_with_reason_frame(js, MAX_BYTES, true, false).0
+}
+
+/// #708/#714: the sentinel-realm variant. The adopted /_/bscframe
+/// realm is policy-denied no-referrer territory where the real
+/// top window is CROSS-ORIGIN (the split shell/content deployment):
+/// a native top.location read THROWS SecurityError, which ScramJet's
+/// accepted single-origin realm never produces. window.top/parent are
+/// [LegacyUnforgeable] own accessors - no bootstrap defineProperty can
+/// shadow them (verified live: configurable === false) - so the fix
+/// lives in the code, which LegacyUnforgeable does not bind: bare
+/// top/parent identifier reads and window/self/globalThis.top/parent
+/// member reads rename to the bootstrap's __zlAnc stand-in (ANC),
+/// whose location reports the realm's virtual origin (__zlVO) over
+/// the native parent path. Frame-mode rules otherwise apply (the
+/// realm's OWN location renames to VLOC; top.location === location
+/// stays false because ANC.location is a separate object from VLOC).
+/// Writes, deletes and update targets keep their native receivers;
+/// shadowed locals never rename.
+pub fn rewrite_globals_sentinel(js: &str) -> String {
+    rewrite_with_reason_frame(js, MAX_BYTES, true, true).0
 }
 
 pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
-    rewrite_with_reason_frame(js, cap, false)
+    rewrite_with_reason_frame(js, cap, false, false)
 }
 
-fn rewrite_with_reason_frame(js: &str, cap: usize, frame: bool) -> (String, &'static str) {
+fn rewrite_with_reason_frame(
+    js: &str,
+    cap: usize,
+    frame: bool,
+    sentinel: bool,
+) -> (String, &'static str) {
     // Fast path: nothing to rename without the tokens. The document
     // URL reflection reaches the DOC_URL arm through the static form
     // (document.URL) and the #331 bracket form (document["URL"]);
@@ -153,11 +186,14 @@ fn rewrite_with_reason_frame(js: &str, cap: usize, frame: bool) -> (String, &'st
     if !(js.contains("location")
         || js.contains("documentURI")
         || js.contains("baseURI")
-        || (js.contains("document") && js.contains("URL")))
+        || (js.contains("document") && js.contains("URL"))
+        // sentinel mode: bare ancestor reads rename without any
+        // location token in the body (top === self, window.parent)
+        || (sentinel && (js.contains("top") || js.contains("parent"))))
     {
         return (js.to_string(), "no-candidate");
     }
-    let Some(edits) = collect(js, frame) else {
+    let Some(edits) = collect(js, frame, sentinel) else {
         FAILED.fetch_add(1, Ordering::Relaxed);
         return (js.to_string(), "parse-failure");
     };
@@ -179,7 +215,7 @@ fn rewrite_with_reason_frame(js: &str, cap: usize, frame: bool) -> (String, &'st
 
 /// Parse and collect the (start, end) byte spans to replace, or None
 /// when the body does not parse as module or script.
-fn collect(js: &str, frame: bool) -> Option<Vec<(usize, usize, &'static str)>> {
+fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &'static str)>> {
     let allocator = Allocator::default();
     let module = SourceType::default().with_module(true);
     let ret = Parser::new(&allocator, js, module).parse();
@@ -200,6 +236,7 @@ fn collect(js: &str, frame: bool) -> Option<Vec<(usize, usize, &'static str)>> {
     let mut w = Walker {
         sem: &semantic,
         frame,
+        sentinel,
         native_targets: HashSet::new(),
         shorthand: HashSet::new(),
         edits: Vec::new(),
@@ -214,6 +251,17 @@ impl Walker<'_, '_> {
     fn receiver_renames(&self, name: &str) -> bool {
         !self.frame || !matches!(name, "top" | "parent")
     }
+
+    /// #714: a write/delete/update target span may WRAP the
+    /// identifier being renamed (top.location = x writes through the
+    /// member `top.location`, whose native-target span contains the
+    /// bare `top`). The exact-span set misses that; containment does
+    /// not, and the sets are tiny.
+    fn native_span_contains(&self, s: Span) -> bool {
+        self.native_targets
+            .iter()
+            .any(|t| t.start <= s.start && s.end <= t.end)
+    }
 }
 
 struct Walker<'a, 's> {
@@ -222,6 +270,9 @@ struct Walker<'a, 's> {
     /// realm's top/parent.location is the embedder's location, not
     /// this realm's own view).
     frame: bool,
+    /// #708/#714: the sentinel-realm mode - bare top/parent reads
+    /// rename to the __zlAnc stand-in (see rewrite_globals_sentinel).
+    sentinel: bool,
     /// Direct assignment/update/delete targets must retain their native receiver.
     native_targets: HashSet<Span>,
     /// Shorthand property values ({ location }): renaming the value
@@ -254,9 +305,25 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                 }
             }
             AstKind::IdentifierReference(id) => {
-                if id.name.as_str() == "location"
+                /* #708/#714 sentinel mode: bare top/parent reads
+                rename to the __zlAnc stand-in. Same guards as the
+                location arm (read position, unshadowed global,
+                never a shorthand value whose span doubles as the
+                key, never inside a write/delete/update target -
+                `top.location = x` writes through the member whose
+                native-target span CONTAINS this identifier). */
+                let anc = self.sentinel && matches!(id.name.as_str(), "top" | "parent");
+                if (anc || (id.name.as_str() == "location"))
                     && !self.shorthand.contains(&id.span)
-                    && !self.native_targets.contains(&id.span)
+                    /* anc identifiers sit INSIDE write/delete targets
+                       (top.location = x): containment, not exactness.
+                       location keeps the exact check - a member-write
+                       receiver (location.href = x) still renames. */
+                    && !(if anc {
+                        self.native_span_contains(id.span)
+                    } else {
+                        self.native_targets.contains(&id.span)
+                    })
                 {
                     let Some(rid) = id.reference_id.get() else {
                         return;
@@ -267,8 +334,9 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         && flags.contains(ReferenceFlags::Read)
                         && !flags.contains(ReferenceFlags::Write)
                     {
+                        let repl: &'static str = if anc { ANC } else { VLOC };
                         self.edits
-                            .push((id.span.start as usize, id.span.end as usize, VLOC));
+                            .push((id.span.start as usize, id.span.end as usize, repl));
                     }
                 }
             }
@@ -300,6 +368,28 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         rewrites (s?.location stays null-safe). */
                         self.edits
                             .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
+                    }
+                }
+            }
+            // #708/#714 sentinel mode: window/self/globalThis.top and
+            // .parent member reads rename to the stand-in wholesale
+            // (window.top.location -> __zlAnc.location). Writes and
+            // deletes keep the native receiver (native_targets); a
+            // shadowed receiver local never renames.
+            AstKind::StaticMemberExpression(m)
+                if self.sentinel
+                    && matches!(m.property.name.as_str(), "top" | "parent")
+                    && !self.native_targets.contains(&m.span) =>
+            {
+                if let Expression::Identifier(obj) = &m.object {
+                    if matches!(obj.name.as_str(), "window" | "self" | "globalThis")
+                        && obj.reference_id.get().is_some_and(|rid| {
+                            self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                        })
+                        && !self.native_span_contains(m.span)
+                    {
+                        self.edits
+                            .push((m.span.start as usize, m.span.end as usize, ANC));
                     }
                 }
             }
@@ -421,6 +511,26 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         m.span.start as usize,
                                         m.span.end as usize,
                                         DOC_BASE,
+                                    ));
+                                }
+                            }
+                        }
+                        // #708/#714 sentinel mode: the bracket form of
+                        // the ancestor read (window["top"]) renames
+                        // wholesale, same as the static form.
+                        "top" | "parent" if self.sentinel => {
+                            if let Expression::Identifier(obj) = &m.object {
+                                if matches!(obj.name.as_str(), "window" | "self" | "globalThis")
+                                    && obj.reference_id.get().is_some_and(|rid| {
+                                        self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                                    })
+                                    && !self.native_targets.contains(&m.span)
+                                    && !self.native_span_contains(m.span)
+                                {
+                                    self.edits.push((
+                                        m.span.start as usize,
+                                        m.span.end as usize,
+                                        ANC,
                                     ));
                                 }
                             }
@@ -985,5 +1095,96 @@ var o = window.location.origin;",
         assert_eq!(rw("var p = s?.['location'];"), "var p = s?.['location'];");
         let js = "function w(window) { return window.location.pathname; }";
         assert_eq!(rw(js), js);
+    }
+
+    fn rws(js: &str) -> String {
+        rewrite_globals_sentinel(js)
+    }
+
+    #[test]
+    fn sentinel_mode_renames_bare_ancestor_reads_to_the_stand_in() {
+        // #708/#714: window.top/parent are [LegacyUnforgeable] (no
+        // defineProperty can shadow them), so the sentinel realm's
+        // ancestor reads rename in code, to the bootstrap's __zlAnc.
+        assert_eq!(
+            rws("var p = top.location.pathname;"),
+            "var p = __zlAnc.location.pathname;"
+        );
+        assert_eq!(
+            rws("var p = parent.location.href;"),
+            "var p = __zlAnc.location.href;"
+        );
+        assert_eq!(rws("top['location'].origin"), "__zlAnc['location'].origin");
+        assert_eq!(rws("parent['location'].href"), "__zlAnc['location'].href");
+        // member reads on the global receivers rename wholesale.
+        assert_eq!(rws("var t = window.top;"), "var t = __zlAnc;");
+        assert_eq!(rws("var p = self.parent;"), "var p = __zlAnc;");
+        assert_eq!(
+            rws("var p = globalThis.top.document;"),
+            "var p = __zlAnc.document;"
+        );
+        assert_eq!(rws("var t = window['top'];"), "var t = __zlAnc;");
+        // bare comparisons rename to ONE identifier: top === parent
+        // answers true (a real direct-child frame), top === self false.
+        assert_eq!(rws("if (top === parent) {}"), "if (__zlAnc === __zlAnc) {}");
+        assert_eq!(
+            rws("if (window.top !== window.self) {}"),
+            "if (__zlAnc !== window.self) {}"
+        );
+    }
+
+    #[test]
+    fn sentinel_mode_keeps_the_frame_detection_identity_false() {
+        // THE run-16 constraint: top.location === location must stay
+        // FALSE. The stand-in's location is a separate object from the
+        // realm's own virtual view - two DIFFERENT identifiers in the
+        // output, never the same one twice.
+        assert_eq!(
+            rws("if (top.location === location) {}"),
+            "if (__zlAnc.location === __zl) {}"
+        );
+        assert_eq!(
+            rws("if (parent.location === location) {}"),
+            "if (__zlAnc.location === __zl) {}"
+        );
+        assert_eq!(
+            rws("if (window.top.location === self.location) {}"),
+            "if (__zlAnc.location === __zl) {}"
+        );
+    }
+
+    #[test]
+    fn sentinel_mode_writes_deletes_and_shadowed_locals_stay_native() {
+        assert_eq!(rws("top.location = '/x';"), "top.location = '/x';");
+        assert_eq!(rws("window.top = x;"), "window.top = x;");
+        assert_eq!(rws("delete window.top;"), "delete window.top;");
+        assert_eq!(rws("window.top++;"), "window.top++;");
+        let js = "function f(top) { return top.location.pathname; }";
+        assert_eq!(rws(js), js);
+        let js2 = "function f(parent) { return parent.location.href; }";
+        assert_eq!(rws(js2), js2);
+        // shorthand: renaming the value would change the key.
+        assert_eq!(rws("var o = { top };"), "var o = { top };");
+    }
+
+    #[test]
+    fn page_and_frame_modes_never_rename_ancestors() {
+        // the sentinel export is the only one that renames top/parent;
+        // top mode (a top document) and frame mode (ordinary frames,
+        // run 17) keep the classic behavior byte-identical.
+        assert_eq!(
+            rw("var p = top.location.pathname;"),
+            "var p = __zl.pathname;"
+        );
+        assert_eq!(
+            rewrite_globals_frame("var p = top.location.pathname;"),
+            "var p = top.location.pathname;"
+        );
+        assert_eq!(
+            rewrite_globals_frame("var t = window.top;"),
+            "var t = window.top;"
+        );
+        assert_eq!(rws("var p = location.pathname;"), "var p = __zl.pathname;");
+        assert_eq!(rws("var u = document.URL;"), "var u = __zl.href;");
     }
 }

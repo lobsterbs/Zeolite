@@ -1,60 +1,80 @@
-/* Runtime eval virtualization (#726, the #725 residual). Served JS is renamed
-   statically, but a runtime string program never passes the rewriter: eval'd
-   into the adopted /_/bscframe realm its bare location reads kept the
-   committed engine origin.
-   - evalShim "on" (siteconfig, site-wide): the renamer warmup (the evalrw.js
-     sibling chain plus a wasm preload against the mint race), the
-     TrustedScript mint rename (run 19: wrap trustedTypes.createPolicy, the
-     loader's programs arrive as mints and native eval unwraps them), and the
-     window.Function shadow (run 20). None touch eval itself, so all are
+/* Runtime eval virtualization (#726, the #725 residual).
+
+   Served JS is renamed statically, but a runtime string program
+   never passes the rewriter: eval'd into the adopted /_/bscframe
+   realm its bare location reads kept the committed engine origin.
+
+   Two gates (#708 run 23):
+   - evalShim "on" (siteconfig, site-wide): the renamer warmup
+     (the evalrw.js sibling chain plus a wasm preload against
+     the mint race), the TrustedScript mint rename (run 19: wrap
+     trustedTypes.createPolicy - the loader's programs arrive as
+     mints and native eval unwraps them), and the window.Function
+     shadow (run 20). None touch eval itself, so all are
      scope-safe and arm page-wide.
-   - evalProxy "on" (the SW marks ONLY the /_/bscframe sentinel document): the
-     eval Proxy, the ONE scope-breaking seam. A syntactically direct eval
-     under it runs in global scope (spec-guaranteed; the pin-230 live
-     conviction broke the identifier page UI), so it never installs in a page
-     realm.
-   Shared contract: fail-closed before the renamer lands, on any renamer
-   error, and on every non-gated site; parse-only fallback (a runtime throw
-   propagates, never re-runs the bytes); renamer calls carry the realm's frame
-   flag (top/parent.location stays native); wrappers are Proxies over the
-   native callee (native-code toString); marks install non-enumerable. #714:
-   the marked sentinel realm additionally installs the frame-ancestor view
-   (installAncestorView below) so the VM's top/parent reads answer the virtual
-   origin instead of throwing on the split-origin shell. Residuals:
-   derived-constructor escapes and Workers stay native.
- */
+   - evalProxy "on" (the SW marks ONLY the /_/bscframe sentinel
+     document): the eval Proxy - the ONE scope-breaking seam. A
+     syntactically direct eval under it runs in global scope
+     (spec-guaranteed; the pin-230 live conviction broke the
+     identifier page UI), so it never installs in a page realm.
+
+   Shared contract: fail-closed before the renamer lands, on any
+   renamer error, and on every non-gated site; parse-only
+   fallback (a runtime throw propagates, never re-runs the bytes);
+   renamer calls carry the realm's frame flag (top/parent.location
+   stays native); wrappers are Proxies over the native callee
+   (native-code toString); marks install non-enumerable.
+   #714: the marked sentinel realm additionally defines __zlAnc, the
+   frame-ancestor stand-in, and its renamer calls carry the sentinel
+   flag so the VM's bare top/parent reads rename to it. The channel
+   is the CODE, not the window: window.top/parent are
+   [LegacyUnforgeable] own accessors (defineProperty throws - verified
+   live on Chromium), so no defineProperty on them can ever work.
+   Residuals: derived-constructor escapes and Workers stay
+   native. */
 
 
 import { NativeURL } from "./anchorshim";
 
-/* #714: the frame-ancestor topology view for the adopted /_/bscframe
+/* #714: the frame-ancestor stand-in for the adopted /_/bscframe
    realm. On the split-origin deployment (shell on the embedder
    origin, pane on the engine origin) a native top.location read
    inside the sentinel realm THROWS SecurityError (top is
    cross-origin) and parent.location reads the bare engine root -
    a topology a real single-origin sign-in page never shows, and the
    measured live difference left against ScramJet's ACCEPTED realm
-   after the #737 arm (issuecomment-7348809838). The run-17 frame
-   flag keeps top/parent receivers native on purpose, so this seam
-   answers them at the window surface instead: one shared stand-in
-   ancestor window (top === parent, like a real direct-child frame;
-   its location is a separate object, so top.location === location
-   stays false like a real browser) whose location members report
-   the realm's virtual origin (__zlVO, #725) over the native parent
-   path. Fail-closed: until the __zlVO marker lands, or on any
-   unreadable native window, the accessors return the native windows
-   (today's behavior, including the cross-origin throw). Scoped by
-   construction: the caller installs it only where the SW marked the
-   bscframe sentinel document, so page realms and non-gated sites
-   keep native top/parent. */
-function installAncestorView(w: Record<string, unknown>): void {
+   (issuecomment-7348809838). window.top/parent are
+   [LegacyUnforgeable] own accessors - defineProperty on them THROWS
+   in real Chromium (verified live; the earlier window-surface
+   attempt was dead on arrival) - so the fix lives in the CODE: the
+   sentinel-mode renamer pass (rewrite_globals_sentinel) renames bare
+   top/parent reads to __zlAnc, and THIS seam defines it: one shared
+   stand-in ancestor window (top === parent, like a real direct-child
+   frame) whose location is a SEPARATE object from the realm's own
+   virtual view, so top.location === location stays false like a real
+   browser (the run-16 frame lie must not return). The location
+   members report the realm's virtual origin (__zlVO, #725) over the
+   native parent path; until the marker lands they report the native
+   parent values (same-origin readable, the parent's own topology) -
+   never a fabricated origin, and never a throw. Fail-closed: on any
+   unreadable native window the stand-in is not defined and the
+   renamer keeps the sentinel flag off (the eval Proxy then passes
+   the bytes through in frame mode). Scoped by construction: the
+   caller installs it only where the SW marked the bscframe sentinel
+   document, so page realms and non-gated sites never see __zlAnc. */
+function installAncestorStandIn(w: Record<string, unknown>): void {
+  let zlWin: Record<string, unknown> | undefined;
   try {
-    const natTop = w.top;
     const natParent = w.parent as Record<string, unknown> | undefined;
     if (!natParent || (natParent as object) === (w as object)) return;
     const natParentLoc = natParent.location as
       | {
           href: string;
+          origin: string;
+          protocol: string;
+          host: string;
+          hostname: string;
+          port: string;
           pathname: string;
           search: string;
           hash: string;
@@ -78,29 +98,36 @@ function installAncestorView(w: Record<string, unknown>): void {
       natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
     const hostOf = (vo: string): string => vo.slice(vo.indexOf("//") + 2);
     /* The virtualized parent location: origin members report the
-       virtual origin, path members keep the native parent values
+       virtual origin once __zlVO lands, the native parent values
+       before that; path members keep the native parent values
        (paths are real; hosts are the #418 LegacyUnforgeable class). */
     const zlLoc = {
       get href(): string {
-        return voOf() + pPath();
+        const vo = voOf();
+        return vo !== null ? vo + pPath() : natParentLoc.href;
       },
       set href(v: string) {
         natParentLoc.href = v;
       },
       get origin(): string {
-        return voOf() ?? "";
+        return voOf() ?? natParentLoc.origin;
       },
       get protocol(): string {
-        return (voOf() ?? "https://").split("//")[0];
+        const vo = voOf();
+        return vo !== null ? vo.split("//")[0] : natParentLoc.protocol;
       },
       get host(): string {
-        return hostOf(voOf() ?? "");
+        const vo = voOf();
+        return vo !== null ? hostOf(vo) : natParentLoc.host;
       },
       get hostname(): string {
-        return hostOf(voOf() ?? "").split(":")[0];
+        const vo = voOf();
+        return vo !== null ? hostOf(vo).split(":")[0] : natParentLoc.hostname;
       },
       get port(): string {
-        const h = hostOf(voOf() ?? "");
+        const vo = voOf();
+        if (vo === null) return natParentLoc.port;
+        const h = hostOf(vo);
         const c = h.indexOf(":");
         return c < 0 ? "" : h.slice(c + 1);
       },
@@ -123,10 +150,10 @@ function installAncestorView(w: Record<string, unknown>): void {
         natParentLoc.reload();
       },
       toString(): string {
-        return voOf() + pPath();
+        return (this as { href: string }).href;
       },
-    };
-    const zlWin: Record<string, unknown> = {
+    } as unknown as Record<string, unknown>;
+    zlWin = {
       get location(): unknown {
         return zlLoc;
       },
@@ -143,37 +170,23 @@ function installAncestorView(w: Record<string, unknown>): void {
           ...rest,
         );
       },
-    };
+    } as unknown as Record<string, unknown>;
     zlWin.window = zlWin;
     zlWin.self = zlWin;
     zlWin.frames = zlWin;
     zlWin.parent = zlWin;
     zlWin.top = zlWin;
-    /* Descriptor shape mirrors the native own accessors (enumerable,
-       configurable, set undefined): no new key, no shape delta beyond
-       the getter identity. A vo-less read keeps the native window. */
-    try {
-      Object.defineProperty(w, "top", {
-        get: () => (voOf() !== null ? zlWin : natTop),
-        set: undefined,
-        configurable: true,
-        enumerable: true,
-      });
-    } catch {
-      return;
-    }
-    try {
-      Object.defineProperty(w, "parent", {
-        get: () => (voOf() !== null ? zlWin : natParent),
-        set: undefined,
-        configurable: true,
-        enumerable: true,
-      });
-    } catch {
-      /* top armed alone: the shared stand-in still answers the top lane */
-    }
   } catch {
-    /* any unreadable native window keeps the native topology */
+    return; /* any unreadable native window: no stand-in, renames stay off */
+  }
+  try {
+    Object.defineProperty(w, "__zlAnc", {
+      value: zlWin,
+      configurable: true,
+      enumerable: false,
+    });
+  } catch {
+    /* a sealed realm keeps native eval renames only */
   }
 }
 
@@ -427,21 +440,27 @@ export function applyEvalShim(
      sentinel realm the attestation evals into. Every page realm
      keeps native eval. */
   if (evalProxy !== "on") return;
-  /* #714: the frame-ancestor view rides the same sentinel mark
-     (and the same renamer arm gate), so top/parent location reads
-     inside the BotGuard realm answer the virtual origin instead of
-     throwing on the split-origin shell. */
-  installAncestorView(w);
+  /* #714: the frame-ancestor stand-in rides the same sentinel mark
+     (and the same renamer arm gate), and the eval Proxy's renamer
+     calls carry the SENTINEL flag so the VM's bare top/parent reads
+     rename to __zlAnc - window.top/parent are [LegacyUnforgeable],
+     so the code rename is the only channel that works. */
+  installAncestorStandIn(w);
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
-      const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;
+      const rg = w.__zlRG as
+        | ((js: string, frame?: boolean, sentinel?: boolean) => string)
+        | undefined;
       const s = args[0];
       if (typeof s !== "string" || typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
       let renamed: string;
       try {
-        renamed = rg(s, frame);
+        /* fail-closed on the stand-in: without __zlAnc the sentinel
+           renames would point at nothing, so frame mode keeps the
+           bytes' top/parent reads native. */
+        renamed = rg(s, frame, w.__zlAnc !== undefined);
       } catch {
         return Reflect.apply(target, w, args); /* fail closed */
       }
