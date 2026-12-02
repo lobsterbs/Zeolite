@@ -1,4 +1,4 @@
-# Zeolite
+Zeolite
 
 ```text
  _____              ___ __
