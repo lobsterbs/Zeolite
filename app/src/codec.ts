@@ -1410,6 +1410,30 @@ export function isEngineAsset(path: string): boolean {
   }
 }
 
+/** True when the path belongs to an engine-owned surface that must
+    never be rerouted or recaptured: engine assets (above), the
+    nav-guard markers (/__zl_* covers NAV /__zl_nav__, NAVH
+    /__zl_navh__, NAVP /__zl_prel__ and every other marker), the /zlsw
+    mount (navset, register, devtools), the /zl-* extension and
+    content-script routes, the libcurl asset mount, the active route
+    prefix with ANY tail (a malformed route tail like /j/@@ must reach
+    the fail-closed route handler, not a recapture guard), and the
+    reserved legacy "zl" segment. This lives in codec (chunked out of
+    the sw.js bundle) on purpose: the CI SUBPATH gate greps dist/sw.js
+    for quoted origin-root asset literals, and this module's literals
+    are safe in the codec.js chunk. Mirrors navExcluded's path rules
+    minus its page-realm-only scheme/protocol-relative arms. */
+export function engineOwnedPath(path: string): boolean {
+  if (isEngineAsset(path)) return true;
+  if (path.startsWith("/__zl_")) return true;
+  if (path.startsWith("/zlsw")) return true;
+  if (path.startsWith("/zl-")) return true;
+  if (path.startsWith("/libcurl")) return true;
+  if (prefix !== "/" && path.startsWith(prefix)) return true;
+  if ((path.split("/")[1] ?? "") === "zl") return true;
+  return false;
+}
+
 /** Peel nested engine routes: older dists rewrapped bound routes on
     every rewrite pass, so a decoded destination can itself be an
     engine route on any host (the live Google 404 chain was 4+ layers

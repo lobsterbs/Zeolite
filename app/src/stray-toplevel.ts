@@ -27,9 +27,7 @@
    predicates are exported so the regression check can pin every
    exclusion. */
 
-import { currentPrefix, isEngineAsset, legacyRouteShaped, NAVH, queryHandleToken, referrerDest } from "./codec";
-import { NAV, NAVP } from "./bootstrap/navguard";
-import { CS_ROUTE, EXT_ROUTE } from "./extensions/serve";
+import { engineOwnedPath, legacyRouteShaped, queryHandleToken, referrerDest } from "./codec";
 import { isProxiedClientId } from "./cpgate";
 import { DIAG } from "./diag";
 import { raceBoot } from "./lifecycle";
@@ -42,39 +40,6 @@ import { contextOf, unambiguousWindowContext } from "./vctx";
 declare const self: ServiceWorkerGlobalScope;
 
 const STRAY_LOOKUP_BUDGET_MS = 1_500;
-
-/** True when the path belongs to an engine-owned surface and must
-    never be recaptured: the nav-guard markers (/__zl_* covers NAV,
-    NAVH, NAVP), the /zlsw mount (navset, register, devtools), the
-    /zl-* extension/content-script routes, libcurl assets, the
-    rewriter glue scripts, the active route prefix with ANY tail (a
-    malformed route tail like /j/@@ must reach the fail-closed route
-    handler, not this guard), and the reserved legacy "zl" segment.
-    Mirrors navExcluded's path rules minus its page-realm-only
-    scheme/protocol-relative arms, which cannot apply to an already
-    absolute request pathname. */
-function engineOwnedPath(pathname: string): boolean {
-  /* nav-guard markers: NAV, NAVH, NAVP, plus every other /__zl_* surface */
-  if (pathname === NAV || pathname.startsWith(NAV + "/")) return true;
-  if (pathname === NAVH || pathname.startsWith(NAVH + "/")) return true;
-  if (pathname === NAVP || pathname.startsWith(NAVP + "/")) return true;
-  if (pathname.startsWith("/__zl_")) return true;
-  /* the /zlsw mount: navset, register, devtools */
-  if (pathname.startsWith("/zlsw")) return true;
-  /* extension and content-script routes */
-  if (pathname.startsWith(EXT_ROUTE) || pathname.startsWith(CS_ROUTE)) return true;
-  if (pathname.startsWith("/libcurl")) return true;
-  if (
-    pathname === "/bootstrap.js" ||
-    pathname === "/evalrw.js" ||
-    pathname === "/rewriter_wasm.js" ||
-    pathname === "/rewriter_wasm_bg.wasm"
-  ) return true;
-  const prefix = currentPrefix();
-  if (prefix !== "/" && pathname.startsWith(prefix)) return true;
-  if ((pathname.split("/")[1] ?? "") === "zl") return true;
-  return false;
-}
 
 /** True when a request is a GET top-level document navigation to a
     same-origin bare path that is not the shell root or an engine
@@ -93,7 +58,10 @@ export function isStrayTopLevelLoad(
   if (pathname === scopeRoot || pathname === "/index.html" || pathname === "/guest-host.html") return false;
   if (queryHandleToken(search) !== null) return false;
   if (legacyRouteShaped(pathname)) return false;
-  if (isEngineAsset(pathname)) return false;
+  /* engineOwnedPath (codec chunk) subsumes isEngineAsset and every
+     other engine-owned surface, including the active route prefix
+     with any tail so malformed route tails keep their fail-closed
+     handling */
   if (engineOwnedPath(pathname)) return false;
   return true;
 }
