@@ -1388,6 +1388,15 @@ export function isWorkerDestination(d: string): boolean {
     reroute (finding 3: the referrer fallback must not capture them).
     Mirrors the dist path gate in app/scripts/check-dist-paths.mjs. */
 export function isEngineAsset(path: string): boolean {
+  /* #299 regression guard: the engine bundle mount lives under
+     /zlsw/ on the split-origin deployment ("/devtools.html" is a 404
+     there; the live paths are /zlsw/devtools.html, /zlsw/sw.js, ...).
+     Without this arm the #299 stray-top-level recapture treated a
+     fresh top-level load of any /zlsw/* page as a bare content URL,
+     folded it to the shell root and marked the client proxied, which
+     fail-closed the host-only control plane (zl:config et al.) for
+     that tab. */
+  if (path === "/zlsw" || path.startsWith("/zlsw/")) return true;
   switch (path) {
     case "/sw.js":
     case "/bootstrap.js":
