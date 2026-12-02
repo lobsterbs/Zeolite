@@ -692,6 +692,15 @@ function decodeClientUrlNoHash(u: URL): string | null {
   }
   const d = decodePath(u.pathname);
   if (d !== null) return d + u.search;
+  /* #732: a keyed JS literal with a file-shaped path mints the
+     path-preserving split route (origin token + verbatim path);
+     strict decodePath refuses the tail, but the fetch seam already
+     recovers it via recoverPath. The page/anchor oracle must fall
+     back the same way or zl:decodeRoutes nulls routes the SW can
+     actually fetch, and consumers such as the guest swshim scope
+     check fail closed with a misleading "Origin" error. */
+  const rec = recoverPath(u.pathname);
+  if (rec !== null) return rec + u.search;
   /* #107 phase 2: the content-origin SW keeps the default "/j/"
      prefix (only the UI origin receives zl:config), while the LB
      split-origin navigation embeds legacy "/zl/<b64u>" routes on the

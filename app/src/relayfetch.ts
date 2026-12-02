@@ -229,6 +229,13 @@ export function relayAvailable(): boolean {
   return hostPort !== null;
 }
 
+/* Test seam: drop the registered port so a test can exercise the
+   no-relay paths in isolation; production never calls this. */
+export function relayUnregisterForTests(): void {
+  hostPort = null;
+  hostCredits = false;
+}
+
 /** One relayed fetch, or null when the relay cannot carry it (no
     channel, untransportable body) so the caller falls back to wisp. */
 /** Longest wait for the embedder's first answer on a relayed fetch. */

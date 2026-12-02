@@ -1161,6 +1161,45 @@ async function ensureAlt(): Promise<LibcurlClientLike> {
    the harness covers the libcurl engine only. */
 const POOLED_IDEMPOTENT = /^(GET|HEAD|OPTIONS|PUT|DELETE|TRACE)$/;
 
+/** #736: methods whose servers expect a length on the request even when
+    the body is empty (Microsoft/IIS-class edges answer 411). */
+const BODY_EXPECTING_METHOD = /^(POST|PUT|PATCH|DELETE)$/;
+
+/** #736: the vendored fork drives curl with CURLOPT_CUSTOMREQUEST and
+    only arms CURLOPT_POSTFIELDS when the JS side materialized a
+    non-empty body (vendor javascript/http.js create_options keeps body
+    null for a 0-byte buffer), so an empty-body POST leaves the wire with
+    neither Content-Length nor Transfer-Encoding (curl CLI proof:
+    "curl -X POST" sends no length header, while "curl -X POST -d ''"
+    and an explicit "Content-Length: 0" both send one). Chromium never
+    exposes Content-Length on an intercepted request, so the SW cannot
+    forward it either, and length-requiring origins answer 411 Length
+    Required. Return the ["content-length", "0"] pair to append when the
+    method expects a body, no content-length is already present, the
+    upload seam is not armed (INFILESIZE frames Blob bodies itself), and
+    the body is null or zero-length. Non-empty known bodies are framed
+    by POSTFIELDSIZE already; ReadableStream bodies are materialized by
+    the bundle (framed when non-empty), so both pass through untouched.
+    Pure; unit-gated in __tests__/body-length-header.test.ts. */
+export function emptyBodyLengthHeader(
+  method: string,
+  headers: RawHeaders,
+  body: BodyInit | null,
+  uploadArmed: boolean,
+): [string, string] | null {
+  if (!BODY_EXPECTING_METHOD.test(method.toUpperCase())) return null;
+  if (uploadArmed) return null;
+  for (const [k] of headers) if (k.toLowerCase() === "content-length") return null;
+  if (body == null) return ["content-length", "0"];
+  if (typeof body === "string") return body.length === 0 ? ["content-length", "0"] : null;
+  if (body instanceof ArrayBuffer) return body.byteLength === 0 ? ["content-length", "0"] : null;
+  if (ArrayBuffer.isView(body)) return body.byteLength === 0 ? ["content-length", "0"] : null;
+  if (body instanceof Blob) return body.size === 0 ? ["content-length", "0"] : null;
+  if (body instanceof URLSearchParams)
+    return body.toString().length === 0 ? ["content-length", "0"] : null;
+  return null; /* ReadableStream and anything else: length unknown here */
+}
+
 interface FreshSession {
   fetch(url: string, params: Record<string, unknown>): Promise<Response & { raw_headers?: RawHeaders }>;
   close_now(): void;
@@ -1217,6 +1256,11 @@ export async function libcurlRequest(
   const upload = body instanceof Blob && bundleUploadSeam
     ? blobUploadController(body)
     : undefined;
+  /* #736: an empty-body POST/PUT/PATCH/DELETE must still carry a
+     Content-Length on the wire; length-requiring origins answer 411
+     without one. See emptyBodyLengthHeader. */
+  const lenHeader = emptyBodyLengthHeader(method, headers, body, upload !== undefined);
+  const wireHeaders = lenHeader !== null ? [...headers, lenHeader] : headers;
   const pooled = (c as LibcurlClientLike & { session?: unknown }).session as
     | { close_now?: unknown; options?: Record<string, unknown>; constructor?: unknown }
     | undefined;
@@ -1243,7 +1287,7 @@ export async function libcurlRequest(
       typeof pooledSession.fetch === "function"
     ) {
       const headersObj: Record<string, string> = {};
-      for (const [key, value] of headers) headersObj[key] = value;
+      for (const [key, value] of wireHeaders) headersObj[key] = value;
       const payload = await pooledSession.fetch(
         remote.href,
         curlParams(remote, method, headersObj, body, signal, upload),
@@ -1260,14 +1304,14 @@ export async function libcurlRequest(
        missing, a drift case the transport gate catches in CI) is
        materialized honestly. */
     if (body instanceof Blob) body = await body.arrayBuffer();
-    return c.request(remote, method, body, headers, signal);
+    return c.request(remote, method, body, wireHeaders, signal);
   }
   const Ctor = pooled.constructor as FreshSessionCtor;
   const session = new Ctor({ proxy: pooled.options?.proxy });
   let payload: Response & { raw_headers?: RawHeaders };
   try {
     const headersObj: Record<string, string> = {};
-    for (const [key, value] of headers) headersObj[key] = value;
+    for (const [key, value] of wireHeaders) headersObj[key] = value;
     /* #556: the fresh session must carry the streaming upload controller
        too: POST is non-idempotent, so Blob uploads always ride this
        path; dropping the controller would silently fall back to the

@@ -27,7 +27,17 @@ pub fn decode_path(codec: &Codec, origin: &str, path: &str) -> Option<String> {
             let rest = local.strip_prefix("/m/")?;
             Some(rest.to_string())
         }
-        Codec::Base64Url { prefix } | Codec::Keyed { prefix, .. } => {
+        Codec::Keyed { prefix, key } => {
+            let rest = local.strip_prefix(prefix.as_str())?;
+            if let Some(d) = decode_tail(codec, rest) {
+                return Some(d);
+            }
+            // #296/#732 split tails (token + verbatim path): recovered
+            // the way the SW's recoverPath does, MAC-gated prefix scan
+            // with the remainder appended verbatim.
+            recover_tail(key, rest)
+        }
+        Codec::Base64Url { prefix } => {
             let rest = local.strip_prefix(prefix.as_str())?;
             decode_tail(codec, rest)
         }
@@ -205,6 +215,78 @@ pub(crate) fn keyed_token(key: &[u8; 16], dest: &[u8]) -> Vec<u8> {
 /// that does not reproduce (wrong key, tamper) or a non-http(s)
 /// destination - the engine routes nothing else. Mirrors keyedDecode
 /// in app/src/codec.ts byte for byte.
+/// Lenient base64url decode for concatenated split tails: decode only
+/// the b64u prefix and stop at the first other byte (#423; mirrors
+/// b64uDecodeLenient in app/src/codec.ts).
+pub(crate) fn b64u_decode_lenient(s: &str) -> Option<Vec<u8>> {
+    let mut end = s.len();
+    for (i, c) in s.char_indices() {
+        if !B64URL.contains(&(c as u8)) {
+            end = i;
+            break;
+        }
+    }
+    b64u_decode(&s[..end])
+}
+
+/// recoverPath mirror (app/src/codec.ts recoverPathFrom): the keyed
+/// token is a b64u PREFIX of the tail; every candidate length L is
+/// MAC-verified against the key and the remainder joins the decoded
+/// destination verbatim. The http(s):// gate on the first decrypted
+/// block keeps wrong-key tails O(1).
+fn recover_tail(key: &[u8; 16], rest: &str) -> Option<String> {
+    let end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let tail = &rest[..end];
+    let mut max_l = 0;
+    while max_l < tail.len() && B64URL.contains(&tail.as_bytes()[max_l]) {
+        max_l += 1;
+    }
+    if max_l < 23 {
+        return None;
+    }
+    let bytes = b64u_decode_lenient(&tail[..max_l])?;
+    if bytes.len() < 24 || bytes[0] != 1 {
+        return None;
+    }
+    let iv = &bytes[1..17];
+    let ct = &bytes[17..];
+    let ks0 = keystream_block(key, iv, 0);
+    let mut gate = [0u8; 8];
+    for b in 0..8 {
+        gate[b] = ct.get(b).copied().unwrap_or(0) ^ ks0[b];
+    }
+    let g = String::from_utf8_lossy(&gate);
+    if !g.starts_with("http://") && !g.starts_with("https://") {
+        return None;
+    }
+    let mut d = vec![0u8; ct.len()];
+    for k in 0..ct.len() {
+        let ks = keystream_block(key, iv, (k / 8) as u32);
+        d[k] = ct[k] ^ ks[k % 8];
+    }
+    let mut l = 23;
+    while l <= max_l {
+        if l % 4 != 1 {
+            let cand_len = ((3 * l) >> 2) - 17;
+            if cand_len <= d.len() {
+                if let Ok(s) = std::str::from_utf8(&d[..cand_len]) {
+                    if iv[..8] == dest_mac(key, s.as_bytes(), 1)
+                        && iv[8..] == dest_mac(key, s.as_bytes(), 2)
+                        && (s.starts_with("http://") || s.starts_with("https://"))
+                    {
+                        // The route search/fragment rides verbatim after
+                        // the path and the SW merge seam re-attaches it,
+                        // so the recovered destination carries it too.
+                        return Some(format!("{}{}{}", s, &tail[l..], &rest[end..]));
+                    }
+                }
+            }
+        }
+        l += 1;
+    }
+    None
+}
+
 fn keyed_decode(key: &[u8; 16], token: &[u8]) -> Option<String> {
     if token.len() < 17 || token[0] != 1 {
         return None;
@@ -579,6 +661,38 @@ mod tests {
 
     /// #55: keyed tokens round-trip, carry no destination in the
     /// clear, and fail closed without the key or under a wrong one.
+    #[test]
+    fn keyed_split_tail_recovers_path_732() {
+        let key: [u8; 16] = core::array::from_fn(|i| i as u8);
+        let c = Codec::Keyed {
+            prefix: "/j/".into(),
+            key,
+        };
+        let origin = "https://www.tiktok.com";
+        let dest = "https://www.tiktok.com/module_meta/common-login/vmok-manifest.json";
+        let token = b64u_encode(&keyed_token(&key, origin.as_bytes()));
+        // The minted split route (origin token + verbatim path).
+        let path = format!("/j/{token}/module_meta/common-login/vmok-manifest.json");
+        let decoded = decode_path(&c, "", &path).expect("split tail must recover");
+        assert_eq!(decoded, dest);
+        // URL resolution against the route replaces only the last
+        // segment and still decodes to the sibling entry file.
+        let resolved = format!("/j/{token}/module_meta/common-login/vmok-remote-entry.dcc1391a.js");
+        let decoded2 = decode_path(&c, "", &resolved).expect("resolved sibling must recover");
+        assert_eq!(
+            decoded2,
+            "https://www.tiktok.com/module_meta/common-login/vmok-remote-entry.dcc1391a.js"
+        );
+        // Hostile tail: a token minted under a different key fails
+        // closed, remainder notwithstanding.
+        let bad_key: [u8; 16] = core::array::from_fn(|i| i as u8 ^ 0xff);
+        let bad = format!(
+            "/j/{}/x.js",
+            b64u_encode(&keyed_token(&bad_key, origin.as_bytes()))
+        );
+        assert!(decode_path(&c, "", &bad).is_none());
+    }
+
     #[test]
     fn keyed_token_roundtrip() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);
