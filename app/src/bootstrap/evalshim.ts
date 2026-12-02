@@ -24,9 +24,165 @@
    renamer calls carry the realm's frame flag (top/parent.location
    stays native); wrappers are Proxies over the native callee
    (native-code toString); marks install non-enumerable.
+   #714: the marked sentinel realm additionally installs the
+   frame-ancestor view (installAncestorView below) so the VM's
+   top/parent reads answer the virtual origin instead of throwing
+   on the split-origin shell.
    Residuals: derived-constructor escapes and Workers stay
    native. */
 
+
+import { NativeURL } from "./anchorshim";
+
+/* #714: the frame-ancestor topology view for the adopted /_/bscframe
+   realm. On the split-origin deployment (shell on the embedder
+   origin, pane on the engine origin) a native top.location read
+   inside the sentinel realm THROWS SecurityError (top is
+   cross-origin) and parent.location reads the bare engine root -
+   a topology a real single-origin sign-in page never shows, and the
+   measured live difference left against ScramJet's ACCEPTED realm
+   after the #737 arm (issuecomment-7348809838). The run-17 frame
+   flag keeps top/parent receivers native on purpose, so this seam
+   answers them at the window surface instead: one shared stand-in
+   ancestor window (top === parent, like a real direct-child frame;
+   its location is a separate object, so top.location === location
+   stays false like a real browser) whose location members report
+   the realm's virtual origin (__zlVO, #725) over the native parent
+   path. Fail-closed: until the __zlVO marker lands, or on any
+   unreadable native window, the accessors return the native windows
+   (today's behavior, including the cross-origin throw). Scoped by
+   construction: the caller installs it only where the SW marked the
+   bscframe sentinel document, so page realms and non-gated sites
+   keep native top/parent. */
+function installAncestorView(w: Record<string, unknown>): void {
+  try {
+    const natTop = w.top;
+    const natParent = w.parent as Record<string, unknown> | undefined;
+    if (!natParent || (natParent as object) === (w as object)) return;
+    const natParentLoc = natParent.location as
+      | {
+          href: string;
+          pathname: string;
+          search: string;
+          hash: string;
+          assign(u: string): void;
+          replace(u: string): void;
+          reload(): void;
+        }
+      | undefined;
+    if (!natParentLoc || typeof natParentLoc.href !== "string") return;
+    const voOf = (): string | null => {
+      const m = w.__zlVO;
+      if (typeof m !== "string" || m === "") return null;
+      try {
+        const u = new NativeURL(m);
+        return /^https?:$/.test(u.protocol) ? u.origin : null;
+      } catch {
+        return null;
+      }
+    };
+    const pPath = (): string =>
+      natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
+    const hostOf = (vo: string): string => vo.slice(vo.indexOf("//") + 2);
+    /* The virtualized parent location: origin members report the
+       virtual origin, path members keep the native parent values
+       (paths are real; hosts are the #418 LegacyUnforgeable class). */
+    const zlLoc = {
+      get href(): string {
+        return voOf() + pPath();
+      },
+      set href(v: string) {
+        natParentLoc.href = v;
+      },
+      get origin(): string {
+        return voOf() ?? "";
+      },
+      get protocol(): string {
+        return (voOf() ?? "https://").split("//")[0];
+      },
+      get host(): string {
+        return hostOf(voOf() ?? "");
+      },
+      get hostname(): string {
+        return hostOf(voOf() ?? "").split(":")[0];
+      },
+      get port(): string {
+        const h = hostOf(voOf() ?? "");
+        const c = h.indexOf(":");
+        return c < 0 ? "" : h.slice(c + 1);
+      },
+      get pathname(): string {
+        return natParentLoc.pathname;
+      },
+      get search(): string {
+        return natParentLoc.search;
+      },
+      get hash(): string {
+        return natParentLoc.hash;
+      },
+      assign(u: string): void {
+        natParentLoc.assign(u);
+      },
+      replace(u: string): void {
+        natParentLoc.replace(u);
+      },
+      reload(): void {
+        natParentLoc.reload();
+      },
+      toString(): string {
+        return voOf() + pPath();
+      },
+    };
+    const zlWin: Record<string, unknown> = {
+      get location(): unknown {
+        return zlLoc;
+      },
+      set location(v: unknown) {
+        natParentLoc.href = String(v);
+      },
+      closed: false,
+      length: 0,
+      postMessage(msg: unknown, targetOrigin: string, ...rest: unknown[]): void {
+        (natParent.postMessage as ((...a: unknown[]) => void) | undefined)?.call(
+          natParent,
+          msg,
+          targetOrigin,
+          ...rest,
+        );
+      },
+    };
+    zlWin.window = zlWin;
+    zlWin.self = zlWin;
+    zlWin.frames = zlWin;
+    zlWin.parent = zlWin;
+    zlWin.top = zlWin;
+    /* Descriptor shape mirrors the native own accessors (enumerable,
+       configurable, set undefined): no new key, no shape delta beyond
+       the getter identity. A vo-less read keeps the native window. */
+    try {
+      Object.defineProperty(w, "top", {
+        get: () => (voOf() !== null ? zlWin : natTop),
+        set: undefined,
+        configurable: true,
+        enumerable: true,
+      });
+    } catch {
+      return;
+    }
+    try {
+      Object.defineProperty(w, "parent", {
+        get: () => (voOf() !== null ? zlWin : natParent),
+        set: undefined,
+        configurable: true,
+        enumerable: true,
+      });
+    } catch {
+      /* top armed alone: the shared stand-in still answers the top lane */
+    }
+  } catch {
+    /* any unreadable native window keeps the native topology */
+  }
+}
 
 export function applyEvalShim(
   w: Record<string, unknown>,
@@ -262,6 +418,11 @@ export function applyEvalShim(
      sentinel realm the attestation evals into. Every page realm
      keeps native eval. */
   if (evalProxy !== "on") return;
+  /* #714: the frame-ancestor view rides the same sentinel mark
+     (and the same renamer arm gate), so top/parent location reads
+     inside the BotGuard realm answer the virtual origin instead of
+     throwing on the split-origin shell. */
+  installAncestorView(w);
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
       const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;

@@ -353,6 +353,29 @@ rel=preload link beside the module chain), but a mint that still
 beats the wasm init fail-closes to native PERMANENTLY - the
 minted object never passes the seam again.
 
+#714 frame-ancestor view: the split-origin deployment (shell on
+the embedder origin, pane on the engine origin) leaves one
+page-visible topology difference against ScramJet's accepted
+realm (issuecomment-7348809838): inside the adopted /_/bscframe
+sentinel a native `top.location` read THROWS SecurityError (top
+is the cross-origin shell) and `parent.location` reads the bare
+engine root. The marked sentinel realm now installs a shared
+stand-in ancestor window (top === parent, like a real
+direct-child frame) whose location reports the realm's virtual
+origin (__zlVO) over the native parent path; until the marker
+lands, or on any unreadable native window, the accessors return
+the native windows (the pre-fix behavior). Scoped by
+construction to the bscframe sentinel mark on a location-origin
+"virtual" site; page realms and non-gated sites keep native
+top/parent. Honest residuals: the stand-in's getters are page
+code (a getOwnPropertyDescriptor probe sees a non-native getter
+identity, the same class as every other shim mark); the pane
+realm's own top/parent reads stay native (the sentinel mark
+never fires there); native (unrenamed) location reads in the
+sentinel realm still see the engine origin (#418
+LegacyUnforgeable class); and a mint that reads top/parent
+before __zlVO lands sees the native windows.
+
 Live-source survey notes, run-19 revision: on Chromium the
 sign-in loader probes Trusted Types (t.eval(K.createScript(V))
 === 1), and Chromium's eval unwraps TrustedScript arguments

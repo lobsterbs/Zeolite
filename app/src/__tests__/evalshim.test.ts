@@ -535,3 +535,153 @@ describe("applyEvalShim per-seam split (#708 run 28)", () => {
   });
 });
 
+
+/* #714: the frame-ancestor topology view in the bscframe sentinel
+   realm. The live run-30 probe (pin 240) measured top.location
+   THROWING SecurityError inside the adopted realm (shell origin
+   cross-origin to the pane) while ScramJet's accepted single-origin
+   realm never throws; the run-17 frame flag keeps top/parent
+   receivers native on purpose, so the answer lives at the window
+   surface. */
+function makeBscWin() {
+  const calls: unknown[][] = [];
+  const native = vi.fn((...a: unknown[]) => {
+    calls.push(a);
+    return "native-result";
+  });
+  const parentLoc = {
+    href: "https://engine.host/",
+    origin: "https://engine.host",
+    pathname: "/",
+    search: "",
+    hash: "",
+    assign: vi.fn(),
+    replace: vi.fn(),
+    reload: vi.fn(),
+  };
+  const natParent: Record<string, unknown> = {
+    location: parentLoc,
+    postMessage: vi.fn(),
+  };
+  /* The real split-origin shape: reading top is fine, but top is a
+     cross-origin WindowProxy whose members are not this realm's. */
+  const natTop = { "cross-origin": true };
+  const w: Record<string, unknown> = {
+    eval: native,
+    document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+    location: { href: "https://engine.host/_/bscframe" },
+    parent: natParent,
+  };
+  Object.defineProperty(w, "top", { get: () => natTop, configurable: true });
+  return { w, natParent, natTop, parentLoc, native, calls };
+}
+
+describe("applyEvalShim frame-ancestor view (#714)", () => {
+  it("installs the shared ancestor stand-in only in the marked sentinel realm", () => {
+    const { w, natTop } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "https://accounts.google.com";
+    const t = w.top as Record<string, unknown>;
+    expect(t).not.toBe(natTop);
+    expect(t).toBe(w.parent); /* top === parent, like a direct-child frame */
+    expect(t).not.toBe(w); /* no self lie */
+  });
+
+  it("answers top.location with the virtual origin over the native parent path", () => {
+    const { w, parentLoc } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "https://accounts.google.com";
+    parentLoc.pathname = "/v3/signin/identifier";
+    parentLoc.search = "?continue=x";
+    const loc = (w.top as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier?continue=x");
+    expect(loc.origin).toBe("https://accounts.google.com");
+    expect(loc.protocol).toBe("https:");
+    expect(loc.host).toBe("accounts.google.com");
+    expect(loc.hostname).toBe("accounts.google.com");
+    expect(loc.port).toBe("");
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.search).toBe("?continue=x");
+    expect(String(loc)).toBe("https://accounts.google.com/v3/signin/identifier?continue=x");
+  });
+
+  it("keeps the frame-detection identity a real browser answers (top.location !== location)", () => {
+    const { w } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "https://accounts.google.com";
+    const t = w.top as Record<string, unknown>;
+    /* the run-16 frame lie must not return: the ancestor's location
+       is a separate object from this realm's own location view */
+    expect(t.location).not.toBe(w.location);
+    expect(t.location).not.toBe(w.__zl);
+  });
+
+  it("fails closed: without the __zlVO marker the native windows stand", () => {
+    const { w, natTop, natParent } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    expect(w.top).toBe(natTop);
+    expect(w.parent).toBe(natParent);
+  });
+
+  it("fails closed on an unparseable __zlVO", () => {
+    const { w, natTop } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "not a url";
+    expect(w.top).toBe(natTop);
+  });
+
+  it("installs nothing outside the sentinel mark (page realm keeps native top/parent)", () => {
+    const { w, natTop, natParent } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "on", "off", load, "on"); /* doc scope off */
+    w.__zlVO = "https://accounts.google.com";
+    expect(w.top).toBe(natTop);
+    expect(w.parent).toBe(natParent);
+  });
+
+  it("installs nothing when the origin gate is off", () => {
+    const { w, natTop } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "native", "off", "on", load, "on");
+    expect(w.top).toBe(natTop);
+  });
+
+  it("forwards navigation and postMessage to the native parent", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "https://accounts.google.com";
+    const t = w.top as Record<string, unknown>;
+    (t.location as { assign(u: string): void }).assign("/next");
+    expect(parentLoc.assign).toHaveBeenCalledWith("/next");
+    (t as { postMessage(...a: unknown[]): void }).postMessage("m", "https://accounts.google.com");
+    expect(natParent.postMessage).toHaveBeenCalledWith("m", "https://accounts.google.com");
+  });
+
+  it("mirrors the native descriptor shape (enumerable, configurable) without new keys", () => {
+    const { w } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    for (const k of ["top", "parent"]) {
+      const d = Object.getOwnPropertyDescriptor(w, k);
+      expect(d?.enumerable).toBe(true);
+      expect(d?.configurable).toBe(true);
+      expect(typeof d?.get).toBe("function");
+    }
+  });
+
+  it("is idempotent across repeated applies (the once-gate covers the view)", () => {
+    const { w } = makeBscWin();
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    w.__zlVO = "https://accounts.google.com";
+    const first = w.top;
+    applyEvalShim(w, "virtual", "off", "on", load, "on");
+    expect(w.top).toBe(first);
+  });
+});
