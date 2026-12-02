@@ -201,6 +201,22 @@ export function applyEvalShim(
   const pageShim = evalShim === "on";
   if (!pageShim && evalShimRenamer !== "on") return;
   if (w.__zlEvalShim) return; /* once per realm */
+  /* #714 bluetooth lane: the API is policy-denied in this realm by
+     construction (the pane iframe carries no allow="bluetooth", and
+     Web Bluetooth's default allowlist 'self' denies the cross-origin
+     frame), and Chromium answers getAvailability() false with the
+     "Permissions policy violation" console error while KEEPING the
+     member - the run-30 meta[7]=2 shape. Deleting the member is the
+     ScramJet-proven passing shape (del("Navigator.prototype.bluetooth"),
+     meta[7]=0). No getAvailability stub: faking a resolved value would
+     fake a fingerprint signal. */
+  try {
+    const NP = (w as { Navigator?: { prototype?: Record<string, unknown> } }).Navigator
+      ?.prototype as Record<string, unknown> | undefined;
+    if (NP && "bluetooth" in NP) delete NP.bluetooth;
+  } catch {
+    /* a sealed prototype keeps the API: fail-closed */
+  }
   const nat = w.eval;
   if (typeof nat !== "function") return;
   /* The asset base: emit_injections gives the bootstrap an

@@ -376,6 +376,22 @@ sentinel realm still see the engine origin (#418
 LegacyUnforgeable class); and a mint that reads top/parent
 before __zlVO lands sees the native windows.
 
+#714 bluetooth lane: the armed gated realms delete
+Navigator.prototype.bluetooth (the ScramJet del parity; NC builder
+meta[7]=0). The denial itself is embedder-side: the pane iframe
+carries no allow="bluetooth" and Web Bluetooth's default allowlist
+is 'self', so the cross-origin frame is policy-denied by
+construction - Chromium keeps the member visible in a denied
+document (measured on Chromium 158: typeof "object", descriptor on
+Navigator.prototype, getAvailability() resolving false with the
+"Permissions policy violation" console error), so the deletion is a
+deliberate divergence from stock Chromium in this realm, chosen for
+the proven-passing shape. No getAvailability stub exists: the
+engine never fakes a resolved value. Residual: page code calling
+navigator.bluetooth.getAvailability() after the deletion throws a
+TypeError where stock Chromium resolves false; ungated sites and
+unarmed realms keep the API byte-identical.
+
 Live-source survey notes, run-19 revision: on Chromium the
 sign-in loader probes Trusted Types (t.eval(K.createScript(V))
 === 1), and Chromium's eval unwraps TrustedScript arguments
