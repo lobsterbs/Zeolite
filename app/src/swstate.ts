@@ -287,8 +287,8 @@ export function setCoi(on: boolean): void {
 
 /* Debugger wave, slice 3 (#717 discriminator): opt-in upstream
    request-body prefix capture. Off by default; a host zl:config push
-   arms it. Ephemeral like coi: a worker restart reverts it, the
-   host re-sends its choice on boot. When armed, request.ts records the
+   arms it. Ephemeral like coi: a worker restart reverts it, the host
+   re-sends its choice on boot. When armed, request.ts records the
    first 16KB of the outgoing body (post-surgery, the bytes actually
    sent upstream) onto the netlog row, redacted at netLogPush time by
    redactSecrets. One-shot ReadableStream bodies are skipped: reading
