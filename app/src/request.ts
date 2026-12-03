@@ -84,7 +84,7 @@ import { anySessionProfileActive, applySetCookie, cookieHeaderFor, flushJarPersi
    contexts, route-shape toggles, route key, fingerprint profile +
    per-site profile cache) lives in ./swstate; the engine and the
    control plane are call sites. */
-import { bodyCaptureEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_VERSION } from "./swstate";
+import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_VERSION } from "./swstate";
 import { newSriRegistry, SRI_VERIFY_BYTE_CAP, sriBlockedResponse, sriClearClient, sriExpectation, sriNote, sriVerifyBytes } from "./sri";
 import { newImportmapRegistry, importmapNote, importmapReset, resolveBareImportFor, pageKeyOf } from "./importmaps";
 
@@ -1980,7 +1980,7 @@ const routeRestore: Promise<void> = (async () => {
     const cache = await caches.open(ZL_ROUTE_CACHE);
     const hit = await cache.match(routeKeyUrl());
     if (hit) {
-      /* KDL shape: route-config prefix "/j/" https-upgrade #true nav-handles #false query-routes #true adaptive-transit #false */
+      /* KDL shape: route-config prefix "/j/" https-upgrade #true nav-handles #false query-routes #true adaptive-transit #false strict-opacity #false coi #false */
       const [node] = parseKdl(await hit.text());
       if (node && node.name === "route-config") {
         /* Control-plane torture fix: a poisoned persisted prefix ("",
@@ -2008,6 +2008,10 @@ const routeRestore: Promise<void> = (async () => {
            re-answer mints with legacy routes after the operator
            turned strict mode on. */
         if (typeof node.props["strict-opacity"] === "boolean") setStrictOpacity(node.props["strict-opacity"]);
+        /* #749: the COI arm persists with the route shape: an
+           idle-killed worker must not silently disarm isolation
+           under pages that already expect crossOriginIsolated. */
+        if (typeof node.props["coi"] === "boolean") setCoi(node.props["coi"]);
         /* 2026-10-15: the announced public wisp endpoint persists with
            the route shape so an idle-killed worker instance restores
            it on restart - the embedder re-announces only on
@@ -2096,6 +2100,8 @@ export async function persistRoute(prefix: string): Promise<void> {
           (adaptiveTransitEnabled() ? "#true" : "#false") +
           " strict-opacity " +
           (strictOpacityEnabled() ? "#true" : "#false") +
+          " coi " +
+          (coiEnabled() ? "#true" : "#false") +
           (altEndpoint() ? " wisp-endpoint " + JSON.stringify(altEndpoint()) : "") +
           (primaryWispOverrideValue() ? " wisp-primary " + JSON.stringify(primaryWispOverrideValue()) : ""),
       ),

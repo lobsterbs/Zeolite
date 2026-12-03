@@ -279,12 +279,14 @@ export function setQueryRoutes(on: boolean): void {
    needs the engine's own frame documents to carry COEP as well, or
    proxied pages never join the isolated cluster and the
    SharedArrayBuffer class stays unavailable under the engine. When
-   armed, withCorp stamps COEP: credentialless alongside the CORP
-   stamp. Off by default; a host zl:config push arms it. Ephemeral
-   like navHandles: a worker restart reverts it, the host re-sends
-   its choice on boot. COOP is deliberately NOT stamped here: a
-   non-top-level document ignores it, and the top document's COOP
-   must come from its origin server. */
+   armed, withCorp stamps the full isolation set (COOP: same-origin,
+   COEP: credentialless) alongside the CORP stamp: an isolated
+   embedder rejects CORP-only frame documents with
+   ERR_BLOCKED_BY_RESPONSE (#749). Off by default; a host zl:config
+   push arms it. Persists with the route shape (route-config coi,
+   #749): an idle-killed worker restores it on restart instead of
+   silently disarming isolation under pages that expect it; the
+   host can still disarm by pushing coi: false (write-through). */
 let coiArmed = false;
 
 export function coiEnabled(): boolean {
@@ -297,8 +299,8 @@ export function setCoi(on: boolean): void {
 
 /* Debugger wave, slice 3 (#717 discriminator): opt-in upstream
    request-body prefix capture. Off by default; a host zl:config push
-   arms it. Ephemeral like coi: a worker restart reverts it, the host
-   re-sends its choice on boot. When armed, request.ts records the
+   arms it. Ephemeral like navHandles: a worker restart reverts it, the
+   host re-sends its choice on boot. When armed, request.ts records the
    first 16KB of the outgoing body (post-surgery, the bytes actually
    sent upstream) onto the netlog row, redacted at netLogPush time by
    redactSecrets. One-shot ReadableStream bodies are skipped: reading
