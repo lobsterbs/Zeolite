@@ -109,25 +109,25 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return false;
   const scopeRoot = new URL(self.registration.scope).pathname;
-  if (isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) {
-    if (strayTopLevelAttributed(e, url)) return false;
-    return true;
-  }
-  /* 2026-12-02 split-origin live escape (Xylene #299 follow-up): the
-     scope root is excluded above because the shell legitimately loads
-     there, but with a CROSS-ORIGIN embedder registered (split mode:
-     this worker serves panes for a shell on another origin) a
-     top-level load of the bare root rests the user on the
-     engine/content origin (observed live on beta: a pane
-     top.location to the content root replaced the shell tab and
-     bootRecover restored the session there). Recapture it like any
-     other stray; the fold goes to the embedder origin. A same-origin
-     embedder (the shell IS this origin) keeps passing: folding to
-     the same root would loop. */
-  if (url.pathname === scopeRoot || url.pathname === "/index.html") {
-    if (e.request.method !== "GET" || e.request.mode !== "navigate" || e.request.destination !== "document") return false;
-    if (queryHandleToken(url.search) !== null) return false;
-    if (!embedderGateActive()) return false;
+  /* 2026-12-03 live escape, second follow-up (Xylene #299): in SPLIT
+     mode (a cross-origin embedder registered) NO top-level document
+     load of this origin is legitimate. The shell lives on the
+     embedder origin, panes are iframes (destination iframe/frame,
+     never document), and the fold itself leaves this origin, so
+     every top-level document load - any method, any path, tokened
+     or engine-owned - is recaptured and folded to the embedder
+     origin. The first root fix covered only tokenless GET root
+     loads; live probe-stray10 on pin 251 convicted the remaining
+     pass-throughs: a pane form POST to the content root committed
+     the top window (the root branch was GET-only), and a pane
+     top.location = location.href committed onto the engine-owned
+     /zlsw-register path (the pane location reports the engine
+     origin, #725, and engine-owned paths were excluded wholesale).
+     The operator rule is absolute, so split mode is too. A
+     same-origin embedder (the shell IS this origin) and standalone
+     mode keep the ladder below unchanged: folding to the same
+     root would loop, and standalone has no shell to fold into. */
+  if (embedderGateActive()) {
     let cross = false;
     try {
       const emb = getEmbedderOrigin();
@@ -135,7 +135,9 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
     } catch {
       cross = false;
     }
-    if (!cross) return false;
+    if (cross && e.request.mode === "navigate" && e.request.destination === "document") return true;
+  }
+  if (isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) {
     if (strayTopLevelAttributed(e, url)) return false;
     return true;
   }
@@ -250,7 +252,9 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
     message: "stray top-level content URL recaptured as a tab and folded to the shell root (Xylene #299)",
     url: strayDest,
   });
-  if (shellWin) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
+  /* Engine-owned surfaces have no site destination to reopen:
+     fold without minting a junk tab (2026-12-03). */
+  if (shellWin && !engineOwnedPath(url.pathname)) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
   return new Response(null, { status: 302, headers: { location: foldTarget } });
 }
 

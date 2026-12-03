@@ -322,10 +322,46 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" }))).toBe(false);
   });
 
-  it("passes a root load carrying a nav handle token even under a cross-origin embedder", () => {
+  it("recaptures a root load carrying a nav handle token under a cross-origin embedder (2026-12-03: the token is page-visible, #728)", () => {
     setEmbedderOrigin("https://app.example");
     const h = buildQueryHandleUrl(PAGE)!;
     const q = h.includes("?") ? h.slice(h.indexOf("?")) : "";
-    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/" + q, { clientId: "", replacesClientId: "" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/" + q, { clientId: "", replacesClientId: "" }))).toBe(true);
+  });
+
+  it("recaptures a POST top-level load of the bare root under a cross-origin embedder (2026-12-03 live escape: pane form POST _top)", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "", method: "POST" }))).toBe(true);
+  });
+
+  it("recaptures a POST top-level load of a bare content path under a cross-origin embedder", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", replacesClientId: "", method: "POST" }))).toBe(true);
+  });
+
+  it("recaptures an ENGINE-OWNED path top-level under a cross-origin embedder and folds without minting a tab (2026-12-03 live escape: pane top.location = location.href onto /zlsw-register)", async () => {
+    setEmbedderOrigin("https://app.example");
+    const ev = mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("recaptures /guest-host.html top-level under a cross-origin embedder", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/guest-host.html", { clientId: "", replacesClientId: "" }))).toBe(true);
+  });
+
+  it("keeps engine-owned paths and POST roots passing for a same-origin embedder (non-split shell unchanged)", () => {
+    setEmbedderOrigin(ORIGIN);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "", method: "POST" }))).toBe(false);
+  });
+
+  it("keeps engine-owned paths and POST roots passing in standalone mode", () => {
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "", method: "POST" }))).toBe(false);
   });
 });
