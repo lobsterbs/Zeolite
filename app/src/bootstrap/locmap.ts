@@ -62,38 +62,11 @@ export function applyLocMap(w: Record<string, unknown>): void {
     /* sealed prototype: the realm keeps fully native reads */
   }
 
-  /* #714: ancestorOrigins is a native Location.prototype getter that no
-     rename reaches, and in a proxied pane it lists the REAL embedder
-     origin ("https://<shell>"), which contradicts the committed virtual
-     page and is readable without touching top or parent. A committed
-     page has no ancestors, so report the virtual view. Without __zl (no
-     entry route, or a page that deleted it) the native answer stays, the
-     honest degraded shape. Fresh object per read: a page that mutates
-     the list cannot leave a doctored one for the next reader. */
-  const LP = (w as { Location?: { prototype?: object } }).Location?.prototype;
-  if (LP) {
-    const native = O.getOwnPropertyDescriptor(LP, "ancestorOrigins") as
-      | { get?: (this: unknown) => unknown }
-      | undefined;
-    try {
-      O.defineProperty(LP, "ancestorOrigins", {
-        get(this: unknown): unknown {
-          if (zl() === undefined && native?.get) return native.get.call(this);
-          return {
-            length: 0,
-            item: (): null => null,
-            contains: (): boolean => false,
-            [Symbol.iterator]: (): IterableIterator<string> =>
-              [][Symbol.iterator]() as IterableIterator<string>,
-          };
-        },
-        configurable: true,
-        enumerable: true,
-      });
-    } catch {
-      /* sealed Location.prototype: the realm keeps the native list */
-    }
-  }
+  /* #714: ancestorOrigins is NOT here. Measured in Chromium: it is an
+     own accessor on the location instance with configurable false
+     (redefine throws, delete returns false), and absent from
+     Location.prototype, so no object-level virtualization can reach it.
+     A read only changes through the rewriter renaming the receiver. */
 
   /* Hide the dispatch key from reflection enumerations of
      Object.prototype (ScramJet's isShimKey filter, tightened to one

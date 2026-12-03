@@ -79,32 +79,9 @@ describe("locmap alias dispatch (#726 residual wave)", () => {
     expect(run("({})['__zlLocation']")).toBe(undefined);
   });
 
-  /* #714: the pane's native ancestorOrigins lists the real embedder
-     origin, so every proxied page could read the shell host without
-     touching top or parent. */
-  const fakeLocation = () => {
-    function Location() {}
-    Object.defineProperty(Location.prototype, "ancestorOrigins", {
-      get: () => ({ marker: "native" }),
-      configurable: true,
-      enumerable: true,
-    });
-    return Location;
-  };
-
-  it("reports no ancestors for the committed virtual page", () => {
-    const { g, run } = realm({ __zl: { href: "https://accounts.google.com/" }, Location: fakeLocation() });
-    applyLocMap(g);
-    expect(run("Location.prototype.ancestorOrigins.length")).toBe(0);
-    expect(run("String(Location.prototype.ancestorOrigins.item(0))")).toBe("null");
-    expect(run("Location.prototype.ancestorOrigins.contains('https://shell.example')")).toBe(false);
-    expect(run("JSON.stringify([...Location.prototype.ancestorOrigins])")).toBe("[]");
-    expect(run("Location.prototype.ancestorOrigins !== Location.prototype.ancestorOrigins")).toBe(true);
-  });
-
-  it("keeps the native ancestor list without __zl", () => {
-    const { g, run } = realm({ Location: fakeLocation() });
-    applyLocMap(g);
-    expect(run("Location.prototype.ancestorOrigins.marker")).toBe("native");
-  });
+  /* #714: ancestorOrigins has no object-level fix to test. In Chromium
+     it is an own, non-configurable accessor on the location instance
+     and absent from Location.prototype, so the previous prototype
+     patch never reached a real read (a synthetic realm with a
+     prototype getter passed while the browser could not). */
 });
