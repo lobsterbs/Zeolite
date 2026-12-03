@@ -37,12 +37,23 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { embedderGateActive, embedderRestoreDone, getEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
 
 const STRAY_LOOKUP_BUDGET_MS = 1_500;
+/* 2026-12-03 fifth live escape: how long a clientless recapture waits
+   for the boot page's registration to land before keeping the honest
+   scope-root fold. Mutable only through the test seam below so the
+   suite never pays the real bound. */
+let strayEmbedderWaitMs = 15_000;
+
+/** Test seam: tighten the clientless-recapture registration wait so
+    the suite runs in milliseconds (the production bound is 15s). */
+export function strayEmbedderWaitForTests(ms: number): void {
+  strayEmbedderWaitMs = ms;
+}
 
 /** True when a request is a GET top-level document navigation to a
     same-origin bare path that is not the shell root or an engine
@@ -246,6 +257,24 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
   await raceBoot(embedderRestoreDone(), "embedder restore", STRAY_LOOKUP_BUDGET_MS).catch(() => {
     /* restore settled or failed; read the in-memory value */
   });
+  let emb = getEmbedderOrigin();
+  /* 2026-12-03 fifth live escape (Xylene #299): the fold must not rest
+     the user on THIS origin's root while the gate is unarmed. A
+     clientless initiator is exclusively the split-shell shape (a
+     genuine standalone top window is same-origin and controlled, so
+     its initiations carry a client), and on a fresh origin the boot
+     page's registration can still be in flight (the ack -> zlRegAsk
+     round-trip, or a cold-boot sequence slower than the pane's first
+     top redirect). Wait bounded for a registration to land and fold
+     to the embedder; the bound expiring keeps the honest standalone
+     scope-root fold (a controlled standalone recapture must not
+     hang). */
+  if (!emb && !e.clientId) {
+    await raceBoot(embedderRegistered(), "embedder registration", strayEmbedderWaitMs).catch(() => {
+      /* no registration in the bound: keep the scope-root fold */
+    });
+    emb = getEmbedderOrigin();
+  }
   /* Fold target: with a registered embedder (the split-origin shell,
      zl:embedderOrigin) the window folds to the SHELL origin root with
      one 302, so the user never rests top-level on the engine/content
@@ -254,7 +283,6 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      top-level navigation is followed by the browser natively; it is
      not a site-driven redirect. */
   let foldTarget = scopeRoot;
-  const emb = getEmbedderOrigin();
   if (emb) {
     try {
       const eo = new URL(emb);

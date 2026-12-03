@@ -29,7 +29,7 @@ import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
 import { embedderRestorePendingForTests, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "../stray-toplevel";
+import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayEmbedderWaitForTests } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
 
@@ -78,6 +78,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     setRouteKey(KEY);
     setEmbedderOrigin("");
     embedderRestorePendingForTests(false);
+    strayEmbedderWaitForTests(20);
     navStoreReset();
     postMessage.mockClear();
     VCTX.clear();
@@ -164,6 +165,28 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("/");
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({ lb: "zlescape", data: { dest: ORIGIN + STRAY_PATH + STRAY_QS } });
+  });
+
+  it("waits for a racing embedder registration before folding a clientless recapture (2026-12-03 fifth live escape: the unarmed fold rested the user on the content origin root)", async () => {
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const p = recaptureStrayTopLevel(ev);
+    await new Promise((r) => setTimeout(r, 0));
+    /* the boot page's registration lands while the fold waits */
+    setEmbedderOrigin("https://app.example");
+    const resp = await p;
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("does not wait for a registration when the initiator was a controlled client (standalone keeps the immediate scope-root fold)", async () => {
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-1", replacesClientId: "shell-9" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const p = recaptureStrayTopLevel(ev);
+    await new Promise((r) => setTimeout(r, 0));
+    setEmbedderOrigin("https://app.example");
+    const resp = await p;
+    expect(resp.headers.get("location")).toBe("/");
   });
 
   it("reconstructs the destination against the unambiguous live window home", async () => {
