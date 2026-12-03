@@ -84,7 +84,7 @@ import { anySessionProfileActive, applySetCookie, cookieHeaderFor, flushJarPersi
    contexts, route-shape toggles, route key, fingerprint profile +
    per-site profile cache) lives in ./swstate; the engine and the
    control plane are call sites. */
-import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_VERSION } from "./swstate";
+import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_BASE_VERSION, ZEOLITE_VERSION } from "./swstate";
 import { newSriRegistry, SRI_VERIFY_BYTE_CAP, sriBlockedResponse, sriClearClient, sriExpectation, sriNote, sriVerifyBytes } from "./sri";
 import { newImportmapRegistry, importmapNote, importmapReset, resolveBareImportFor, pageKeyOf } from "./importmaps";
 
@@ -608,16 +608,54 @@ const ZL_PAGE_STORE_MAX = 4 * 1024 * 1024;
    per-origin split until a capture shows an origin imbalance. */
 const ZL_ASSETS = "zeolite-assets-v1";
 const ZL_ASSET_INDEX = "zeolite-assets-index-v1";
-const ZL_ASSET_LIMIT = 512;
-const ZL_ASSET_TOTAL_MAX = 64 * 1024 * 1024;
+/* #730 lane: raised from 512 entries / 64 MiB. A modern page pushes
+   a hundred-plus subresources, so the old budget churned the
+   fleet before repeat loads could age into warm hits; Cache
+   Storage quotas are typically far larger than this bound. */
+const ZL_ASSET_LIMIT = 2048;
+const ZL_ASSET_TOTAL_MAX = 256 * 1024 * 1024;
 const ZL_ASSET_STORE_MAX = 8 * 1024 * 1024;
-type ZlBucket = { cache: string; index: string; limit: number; totalMax: number; storeMax: number };
-const PAGE_BUCKET: ZlBucket = { cache: ZL_PAGES, index: ZL_PAGE_INDEX, limit: ZL_PAGE_LIMIT, totalMax: ZL_PAGE_TOTAL_MAX, storeMax: ZL_PAGE_STORE_MAX };
-const ASSET_BUCKET: ZlBucket = { cache: ZL_ASSETS, index: ZL_ASSET_INDEX, limit: ZL_ASSET_LIMIT, totalMax: ZL_ASSET_TOTAL_MAX, storeMax: ZL_ASSET_STORE_MAX };
+type ZlBucket = { cache: string; index: string; limit: number; totalMax: number; storeMax: number; ttlCap: number };
+/* Freshness cap: documents keep the one-day cap; public cookieless
+   assets cap at seven days so a warm fleet stays warm across
+   sessions. A stale entry still serves instantly through
+   stale-while-revalidate, so the cap only bounds background
+   refresh traffic on the throttled egress lane. */
+export const PAGE_BUCKET: ZlBucket = { cache: ZL_PAGES, index: ZL_PAGE_INDEX, limit: ZL_PAGE_LIMIT, totalMax: ZL_PAGE_TOTAL_MAX, storeMax: ZL_PAGE_STORE_MAX, ttlCap: 24 * 60 * 60 * 1000 };
+export const ASSET_BUCKET: ZlBucket = { cache: ZL_ASSETS, index: ZL_ASSET_INDEX, limit: ZL_ASSET_LIMIT, totalMax: ZL_ASSET_TOTAL_MAX, storeMax: ZL_ASSET_STORE_MAX, ttlCap: 7 * 24 * 60 * 60 * 1000 };
 /* #688: a navigation (document or frame) keeps the page bucket; every
    other GET rides the asset bucket. */
 function cacheBucketFor(req: Request): ZlBucket {
   return req.mode === "navigate" ? PAGE_BUCKET : ASSET_BUCKET;
+}
+
+/* ---- Cache generation (#730 lane hardening) --------------------- */
+/* Stored entries are post-rewrite bytes: an engine upgrade that
+   changes rewriter output must never serve stale-shape assets out
+   of a warm cache. One generation marker in a dedicated cache; a
+   mismatch (or a first run, which may hold entries written by
+   pre-marker engines) wipes both buckets and rewrites the marker.
+   The marker is the BASE engine version, never the dist build id:
+   the build id changes on every push and would churn the warm
+   fleet. ponytail: a rewriter change that ships without a version
+   bump accepts stale entries until TTL; bump the version whenever
+   stored byte shapes change. */
+const ZL_CACHE_GEN = "zeolite-cache-gen-v1";
+const ZL_GEN_KEY = "zl-generation";
+export async function syncCacheGeneration(): Promise<void> {
+  try {
+    const gen = await caches.open(ZL_CACHE_GEN);
+    const marker = await gen.match(ZL_GEN_KEY);
+    if (marker && (await marker.text()) === ZEOLITE_BASE_VERSION) return;
+    await caches.delete(ZL_PAGES);
+    await caches.delete(ZL_PAGE_INDEX);
+    await caches.delete(ZL_ASSETS);
+    await caches.delete(ZL_ASSET_INDEX);
+    await gen.put(ZL_GEN_KEY, new Response(ZEOLITE_BASE_VERSION));
+  } catch {
+    /* best-effort: a missing caches surface (tests, degraded
+       contexts) must never break activation. */
+  }
 }
 type PageCacheUsage = { bytes: number; lastUsed: number };
 const pageCacheUsage = new Map<string, PageCacheUsage>();
@@ -627,14 +665,14 @@ let pageCacheMutation: Promise<void> = Promise.resolve();
    coalesce into a single upstream fetch instead of one each. */
 const staleRefreshInFlight = new Map<string, Promise<void>>();
 
-export function cacheTtl(headers: Headers): number {
+export function cacheTtl(headers: Headers, capMs = 24 * 60 * 60 * 1000): number {
   const cc = (headers.get("cache-control") ?? "").toLowerCase();
   /* #115: no-cache is stored but always stale (zero TTL, revalidated
      before every use); no-store is never stored at all. Both read as a
      zero TTL; storability is decided by cacheStorable below. */
   if (/\bno-store\b|\bno-cache\b/.test(cc)) return 0;
   const m = /(?:^|[,\s])max-age=(\d+)/.exec(cc);
-  if (m) return Math.min(Number(m[1]) * 1000, 24 * 60 * 60 * 1000);
+  if (m) return Math.min(Number(m[1]) * 1000, capMs);
   return ZL_DEFAULT_TTL;
 }
 
@@ -914,7 +952,7 @@ export async function pageCacheMatch(
   if (!varyMatches(hit.headers, req.headers)) return null;
   touchPageCache(req, hit, cache, bk);
   const at = Number(hit.headers.get(ZL_CACHED_AT) ?? 0);
-  const ttl = cacheTtl(hit.headers);
+  const ttl = cacheTtl(hit.headers, bk.ttlCap);
   /* #115: a stored no-store view can only be a legacy entry; it stays
      unserved. */
   const cc = (hit.headers.get("cache-control") ?? "").toLowerCase();

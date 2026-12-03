@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
-import { pageCacheClear, pageCacheMatch, pageCacheStore } from "../request";
+import { ASSET_BUCKET, PAGE_BUCKET, pageCacheClear, pageCacheMatch, pageCacheStore } from "../request";
 
 /* #688: static subresources ride their own persistent bucket with the
    asset budget; navigations keep the page bucket. These tests pin the
@@ -57,6 +57,12 @@ function navReq(url: string): Request {
 const imm = { "cache-control": "public, max-age=31536000", "content-type": "text/plain" };
 
 describe("asset bucket routing and budgets (#688)", () => {
+  it("pins the raised asset budget and the per-bucket freshness caps (#730 lane)", () => {
+    expect(ASSET_BUCKET.limit).toBe(2048);
+    expect(ASSET_BUCKET.totalMax).toBe(256 * 1024 * 1024);
+    expect(ASSET_BUCKET.ttlCap).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(PAGE_BUCKET.ttlCap).toBe(24 * 60 * 60 * 1000);
+  });
   it("routes navigations to the page bucket and subresources to the asset bucket", async () => {
     setup();
     const nav = navReq("https://site.example/doc");
@@ -75,16 +81,22 @@ describe("asset bucket routing and budgets (#688)", () => {
   it("evicts asset entries only within the asset byte budget", async () => {
     setup();
     expect(await pageCacheStore(navReq("https://site.example/keep-page"), new Response("p", { headers: imm }))).not.toBeNull();
-    for (let i = 0; i < 20; i++) {
+    /* seed fleet sized off the live budgets: per-entry bytes must stay within
+       the store bound (the index validator rejects anything larger), so the
+       fleet count grows to cross the total cap until exactly the two oldest
+       evict, whatever the caps later become */
+    const seedBytes = ASSET_BUCKET.storeMax;
+    const seedCount = Math.ceil(ASSET_BUCKET.totalMax / seedBytes) + 2;
+    for (let i = 0; i < seedCount; i++) {
       const url = "https://cdn.example/seed-" + i;
-      assets.set(url, new Response("seed", { headers: { ...imm, "x-zl-page-bytes": String(4 * 1024 * 1024), "x-zl-cached-at": "1" } }));
-      assetsIndex.set(url, new Response(JSON.stringify({ bytes: 4 * 1024 * 1024, lastUsed: i + 1 })));
+      assets.set(url, new Response("seed", { headers: { ...imm, "x-zl-page-bytes": String(seedBytes), "x-zl-cached-at": "1" } }));
+      assetsIndex.set(url, new Response(JSON.stringify({ bytes: seedBytes, lastUsed: i + 1 })));
     }
     const req = new Request("https://cdn.example/new.js");
     expect(await pageCacheStore(req, new Response("new", { headers: imm }))).not.toBeNull();
     expect(assets.has("https://cdn.example/seed-0")).toBe(false);
     expect(assets.has("https://cdn.example/seed-1")).toBe(false);
-    expect(assets.has("https://cdn.example/seed-19")).toBe(true);
+    expect(assets.has("https://cdn.example/seed-" + (seedCount - 1))).toBe(true);
     /* the page bucket never joins an asset eviction */
     expect(pages.has("https://site.example/keep-page")).toBe(true);
   });

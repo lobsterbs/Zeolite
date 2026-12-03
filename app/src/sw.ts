@@ -62,7 +62,7 @@ import { startLoopLag } from "./looplag";
    header surgery, rewrite branches, navigation strands) lives in
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
-import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady } from "./request";
+import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
 import { recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
@@ -277,6 +277,14 @@ self.addEventListener("activate", (e) => {
         await navHydrate();
       } catch {
         /* navstore-missing: the next mint re-populates the map */
+      }
+      /* Wipe warm cache entries whose rewritten bytes predate the
+         current engine generation (best-effort like the steps
+         above; a first run also clears pre-marker entries). */
+      try {
+        await syncCacheGeneration();
+      } catch {
+        /* caches-missing: the next activation retries the wipe */
       }
     })(),
   );
