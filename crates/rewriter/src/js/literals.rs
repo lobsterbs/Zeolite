@@ -83,11 +83,10 @@ fn rewrite_literals(
     // a.in / obj.do are member accesses, never regex-position
     // keywords.
     let mut w_member = false;
-    // #722: paren-stack of "was this group opened by an if/while/
-    // for/with header keyword" - a '/' after such a group's ')' is a
-    // regex start (`if (x) /re/.test(y)`), not division.
-    let mut paren_hdr: Vec<bool> = Vec::new();
-    let mut last_paren_hdr = false;
+    // One entry per open '(': did it follow if/while/for/with? The
+    // matching ')' then ends a statement header, so a '/' after it
+    // starts a regex, never a division.
+    let mut parens: Vec<bool> = Vec::new();
     while i < b.len() {
         let c = b[i];
         // Comments: skip verbatim (never rewrite inside comments).
@@ -249,10 +248,8 @@ fn rewrite_literals(
             // after it is division, never a regex start.
             b'+' if last_sig == b'+' => last_sig = b'x',
             b'-' if last_sig == b'-' => last_sig = b'x',
-            // #722: header keywords open a paren group whose ')' puts
-            // the scanner back in regex position.
             b'(' => {
-                paren_hdr.push(
+                parens.push(
                     !w_member && matches!(&word[..wlen], b"if" | b"while" | b"for" | b"with"),
                 );
                 last_sig = c;
@@ -260,8 +257,11 @@ fn rewrite_literals(
                 w_member = false;
             }
             b')' => {
-                last_paren_hdr = paren_hdr.pop().unwrap_or(false);
-                last_sig = c;
+                last_sig = if parens.pop().unwrap_or(false) {
+                    b';'
+                } else {
+                    c
+                };
                 wlen = 0;
                 w_member = false;
             }
@@ -828,6 +828,34 @@ mod tests {
         let js = "x = async () => await /'http:\\/\\/a.com'/.test(a);";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
+    }
+
+    #[test]
+    fn regex_after_control_statement_header_keeps_its_quotes() {
+        // `if (a) /re/` is a regex: a statement starts after the
+        // header's ')'. Read as division, the quote inside the
+        // pattern opened a string and its URL was rewritten.
+        let js = "if (a) /\"https:\\/\\/q.com\"/.test(b); while (c) /\"https:\\/\\/q.com\"/.test(d); for (;;) /\"https:\\/\\/q.com\"/.test(e); with (o) /\"https:\\/\\/q.com\"/.test(f);";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert_eq!(out, js);
+    }
+
+    #[test]
+    fn paren_division_and_member_keywords_stay_division() {
+        // Only an if/while/for/with header flips the next '/'; a call,
+        // a grouping, a nested paren and a property named `if` do not.
+        let js = "x = (a + b) / 2; y = f(g) / 2; z = a.if(c) / 2; w = h((k) / 3) / 4; u = \"https://cdn.x.com/a.js\";";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert!(out.contains("[https://cdn.x.com/a.js]"), "{}", out);
+        assert!(
+            out.contains("(a + b) / 2") && out.contains("f(g) / 2") && out.contains("a.if(c) / 2"),
+            "{}",
+            out
+        );
+        // a header paren nested in a call closes the right frame
+        let js2 = "f(function () { if (a) { b = (c) / 2; } }) / 2; u = \"https://cdn.y.com/b.js\";";
+        let out2 = rewrite_script(js2, &|u| format!("[{}]", u));
+        assert!(out2.contains("[https://cdn.y.com/b.js]"), "{}", out2);
     }
 
     #[test]
