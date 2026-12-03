@@ -73,6 +73,13 @@ impl JsRewriter {
         self.inner.set_literal_unescape(on);
     }
 
+    /// #726/#708: per-site eval-rewrite arm (siteconfig
+    /// 'eval-rewrite'): wrap bare direct eval call sites.
+    #[wasm_bindgen(js_name = "set_eval_rewrite")]
+    pub fn set_eval_rewrite(&mut self, on: bool) {
+        self.inner.set_eval_rewrite(on);
+    }
+
     pub fn rewrite_script(&self, source: String) -> String {
         self.inner.rewrite_js_body(&source)
     }
