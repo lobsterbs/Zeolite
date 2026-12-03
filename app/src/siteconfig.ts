@@ -50,6 +50,15 @@ export interface SiteRule {
       bscframeDoc), so it can never install in a page realm. */
   evalShimRenamer?: "on" | "off";
   evalShimProxy?: "on" | "off";
+  /** #726/#708: "on" arms the AST direct-eval call-site wrap for
+      this site: at the serve seam eval(a, ...rest) rewrites to
+      eval(__zlRG(a), ...rest). The call stays a direct eval (local
+      scope kept - the botguard VM requirement); the page's
+      fail-closed __zlRG (the bootstrap stub, then the evalrw
+      renamer) renames the program's location reads at runtime. The
+      scope-breaking eval Proxy stays disarmed. Default "off" keeps
+      every body byte-identical. */
+  evalRewrite?: "on" | "off";
   /** #714 token-diff: "on" arms the escape-aware JS literal pass for
       this site: URL literals carrying JSON-style \\uXXXX escapes (the
       ds:5 CheckConnection handshake URL in Google's
@@ -161,6 +170,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "eval-shim-proxy") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.evalShimProxy = mode;
+      }
+      else if (child.name === "eval-rewrite") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalRewrite = mode;
       }
       else if (child.name === "js-literal-unescape") {
         const mode = child.args[0];

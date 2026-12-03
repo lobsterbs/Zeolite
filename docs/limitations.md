@@ -325,6 +325,40 @@ evidence (pin 238): with all keys off the bscframe realm showed
 es=none/rg=undefined and every native+eval location read answering
 the engine origin, while ScramJet (full per-realm rewrite, single
 origin) passes sign-in on the same IP.
+Run-29 AST lane (the scope fix at the call site, not the
+binding): the rewriter gains rewrite_eval_calls, gated by the new
+`eval-rewrite "on"` siteconfig key (accounts.google.com only): a
+bare direct eval(a, ...rest) rewrites to eval(__zlRG(a), ...rest).
+The callee STAYS the bare eval identifier, so the call keeps
+direct-eval local scope (the botguard VM requirement - this is
+ScramJet's own approach: they rewrite direct eval at compile time
+the same way); only the first argument is wrapped, the rest pass
+through. Member callees (window.eval), sequence callees
+((0, eval)), optional calls, shadowed eval bindings, zero-arg
+calls and a spread first argument stay native; parse failures and
+oversized bodies return the input unchanged; the key off keeps
+every body byte-identical. The bootstrap publishes a synchronous
+fail-closed __zlRG identity stub BEFORE any page script (every
+input passes through unchanged, never throwing), the evalrw warmup
+replaces it with the wasm renamer, and __zlRG computes the realm
+flags at call time (subframe: top/parent.location reads native;
+__zlAnc present: the sentinel variant), with TrustedScript input
+stringified then rewritten (ScramJet parity: native eval unwraps
+TrustedScript). The /_/bscframe sentinel document gets the __zlAnc
+stand-in through the same mark machinery, so the renames never
+point at nothing; `eval-shim-proxy` reads "off" - the Proxy lane
+is DISARMED, replaced by this lane. Both siteconfig parsers know
+the key (the wasm seam parser carries evalRewrite; the pin-244
+precedent is pinned by its own test). This supersedes the
+"newly accepted" residual above: the bg VM's direct evals keep
+their scope. Honest residuals: a TrustedScript-required document
+would reject the renamed plain string at eval (accepted, ScramJet
+parity); event-attribute bodies are not wrapped (the
+location-event pass owns that lane); a spread first argument and
+sealed-realm defineProperty failures stay native; Worker code
+stays native; and no binding is replaced, so eval still
+stringifies native (the Proxy lane's toString ceiling does not
+apply).
 Run-17 semantics, kept: a subframe realm's renamer call keeps
 top/parent.location reads native (those name the embedder's
 location, not the frame's own; renaming them flipped

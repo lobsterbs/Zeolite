@@ -34,8 +34,13 @@
 //!   seam already owns that navigation class.
 //! - bare top/parent stay native: frame-buster comparisons must
 //!   keep native window identity.
-//! - eval/new Function source is NOT rewritten (a documented
-//!   limit, same as the reference engine).
+//! - new Function source is NOT rewritten (a documented limit,
+//!   same as the reference engine): Function bodies run in global
+//!   scope, so the runtime window.Function shadow owns them.
+//! - bare direct eval call sites wrap per-site (the eval-rewrite
+//!   arm, #726/#708): eval(a, ...rest) -> eval(__zlRG(a), ...rest).
+//!   The call STAYS a direct eval (local scope kept); the page's
+//!   fail-closed __zlRG renames the program at runtime.
 //! - shorthand { location } stays native: renaming the value
 //!   would change the key. Destructuring FROM the receiver
 //!   (const { location } = window) stays native for the same
@@ -49,7 +54,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{Expression, SimpleAssignmentTarget, UnaryExpression};
+use oxc_ast::ast::{Argument, CallExpression, Expression, SimpleAssignmentTarget, UnaryExpression};
 use oxc_ast::ast_kind::AstKind;
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
@@ -67,6 +72,18 @@ pub const VLOC: &str = "__zl";
 /// virtual view, so top.location === location stays false (the run-16
 /// frame lie must not return).
 pub const ANC: &str = "__zlAnc";
+
+/// #726/#708: the page-side fail-closed eval-program renamer the
+/// eval-rewrite arm wraps direct eval call sites with (ScramJet
+/// wrap parity). The bootstrap publishes the identity stub
+/// synchronously, then the evalrw warmup swaps in the wasm
+/// renamer; non-string input and a not-yet-ready renamer both
+/// pass the program through unchanged.
+pub const RG: &str = "__zlRG";
+
+/// The wrap's opening splice: RG + "(" (a static str, the same
+/// shape as the renamer's repl table).
+const RG_OPEN: &str = "__zlRG(";
 
 /// document.URL/documentURI reads rename to the virtual href,
 /// not the virtual location object: they are string reflections
@@ -163,6 +180,105 @@ pub fn rewrite_globals_frame(js: &str) -> String {
 /// shadowed locals never rename.
 pub fn rewrite_globals_sentinel(js: &str) -> String {
     rewrite_with_reason_frame(js, MAX_BYTES, true, true).0
+}
+
+/// #726/#708 (ScramJet wrap parity): wrap bare direct eval call
+/// sites, eval(a, ...rest) -> eval(RG(a), ...rest). The callee must
+/// STAY the bare 'eval' identifier: a direct eval keeps the call
+/// site's local scope (the botguard VM evals generated programs
+/// that read local bindings), and replacing the eval binding with
+/// a callable converts the call to an indirect eval and loses that
+/// scope (the convicted Proxy lane, runs 23/24). Only the FIRST
+/// argument is wrapped; the rest pass through untouched (native
+/// eval ignores them). Skipped forms, each fail-closed to native:
+/// member callees (window.eval), sequence callees ((0, eval)),
+/// optional calls (eval?.()), shadowed eval bindings, zero-arg
+/// calls, and a spread first argument (the wrap would change the
+/// program's arity). Parse failures and oversized bodies return
+/// the input unchanged.
+pub fn rewrite_eval_calls(js: &str) -> String {
+    if js.len() > MAX_BYTES || !js.contains("eval") {
+        return js.to_string();
+    }
+    let allocator = Allocator::default();
+    let module = SourceType::default().with_module(true);
+    let ret = Parser::new(&allocator, js, module).parse();
+    let program = if ret.diagnostics.is_empty() {
+        ret.program
+    } else {
+        // Script-only syntax (with statements) fails the module
+        // parse; retry as script before giving up.
+        let script = Parser::new(&allocator, js, SourceType::default()).parse();
+        if script.diagnostics.is_empty() {
+            script.program
+        } else {
+            return js.to_string();
+        }
+    };
+    let semantic = SemanticBuilder::new().build(&program).semantic;
+    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+    let mut walker = EvalWalker {
+        semantic: &semantic,
+        edits: &mut edits,
+    };
+    walker.visit_program(&program);
+    if edits.is_empty() {
+        return js.to_string();
+    }
+    // Nested sites (eval(eval(x))) collect outer-first; the splice
+    // needs source order, and each site's open insertion precedes
+    // its close by construction.
+    edits.sort_by_key(|&(s, e, _)| (s, e));
+    let mut out = String::with_capacity(js.len() + edits.len() * (RG.len() + 3));
+    let mut pos = 0usize;
+    for (start, end, repl) in &edits {
+        out.push_str(&js[pos..*start]);
+        out.push_str(repl);
+        pos = *end;
+    }
+    out.push_str(&js[pos..]);
+    out
+}
+
+/// The eval call-site collector: two zero-width insertions per site
+/// (RG + "(" at the first argument's start, ")" at its end) splice
+/// the wrap into the original body.
+struct EvalWalker<'a> {
+    semantic: &'a Semantic<'a>,
+    edits: &'a mut Vec<(usize, usize, &'static str)>,
+}
+
+impl<'a> Visit<'a> for EvalWalker<'a> {
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        if let Expression::Identifier(id) = &it.callee {
+            // The scope-resolved check (the same one the location
+            // renamer uses): a shadowed eval binding is not the
+            // global and stays native.
+            if id.name == "eval"
+                && !it.optional
+                && !it.arguments.is_empty()
+                && id.reference_id.get().is_some_and(|rid| {
+                    self.semantic
+                        .scoping()
+                        .get_reference(rid)
+                        .symbol_id()
+                        .is_none()
+                })
+            {
+                let first = &it.arguments[0];
+                if let Argument::SpreadElement(_) = first {
+                    // A spread first argument: wrapping it would
+                    // change the program's arity; stay native.
+                } else {
+                    let span = first.span();
+                    let (s, e) = (span.start as usize, span.end as usize);
+                    self.edits.push((s, s, RG_OPEN));
+                    self.edits.push((e, e, ")"));
+                }
+            }
+        }
+        walk::walk_call_expression(self, it);
+    }
 }
 
 pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
@@ -997,10 +1113,78 @@ mod tests {
     }
 
     #[test]
-    fn eval_stays_native() {
-        // Documented v1 limit: eval source is not rewritten.
+    fn eval_program_strings_stay_native_in_the_renamer() {
+        // The location renamer never touches string literals: the
+        // eval-rewrite arm wraps the call site and __zlRG renames
+        // the program at runtime instead.
         let js = "eval('location.pathname');";
         assert_eq!(rw(js), js);
+    }
+
+    #[test]
+    fn eval_call_sites_wrap_the_first_argument_only() {
+        // #726/#708 (ScramJet wrap parity): a bare direct eval
+        // STAYS a direct eval (local scope kept); only the first
+        // argument is wrapped, the rest untouched.
+        let e = rewrite_eval_calls;
+        assert_eq!(e("eval(a);"), "eval(__zlRG(a));");
+        assert_eq!(e("eval(a, b, c);"), "eval(__zlRG(a), b, c);");
+        assert_eq!(e("x = eval(y + z);"), "x = eval(__zlRG(y + z));");
+        assert_eq!(
+            e("function f(p) { return eval(p); }"),
+            "function f(p) { return eval(__zlRG(p)); }"
+        );
+        // nested sites wrap independently, innermost first
+        assert_eq!(e("eval(eval(x));"), "eval(__zlRG(eval(__zlRG(x))));");
+    }
+
+    #[test]
+    fn eval_wrap_skips_indirect_member_optional_and_shadowed_forms() {
+        let e = rewrite_eval_calls;
+        // member callee: not the bare identifier
+        assert_eq!(e("window.eval(x);"), "window.eval(x);");
+        assert_eq!(e("o.eval(x);"), "o.eval(x);");
+        // sequence callee: indirect eval already
+        assert_eq!(e("(0, eval)(x);"), "(0, eval)(x);");
+        // optional call
+        assert_eq!(e("eval?.(x);"), "eval?.(x);");
+        // shadowed binding is not the global
+        assert_eq!(
+            e("function f(eval) { return eval(x); }"),
+            "function f(eval) { return eval(x); }"
+        );
+        assert_eq!(e("var eval = g; eval(x);"), "var eval = g; eval(x);");
+        // zero arguments and a spread first argument stay native
+        assert_eq!(e("eval();"), "eval();");
+        assert_eq!(e("eval(...a);"), "eval(...a);");
+        // the eval identifier in non-call position is untouched
+        assert_eq!(e("var v = eval; v(x);"), "var v = eval; v(x);");
+    }
+
+    #[test]
+    fn eval_wrap_output_still_parses_and_composes() {
+        // The wrapped body must still parse (the pass's own oracle)
+        // and compose with the location renames: the globals pass
+        // output is the eval pass input at the serve seam.
+        let src = "var p = location.pathname; var r = eval('location.pathname');";
+        let renamed = rw(src);
+        assert_eq!(
+            renamed,
+            "var p = __zl.pathname; var r = eval('location.pathname');"
+        );
+        let wrapped = rewrite_eval_calls(&renamed);
+        assert_eq!(
+            wrapped,
+            "var p = __zl.pathname; var r = eval(__zlRG('location.pathname'));"
+        );
+    }
+
+    #[test]
+    fn eval_wrap_fail_closed_on_parse_errors_and_size() {
+        let js = "var x = ; eval(y)";
+        assert_eq!(rewrite_eval_calls(js), js);
+        let big = format!("{}eval(x);", "x".repeat(MAX_BYTES));
+        assert_eq!(rewrite_eval_calls(&big), big);
     }
 
     #[test]

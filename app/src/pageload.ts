@@ -128,8 +128,10 @@ export function bscframeDoc(dest: string): boolean {
     splice (1.8). #236 adds the hostless vpath the virtual location
     seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites; #726 run 18 adds the eval-shim arm key (default off, the runtime eval
     wrapper disarmed); #708 run 23 adds the eval-proxy doc scope (the
-    bscframe sentinel document only). */
-export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off", queryRoutesOn = false, evalShimRenamer: "on" | "off" = "off"): string {
+    bscframe sentinel document only); #726/#708 add the eval-rewrite
+    arm key and its bscframe sentinel mark (the AST direct-eval
+    call-site wrap lane). */
+export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off", queryRoutesOn = false, evalShimRenamer: "on" | "off" = "off", evalRewrite: "on" | "off" = "off", evalSentinel: "on" | "off" = "off"): string {
   const virtualPath = vPath(dest);
   let hash = "";
   try {
@@ -148,7 +150,7 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   /* #725: the origin-reporting mode rides the init only when the
      site opted in; a mode string carries no destination data, so
      the #32 leak property is unchanged. */
-  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on" } = {
+  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on" } = {
     site: siteToken(dest),
     vpath: virtualPath,
   };
@@ -172,6 +174,12 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
      destination data. Arms the __zlRG warmup without the page-wide
      TrustedScript/Function lanes (those stay behind eval-shim). */
   if (evalShimRenamer === "on") init.evalShimRenamer = "on";
+  /* #726/#708: the eval-rewrite arm key (the AST direct-eval
+     call-site wrap) and its bscframe sentinel mark (the bootstrap's
+     __zlAnc stand-in for the renamer's sentinel variant) - mode
+     strings, no destination data. */
+  if (evalRewrite === "on") init.evalRewrite = "on";
+  if (evalSentinel === "on") init.evalSentinel = "on";
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +
     fragmentFix +

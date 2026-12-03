@@ -122,6 +122,12 @@ pub struct Rewriter {
     /// before the URL probe (the ds:5 CheckConnection handshake
     /// literal). Default off = the verbatim bail, byte-identical.
     literal_unescape: bool,
+    /// #726/#708: per-site opt-in (siteconfig 'eval-rewrite'): wrap
+    /// bare direct eval call sites, eval(a, ...rest) ->
+    /// eval(__zlRG(a), ...rest) (ScramJet wrap parity; the call stays
+    /// a direct eval, local scope kept). Default off keeps every
+    /// body byte-identical.
+    eval_rewrite: bool,
 }
 
 impl Rewriter {
@@ -148,6 +154,7 @@ impl Rewriter {
             trace: std::cell::RefCell::new(None),
             origin_pinning_skip: true,
             literal_unescape: false,
+            eval_rewrite: false,
         }
     }
 
@@ -174,6 +181,16 @@ impl Rewriter {
     /// escaped-verbatim bail byte-identical for every other origin.
     pub fn set_literal_unescape(&mut self, on: bool) {
         self.literal_unescape = on;
+    }
+
+    /// #726/#708: per-site opt-in (siteconfig 'eval-rewrite'): wrap
+    /// bare direct eval call sites, eval(a, ...rest) ->
+    /// eval(__zlRG(a), ...rest). The call stays a direct eval (local
+    /// scope kept); the page's fail-closed __zlRG renames the
+    /// program at runtime. Default off keeps every body
+    /// byte-identical.
+    pub fn set_eval_rewrite(&mut self, on: bool) {
+        self.eval_rewrite = on;
     }
 
     /// #529: opt-in token-level decision tracing for this instance.
@@ -233,6 +250,14 @@ impl Rewriter {
             crate::js::globals::rewrite_with_reason(js, self.cfg.location_max_bytes)
         } else {
             (js.to_owned(), "disabled")
+        };
+        // #726/#708: the eval-rewrite arm composes AFTER the location
+        // renames (the wrapped program renames at runtime, so the
+        // two passes never fight over the same spans).
+        let out = if self.eval_rewrite {
+            crate::js::globals::rewrite_eval_calls(&out)
+        } else {
+            out
         };
         let mut events = self.location_events.borrow_mut();
         if events.len() < 32 {
@@ -2337,6 +2362,33 @@ mod tests {
         assert!(!out.is_empty());
         /* #529: tracing off by default records nothing. */
         assert_eq!(r.take_trace(), "[]");
+    }
+
+    #[test]
+    fn eval_rewrite_wraps_direct_eval_sites_only_when_armed() {
+        // #726/#708: the per-site eval-rewrite arm wraps bare direct
+        // eval call sites; the default instance keeps bodies
+        // byte-identical.
+        let mut r = Rewriter::new(cfg());
+        r.set_base("https://example.com/page.html");
+        let js = "function f(p) { return eval(p, 1); }";
+        assert_eq!(r.rewrite_js_body(js), js);
+        r.set_eval_rewrite(true);
+        assert_eq!(
+            r.rewrite_js_body(js),
+            "function f(p) { return eval(__zlRG(p), 1); }"
+        );
+    }
+
+    #[test]
+    fn eval_rewrite_covers_inline_script_bodies() {
+        // The botguard surface includes inline scripts: the arm
+        // rides the same location_body seam as external bodies.
+        let mut r = Rewriter::new(cfg());
+        r.set_base("https://example.com/");
+        r.set_eval_rewrite(true);
+        let out = r.process("<script>eval(x);</script>");
+        assert!(out.contains("eval(__zlRG(x));"));
     }
 
     #[test]

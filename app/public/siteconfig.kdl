@@ -50,7 +50,26 @@ site "accounts.google.com" {
   location-origin "virtual"
   eval-shim "off"
   eval-shim-renamer "on"
-  eval-shim-proxy "on"
+  // #726/#708: the eval Proxy lane is DISARMED. The pin-230
+  // conviction stands: replacing the eval binding converts every
+  // syntactically direct eval into an indirect eval (global
+  // scope), which broke the identifier page UI. The replacement
+  // lane is the AST call-site wrap below - the eval binding stays
+  // native, so direct-eval local scope is preserved.
+  eval-shim-proxy "off"
+  // #726/#708 (ScramJet wrap parity): the rewriter wraps bare
+  // direct eval call sites at serve time, eval(a, ...rest) ->
+  // eval(__zlRG(a), ...rest). The call stays a DIRECT eval (local
+  // scope kept - the botguard VM evals generated programs that
+  // read local bindings); the page's fail-closed __zlRG (the
+  // bootstrap's synchronous identity stub, then the evalrw wasm
+  // renamer) renames the program's location reads at runtime, and
+  // the /_/bscframe sentinel document gets the __zlAnc stand-in so
+  // bare top/parent reads rename to it instead of throwing
+  // SecurityError. Shadowed eval bindings, member callees
+  // (window.eval), sequence callees ((0, eval)) and optional calls
+  // stay native.
+  eval-rewrite "on"
   // #714 token-diff: the identifier page's ds:5 AF_initDataCallback
   // jsdata carries the accounts.youtube.com/accounts/CheckConnection
   // handshake URL as a string literal with JSON-style escapes

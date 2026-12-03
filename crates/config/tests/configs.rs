@@ -279,6 +279,23 @@ fn parses_js_literal_unescape_like_the_eval_shim_family() {
 }
 
 #[test]
+fn parses_eval_rewrite_like_the_eval_shim_family() {
+    // #726/#708: the wasm seam parser is the worker's preferred
+    // siteconfig path, so this mirror must know every key the TS
+    // grammar ships. on/off parse; a bad mode skips the child
+    // (never silently enabled); the byte-frozen shipped fixture
+    // predates the key: absent, not an error.
+    let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";
+    let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
+    assert_eq!(rules["a.com"].eval_rewrite, Some(EvalShimMode::On));
+    assert_eq!(rules["b.org"].eval_rewrite, Some(EvalShimMode::Off));
+    assert_eq!(rules["c.io"].eval_rewrite, None);
+    assert_eq!(rules["d.io"].eval_rewrite, None);
+    let shipped = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
+    assert_eq!(shipped["accounts.google.com"].eval_rewrite, None);
+}
+
+#[test]
 fn fingerprint_child_node_value_shapes() {
     let kdl = "site \"a.test\" { fingerprint \"UA/1.0\" }\nsite \"b.test\" { fingerprint \"a\" \"b\" }\nsite \"c.test\" { fingerprint }\nsite \"d.test\" { fingerprint #null }\nsite \"e.test\" { fingerprint userAgent=\"UA\" engines=\"epoxy\" }\nsite \"f.test\" { fingerprint { userAgent \"UA\" } }\nsite \"g.test\" { fingerprint userAgent=\"A\" { userAgent \"B\" } }";
     let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
