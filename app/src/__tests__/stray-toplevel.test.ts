@@ -184,10 +184,16 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
 
-  it("passes requests with a decodable engine-route referrer to handleFetch", () => {
+  it("passes requests with a decodable engine-route referrer to handleFetch (a controlled initiator)", () => {
     const h = buildQueryHandleUrl(PAGE)!;
-    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { referrer: ORIGIN + h });
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("recaptures a cross-origin-initiated top navigation with a decodable referrer while the embedder gate is unarmed (2026-12-03 fourth live escape: fresh-origin window, a pane MSAL redirect of the split shell)", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
   });
 
   it("recaptures a pane breakout once a shell embedder is registered: an existing non-proxied (shell) window navigating itself, even with a decodable referrer", () => {

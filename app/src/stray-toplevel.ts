@@ -97,8 +97,22 @@ export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   /* Standalone referrer arm: with no registered embedder there is no
      shell to fold into, so top-level loads keep the original
      attribution behavior. In embedded mode the gate above already
-     returned false. */
-  if (e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
+     returned false. 2026-12-03 fourth live recurrence (fresh-origin
+     unarmed window): the arm may only vouch when the initiator is
+     one of this worker's own clients. A top-level navigation whose
+     initiator carries no client id is cross-origin - in genuine
+     standalone mode the top window is this origin and is controlled,
+     so its navigations always carry one. On a fresh content origin
+     the embedder gate stays unarmed until the register handshake
+     lands (the shell's readiness bound can discard a late ack), and
+     in that window a pane's decodable engine-route referrer vouched
+     for the pane's own MSAL top redirect of the split shell; the
+     served load landed the SPA-fallback shell on the authorize
+     path. Requiring the initiator client keeps every standalone
+     shape (a controlled shell or pane navigating itself, popups
+     minted by proxied pages) and recaptures the cross-origin
+     class. */
+  if (cid && e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
 
