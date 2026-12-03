@@ -197,6 +197,8 @@ export function applyEvalShim(
   evalProxy?: "on" | "off",
   load: (u: string) => Promise<unknown> = (u) => import(u),
   evalShimRenamer?: "on" | "off",
+  evalRewrite?: "on" | "off",
+  evalSentinel?: "on" | "off",
 ): void {
   /* site gate: #725 opt-in plus the arm keys. The legacy eval-shim
      key arms every seam page-wide; the split renamer key (#708 run
@@ -205,7 +207,9 @@ export function applyEvalShim(
      document mark, so a page realm never wraps eval. */
   if (originMode !== "virtual") return;
   const pageShim = evalShim === "on";
-  if (!pageShim && evalShimRenamer !== "on") return;
+  /* #726/#708: the eval-rewrite lane (the AST call-site wrap)
+     arms the same warmup plus the synchronous __zlRG stub below. */
+  if (!pageShim && evalShimRenamer !== "on" && evalRewrite !== "on") return;
   if (w.__zlEvalShim) return; /* once per realm */
   /* #714 bluetooth lane: the API is policy-denied in this realm by
      construction (the pane iframe carries no allow="bluetooth", and
@@ -237,6 +241,31 @@ export function applyEvalShim(
     return;
   }
   if (!src) return;
+  /* #726/#708: the AST eval-rewrite lane wraps direct eval call
+     sites as eval(__zlRG(a), ...rest), so __zlRG must exist BEFORE
+     any page script runs. Publish the fail-closed identity first:
+     every input passes through unchanged (non-string input and a
+     not-yet-ready renamer both fail closed, never throwing); the
+     evalrw warmup below replaces it with the wasm renamer once
+     ready. Non-enumerable like every shim mark; a sealed realm
+     falls back to a plain assignment, and a fully sealed global
+     leaves the lane failing closed. */
+  if (evalRewrite === "on") {
+    const stub = (a: unknown): unknown => a;
+    try {
+      Object.defineProperty(w, "__zlRG", {
+        value: stub,
+        configurable: true,
+        enumerable: false,
+      });
+    } catch {
+      try {
+        w.__zlRG = stub;
+      } catch {
+        /* sealed realm: the lane fails closed */
+      }
+    }
+  }
   /* #726 run 20 (the mint race): the renamer's readiness gates
      every rename. The eager import chain is three serialized
      fetches (evalrw.js -> rewriter_wasm.js -> rewriter_wasm_bg.wasm)
@@ -439,13 +468,15 @@ export function applyEvalShim(
      installs only in the document the SW marked: the /_/bscframe
      sentinel realm the attestation evals into. Every page realm
      keeps native eval. */
+  /* #714: the frame-ancestor stand-in rides the sentinel mark of
+     EITHER lane - the eval Proxy's (evalProxy) or the eval-rewrite
+     lane's (evalSentinel, the same /_/bscframe document the SW
+     marks) - because the renamer's sentinel variant needs __zlAnc
+     defined; without the stand-in those renames fail closed to
+     frame mode. window.top/parent are [LegacyUnforgeable], so the
+     code rename is the only channel that works. */
+  if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w);
   if (evalProxy !== "on") return;
-  /* #714: the frame-ancestor stand-in rides the same sentinel mark
-     (and the same renamer arm gate), and the eval Proxy's renamer
-     calls carry the SENTINEL flag so the VM's bare top/parent reads
-     rename to __zlAnc - window.top/parent are [LegacyUnforgeable],
-     so the code rename is the only channel that works. */
-  installAncestorStandIn(w);
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
       const rg = w.__zlRG as

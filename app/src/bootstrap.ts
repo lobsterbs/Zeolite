@@ -47,7 +47,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -100,8 +100,14 @@ applyLocMap(w);
    Proxy installs only when the SW marked this document the
    bscframe sentinel (#708 run 23) - the pin-230 conviction was
    the wrapper's direct-eval scope loss breaking the identifier
-   page UI, so no page realm wraps eval. */
-applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer);
+   page UI, so no page realm wraps eval.
+   #726/#708: the eval-rewrite lane (the AST call-site wrap) is
+   the scope-SAFE replacement for the Proxy: the rewriter wraps
+   bare eval(a, ...rest) as eval(__zlRG(a), ...rest) at serve
+   time, the bootstrap publishes the fail-closed __zlRG stub
+   synchronously, and the sentinel mark installs __zlAnc for the
+   renamer's bscframe variant. */
+applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer, ZL.evalRewrite, ZL.evalSentinel);
 /* #708: runtime script-text virtualization - a program arriving as
    the TEXT of a page-created script element (textContent/text set,
    then appendChild) executed natively through the #726 seams; the

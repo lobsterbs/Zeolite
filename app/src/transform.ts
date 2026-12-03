@@ -111,6 +111,11 @@ interface JsRewriter {
      before the URL probe. Optional: older wasm keeps the verbatim
      bail. */
   set_literal_unescape?(on: boolean): void;
+  /* #726/#708: per-site direct-eval call-site wrap (siteconfig
+     eval-rewrite): bare eval(a, ...rest) rewrites to
+     eval(__zlRG(a), ...rest). Optional: older wasm keeps the
+     sites native. */
+  set_eval_rewrite?(on: boolean): void;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -331,8 +336,13 @@ export function rewriteStream(
            page-wide eval-shim key or the split eval-shim-proxy key
            reads "on" - and still only on the bscframe sentinel
            document, so it can never install in a page realm. The
-           renamer arm key rides as its own mode string. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer) + cosmeticStyle : "";
+           renamer arm key rides as its own mode string.
+           #726/#708: the eval-rewrite lane rides its own arm key
+           plus the same bscframe sentinel mark for the bootstrap's
+           __zlAnc stand-in (the AST wrap itself arms every realm
+           of the site; the sentinel mark only picks the renamer
+           variant). */
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off") + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
@@ -359,6 +369,10 @@ export function rewriteStream(
            (the ds:5 CheckConnection handshake literal). Older wasm
            without the setter keeps the verbatim bail: fail-safe. */
         if (rule.literalUnescape === "on") rw.set_literal_unescape?.(true);
+        /* #726/#708: the site rule arms the direct-eval call-site
+           wrap (ScramJet wrap parity); older wasm without the
+           setter keeps the sites native: fail-safe. */
+        if (rule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
         /* #529: opt-in token-level decision tracing; off by default
            the wasm instance records and allocates nothing. */
         if (tracingEnabled()) rw.set_trace?.(true);
@@ -770,6 +784,10 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
      pass here too (Google's module chunks carry escaped URL
      literals); older wasm keeps the verbatim bail. */
   if (ownerRule.literalUnescape === "on") rw.set_literal_unescape?.(true);
+  /* #726/#708: the same owner-page rule arms the direct-eval
+     call-site wrap here too (the botguard chunks are cross-host
+     scripts owned by the page); older wasm keeps them native. */
+  if (ownerRule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
   try {
     if (configureLocation(rw, policy) && rw.rewrite_script) {
       const out = rw.rewrite_script(js);
