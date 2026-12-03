@@ -2,8 +2,8 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, setScheme, validSchemePrefix, routeCodec } from "./codec";
-import { navPut } from "./navstore";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { navGet, navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
@@ -1391,6 +1391,23 @@ case "zl:tracing":
       if (url === null) {
         const ctx = contextOf(VCTX, src?.id);
         if (ctx) url = ctx.currentUrl;
+      }
+      /* #313: a worker replacement also wipes the serve-time context the
+         #739 fallback reads, so a clean-URL pane's handshake failed
+         closed after a swap and the shell could attribute none of its
+         post-restart events. The nav store's client-scoped record is
+         durable across worker evaluations and composes through the same
+         MAC-verified decodeCommittedHandle the request path uses;
+         fail-closed when no record exists or no held key verifies. */
+      if (url === null && src?.id && src.url) {
+        try {
+          const cu = new URL(src.url, self.location.origin);
+          const rec = await navGet(src.id, cu);
+          const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
+          if (committed) url = committed.destination;
+        } catch {
+          /* fail closed: url stays null */
+        }
       }
       reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
       break;

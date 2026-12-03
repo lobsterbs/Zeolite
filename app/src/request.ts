@@ -2572,7 +2572,48 @@ async function rehydrateClientContext(
       rehydrateVouched = false;
     }
   }
-  const ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe, rehydrateVouched);
+  let ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe, rehydrateVouched);
+  /* #313/#739: a clean-URL pane (#731) commits at the real path on the
+     engine origin, so no codec route decodes its client URL and the
+     rehydrate above installs nothing: after a worker replacement the
+     pane stayed context-less, its embedsync handshake (zl:getEmbedder,
+     re-armed by controllerchange) failed closed, and the shell could
+     attribute none of its post-restart events. The nav store holds the
+     durable answer: the client-scoped record minted at commit time
+     names the target origin, composed and MAC-verified here through
+     decodeCommittedHandle exactly as the request path verifies it.
+     Fail-closed: no record, or a token no held key verifies, installs
+     nothing and the caller keeps the honest error. */
+  let viaNavStore = false;
+  if (!ctx) {
+    try {
+      const cu = new URL(client.url);
+      const rec = await navGet(clientId, cu);
+      const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
+      if (committed) {
+        /* #708 run 21: the record's rootClientId is the same vouch
+           source the query-handle rehydrate uses, so the
+           browsing-surface class survives the restart too. */
+        let rootVouched = false;
+        try {
+          rootVouched = await vouchesBrowsingSurface(
+            VCTX,
+            self.clients,
+            new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+            committed.rootClientId,
+            undefined,
+            self.location.origin,
+          );
+        } catch {
+          rootVouched = false;
+        }
+        ctx = establishContext(VCTX, clientId, committed.destination, "window", surface, subframe, rootVouched);
+        viaNavStore = ctx !== null;
+      }
+    } catch {
+      /* fail closed: a broken record installs nothing */
+    }
+  }
   if (!ctx) return undefined;
   capContexts(VCTX, VCTX_CAP);
   const rtid = DIAG.trace(clientId);
@@ -2582,8 +2623,9 @@ async function rehydrateClientContext(
     category: "SERVICE_WORKER",
     severity: "info",
     stage: "REQUEST_INTERCEPTED",
-    message:
-      "virtual context rehydrated from the browser-committed client URL after a worker restart (#535)",
+    message: viaNavStore
+      ? "virtual context rehydrated from the nav-store committed-handle record after a worker restart (#313)"
+      : "virtual context rehydrated from the browser-committed client URL after a worker restart (#535)",
     url: ctx.currentUrl,
   });
   return ctx;
