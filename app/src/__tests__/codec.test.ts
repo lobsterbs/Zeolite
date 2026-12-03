@@ -10,6 +10,7 @@ import {
   isEnginePath,
   legacyRouteShaped,
   looksKeyedToken,
+  recoverJoinedPath,
   recoverPath,
   referrerDest,
   setRouteKey,
@@ -422,5 +423,67 @@ describe("decodeClientUrl split-route recovery (#732)", () => {
     const route = "/j/" + token + "/dir/sw.js";
     setRouteKeys([b64uEncode(new Uint8Array(16).fill(9))]);
     expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBeNull();
+  });
+});
+
+describe("recoverJoinedPath (origin-joined routes, #751)", () => {
+  /* Discord's runtime read the rewriter's absolute split-route literal
+     (window.GLOBAL_ENV.API_ENDPOINT) and joined it with its own
+     location.origin plus a slash, so the request path carries a
+     "/https://<authority>" head ahead of the embedded engine route -
+     and the same embedded shape reaches zl:mint as the destination.
+     The recovery is MAC-verified: garbage and foreign-key tails stay
+     null and the caller keeps its native behavior. */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
+  const R = "/zl/";
+
+  it("recovers an origin-joined split route with the verbatim tail", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const joined = "/https://engine.dev.onrender.com" + R + token + "/api/v9/science";
+    expect(recoverJoinedPath(joined)).toBe("https://discord.com/api/v9/science");
+  });
+
+  it("recovers a bare engine route path (the absolute literal fetched verbatim)", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    expect(recoverJoinedPath(R + token + "/api/v9/auth/location-metadata")).toBe(
+      "https://discord.com/api/v9/auth/location-metadata",
+    );
+    expect(recoverJoinedPath(encodeDest("https://example.com/a.png"))).toBe("https://example.com/a.png");
+  });
+
+  it("keeps query and fragment outside the recovered destination", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    expect(recoverJoinedPath("/https://engine.dev" + R + token + "/api/v9/x?global_name=zhx")).toBe(
+      "https://discord.com/api/v9/x",
+    );
+  });
+
+  it("returns null for a join head with no decodable route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverJoinedPath("/https://engine.dev/api/v9/science")).toBeNull();
+    expect(recoverJoinedPath("/https://engine.dev" + R + "api/v9/science")).toBeNull();
+  });
+
+  it("returns null when the minting key left the decode history", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(4))]);
+    expect(recoverJoinedPath("/https://engine.dev" + R + token + "/api/v9/x")).toBeNull();
+  });
+
+  it("returns null for an honest site path: no scheme head, no route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverJoinedPath("/assets/app.js")).toBeNull();
+    expect(recoverJoinedPath("/https:/not-a-join")).toBeNull();
+    expect(recoverJoinedPath("/")).toBeNull();
   });
 });

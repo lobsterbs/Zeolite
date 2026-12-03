@@ -1311,6 +1311,27 @@ function recoverPathFrom(path: string, i: number, seg: string): string | null {
   return null;
 }
 
+/** #751: recover a runtime origin-join of the engine's own absolute
+    route URL. The rewriter emits keyed split routes for URL-valued
+    string literals as ABSOLUTE engine URLs (origin + prefix + token +
+    verbatim tail), and page JS that reads such a literal at runtime
+    (Discord's window.GLOBAL_ENV.API_ENDPOINT) joins it with its own
+    location.origin plus a slash, so the request path carries
+    "/https://<authority>/zl/<token>/<tail>". Two shapes recover: the
+    join head (no honest site path starts with a scheme) with the
+    route embedded after the glued authority, and a bare engine route
+    (the absolute literal fetched verbatim through a foreign origin).
+    Both decode through the ordinary MAC-verified decodePath/recoverPath:
+    a tail no held key verifies returns null and the caller keeps its
+    native behavior - fail closed. The glued authority is never
+    trusted: the MAC on the token is the only gate. Pure: callers own
+    the request policy around it. */
+export function recoverJoinedPath(path: string): string | null {
+  if (isEnginePath(path)) return decodePath(path) ?? recoverPath(path);
+  if (!/^\/https?:\/\/[^\/]/.test(path)) return null;
+  return recoverPath(path);
+}
+
 /** #113: a legacy route minted under a prefix this worker has not
     configured yet (a cold start, before the boot config lands) is
     invisible to decodePath, which knows only the configured prefix,

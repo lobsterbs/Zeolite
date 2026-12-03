@@ -2,7 +2,7 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, setScheme, validSchemePrefix, routeCodec } from "./codec";
 import { navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
@@ -847,8 +847,25 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          target. Otherwise the worker strips the decoded fragment
          before fetch and the document can never observe it. */
       const hash = dest.indexOf("#");
-      const body = hash < 0 ? dest : dest.slice(0, hash);
+      let body = hash < 0 ? dest : dest.slice(0, hash);
       const tail = hash < 0 ? "" : dest.slice(hash);
+      /* #751: a mint whose destination is itself a runtime
+         origin-join of the engine's own absolute route URL (page JS
+         read a rewritten URL literal - Discord's API_ENDPOINT - and
+         joined it with its virtual origin, or fetched the absolute
+         route through a foreign origin) mints for the RECOVERED
+         destination: minting the garbage glue verbatim hands the
+         page a route to a guaranteed upstream 404. MAC-verified
+         through recoverJoinedPath; a null decode keeps the caller's
+         own destination. The query rides on the minted URL, so the
+         recovered destination keeps the parsed search. */
+      try {
+        const ju = new URL(body);
+        const jrec = recoverJoinedPath(ju.pathname);
+        if (jrec !== null) body = jrec + ju.search;
+      } catch {
+        /* mintableDest gated parseability; an unreachable parse keeps the dest */
+      }
       /* #609: strict opaque custody. With strictOpacity on, a
          keyless worker refuses the mint with a named reason
          instead of answering a browser-decodable legacy route: the
