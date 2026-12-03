@@ -29,7 +29,7 @@ import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
 import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";
+import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
 
@@ -90,6 +90,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     embedderRestorePendingForTests(false);
     strayEmbedderWaitForTests(20);
     strayAskWaitForTests(20);
+    strayAskPollForTests(5);
     navStoreReset();
     postMessage.mockClear();
     VCTX.clear();
@@ -262,6 +263,31 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("rescans for a boot client that only appears after the first scan (2026-12-03 eighth live escape: a single matchAll scan misses a boot page mid-reload or unlisted after a worker swap)", async () => {
+    strayAskWaitForTests(300);
+    let scans = 0;
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => null,
+        matchAll: async () => {
+          scans++;
+          return scans < 3
+            ? [shellClient(ORIGIN + "/")]
+            : [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+        },
+      },
+    });
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(scans).toBeGreaterThanOrEqual(3);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+    expect(getEmbedderOrigin()).toBe("https://app.example");
   });
 
   it("keeps the scope-root fold when the boot page refuses or stays silent", async () => {
