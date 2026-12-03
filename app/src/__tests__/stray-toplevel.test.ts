@@ -27,7 +27,7 @@ vi.mock("../transport", () => ({
 
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
-import { setEmbedderOrigin, VCTX } from "../swstate";
+import { embedderRestorePendingForTests, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
 import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "../stray-toplevel";
 import { routeReady } from "../request";
@@ -77,6 +77,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     setScheme("/j/");
     setRouteKey(KEY);
     setEmbedderOrigin("");
+    embedderRestorePendingForTests(false);
     navStoreReset();
     postMessage.mockClear();
     VCTX.clear();
@@ -363,5 +364,30 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   it("keeps engine-owned paths and POST roots passing in standalone mode", () => {
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" }))).toBe(false);
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "", method: "POST" }))).toBe(false);
+  });
+
+  it("recaptures a bare ROOT top-level load while the durable embedder restore is still pending (2026-12-03 second recurrence: the cold-start window served the root before the origin was restored)", async () => {
+    embedderRestorePendingForTests(true);
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("/");
+  });
+
+  it("recaptures an ENGINE-OWNED path top-level load while the restore is pending", () => {
+    embedderRestorePendingForTests(true);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" }))).toBe(true);
+  });
+
+  it("recaptures a POST root top-level load while the restore is pending", () => {
+    embedderRestorePendingForTests(true);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "", method: "POST" }))).toBe(true);
+  });
+
+  it("keeps a KNOWN same-origin embedder passing while the pending flag is armed (the loop guard holds)", () => {
+    embedderRestorePendingForTests(true);
+    setEmbedderOrigin(ORIGIN);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" }))).toBe(false);
   });
 });

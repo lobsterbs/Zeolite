@@ -128,14 +128,33 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
      mode keep the ladder below unchanged: folding to the same
      root would loop, and standalone has no shell to fold into. */
   if (embedderGateActive()) {
+    /* 2026-12-03 second live recurrence (third follow-up): the gate is
+       armed while the durable origin restore is still pending
+       (embedderGateActive is origin !== "" || pending), and a
+       cross-origin test against an EMPTY origin read false, so during
+       every worker cold start and the mid-session update swap a
+       top-level load of the root, an engine-owned path, a tokened
+       load or a POST passed through and committed (the pane escape
+       landed inside that window and bootRecover restored the session
+       at the content root). Fail closed: while the gate is armed and
+       the origin is unknown or unreadable, recapture every top-level
+       document load. The recapture fold awaits the bounded restore
+       before choosing its target, so the window self-heals to the
+       embedder origin; a KNOWN same-origin embedder still passes
+       (folding to the same root would loop). */
     let cross = false;
+    let pending = false;
     try {
       const emb = getEmbedderOrigin();
-      cross = emb !== "" && new URL(emb).origin !== self.location.origin;
+      if (emb === "") {
+        pending = true;
+      } else {
+        cross = new URL(emb).origin !== self.location.origin;
+      }
     } catch {
-      cross = false;
+      pending = true; /* unreadable origin: fail closed */
     }
-    if (cross && e.request.mode === "navigate" && e.request.destination === "document") return true;
+    if ((cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
   }
   if (isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) {
     if (strayTopLevelAttributed(e, url)) return false;

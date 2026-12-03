@@ -148,6 +148,14 @@ export function setEmbedderOrigin(o: string): void {
   void saveEmbedderOrigin(o);
 }
 
+/** Test seam for the fail-closed cold-start window (2026-12-03 second
+    stray recurrence): arm or clear the pending flag the module-init
+    restore clears for real, so the stray-top-level gate can be
+    probed mid-restore. */
+export function embedderRestorePendingForTests(pending: boolean): void {
+  embedderRestorePending = pending;
+}
+
 export function isHttpsUpgrade(): boolean {
   return httpsUpgrade;
 }
