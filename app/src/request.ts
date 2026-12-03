@@ -14,7 +14,7 @@
    this module keeps calling decideTransport/refineWithContent at the
    same seams the old handler did. */
 /// <reference lib="webworker" />
-import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverJoinedPath, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
 import { navGet, navGetPath, navGetSync, navPut, type NavRec } from "./navstore";
 import { markProxiedClient } from "./cpgate";
 
@@ -3641,13 +3641,40 @@ export function handleFetch(e: FetchEvent): void {
           });
           return new Response(null, { status: 204, headers: h });
         }
-        dest0 = url.href;
-        /* #609: under strict opacity this plaintext-destination
-           shape is a fallback class the page could not mint
-           opaquely (a refused mint, an unreachable worker, the
-           navguard encode, the worker prelude): functional by
-           design, recorded as a downgrade. */
-        if (strictOpacityEnabled()) opacityDowngrade(e, "plaintext cross-origin request", url.href);
+        /* #751: a foreign-origin request whose path is a runtime
+           origin-join of the engine's own absolute route literal
+           (page JS read a rewritten URL literal - Discord's
+           window.GLOBAL_ENV.API_ENDPOINT - and glued it onto its
+           virtual origin with a slash) recovers to the route's real
+           destination here, ahead of the plaintext-foreign fallback:
+           the verbatim garbage URL is the guaranteed-upstream-404
+           class this recovery exists to stop. MAC-verified through
+           recoverJoinedPath; a null decode keeps the plain foreign
+           destination below. The query rides on the outer URL (the
+           join head never carries it), so the recovered destination
+           takes url.search. */
+        const joinedForeign = recoverJoinedPath(url.pathname);
+        if (joinedForeign !== null) {
+          const jtid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: jtid,
+            requestId: jtid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "origin-joined engine route recovered at the foreign seam (#751)",
+            url: joinedForeign,
+          });
+          dest0 = unwrapDest(mergeRouteSearch(joinedForeign, url.search));
+        } else {
+          dest0 = url.href;
+          /* #609: under strict opacity this plaintext-destination
+             shape is a fallback class the page could not mint
+             opaquely (a refused mint, an unreachable worker, the
+             navguard encode, the worker prelude): functional by
+             design, recorded as a downgrade. */
+          if (strictOpacityEnabled()) opacityDowngrade(e, "plaintext cross-origin request", url.href);
+        }
       } else if (qHandle !== null && url.pathname !== "/widget/app/so") {
         /* #703 wild: the apps-widget loader surface owns its pathname
            ahead of the committed-query class. The injector (phase 2)
@@ -4202,13 +4229,25 @@ export function handleFetch(e: FetchEvent): void {
            segments, or a tail that does not decode to an http(s)
            destination) is untouched. */
         const legacyFirst = decodeLegacyRoute(url.pathname);
-        let ctxDest = legacyFirst
+        /* #751: a same-origin path that is a runtime origin-join of
+           the engine's own absolute route literal (the Discord
+           API_ENDPOINT class: page JS read the rewriter's absolute
+           split-route URL and glued it onto location.origin with a
+           slash) recovers ahead of the #33 context resolution -
+           resolving the join against the page's virtual origin
+           composes exactly the garbage destination that 404s
+           upstream. MAC-verified through recoverJoinedPath; a null
+           decode keeps the ordinary order below. The query rides on
+           the outer URL, so the recovered destination takes
+           url.search. */
+        const joinedFirst = legacyFirst ? null : recoverJoinedPath(url.pathname);
+        let ctxDest = legacyFirst || joinedFirst !== null
           ? null
           : resolveRelative(VCTX, e.clientId, url.pathname + url.search);
         /* #535: a worker restart wiped this client's context; the
            browser-committed client URL re-establishes it before the
            bare path is declared unresolvable. */
-        if (!legacyFirst && !ctxDest) {
+        if (!legacyFirst && joinedFirst === null && !ctxDest) {
           const rehydrated = await rehydrateClientContext(e.clientId);
           if (rehydrated)
             ctxDest = resolveRelative(VCTX, e.clientId, url.pathname + url.search);
@@ -4227,6 +4266,18 @@ export function handleFetch(e: FetchEvent): void {
           dest0 = unwrapDest(legacyFirst);
           routeCarriesQuery = true;
           if (strictOpacityEnabled()) opacityDowngrade(e, "legacy route", legacyFirst);
+        } else if (joinedFirst !== null) {
+          const jtid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: jtid,
+            requestId: jtid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "origin-joined engine route recovered ahead of the context resolution (#751)",
+            url: joinedFirst,
+          });
+          dest0 = unwrapDest(mergeRouteSearch(joinedFirst, url.search));
         } else if (ctxDest) {
           /* #511 (the cyber.blooket join class): a same-virtual-origin
              navigation the page performed through a NATIVE location
