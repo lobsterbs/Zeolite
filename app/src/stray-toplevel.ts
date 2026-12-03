@@ -474,9 +474,12 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      folded to the scope root - the 302 target IS the stray URL, so the
      user would rest top-level on exactly the forbidden content root.
      Serve the self-healing bounce page instead when no embedder origin
-     could be learned. */
+     could be learned. While the durable restore is still pending the gate
+     is armed, the re-request is recaptured by the armed branch and the
+     fold self-heals once the restore lands, so the 302 scope-root fold
+     stays for that window (pinned by the cold-start test). */
   const rootStray = url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
-  if (rootStray && !emb) {
+  if (rootStray && !emb && !embedderGateActive()) {
     netLogPush({
       method: e.request.method,
       traceId: stid,
