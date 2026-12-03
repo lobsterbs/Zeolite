@@ -57,15 +57,27 @@ export function strayEmbedderWaitForTests(ms: number): void {
 
 /* 2026-12-03 sixth live escape: how long the fold-time boot-page ask
    is bounded by. Mutable only through the test seam below. Raised to
-   5s by the seventh escape: the fold already waits up to 15s for a
-   registration, so the ask bound must not be the tightest link when
-   the worker is busy mid-redirect. */
-let strayAskBudgetMs = 5_000;
+   5s by the seventh escape and to 8s by the eighth: the fold already
+   waits up to 15s for a registration, so the ask bound must not be
+   the tightest link when the worker is busy mid-redirect, and the
+   ask now RESCANS for the boot client inside this budget (a single
+   scan misses a boot page that is mid-reload or not yet listed after
+   a worker swap). */
+let strayAskBudgetMs = 8_000;
+/* Eighth-escape poll interval between boot-client rescans inside the
+   ask budget. Mutable only through the test seam below. */
+let strayAskPollMs = 400;
 
 /** Test seam: tighten the boot-page ask bound so the suite runs in
     milliseconds. */
 export function strayAskWaitForTests(ms: number): void {
   strayAskBudgetMs = ms;
+}
+
+/** Test seam: tighten the boot-client rescan poll interval so the
+    suite runs in milliseconds (the production interval is 400ms). */
+export function strayAskPollForTests(ms: number): void {
+  strayAskPollMs = ms;
 }
 
 /** True when a request is a GET top-level document navigation to a
@@ -253,45 +265,57 @@ function strayRecoverBase(url: URL): string | null {
     the honest standalone scope-root fold. */
 async function askBootPageEmbedder(): Promise<string | null> {
   try {
-    const wins = await raceBoot(
-      self.clients.matchAll({ includeUncontrolled: true, type: "window" }),
-      "boot page scan",
-      strayAskBudgetMs,
-    );
-    for (const c of wins ?? []) {
-      try {
-        if (c.type !== "window") continue;
-        if (new URL(c.url, self.location.origin).pathname !== "/zlsw-register") continue;
-        const ch = new MessageChannel();
-        const reply = new Promise<string | null>((resolve) => {
-          ch.port1.onmessage = (ev: MessageEvent) => {
-            try {
-              const d = ev.data as { ok?: boolean; origin?: unknown };
-              resolve(d && d.ok === true && typeof d.origin === "string" ? d.origin : null);
-            } catch {
-              resolve(null);
-            }
-          };
-          setTimeout(() => resolve(null), strayAskBudgetMs);
-        });
-        c.postMessage({ type: "zl:askEmbedder" }, [ch.port2]);
-        const o = await raceBoot(reply, "boot page embedder ask", strayAskBudgetMs).catch(() => null);
-        /* 2026-12-03 seventh live escape: a refused or malformed reply
-           from one boot client must not end the scan - try the next
-           one before giving up. */
-        if (!o || !/^https:\/\/[^/]+$/.test(o)) continue;
-        if (new URL(o).origin === self.location.origin) continue;
-        return o;
-      } catch {
-        /* unreadable client: skip */
+    /* 2026-12-03 eighth live escape: a single matchAll scan misses a
+       boot page that is mid-reload or not yet listed after a worker
+       swap, and one missed scan fails the whole ask, resting the fold
+       on the scope root. Rescan within the ask budget instead: each
+       pass lists window clients and asks every boot page found; a
+       valid cross-origin https reply ends the loop immediately, and a
+       refused, malformed or same-origin reply from one boot client
+       just moves to the next. */
+    const deadline = Date.now() + strayAskBudgetMs;
+    while (Date.now() < deadline) {
+      const remain = deadline - Date.now();
+      const wins = await raceBoot(
+        self.clients.matchAll({ includeUncontrolled: true, type: "window" }),
+        "boot page scan",
+        remain,
+      );
+      for (const c of wins ?? []) {
+        try {
+          if (c.type !== "window") continue;
+          if (new URL(c.url, self.location.origin).pathname !== "/zlsw-register") continue;
+          const left = deadline - Date.now();
+          if (left <= 0) break;
+          const ch = new MessageChannel();
+          const reply = new Promise<string | null>((resolve) => {
+            ch.port1.onmessage = (ev: MessageEvent) => {
+              try {
+                const d = ev.data as { ok?: boolean; origin?: unknown };
+                resolve(d && d.ok === true && typeof d.origin === "string" ? d.origin : null);
+              } catch {
+                resolve(null);
+              }
+            };
+            setTimeout(() => resolve(null), left);
+          });
+          c.postMessage({ type: "zl:askEmbedder" }, [ch.port2]);
+          const o = await raceBoot(reply, "boot page embedder ask", left).catch(() => null);
+          if (!o || !/^https:\/\/[^/]+$/.test(o)) continue;
+          if (new URL(o).origin === self.location.origin) continue;
+          return o;
+        } catch {
+          /* unreadable client: skip */
+        }
       }
+      const wait = Math.min(strayAskPollMs, Math.max(0, deadline - Date.now()));
+      await new Promise((r2) => setTimeout(r2, wait));
     }
     return null;
   } catch {
     return null;
   }
 }
-
 /** The recapture response: post the destination to the shell window
     (zlescape, the #416 channel) and fold this window with one 302 to
     the shell root, or to the embedder origin root when a split-origin
