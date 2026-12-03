@@ -133,6 +133,23 @@ mod tests {
     }
 
     #[test]
+    fn siteconfig_eval_rewrite_reaches_the_json() {
+        // #726/#708: the wasm seam parser is the worker's preferred
+        // siteconfig path; a key missing here silently disarms the
+        // rewriter's direct-eval call-site wrap even when the served
+        // kdl and the TS fallback parser both carry it (the #714
+        // pin-244 precedent).
+        let j = parse_siteconfig_js(
+            "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  eval-rewrite \"on\"\n}\nsite \"off.test\" { eval-rewrite \"off\" }\nsite \"bad.test\" { eval-rewrite \"sometimes\" }",
+        )
+        .unwrap();
+        assert_eq!(
+            j,
+            "{\"accounts.google.com\":{\"locationOrigin\":\"virtual\",\"evalRewrite\":\"on\"},\"bad.test\":{},\"off.test\":{\"evalRewrite\":\"off\"}}"
+        );
+    }
+
+    #[test]
     fn parse_failure_is_none() {
         assert_eq!(parse_rules_js("block \""), None);
         assert_eq!(parse_siteconfig_js("site \""), None);
