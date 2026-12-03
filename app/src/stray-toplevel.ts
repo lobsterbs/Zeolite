@@ -120,10 +120,24 @@ export function isStrayTopLevelLoad(
     incident 2026-12-02: the popup was served 200 top-level on the
     content origin). The gate also fails closed while the durable
     embedder restore is still pending at cold start. */
+/** True when the fetch's initiator client is one of this worker's own
+   NESTED frames (a pane or subframe), i.e. a script inside an embedded
+   page is driving a top-level navigation. A top-level window navigating
+   itself never carries the subframe stamp (no context means top-level
+   semantics, fail closed). 2026-12-03 ninth live escape: with the gate
+   disarmed the attribution arms below vouched for exactly these
+   pane-initiated top loads, so a pane breaking out via top.location to
+   the content root was served instead of recaptured. */
+function initiatorIsNestedPane(e: FetchEvent): boolean {
+  const cid = e.clientId;
+  if (!cid) return false;
+  return contextOf(VCTX, cid)?.subframe === true;
+}
+
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   if (embedderGateActive()) return false;
   const cid = e.clientId;
-  if (cid && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
+  if (cid && !initiatorIsNestedPane(e) && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
   /* navstore arm: a pushed clean URL (a stored nav handle minted for
      a committed proxied navigation) carries a record under the global
      path key, so a deep-link load or reload of it restores its tab
@@ -148,7 +162,7 @@ export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
      shape (a controlled shell or pane navigating itself, popups
      minted by proxied pages) and recaptures the cross-origin
      class. */
-  if (cid && e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
+  if (cid && !initiatorIsNestedPane(e) && e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
 
@@ -223,14 +237,21 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
      fold to the scope root cannot loop here: the re-request's
      referrer is this origin's root, which does not decode as an
      engine route. */
+  /* 2026-12-03 ninth live escape (Xylene #299): the arm above covered
+     only CLIENTLESS root loads; a pane breaking out via top.location to
+     the content root carries its own client id, so while the gate was
+     disarmed the root load was served and the user rested on the
+     forbidden URL. A nested-pane initiator (subframe-stamped VCTX
+     context) can never legitimately navigate the top window to a root
+     path - only a top-level window navigates itself - so recapture that
+     shape too, gate or no gate. */
   if (
     !embedderGateActive() &&
     e.request.mode === "navigate" &&
     e.request.destination === "document" &&
     (url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html") &&
-    !e.clientId &&
-    !!e.request.referrer &&
-    referrerDest(e.request.referrer, url.pathname + url.search)
+    ((!e.clientId && !!e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) ||
+      initiatorIsNestedPane(e))
   ) return true;
   if (isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) {
     if (strayTopLevelAttributed(e, url)) return false;
@@ -316,6 +337,36 @@ async function askBootPageEmbedder(): Promise<string | null> {
     return null;
   }
 }
+/** Ninth live escape (Xylene #299): self-healing page served for a
+   ROOT-path stray top-level load when no embedder origin can be learned.
+   It polls zl:getEmbedder over a MessageChannel and leaves for the
+   embedder origin as soon as one is known; after 30s it reloads, which
+   standalone (the top client is never a nested pane) serves normally. */
+const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to the app</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#d7dce2;font:15px/1.5 system-ui,sans-serif">Returning to the app&hellip;<script>
+(async () => {
+  const ask = () => new Promise((res) => {
+    try {
+      const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!sw) { res(null); return; }
+      const ch = new MessageChannel();
+      const to = setTimeout(() => res(null), 3000);
+      ch.port1.onmessage = (ev) => { clearTimeout(to); res(ev.data); };
+      sw.postMessage({ type: "zl:getEmbedder" }, [ch.port2]);
+    } catch { res(null); }
+  });
+  const t0 = Date.now();
+  for (;;) {
+    const r = await ask();
+    const o = r && typeof r.origin === "string" ? r.origin : "";
+    if (o.indexOf("https://") === 0) {
+      try { if (new URL(o).origin !== location.origin) { location.replace(new URL("/", o).href); return; } } catch {}
+    }
+    if (Date.now() - t0 > 30000) { location.reload(); return; }
+    await new Promise((r2) => setTimeout(r2, 500));
+  }
+})();
+</script>`;
+
 /** The recapture response: post the destination to the shell window
     (zlescape, the #416 channel) and fold this window with one 302 to
     the shell root, or to the embedder origin root when a split-origin
@@ -419,6 +470,31 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      the same-origin scope root. A cross-origin Location on a
      top-level navigation is followed by the browser natively; it is
      not a site-driven redirect. */
+  /* 2026-12-03 ninth live escape: a ROOT-path stray must never be
+     folded to the scope root - the 302 target IS the stray URL, so the
+     user would rest top-level on exactly the forbidden content root.
+     Serve the self-healing bounce page instead when no embedder origin
+     could be learned. */
+  const rootStray = url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
+  if (rootStray && !emb) {
+    netLogPush({
+      method: e.request.method,
+      traceId: stid,
+      path: url.pathname + url.search,
+      dest: strayDest,
+      status: 200,
+      rtype: classifyRtype(reqDest(e.request), ""),
+      ms: 0,
+      bytes: ZL_ROOT_BOUNCE_HTML.length,
+      verdict: "escape: root-path stray held on a self-healing bounce page until the embedder origin is known (Xylene #299)",
+      transport: "engine",
+      detail: { internalUrl: "self-healing bounce page", ttfb: 0 },
+    });
+    return new Response(ZL_ROOT_BOUNCE_HTML, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   let foldTarget = scopeRoot;
   if (emb) {
     try {
