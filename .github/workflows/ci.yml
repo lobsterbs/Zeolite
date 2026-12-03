@@ -402,7 +402,11 @@ jobs:
           # measured 57111, baseline 55756.
           # Raised 58368 -> 59392 for the #714 ancestor-view + bluetooth
           # lanes (both ride bootstrap/evalshim.ts); measured 58944.
-          if [ "$SIZE" -ge 59392 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 59392)"; exit 1; fi
+          # Raised 59392 -> 60416 for the #726/#708 eval-rewrite lane:
+          # the synchronous fail-closed __zlRG identity stub plus the
+          # bootstrap.ts init wiring ride bootstrap.js; measured
+          # 59572, baseline 58944.
+          if [ "$SIZE" -ge 60416 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 60416)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

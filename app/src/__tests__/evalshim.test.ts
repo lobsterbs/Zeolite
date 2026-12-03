@@ -741,3 +741,45 @@ describe("applyEvalShim bluetooth lane (#714)", () => {
     expect(Navigator.prototype.bluetooth).toBeUndefined();
   });
 });
+
+
+describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
+  it("publishes the fail-closed __zlRG stub synchronously when armed", () => {
+    const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    const load = vi.fn(() => Promise.resolve());
+    applyEvalShim(w, "virtual", "off", "off", load, "off", "on");
+    /* the stub exists BEFORE the warmup resolves: the AST-wrapped
+       call sites never see a missing binding. */
+    const rg = w.__zlRG as (a: unknown) => unknown;
+    expect(typeof rg).toBe("function");
+    /* identity: every input passes through unchanged */
+    const obj = { program: "location.origin" };
+    expect(rg(obj)).toBe(obj);
+    expect(rg("location.origin")).toBe("location.origin");
+    /* the eval binding stays native: the lane never wraps it */
+    expect(w.eval).toBe(native);
+    expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
+  });
+
+  it("publishes the stub non-enumerably", () => {
+    const { w } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "off", "on");
+    expect(Object.keys(w)).not.toContain("__zlRG");
+  });
+
+  it("publishes nothing when the key is off", () => {
+    const { w } = makeWin("https://engine.host/zlsw/bootstrap.js");
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on");
+    expect(w.__zlRG).toBeUndefined();
+  });
+
+  it("installs the __zlAnc stand-in on the sentinel mark without the Proxy", () => {
+    /* the stand-in needs a readable native parent (fail-closed),
+       so the bscframe-shaped realm, not the bare makeWin one. */
+    const { w, native } = makeBscWin();
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "off", "on", "on");
+    expect(w.__zlAnc).toBeDefined();
+    /* the scope-breaking Proxy stays disarmed */
+    expect(w.eval).toBe(native);
+  });
+});
