@@ -37,7 +37,7 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -53,6 +53,16 @@ let strayEmbedderWaitMs = 15_000;
     the suite runs in milliseconds (the production bound is 15s). */
 export function strayEmbedderWaitForTests(ms: number): void {
   strayEmbedderWaitMs = ms;
+}
+
+/* 2026-12-03 sixth live escape: how long the fold-time boot-page ask
+   is bounded by. Mutable only through the test seam below. */
+let strayAskBudgetMs = 1_500;
+
+/** Test seam: tighten the boot-page ask bound so the suite runs in
+    milliseconds. */
+export function strayAskWaitForTests(ms: number): void {
+  strayAskBudgetMs = ms;
 }
 
 /** True when a request is a GET top-level document navigation to a
@@ -198,6 +208,58 @@ function strayRecoverBase(url: URL): string | null {
   return null;
 }
 
+/** The boot page (/zlsw-register) is a live oracle for the embedder
+    origin: it derives appOrigin from its referrer before the ack
+    (the Xylene fifth follow-up) and stays embedded for the life of
+    the shell tab. Its registration posts are single-shot and can be
+    lost entirely - no active worker at post time, a mid-session
+    worker swap, a stripped referrer - which is how the sixth live
+    escape folded a stray top-level load onto this origin's root with
+    the registration wait expired and the durable store empty (Xylene
+    #299, 2026-12-03). Ask the boot page client directly, bounded; a
+    cross-origin https reply is returned so the caller can register
+    it (setEmbedderOrigin mirrors to the embedderstore, so the gate
+    self-heals for every later navigation). No boot page, a
+    same-origin reply, garbage or a timeout returns null and keeps
+    the honest standalone scope-root fold. */
+async function askBootPageEmbedder(): Promise<string | null> {
+  try {
+    const wins = await raceBoot(
+      self.clients.matchAll({ includeUncontrolled: true, type: "window" }),
+      "boot page scan",
+      strayAskBudgetMs,
+    );
+    for (const c of wins ?? []) {
+      try {
+        if (c.type !== "window") continue;
+        if (new URL(c.url, self.location.origin).pathname !== "/zlsw-register") continue;
+        const ch = new MessageChannel();
+        const reply = new Promise<string | null>((resolve) => {
+          ch.port1.onmessage = (ev: MessageEvent) => {
+            try {
+              const d = ev.data as { ok?: boolean; origin?: unknown };
+              resolve(d && d.ok === true && typeof d.origin === "string" ? d.origin : null);
+            } catch {
+              resolve(null);
+            }
+          };
+          setTimeout(() => resolve(null), strayAskBudgetMs);
+        });
+        c.postMessage({ type: "zl:askEmbedder" }, [ch.port2]);
+        const o = await raceBoot(reply, "boot page embedder ask", strayAskBudgetMs).catch(() => null);
+        if (!o || !/^https:\/\/[^/]+$/.test(o)) return null;
+        if (new URL(o).origin === self.location.origin) return null;
+        return o;
+      } catch {
+        /* unreadable client: skip */
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** The recapture response: post the destination to the shell window
     (zlescape, the #416 channel) and fold this window with one 302 to
     the shell root, or to the embedder origin root when a split-origin
@@ -274,6 +336,25 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       /* no registration in the bound: keep the scope-root fold */
     });
     emb = getEmbedderOrigin();
+  }
+  /* 2026-12-03 sixth live escape (Xylene #299): losing every
+     registration post (no active worker at post time, a mid-session
+     swap, a stripped referrer) leaves the gate unarmed for the whole
+     session with an empty durable store, so the wait above expires
+     and the fold rests the user on this origin's root. The boot page
+     client is a live oracle: it derived the embedder origin from its
+     referrer at load and stays embedded for the life of the shell
+     tab. Ask it, bounded, for ANY unattributed fold (clientless or
+     not); a cross-origin reply registers the origin (durably, so the
+     gate self-heals) and the fold returns the user to the app shell.
+     No boot page, a same-origin reply or a timeout keeps the honest
+     standalone scope-root fold. */
+  if (!emb) {
+    const asked = await askBootPageEmbedder();
+    if (asked) {
+      setEmbedderOrigin(asked);
+      emb = getEmbedderOrigin();
+    }
   }
   /* Fold target: with a registered embedder (the split-origin shell,
      zl:embedderOrigin) the window folds to the SHELL origin root with

@@ -27,9 +27,9 @@ vi.mock("../transport", () => ({
 
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
-import { embedderRestorePendingForTests, setEmbedderOrigin, VCTX } from "../swstate";
+import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayEmbedderWaitForTests } from "../stray-toplevel";
+import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
 
@@ -44,6 +44,16 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   let windowClients: Array<Record<string, unknown>> = [];
 
   const shellClient = (url: string) => ({ type: "window", frameType: "top-level", url, postMessage });
+  const bootClient = (replyData: unknown) => ({
+    type: "window",
+    frameType: "nested",
+    url: ORIGIN + "/zlsw-register",
+    postMessage: vi.fn((msg: { type?: string }, transfer?: unknown[]) => {
+      if (msg && msg.type === "zl:askEmbedder" && transfer && (transfer as MessagePort[])[0] && replyData !== null) {
+        (transfer as MessagePort[])[0].postMessage(replyData);
+      }
+    }),
+  });
 
   const mkEvent = (routeUrl: string, opts: { clientId?: string; resultingClientId?: string; replacesClientId?: string; referrer?: string; method?: string; mode?: string; destination?: string } = {}) => {
     const ev = {
@@ -79,6 +89,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     setEmbedderOrigin("");
     embedderRestorePendingForTests(false);
     strayEmbedderWaitForTests(20);
+    strayAskWaitForTests(20);
     navStoreReset();
     postMessage.mockClear();
     VCTX.clear();
@@ -188,6 +199,51 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const resp = await p;
     expect(resp.headers.get("location")).toBe("/");
   });
+
+  it("asks the boot page client and folds to its origin when every registration post was lost (2026-12-03 sixth live escape: the unarmed fold rested the user on the content origin root)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+    /* the ask self-heals the gate for every later navigation */
+    expect(getEmbedderOrigin()).toBe("https://app.example");
+  });
+
+  it("asks even when the initiator was a controlled client (the lost delivery disarms the cid-carrying fold too)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-1", replacesClientId: "shell-9" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the honest scope-root fold when no boot page client exists", async () => {
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("/");
+  });
+
+  it("keeps the scope-root fold when the boot page reports a same-origin embedder (standalone)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: ORIGIN })];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("/");
+  });
+
+  it("keeps the scope-root fold when the boot page refuses or stays silent", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: false })];
+    let ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    let resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("/");
+    windowClients = [shellClient(ORIGIN + "/"), bootClient(null)];
+    ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("/");
+  });
+
 
   it("reconstructs the destination against the unambiguous live window home", async () => {
     establishContext(VCTX, "pane-1", PAGE, "window", false, false, false);
