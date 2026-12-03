@@ -13,9 +13,11 @@
  engine-origin arguments are decoded back to the virtual destination
  over zl:decodeRoutes (page-admitted, bounded worker-side) before
  validation. A registration that runs before the virtual-origin
- marker lands is queued behind a bounded wait for the virtual base
- and fails closed with a native-style TypeError when it never
- arrives: it is never resolved against the raw engine route. The
+ marker lands is queued behind a bounded wait for the virtual base,
+ then recovers the base from the kernel's decode of the client's
+ own route (#738), and fails closed with a native-style TypeError
+ only when neither lands: it is never resolved against the raw
+ engine route. The
  register forward rides a reply port, and the promise settles only
  when the kernel confirms the guest realm is running (or rejects
  with the kernel's stable failure reason), so a successful
@@ -120,10 +122,36 @@ function writeStoredRecords(store: SwShimStore, records: StoredRegistration[]): 
   else store.clear();
 }
 
+/* #738: native ready never resolves until a registration with an
+   active worker exists; the old shape resolved undefined and site
+   code read .active off nothing (the tiktok webapp chunk
+   pageerror). A waiter settles when a record is stored in this
+   realm, bounded by the realm lifetime exactly like the native
+   attribute. */
+const readyWaiters = new Set<{
+  store: SwShimStore;
+  pageUrl: SwShimPageBase;
+  deps?: SwShimDeps;
+  resolve: (reg: VirtualRegistration) => void;
+}>();
+
+function settleReadyWaiters(): void {
+  for (const w of Array.from(readyWaiters)) {
+    void readyVirtualBase(w.pageUrl, w.deps).then((b) => {
+      const reg = b ? swShimGet(w.store, b) : undefined;
+      if (reg) {
+        readyWaiters.delete(w);
+        w.resolve(reg);
+      }
+    });
+  }
+}
+
 function putStoredRecord(store: SwShimStore, record: StoredRegistration): void {
   const records = storedRecords(store).filter((r) => r.scope !== record.scope);
   records.push(record);
   writeStoredRecords(store, records);
+  settleReadyWaiters();
 }
 
 function removeStoredRecord(store: SwShimStore, scope: string, scriptURL: string): void {
@@ -311,17 +339,34 @@ async function decodeEngineArg(deps: SwShimDeps | undefined, value: string): Pro
    page JavaScript can run (the marker lands asynchronously). Wait a
    bounded time for it; the raw engine route is never handed back for
    a registration, and a base that never lands fails closed as empty
-   (which swShimRecord rejects). */
+   (which swShimRecord rejects).
+   #738: a heavy first load can keep the SW event loop busy past the
+   bound, and a site registers exactly once, so a marker that lands
+   late turned into a permanent TypeError. The client's own engine
+   route is decodable truth: the wait asks the kernel's bounded
+   decodeRoutes oracle (the same decode zl:getVirtualOrigin performs
+   worker-side) to turn it back into the virtual page URL before
+   failing closed. Garbage and foreign routes decode to null and the
+   empty fail-closed contract is unchanged. */
 async function readyVirtualBase(pageUrl: SwShimPageBase, deps: SwShimDeps | undefined): Promise<string> {
   let b = shimPageBase(pageUrl);
   if (!deps || !deps.engineOrigin || originOf(b) !== deps.engineOrigin) return b;
   const deadline = Date.now() + (deps.baseWaitMs ?? 2000);
   while (originOf(b) === deps.engineOrigin) {
-    if (Date.now() >= deadline) return "";
+    if (Date.now() >= deadline) break;
     await new Promise((r) => setTimeout(r, 25));
     b = shimPageBase(pageUrl);
   }
-  return b;
+  if (originOf(b) !== deps.engineOrigin) return b;
+  if (deps.decodeRoutes) {
+    const dests = await deps.decodeRoutes([b]).catch(() => null);
+    const d = dests && dests[0];
+    if (typeof d === "string" && d && originOf(d) !== deps.engineOrigin) return d;
+    /* The oracle round-trip bought the marker time to land. */
+    b = shimPageBase(pageUrl);
+    if (originOf(b) !== deps.engineOrigin) return b;
+  }
+  return "";
 }
 
 export function swShimApply(
@@ -386,7 +431,16 @@ export function swShimApply(
   try {
     Object.defineProperty(c, "ready", {
       configurable: true,
-      get: () => readyVirtualBase(pageUrl, deps).then((b) => (b ? swShimGet(store, b) : undefined)),
+      /* #738: native shape - pending until an active registration
+         exists, never a resolved undefined. */
+      get: () =>
+        readyVirtualBase(pageUrl, deps).then((b) => {
+          const reg = b ? swShimGet(store, b) : undefined;
+          if (reg) return Promise.resolve(reg);
+          return new Promise<VirtualRegistration>((resolve) => {
+            readyWaiters.add({ store, pageUrl, deps, resolve });
+          });
+        }),
     });
   } catch {
     /* ready stays native: some engines make it read-only */
