@@ -56,8 +56,11 @@ export function strayEmbedderWaitForTests(ms: number): void {
 }
 
 /* 2026-12-03 sixth live escape: how long the fold-time boot-page ask
-   is bounded by. Mutable only through the test seam below. */
-let strayAskBudgetMs = 1_500;
+   is bounded by. Mutable only through the test seam below. Raised to
+   5s by the seventh escape: the fold already waits up to 15s for a
+   registration, so the ask bound must not be the tightest link when
+   the worker is busy mid-redirect. */
+let strayAskBudgetMs = 5_000;
 
 /** Test seam: tighten the boot-page ask bound so the suite runs in
     milliseconds. */
@@ -191,6 +194,32 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
     }
     if ((cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
   }
+  /* 2026-12-03 seventh live escape (Xylene #299): with the gate fully
+     disarmed (empty durable store and no registration - every delivery
+     channel lost), a clientless top-level document load of a ROOT
+     path is not covered below (the ladder excludes the root) and is
+     served, resting the user on this origin's root. A clientless
+     initiator is exclusively the split-shell shape (a genuine
+     standalone top window is same-origin and controlled, so its
+     navigations carry a client id), so when such a navigation carries
+     a decodable engine-route referrer (a pane's own URL), recapture
+     it and let the fold's registration wait + boot-page ask return
+     the user to the app shell. Browser-initiated (address bar) root
+     loads carry no referrer and stay served; a controlled initiator
+     keeps the standalone pass-through; an armed gate (even a
+     same-origin embedder) keeps the loop guard above. The fallback
+     fold to the scope root cannot loop here: the re-request's
+     referrer is this origin's root, which does not decode as an
+     engine route. */
+  if (
+    !embedderGateActive() &&
+    e.request.mode === "navigate" &&
+    e.request.destination === "document" &&
+    (url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html") &&
+    !e.clientId &&
+    !!e.request.referrer &&
+    referrerDest(e.request.referrer, url.pathname + url.search)
+  ) return true;
   if (isStrayTopLevelLoad(e.request.method, e.request.mode, e.request.destination, url.pathname, url.search, scopeRoot)) {
     if (strayTopLevelAttributed(e, url)) return false;
     return true;
@@ -247,8 +276,11 @@ async function askBootPageEmbedder(): Promise<string | null> {
         });
         c.postMessage({ type: "zl:askEmbedder" }, [ch.port2]);
         const o = await raceBoot(reply, "boot page embedder ask", strayAskBudgetMs).catch(() => null);
-        if (!o || !/^https:\/\/[^/]+$/.test(o)) return null;
-        if (new URL(o).origin === self.location.origin) return null;
+        /* 2026-12-03 seventh live escape: a refused or malformed reply
+           from one boot client must not end the scan - try the next
+           one before giving up. */
+        if (!o || !/^https:\/\/[^/]+$/.test(o)) continue;
+        if (new URL(o).origin === self.location.origin) continue;
         return o;
       } catch {
         /* unreadable client: skip */

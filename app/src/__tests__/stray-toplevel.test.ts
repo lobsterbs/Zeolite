@@ -233,6 +233,37 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("/");
   });
 
+
+  it("recaptures a clientless ROOT top-level load with a decodable referrer while the gate is fully disarmed, and folds to the boot page's origin (2026-12-03 seventh live escape: the served root rested the user on the content origin)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+    expect(getEmbedderOrigin()).toBe("https://app.example");
+  });
+
+  it("does not recapture a clientless root load without a referrer (the address-bar shape stays served)", () => {
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "", referrer: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("does not recapture a root load from a controlled initiator (standalone top window)", () => {
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + "/", { clientId: "shell-1", resultingClientId: "shell-1", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("tries the next boot page client when the first refuses (2026-12-03 seventh live escape: one ok:false reply must not end the ask)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: false }), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
   it("keeps the scope-root fold when the boot page refuses or stays silent", async () => {
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: false })];
     let ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
