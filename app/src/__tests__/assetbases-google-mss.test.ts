@@ -101,3 +101,100 @@ describe("Google AI Mode mss module recovery", () => {
     expect(rec).toBeNull();
   });
 });
+
+/* #710 bridge: live AI Mode capture 2026-12-03 (Xylene pin 253 fixup):
+   every token-form search-next module fetch 404s upstream (the session
+   refusal convicted in #710) while the gstatic spine the page itself
+   loaded serves the same modules context-free with the identical k=
+   version key (wire-proven by direct fetch from the engine egress). */
+const GSTATIC_SPINE =
+  "https://www.gstatic.com/_/mss/search-next/_/js/k=search-next.aim.en_US.DrEvmsWGmck.2019.O/ck=search-next.aim.gHrEy2CO0Sc.L.B1.O/exm=AIvLTe/ed=1/cb=loaded_g_0/m=b,dpf";
+const GSTATIC_BRIDGED =
+  "https://www.gstatic.com/_/mss/search-next/_/js/k=search-next.aim.en_US.DrEvmsWGmck.2019.O/ck=search-next.aim.gHrEy2CO0Sc.L.B1.O/exm=AIvLTe/ed=1/cb=loaded_g_0/m=newModule?hl=en";
+
+describe("Google AI Mode mss gstatic bridge (#710)", () => {
+  beforeEach(() => resetAssetBases());
+
+  it("bridges a refused token-form miss to the observed gstatic spine of the same app", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE);
+    const seen: string[] = [];
+    const rec = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      target,
+      new Headers(),
+      async (url) => { seen.push(url); return js(); },
+      "mss-bridge",
+    );
+    expect(rec?.url).toBe(GSTATIC_BRIDGED);
+    expect(seen).toEqual([GSTATIC_BRIDGED]);
+  });
+
+  it("tries the same-origin token base first and the gstatic bridge second", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", observed);
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE);
+    const seen: string[] = [];
+    const rec = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      target,
+      new Headers(),
+      async (url) => { seen.push(url); return new Response("no", { status: 404 }); },
+    );
+    expect(rec).toBeNull();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toContain(TOKEN_A);
+    expect(seen[1]).toBe(GSTATIC_BRIDGED);
+  });
+
+  it("does not bridge across app namespaces", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE.replace("/mss/search-next/", "/mss/search/"));
+    const rec = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      target,
+      new Headers(),
+      async (url) => { throw new Error("mismatched app must not fetch: " + url); },
+    );
+    expect(rec).toBeNull();
+  });
+
+  it("does not bridge when the target tail does not end in a module segment", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE);
+    const notModule = target.replace("/m=newModule?hl=en", "/ed=1?hl=en");
+    const rec = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      notModule,
+      new Headers(),
+      async (url) => { throw new Error("non-module tail must not fetch: " + url); },
+    );
+    expect(rec).toBeNull();
+  });
+
+  it("rejects module segments outside the Google module-name shape", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE);
+    const evil = target.replace("m=newModule", "m=new%2emodule");
+    const rec = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      evil,
+      new Headers(),
+      async (url) => { throw new Error("unsafe module segment must not fetch: " + url); },
+    );
+    expect(rec).toBeNull();
+  });
+
+  it("spends the target's retry opportunity only once across bridge attempts", async () => {
+    recordScriptUrl("https://www.google.com/search?q=ai", GSTATIC_SPINE);
+    const first = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      target,
+      new Headers(),
+      async () => new Response("missing", { status: 404 }),
+    );
+    expect(first).toBeNull();
+    const second = await recoverFlagSurgeryScript(
+      "https://www.google.com/search?q=ai",
+      target,
+      new Headers(),
+      async (url) => { throw new Error("deduped target must not fetch: " + url); },
+    );
+    expect(second).toBeNull();
+  });
+});

@@ -305,6 +305,16 @@ function parseGoogleMssPath(pathname: string): GoogleMssPath | null {
   return m ? { token: m[1], app: m[2], tail: m[3] } : null;
 }
 
+/* #710: the context-free gstatic form of the same mss route
+   (/_/mss/<app>/_/js/k=...). No leading session token, which is exactly
+   why it serves from any egress: the live AI Mode page loads its first
+   search-next modules from this form while the token-prefixed
+   www.google.com form refuses the engine session and 404s. */
+function parseGoogleStaticMssPath(pathname: string): GoogleMssPath | null {
+  const m = /^\/_\/mss\/([A-Za-z0-9._-]{1,80})\/_\/js\/(k=[^/]+(?:\/.*)?)$/.exec(pathname);
+  return m ? { token: "", app: m[1], tail: m[2] } : null;
+}
+
 /** A Google flag-surgery path carries multiple known Google flag names.
     Generic key=value path segments are common in unrelated applications. */
 export function isFlagSurgeryPath(pathname: string): boolean {
@@ -413,12 +423,40 @@ export async function recoverFlagSurgeryScript(
       const prefix = cu.pathname.slice(0, cu.pathname.indexOf("/_/js/") + "/_/js/".length);
       candidates.add(cu.origin + prefix + uMss.tail + u.search);
     }
-    if (candidates.size === 0) {
+    /* #710 bridge: Google's token mss service refuses the engine egress
+       session (wire-proven in #710), so the same-origin token pool above
+       stays permanently cold and its miss was guaranteed on live AI Mode.
+       The same app's modules also serve context-free from the gstatic
+       mss spine the page itself loaded (identical k= version key):
+       bridge the refused token-form miss to that spine, keeping the
+       observed spine and replacing only its module segment with the
+       target's. */
+    const bridge: string[] = [];
+    const modSeg = uMss.tail.split("/").pop() ?? "";
+    if (modSeg.startsWith("m=") && /^[A-Za-z0-9,_-]{1,512}$/.test(modSeg.slice(2))) {
+      for (const c of cands) {
+        let cu: URL;
+        try {
+          cu = new URL(c);
+        } catch {
+          continue;
+        }
+        if (!/(^|\.)gstatic\.com$/i.test(cu.hostname)) continue;
+        const gss = parseGoogleStaticMssPath(cu.pathname);
+        if (!gss || gss.app !== uMss.app) continue;
+        if (!(cu.pathname.split("/").pop() ?? "").startsWith("m=")) continue;
+        const spine = cu.pathname.slice(0, cu.pathname.lastIndexOf("/") + 1);
+        const candUrl = cu.origin + spine + modSeg + u.search;
+        if (!bridge.includes(candUrl)) bridge.push(candUrl);
+        if (bridge.length >= FLAG_RECOVERY_REQUESTS_PER_CALL) break;
+      }
+    }
+    if (candidates.size === 0 && bridge.length === 0) {
       miss("no observed Google mss script base for app " + uMss.app);
       return null;
     }
     rememberTarget();
-    for (const candUrl of [...candidates].slice(0, FLAG_RECOVERY_REQUESTS_PER_CALL)) {
+    for (const candUrl of [...candidates, ...bridge].slice(0, FLAG_RECOVERY_REQUESTS_PER_CALL)) {
       if ((flagRecoveryRequests.get(pageOrigin) ?? 0) >= FLAG_RECOVERY_REQUESTS_PER_ORIGIN) {
         miss("per-origin candidate request budget exhausted");
         return null;
@@ -437,13 +475,26 @@ export async function recoverFlagSurgeryScript(
       }
       try {
         const r = await fetchUpstream(candUrl, { method: "GET", headers: safe });
-        if (r.ok && mimeOkFor("script", r.headers.get("content-type") ?? "")) return { url: candUrl, resp: r };
+        if (r.ok && mimeOkFor("script", r.headers.get("content-type") ?? "")) {
+          if (bridge.includes(candUrl) && traceId) {
+            DIAG.emit({
+              traceId,
+              requestId: traceId,
+              category: "REWRITE",
+              severity: "info",
+              stage: "UPSTREAM_RESPONSE",
+              message: "gstatic mss bridge recovered a refused token-form module script (#710)",
+              url: target,
+            });
+          }
+          return { url: candUrl, resp: r };
+        }
         await r.body?.cancel().catch(() => undefined);
       } catch {
         /* try the next observed mss base */
       }
     }
-    miss(tried.size + " observed Google mss bases answered without JavaScript");
+    miss(tried.size + " observed mss bases and gstatic bridge candidates answered without JavaScript");
     return null;
   }
 

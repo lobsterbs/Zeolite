@@ -600,6 +600,23 @@ stack. Per-site FingerprintProfile data (siteconfig) aligns the
 document surface (UA, languages, headers) with the wire surface where
 possible, but JA3/H2 coherence is bounded by the transport stack.
 
+## Google session-token mss script routes refuse the engine egress (#710)
+
+Google AI Mode's loader fetches late modules from a session-token
+prefixed route (www.google.com/<token>/_/mss/<app>/_/js/k=...). That
+service validates session context and answers the engine egress 404
+regardless of the composed request (the #710 wire differential proved
+the engine path byte-exact), so the first such fetch always fails and
+the flag-surgery token pool stays cold. The gstatic bridge (the #710
+lane in assetbases.ts) recovers these misses against the context-free
+gstatic mss spine of the same app that the page itself loaded
+(identical k= version key), which serves from any egress. Residual:
+the token-form 404s themselves remain upstream behavior, only
+script-destination misses with a module-shaped tail are bridged, and
+the bridge needs the page to have successfully loaded at least one
+gstatic mss script of the same app first (a cold page before its
+first gstatic load still misses honestly).
+
 ## Compat-probe single-row connect timeouts
 
 The real-site compat probe (suite/probe.mjs) can fail a single row
