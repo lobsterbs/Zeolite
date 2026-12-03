@@ -57,6 +57,9 @@ import { parseKdl } from "../kdl";
 import { experimentalSnapshot, resetExperimentalForTests } from "../experimental-flags";
 import { recordRealmOrigin, realmOriginFor, realmOriginReset, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
+import { b64uEncode, encodeNavHandle, NAVH_TTL_MS, setRouteKey } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { routeReady } from "../request";
 
 /* Derives the case labels from the dispatcher's own source, the way the
    wiring sees it after vitest's transform (unminified). */
@@ -690,6 +693,48 @@ describe("zl:getEmbedder clean-URL fallback (#739)", () => {
 
   it("stays fail-closed when neither a decodable route nor a context exists", async () => {
     const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({ ok: true, url: null, clientId: "c1" });
+  });
+
+  it("answers the nav-store record after a worker replacement wiped the context (clean URL, #313)", async () => {
+    /* post-restart: VCTX is empty and the client sits at a clean URL no
+       codec route decodes; the durable client-scoped nav record composes
+       the virtual URL through the MAC-verified committed handle, so the
+       handshake re-armed by controllerchange succeeds and the shell can
+       attribute the pane's post-restart events */
+    await routeReady;
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
+    navStoreReset();
+    const token = encodeNavHandle("https://discord.com", NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("c1", new URL("https://w.example.org/login"), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: "https://discord.com",
+      at: Date.now(),
+    });
+    const { ev, posted } = mkEvent("https://w.example.org/login", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({
+      ok: true, url: "https://discord.com/login", clientId: "c1",
+    });
+  });
+
+  it("stays fail-closed post-restart when the stored token verifies under no held key", async () => {
+    await routeReady;
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
+    navStoreReset();
+    const token = encodeNavHandle("https://discord.com", NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("c1", new URL("https://w.example.org/login"), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: "https://discord.com",
+      at: Date.now(),
+    });
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i + 40)));
+    const { ev, posted } = mkEvent("https://w.example.org/login", { type: "zl:getEmbedder" });
     await handleControlEvent(ev, deps);
     expect(posted[0]).toMatchObject({ ok: true, url: null, clientId: "c1" });
   });

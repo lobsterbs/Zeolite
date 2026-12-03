@@ -39,8 +39,8 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
-import { navStoreReset } from "../navstore";
-import { b64uEncode, buildNavSetUrl, decodeNavHandle, setRouteKey, setScheme } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { b64uEncode, buildNavSetUrl, decodeNavHandle, encodeNavHandle, NAVH_TTL_MS, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
 
@@ -162,6 +162,32 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const doc = await second.armed[0]!;
     expect(doc.status).toBe(200);
     expect(transportMock.urls).toEqual([HOME + PATH]);
+  });
+
+  it("rehydrates a clean-URL pane's context from the nav-store record after a worker restart (#313)", async () => {
+    /* the fresh worker has no context for the client and no codec route
+       decodes the clean committed URL; the client-scoped nav record
+       restores the context so the pane's relative fetch resolves
+       instead of stranding and its events keep their tab attribution */
+    VCTX.clear();
+    const token = encodeNavHandle(HOME, NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("doc-1", new URL(ORIGIN + PATH), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: HOME,
+      at: Date.now(),
+    });
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async (id: string) => (id === "doc-1" ? { url: ORIGIN + PATH } : null) },
+    });
+    const { ev, armed } = mkEvent(ORIGIN + "/api/thing", "cors", "script");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe(HOME + "/api/thing");
   });
 });
 
