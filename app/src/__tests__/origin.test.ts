@@ -159,3 +159,25 @@ describe("virtualRefererFallback (#127: origin-only referrer policy)", () => {
     expect(virtualRefererFallback("data:text/plain,hi")).toBeNull();
   });
 });
+
+/* #714: the pane's initiator is its own engine route. That route is not
+   a virtual origin, so the old arm sent the engine's origin upstream on
+   every page POST (Google's batchexecute answers that with [13]). */
+describe("virtualOriginHeaders engine-route initiator (#714)", () => {
+  const ENGINE = "https://engine.host";
+
+  it("resolves an engine route to its destination origin, never the engine", () => {
+    setScheme("/zl/");
+    const route = ENGINE + encodeDest("https://accounts.google.com/v3/signin/identifier");
+    expect(
+      virtualOriginHeaders(route, "https://accounts.google.com/v3/signin/_/x", "POST", "cors", ENGINE),
+    ).toEqual({ origin: "https://accounts.google.com", secFetchSite: "same-origin" });
+  });
+
+  it("falls back to the target origin when the route does not decode", () => {
+    setScheme("/zl/");
+    expect(
+      virtualOriginHeaders(ENGINE + "/j/garbage", "https://accounts.google.com/v3/signin/_/x", "POST", "cors", ENGINE),
+    ).toEqual({ origin: "https://accounts.google.com", secFetchSite: "same-origin" });
+  });
+});

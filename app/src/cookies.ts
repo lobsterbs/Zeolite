@@ -1330,7 +1330,17 @@ export function jarHeaders(resp: Response): Headers {
   const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
   if (!Array.isArray(raw)) return resp.headers;
   const h = new Headers();
-  for (const [k, v] of raw) h.append(k, v);
+  /* Keep the individual Set-Cookie strings alongside the rebuilt
+     Headers: Headers.get("set-cookie") joins multiples with ", " into
+     one unparseable blob, which used to admit only the first cookie of
+     a multi-cookie response (the __Host-GAPS kept, __Secure-ENID
+     dropped shape). applySetCookie reads this list first. */
+  const setCookies: string[] = [];
+  for (const [k, v] of raw) {
+    if (k.toLowerCase() === "set-cookie") setCookies.push(v);
+    h.append(k, v);
+  }
+  if (setCookies.length) (h as Headers & { rawSetCookies?: string[] }).rawSetCookies = setCookies;
   return h;
 }
 
@@ -1338,8 +1348,13 @@ export function jarHeaders(resp: Response): Headers {
     the SW seam: called on every proxied response, before hostile-header
     surgery strips set-cookie from what the page sees. */
 export function applySetCookie(responseUrl: string, headers: Headers, clientId?: string): SetCookieResult[] {
+  /* The raw per-header list wins when present (jarHeaders attaches it):
+     getSetCookie may be missing on this runtime, and the Headers.get
+     fallback joins multiple Set-Cookie values into one string that
+     parses as a single mangled cookie, silently dropping the rest. */
+  const rawSetCookies = (headers as Headers & { rawSetCookies?: string[] }).rawSetCookies;
   const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
-  const raw = typeof getSetCookie === "function" ? getSetCookie.call(headers) : [];
+  const raw = rawSetCookies ?? (typeof getSetCookie === "function" ? getSetCookie.call(headers) : []);
   const list = raw.length > 0 ? raw : headers.has("set-cookie") ? [headers.get("set-cookie")!] : [];
   /* #366: the shared unbound namespace admits nothing, so unrelated
      unattributable clients can never observe each other's cookies. */

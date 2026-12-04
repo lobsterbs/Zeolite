@@ -1012,6 +1012,30 @@ describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
     expect(out.get("te")).toBe(null);
     expect(out.get("transfer-encoding")).toBe(null);
   });
+
+  it("forwards the page-set Google RPC headers unmodified (x-same-domain, x-goog-ext-*)", () => {
+    /* The batchexecute XHR sets x-same-domain and x-goog-ext-*-jspb on
+       the request; the wire must carry them upstream byte-identical,
+       never stripped or renamed. */
+    const out = forwardedHeaders(
+      req({
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        "x-same-domain": "1",
+        "x-goog-ext-278367001-jspb": '["GlifWebSignIn"]',
+        "x-goog-ext-391502476-jspb": '["S255301260:1796329993570435"]',
+      }),
+      "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e",
+      "https://accounts.google.com/v3/signin/identifier",
+    );
+    expect(out.get("x-same-domain")).toBe("1");
+    expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
+    expect(out.get("x-goog-ext-391502476-jspb")).toBe('["S255301260:1796329993570435"]');
+    /* a cross-origin hop strips only engine-injected keys, never the
+       page-set RPC headers */
+    stripCrossOriginHopHeaders(out, ["x-zl-sri"]);
+    expect(out.get("x-same-domain")).toBe("1");
+    expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
+  });
 });
 
 describe("pageCacheStore keepView strips internal headers (#632)", () => {
@@ -1062,5 +1086,60 @@ describe("pageCacheStore keepView strips internal headers (#632)", () => {
       if (hadSelf) g.self = prevSelf;
       else delete g.self;
     }
+  });
+});
+
+/* Wave-4 wire parity: the engine-built header set must match the direct
+   Chrome wire shape - accept-encoding on every request, priority on
+   navigations ("u=0, i") and XHR/fetch ("u=1, i"), and no Accept-Language
+   the physical request did not carry. */
+describe("forwardedHeaders wave-4 wire parity", () => {
+  const UA124 =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+  const req = (mode: string, headers: Record<string, string> = {}) =>
+    ({
+      method: "GET",
+      mode,
+      destination: mode === "navigate" ? "document" : "empty",
+      credentials: "include",
+      headers: new Headers(headers),
+      referrer: "",
+    }) as unknown as Request;
+
+  afterEach(() => {
+    setFingerprint(null);
+  });
+
+  it("synthesizes accept-encoding when the page sent none", () => {
+    const out = forwardedHeaders(req("cors"), "https://accounts.google.com/x", "https://accounts.google.com/");
+    expect(out.get("accept-encoding")).toBe("br, gzip, deflate");
+  });
+
+  it("keeps a page-sent accept-encoding", () => {
+    const out = forwardedHeaders(
+      req("cors", { "accept-encoding": "gzip" }),
+      "https://a.example/x",
+      "https://a.example/",
+    );
+    expect(out.get("accept-encoding")).toBe("gzip");
+  });
+
+  it("sends priority u=0, i on navigations and u=1, i on cors fetches", () => {
+    expect(forwardedHeaders(req("navigate"), "https://a.example/", undefined).get("priority")).toBe("u=0, i");
+    expect(forwardedHeaders(req("cors"), "https://a.example/x", "https://a.example/").get("priority")).toBe("u=1, i");
+  });
+
+  it("does not invent accept-language when the physical request has none", () => {
+    const out = forwardedHeaders(req("navigate"), "https://accounts.google.com/", undefined);
+    expect(out.get("accept-language")).toBe(null);
+  });
+
+  it("still forwards a physical accept-language and a profile's languages", () => {
+    expect(
+      forwardedHeaders(req("navigate", { "accept-language": "de-DE,de;q=0.9" }), "https://a.example/", undefined).get("accept-language"),
+    ).toBe("de-DE,de;q=0.9");
+    expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);
+    expect(forwardedHeaders(req("navigate"), "https://a.example/", undefined).get("accept-language")).toBe("en-US,en;q=0.9");
   });
 });

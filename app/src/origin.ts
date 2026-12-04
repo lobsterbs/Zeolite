@@ -38,6 +38,19 @@ function sameSite(a: string, b: string): boolean {
   return a.endsWith("." + b) || b.endsWith("." + a);
 }
 
+/** The engine's own origin when this module runs inside the worker.
+    Empty in Node test runs, so the route arm below fires only for a
+    caller that can actually name the engine. */
+function engineOriginOf(): string {
+  try {
+    const g = globalThis as unknown as { location?: { origin?: string } };
+    const o = g.location && g.location.origin;
+    return typeof o === "string" ? o : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Header decisions for a proxied request, from the virtual initiator
     and target. Unknown initiator or an unparseable / non-http(s) URL:
     every decision is "send none" (fail closed; the engine origin must
@@ -47,6 +60,7 @@ export function virtualOriginHeaders(
   target: string,
   method: string,
   mode: string,
+  engineOrigin: string = engineOriginOf(),
 ): VirtualOriginHeaders {
   if (!initiator) return {};
   let ti: URL;
@@ -60,13 +74,35 @@ export function virtualOriginHeaders(
   if ((ti.protocol !== "https:" && ti.protocol !== "http:") || (ii.protocol !== "https:" && ii.protocol !== "http:")) {
     return {};
   }
+  /* #714: the initiator is frequently the page's own ENGINE ROUTE, not
+     its decoded destination. A route is not a virtual origin, so the
+     previous arm sent the engine's origin upstream on every page POST -
+     the shape Google's batchexecute answers with a generic [13].
+     Resolve the route to its destination; a route that does not decode
+     still names this pane, so the target's own origin is the honest
+     same-origin value. */
+  let voOrigin = ii.origin;
+  if (engineOrigin !== "" && ii.origin === engineOrigin) {
+    const dec = unwrapDest(decodeClientUrl(ii) ?? recoverPath(ii.pathname) ?? "");
+    let du: URL | null = null;
+    try {
+      du = dec !== "" ? new URL(dec) : null;
+    } catch {
+      du = null;
+    }
+    voOrigin = du !== null && (du.protocol === "https:" || du.protocol === "http:") ? du.origin : ti.origin;
+  }
   const out: VirtualOriginHeaders = {};
   /* A real browser sends Origin on anything that is not GET or HEAD,
      and on every CORS request regardless of method. */
   const sendOrigin = (method !== "GET" && method !== "HEAD") || mode === "cors";
-  if (sendOrigin) out.origin = ii.origin;
+  if (sendOrigin) out.origin = voOrigin;
   out.secFetchSite =
-    ii.origin === ti.origin ? "same-origin" : sameSite(ii.hostname, ti.hostname) ? "same-site" : "cross-site";
+    voOrigin === ti.origin
+      ? "same-origin"
+      : sameSite(new URL(voOrigin).hostname, ti.hostname)
+        ? "same-site"
+        : "cross-site";
   return out;
 }
 
@@ -247,10 +283,18 @@ function runtimeFullVersionHint(): string | null {
 }
 
 export function applyChUa(headers: Headers, userAgent: string, preserveNativeHighEntropy = false): void {
+  /* All-or-nothing: when the wire identity is the native one, EVERY
+     sec-ch-ua* header stays exactly as the browser sent it. Rewriting
+     only the low-entropy trio while preserving the native high-entropy
+     list put a derived "Google Chrome" brand next to a native
+     "HeadlessChrome" full-version-list - a brand-list disagreement
+     inside the client hints that BotGuard reads as automation. When
+     the identity is not native, the whole family is derived from the
+     wire UA, so both halves always agree. */
+  if (preserveNativeHighEntropy) return;
   const requested = new Set<string>();
-  const lowEntropy = new Set(["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]);
   for (const key of [...headers.keys()]) {
-    if (key.startsWith("sec-ch-ua") && (!preserveNativeHighEntropy || lowEntropy.has(key))) {
+    if (key.startsWith("sec-ch-ua")) {
       requested.add(key); headers.delete(key);
     }
   }
