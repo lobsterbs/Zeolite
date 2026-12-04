@@ -5,9 +5,6 @@ import { b64uEncode, setRouteKey } from "../codec";
 const DEST = "https://real.site/deep/page?q=1";
 const DEST2 = "https://other.site/";
 
-/* pathFix chunk: commits the final path+query of the destination. */
-const PATHFIX_WATCHER =
-  '<script>(function(p){try{if(location.pathname+location.search!==p){history.replaceState(history.state,"",p+(location.hash||""));}}catch(e){}})("/deep/page?q=1");</script>';
 
 describe("siteToken (issue #32)", () => {
   it("is stable per site across pages and reloads", () => {
@@ -36,7 +33,6 @@ describe("initScript (issue #32)", () => {
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
         '","vpath":"/deep/page?q=1"};</script>' +
-        PATHFIX_WATCHER +
         "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
@@ -57,7 +53,6 @@ describe("initScript (issue #32)", () => {
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
         '","vpath":"/deep/page?q=1"};</script>' +
-        PATHFIX_WATCHER +
         "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
@@ -108,7 +103,6 @@ describe("siteToken (keyed mode)", () => {
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
         '","vpath":"/deep/page?q=1"};</script>' +
-        PATHFIX_WATCHER +
         "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
@@ -138,7 +132,7 @@ describe("initScript fragment restore (#543)", () => {
   });
   it("does not add fragment work when the destination has no fragment", () => {
     const s = initScript(DEST, null);
-    /* pathFix may replaceState the path; fragment restore must not appear. */
+    /* the real URL stays the opaque route; fragment restore must not appear. */
     expect(s).not.toContain("location.search+h");
   });
 });

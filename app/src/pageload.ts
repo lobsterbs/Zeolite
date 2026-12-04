@@ -147,18 +147,6 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   const fragmentFix = hash
     ? `<script>(function(h){try{if(location.hash!==h){history.replaceState(history.state,"",location.pathname+location.search+h);var scroll=function(){var id=h.slice(1);try{id=decodeURIComponent(id)}catch(e){}var target=document.getElementById(id);if(!target){var named=document.getElementsByName(id);target=named&&named[0]}if(target&&typeof target.scrollIntoView==="function")target.scrollIntoView()};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scroll,{once:true});else scroll()}}catch(e){}})(${JSON.stringify(hash)});</script>`
     : "";
-  /* #714: the committed route is the INITIAL destination; redirects the
-     SW followed internally leave the committed URL at the initial path
-     while vpath carries the FINAL path+query. Google's sign-in RPC
-     builds its request from the page's own location (source-path, dsh,
-     flowName all come from pathname/search reads), so the committed
-     URL must match the final destination. Same replaceState mechanism
-     as the fragment fix: no fetch, no SW round-trip, no navigation. */
-  const pathAndQuery = virtualPath.split("#")[0];
-  const pathFix =
-    pathAndQuery !== "" && pathAndQuery !== "/"
-      ? `<script>(function(p){try{if(location.pathname+location.search!==p){history.replaceState(history.state,"",p+(location.hash||""));}}catch(e){}})(${JSON.stringify(pathAndQuery)});</script>`
-      : "";
   /* #725: the origin-reporting mode rides the init only when the
      site opted in; a mode string carries no destination data, so
      the #32 leak property is unchanged. */
@@ -199,7 +187,6 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   if (perfStack === "on") init.perfStack = "on";
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +
-    pathFix +
     fragmentFix +
     `<script>${SPA404_WATCHER}</script>` +
     `<script>${BLOCKED_NOTICE_WATCHER}</script>` +
