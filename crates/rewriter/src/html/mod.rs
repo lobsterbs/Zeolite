@@ -128,6 +128,14 @@ pub struct Rewriter {
     /// a direct eval, local scope kept). Default off keeps every
     /// body byte-identical.
     eval_rewrite: bool,
+    /// #745 (x.com black screen): the #112/#732 split routes mint
+    /// a different string for a JS URL literal than the html
+    /// attribute pass mints for the same destination. x.com's boot
+    /// loader compares link.getAttribute('href') against a literal
+    /// and never injects its entry bundle when the strings differ.
+    /// set_literal_split(false) keeps literals in the whole-token
+    /// route form so both passes emit the identical string.
+    literal_split: bool,
 }
 
 impl Rewriter {
@@ -155,6 +163,7 @@ impl Rewriter {
             origin_pinning_skip: true,
             literal_unescape: false,
             eval_rewrite: false,
+            literal_split: true,
         }
     }
 
@@ -191,6 +200,15 @@ impl Rewriter {
     /// byte-identical.
     pub fn set_eval_rewrite(&mut self, on: bool) {
         self.eval_rewrite = on;
+    }
+
+    /// #745: per-site opt-out of the keyed literal split routes
+    /// (siteconfig js-literal-split "off"): JS URL literals keep the
+    /// whole-token route form, string-identical with the html
+    /// attribute route for the same destination. Default true keeps
+    /// the #112/#732 split behavior (TikTok module federation).
+    pub fn set_literal_split(&mut self, on: bool) {
+        self.literal_split = on;
     }
 
     /// #529: opt-in token-level decision tracing for this instance.
@@ -595,7 +613,13 @@ impl Rewriter {
             // recoverPath cap: the opaque route stays (an honest
             // residual - there is no decodeable split form).
         }
-        if literal && matches!(self.cfg.codec, crate::encode::Codec::Keyed { .. }) {
+        // #745: gate the split form on literal_split; the opt-out
+        // keeps the literal string-identical with the html attribute
+        // route for the same destination.
+        if literal
+            && self.literal_split
+            && matches!(self.cfg.codec, crate::encode::Codec::Keyed { .. })
+        {
             if let Some((parent, seg)) = Self::split_dir_dest(bare) {
                 let mut o = self.cfg.encode_url(parent);
                 o.push('/');
@@ -4017,6 +4041,74 @@ document.write('<script src=x></script>');
             "opaque whole-file token must be gone: {out}"
         );
     }
+
+    /// #745 (x.com black screen): the boot loader compares
+    /// link.getAttribute('href') against a JS string literal of the
+    /// same upstream URL and never injects the entry bundle when the
+    /// strings differ. set_literal_split(false) must make both
+    /// passes emit the identical whole-token route string.
+    #[test]
+    fn literal_split_off_matches_html_attribute_route_745() {
+        let mut c = cfg();
+        c.origin = "https://engine.example".to_string();
+        c.codec = Codec::Keyed {
+            prefix: "/j/".into(),
+            key: core::array::from_fn(|i| i as u8),
+        };
+        let css = "https://abs.twimg.com/x-web/x-web/assets/styles-X.css";
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://x.com/i/flow/login");
+        r.set_literal_split(false);
+        let doc = format!(
+            "<html><head><link rel=\"stylesheet\" href=\"{css}\"><script>var h=\"{css}\";</script></head><body></body></html>"
+        );
+        let out = format!("{}{}", r.process(&doc), r.finish());
+        let attr = out
+            .split("href=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let lit = out
+            .split("var h=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        assert_eq!(attr, lit, "href and literal must be identical: {out}");
+        assert_eq!(
+            attr,
+            c.encode_url(css),
+            "both must be the whole-token route: {out}"
+        );
+    }
+
+    /// #745: the opt-out is per-instance - the default keeps the
+    /// #732 split form so TikTok module-federation resolution does
+    /// not regress.
+    #[test]
+    fn literal_split_default_stays_split_745() {
+        let mut c = cfg();
+        c.origin = "https://engine.example".to_string();
+        c.codec = Codec::Keyed {
+            prefix: "/j/".into(),
+            key: core::array::from_fn(|i| i as u8),
+        };
+        let mut r = Rewriter::new(c);
+        r.set_base("https://x.com/");
+        let out =
+            r.rewrite_js_body("var h=\"https://abs.twimg.com/x-web/x-web/assets/styles-X.css\";");
+        let key = core::array::from_fn(|i| i as u8);
+        let token =
+            crate::encode::b64u_encode(&crate::encode::keyed_token(&key, b"https://abs.twimg.com"));
+        assert!(
+            out.contains(&format!("/j/{token}/x-web/x-web/assets/styles-X.css")),
+            "default keeps the split form: {out}"
+        );
+    }
+
     #[test]
     fn external_script_body_routes_pass_through() {
         // #46: the specifier pass runs first at the seam, so the body

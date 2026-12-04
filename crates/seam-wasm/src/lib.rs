@@ -133,6 +133,23 @@ mod tests {
     }
 
     #[test]
+    fn siteconfig_literal_split_reaches_the_json() {
+        // #745: the wasm seam parser is the worker's preferred
+        // siteconfig path; a key missing here silently keeps the
+        // literal split forms armed even when the served kdl and the
+        // TS fallback parser both carry the opt-out (the #714
+        // pin-244 precedent).
+        let j = parse_siteconfig_js(
+            "site \"x.com\" {\n  js-literal-split \"off\"\n}\nsite \"on.test\" { js-literal-split \"on\" }\nsite \"bad.test\" { js-literal-split \"sometimes\" }",
+        )
+        .unwrap();
+        assert_eq!(
+            j,
+            "{\"bad.test\":{},\"on.test\":{\"literalSplit\":\"on\"},\"x.com\":{\"literalSplit\":\"off\"}}"
+        );
+    }
+
+    #[test]
     fn siteconfig_eval_rewrite_reaches_the_json() {
         // #726/#708: the wasm seam parser is the worker's preferred
         // siteconfig path; a key missing here silently disarms the

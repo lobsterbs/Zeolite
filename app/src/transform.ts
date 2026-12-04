@@ -116,6 +116,9 @@ interface JsRewriter {
      eval(__zlRG(a), ...rest). Optional: older wasm keeps the
      sites native. */
   set_eval_rewrite?(on: boolean): void;
+  /** #745: false keeps JS URL literals whole-token, string-identical
+      with the html attribute routes. */
+  set_literal_split?(on: boolean): void;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -373,6 +376,12 @@ export function rewriteStream(
            wrap (ScramJet wrap parity); older wasm without the
            setter keeps the sites native: fail-safe. */
         if (rule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
+        /* #745: the site rule can opt out of the keyed literal split
+           forms so JS URL literals stay string-identical with the
+           html attribute routes (x.com's boot loader compares them
+           before injecting its entry bundle); older wasm without the
+           setter keeps the splits: fail-safe. */
+        if (rule.literalSplit === "off") rw.set_literal_split?.(false);
         /* #529: opt-in token-level decision tracing; off by default
            the wasm instance records and allocates nothing. */
         if (tracingEnabled()) rw.set_trace?.(true);
@@ -788,6 +797,9 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
      call-site wrap here too (the botguard chunks are cross-host
      scripts owned by the page); older wasm keeps them native. */
   if (ownerRule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
+  /* #745: the same owner-page rule opts this one-shot pass out of
+     the literal split forms; older wasm keeps the splits. */
+  if (ownerRule.literalSplit === "off") rw.set_literal_split?.(false);
   try {
     if (configureLocation(rw, policy) && rw.rewrite_script) {
       const out = rw.rewrite_script(js);
