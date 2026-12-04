@@ -320,7 +320,7 @@ async function pushConfig(pg, fields) {
   const ack = await pg.evaluate(
     (cfg) =>
       new Promise((res, rej) => {
-        const ctl = navigator.serviceWorker.controller;
+        const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
         if (!ctl) return rej(new Error("no controller"));
         const ch = new MessageChannel();
         ch.port1.onmessage = (e) => {
