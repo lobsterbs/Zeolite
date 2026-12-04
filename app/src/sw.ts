@@ -63,7 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
-import { recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
+import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayRootLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
@@ -308,6 +308,75 @@ self.addEventListener("fetch", (e) => {
      The gate is sync so respondWith is called in the listener. */
   if (shouldRecaptureStrayTopLevel(e)) {
     e.respondWith(recaptureStrayTopLevel(e));
+    return;
+  }
+
+  /* 2026-12-04 tenth live escape (Xylene #299): the sync gate's
+     nested-pane oracle reads the VCTX subframe stamp, but the frame
+     that drives the real MSAL breakout (the bare-path authorize page
+     the realm tier served inside the pane) never gets a stamp, so a
+     disarmed root load it initiated was served and the user rested
+     top-level on the content root. Eleventh live escape (same day,
+     live pin 263): the first deep oracle asked clients.get for the
+     initiator by client id, but on a navigation request the client id
+     names the NEW document (live netlog: the authorize pane is client
+     2bdd5578 while the pane-driven top load of "/" carries the id the
+     escaped page then reuses), so the oracle always answered
+     not-nested and failed open. Twelfth live escape (same day, live
+     pin 264): the referrer the prefilter required is
+     policy-dependent and the real MSAL breakout strips it, so the
+     prefilter now admits every disarmed same-origin root document
+     navigation and the async oracle alone confirms the fetch's
+     client id names one of this worker's own live window clients
+     (a same-window self-navigation keeps the serve; a popup carries
+     no client id and a pane-driven breakout carries the
+     not-yet-existing new document's id, so both answer null and
+     fall through to a boot-page evidence check that recaptures only
+     while the shell's boot page client is live - a standalone fresh
+     tab has none and keeps the serve, the location-targeting CI
+     shape, run 47355112719). Every other request keeps the synchronous path
+     untouched. */
+  if (mayRecaptureStrayTopLevelDeep(e)) {
+    e.respondWith(
+      new Promise<Response>((resolve) => {
+        void strayRootLoadIsBreakout(e).then((breakout) => {
+          if (breakout) {
+            resolve(recaptureStrayTopLevel(e));
+            return;
+          }
+          handleFetch(
+            new Proxy(e, {
+              get(target, prop) {
+                if (prop === "respondWith") {
+                  return (r: Response | Promise<Response>) => {
+                    resolve(
+                      Promise.resolve(r).then(withCorp, (err: unknown) => {
+                        /* The engine contract is one Response per failure (error
+                           pages, 502 strands). A rejection escaping anyway is a
+                           contract violation: record it, then rethrow; the browser
+                           still sees the network error. */
+                        DIAG.emit({
+                          category: "RUNTIME",
+                          severity: "error",
+                          cause: "failure",
+                          message: "respondWith rejection escaped the request engine",
+                          technicalReason: String(err),
+                        });
+                        throw err;
+                      }),
+                    );
+                  };
+                }
+                const v = target[prop as keyof FetchEvent] as unknown;
+                return typeof v === "function"
+                  ? (v as (...args: unknown[]) => unknown).bind(target)
+                  : v;
+              },
+            }) as FetchEvent,
+          );
+        });
+      }),
+    );
     return;
   }
   handleFetch(

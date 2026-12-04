@@ -311,6 +311,11 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
         out.push_str("\"evalRewrite\":");
         jstr(eval_mode_str(es), out);
     }
+    if let Some(es) = &rule.literal_split {
+        comma(out, &mut first);
+        out.push_str("\"literalSplit\":");
+        jstr(eval_mode_str(es), out);
+    }
     if let Some(es) = &rule.literal_unescape {
         comma(out, &mut first);
         out.push_str("\"literalUnescape\":");

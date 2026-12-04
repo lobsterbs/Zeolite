@@ -77,6 +77,13 @@ export interface SiteRule {
       route like any literal. Default "off" keeps the escaped-verbatim
       bail, byte-identical for every other origin. */
   literalUnescape?: "on" | "off";
+  /** #745: "off" keeps JS URL literals in the whole-token route
+      form, string-identical with the html attribute route for the
+      same destination, so page loaders that compare
+      getAttribute('href') against a literal still match (x.com's
+      boot loader injects its entry bundle only on that match).
+      Default "on" keeps the #112/#732 split forms. */
+  literalSplit?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -211,6 +218,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "js-literal-unescape") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalUnescape = mode;
+      }
+      else if (child.name === "js-literal-split") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalSplit = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

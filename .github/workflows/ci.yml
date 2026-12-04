@@ -406,7 +406,16 @@ jobs:
           # the synchronous fail-closed __zlRG identity stub plus the
           # bootstrap.ts init wiring ride bootstrap.js; measured
           # 59572, baseline 58944.
-          if [ "$SIZE" -ge 60416 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 60416)"; exit 1; fi
+          # Raised 60416 -> 61440 for the #745 x.com login boot lane:
+          # the EventTarget registration surface and the guest
+          # script-fetch header surgery ride bootstrap.js;
+          # measured 60453.
+          # Raised 61440 -> 66560 for the #714 sign-in realm-leak wave:
+          # bootstrap/perfstack.ts (performance-entry + Error stack
+          # relabeling) plus the locmap/vloc reflection-filter updates
+          # ride bootstrap.js; measured 64998 on the merge ref.
+          # Baseline 61440.
+          if [ "$SIZE" -ge 66560 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 66560)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

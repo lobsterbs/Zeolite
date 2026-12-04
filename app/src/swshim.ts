@@ -27,13 +27,14 @@
  worker, and the fake states skip the real waiting periods. */
 import { NativeURL } from "./bootstrap/anchorshim";
 
-export interface VirtualWorker {
+export interface VirtualWorker extends EventTarget {
   scriptURL: string;
   state: string;
 }
 
-export interface VirtualRegistration {
+export interface VirtualRegistration extends EventTarget {
   scope: string;
+  waiting: VirtualWorker | null;
   installing: VirtualWorker | null;
   active: VirtualWorker | null;
   unregister(): Promise<boolean>;
@@ -185,9 +186,19 @@ function registration(
   settled: boolean,
   deps?: SwShimDeps,
 ): VirtualRegistration {
-  const worker: VirtualWorker = { scriptURL, state: settled ? "activated" : "installing" };
-  const reg: VirtualRegistration = {
+  /* #745: a real ServiceWorkerRegistration and ServiceWorker are
+     EventTargets; x.com's boot calls removeEventListener on the
+     registration and the plain object threw, sinking the boot after a
+     successful register(). Both are built on real EventTargets now;
+     statechange is the only event fired, and the honest limits above
+     (fake states, no waiting periods) are unchanged. */
+  const worker = Object.assign(new EventTarget(), {
+    scriptURL,
+    state: settled ? "activated" : "installing",
+  }) as VirtualWorker;
+  const reg = Object.assign(new EventTarget(), {
     scope,
+    waiting: null,
     installing: settled ? null : worker,
     active: settled ? worker : null,
     unregister: async () => {
@@ -204,7 +215,7 @@ function registration(
       removeStoredRecord(store, scope, scriptURL);
       return true;
     },
-  };
+  });
   if (!settled) {
     void Promise.resolve()
       .then(() => Promise.resolve())
@@ -212,6 +223,7 @@ function registration(
         worker.state = "activated";
         reg.installing = null;
         reg.active = worker;
+        worker.dispatchEvent(new Event("statechange"));
       });
   }
   return reg;

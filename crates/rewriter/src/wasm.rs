@@ -80,6 +80,14 @@ impl JsRewriter {
         self.inner.set_eval_rewrite(on);
     }
 
+    /// #745: per-site js-literal-split opt-out (siteconfig
+    /// js-literal-split "off"): keep JS URL literals whole-token,
+    /// string-identical with the html attribute routes.
+    #[wasm_bindgen(js_name = "set_literal_split")]
+    pub fn set_literal_split(&mut self, on: bool) {
+        self.inner.set_literal_split(on);
+    }
+
     pub fn rewrite_script(&self, source: String) -> String {
         self.inner.rewrite_js_body(&source)
     }

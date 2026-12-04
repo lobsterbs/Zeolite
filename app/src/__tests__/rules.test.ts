@@ -126,6 +126,24 @@ describe("shipped rules.kdl", () => {
     expect(applyRules(r, "https://ad.doubleclick.net/x.js", "script").action).toBe("block");
     globalThis.fetch = orig;
   });
+
+  it("allows x.com's first-party API handshake so the login shell hydrates (#745)", async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(shippedRules, { status: 200 })) as typeof fetch;
+    const r = await loadRules();
+    /* EasyPrivacy blocks viewer_context.json (and the sibling
+       app_context/user_flow calls) as tracking; the static allow
+       entry beats the live matcher, fetch-typed only. */
+    expect(
+      applyRules(r, "https://x.com/i/api/1.1/graphql/viewer_context.json", "fetch"),
+    ).toMatchObject({ action: "allow", matched: "x.com" });
+    expect(
+      applyRules(r, "https://x.com/i/api/1.1/graphql/user_flow.json", "fetch"),
+    ).toMatchObject({ action: "allow", matched: "x.com" });
+    /* the allow is fetch-typed: other resource types are not spared */
+    expect(applyRules(r, "https://x.com/i/api/1.1/graphql/viewer_context.json", "script").action).toBe("pass");
+    globalThis.fetch = orig;
+  });
 });
 
 describe("site overrides (zl:rules)", () => {

@@ -729,8 +729,7 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                     "window" | "self" | "globalThis" | "document"
                                 ) && obj.reference_id.get().is_some_and(|rid| {
                                     self.sem.scoping().get_reference(rid).symbol_id().is_none()
-                                })
-                                    && !self.native_targets.contains(&m.span)
+                                }) && !self.native_targets.contains(&m.span)
                                 {
                                     self.edits.push((
                                         m.span.start as usize,
@@ -985,7 +984,10 @@ mod tests {
         // signal; through the engine it must answer with the
         // destination's hostname, not the engine's.
         assert_eq!(rw("var d = document.domain;"), "var d = __zl.hostname;");
-        assert_eq!(rw("document.domain===document.domain;"), "__zl.hostname===__zl.hostname;");
+        assert_eq!(
+            rw("document.domain===document.domain;"),
+            "__zl.hostname===__zl.hostname;"
+        );
         // writes stay native (a real browser's domain-widening write
         // is a no-op through the proxy either way).
         assert_eq!(rw("document.domain = 'x';"), "document.domain = 'x';");
@@ -1504,10 +1506,22 @@ mod origin_tests {
 
     #[test]
     fn window_self_globalthis_origin_renames() {
-        assert_eq!(rewrite_globals("var o = window.origin;"), "var o = __zl.origin;");
-        assert_eq!(rewrite_globals("var o = self.origin;"), "var o = __zl.origin;");
-        assert_eq!(rewrite_globals("var o = globalThis.origin;"), "var o = __zl.origin;");
-        assert_eq!(rewrite_globals("window.origin===location.origin;"), "__zl.origin===__zl.origin;");
+        assert_eq!(
+            rewrite_globals("var o = window.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = self.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = globalThis.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("window.origin===location.origin;"),
+            "__zl.origin===__zl.origin;"
+        );
     }
 
     #[test]
@@ -1516,9 +1530,18 @@ mod origin_tests {
         // the same read as the static form and rename to the virtual
         // origin; the bare 'origin' token keeps them past the fast
         // path even when the body carries no other candidate.
-        assert_eq!(rewrite_globals("var o = window['origin'];"), "var o = __zl.origin;");
-        assert_eq!(rewrite_globals("var o = self[\"origin\"];"), "var o = __zl.origin;");
-        assert_eq!(rewrite_globals("var o = globalThis['origin'];"), "var o = __zl.origin;");
+        assert_eq!(
+            rewrite_globals("var o = window['origin'];"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = self[\"origin\"];"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = globalThis['origin'];"),
+            "var o = __zl.origin;"
+        );
         assert_eq!(
             rewrite_globals("var p = location.href; var o = window['ori'+'gin'];"),
             "var p = __zl.href; var o = __zl.origin;"
@@ -1528,9 +1551,18 @@ mod origin_tests {
             "var p = __zl.href; var o = __zl.origin.host;"
         );
         // writes, deletes and update targets stay native.
-        assert_eq!(rewrite_globals("window['origin'] = 'x';"), "window['origin'] = 'x';");
-        assert_eq!(rewrite_globals("delete window['origin'];"), "delete window['origin'];");
-        assert_eq!(rewrite_globals("window['origin']++;"), "window['origin']++;");
+        assert_eq!(
+            rewrite_globals("window['origin'] = 'x';"),
+            "window['origin'] = 'x';"
+        );
+        assert_eq!(
+            rewrite_globals("delete window['origin'];"),
+            "delete window['origin'];"
+        );
+        assert_eq!(
+            rewrite_globals("window['origin']++;"),
+            "window['origin']++;"
+        );
         // a shadowed receiver local never renames.
         let js = "function f(window) { return window['origin']; }";
         assert_eq!(rewrite_globals(js), js);
@@ -1545,17 +1577,35 @@ mod origin_tests {
         // document.domain in a real browser, so the global receivers
         // read the virtual hostname too; document['domain'] matches
         // the static DOC_DOMAIN arm.
-        assert_eq!(rewrite_globals("var d = document['domain'];"), "var d = __zl.hostname;");
-        assert_eq!(rewrite_globals("var d = self['domain'];"), "var d = __zl.hostname;");
-        assert_eq!(rewrite_globals("var d = window['domain'];"), "var d = __zl.hostname;");
-        assert_eq!(rewrite_globals("var d = globalThis['domain'];"), "var d = __zl.hostname;");
+        assert_eq!(
+            rewrite_globals("var d = document['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = self['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = window['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = globalThis['domain'];"),
+            "var d = __zl.hostname;"
+        );
         assert_eq!(
             rewrite_globals("var p = location.href; var d = self['dom'+'ain'];"),
             "var p = __zl.href; var d = __zl.hostname;"
         );
         // writes, deletes and update targets stay native.
-        assert_eq!(rewrite_globals("document['domain'] = 'x';"), "document['domain'] = 'x';");
-        assert_eq!(rewrite_globals("delete window['domain'];"), "delete window['domain'];");
+        assert_eq!(
+            rewrite_globals("document['domain'] = 'x';"),
+            "document['domain'] = 'x';"
+        );
+        assert_eq!(
+            rewrite_globals("delete window['domain'];"),
+            "delete window['domain'];"
+        );
         // a shadowed receiver local never renames.
         let js = "function f(self) { return self['domain']; }";
         assert_eq!(rewrite_globals(js), js);

@@ -109,9 +109,42 @@ export function setRouteKey(key: string | null): void {
    until the boot page's zl:relayLost heal re-posts it. */
 let embedderOriginState = "";
 let embedderRestorePending = true;
+/* 2026-12-03 fifth stray-escape follow-up (Xylene #299): a re-armable
+   first-registration signal for the fold. The gate can still be
+   unarmed on a fresh origin while the boot page's registration is in
+   flight, and a clientless recapture in that window must not fold the
+   top onto this engine origin's root (the operator rule is absolute),
+   so the fold waits bounded on this signal and re-reads the origin.
+   Settled by the durable restore finding a stored origin and by every
+   setEmbedderOrigin call; a waiter registered after the origin is
+   known resolves immediately. */
+let embedderWaiters = new Set<() => void>();
+const settleEmbedderWaiters = (): void => {
+  const w = embedderWaiters;
+  embedderWaiters = new Set();
+  for (const resolve of w) resolve();
+};
+
+/** Awaitable handle on an embedder origin becoming known: resolves
+    immediately when one is already registered, else when the durable
+    restore or the next zl:embedderOrigin lands one. The stray
+    top-level fold awaits this, bounded, when a clientless recapture
+    fires before any embedder is known (Xylene #299, 2026-12-03 fifth
+    live escape: the unarmed fold rested the user on the content
+    origin root). */
+export function embedderRegistered(): Promise<void> {
+  if (embedderOriginState !== "") return Promise.resolve();
+  return new Promise((resolve) => {
+    embedderWaiters.add(resolve);
+  });
+}
+
 const embedderRestore = loadEmbedderOrigin()
   .then((o) => {
-    if (o && !embedderOriginState) embedderOriginState = o;
+    if (o && !embedderOriginState) {
+      embedderOriginState = o;
+      settleEmbedderWaiters();
+    }
   })
   .catch(() => {
     /* storage unavailable: memory-only, the previous behavior */
@@ -145,6 +178,7 @@ export function embedderGateActive(): boolean {
 
 export function setEmbedderOrigin(o: string): void {
   embedderOriginState = o;
+  settleEmbedderWaiters();
   void saveEmbedderOrigin(o);
 }
 

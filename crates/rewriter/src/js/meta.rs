@@ -56,7 +56,7 @@ pub fn set_import_meta_dest(dest: Option<String>) {
         return;
     };
     /* An ORIGIN is the expected value (no path required, unlike the
-       module virtual URL): any absolute http(s) authority passes. */
+    module virtual URL): any absolute http(s) authority passes. */
     *g = dest.filter(|d| is_http_origin(d));
 }
 
@@ -70,7 +70,10 @@ fn is_http_origin(u: &str) -> bool {
         return false;
     };
     let host = rest.split('/').next().unwrap_or("");
-    !host.is_empty() && !host.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'')
+    !host.is_empty()
+        && !host
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\'')
 }
 
 /// The URL the import.meta.url literal should carry: the destination
@@ -386,11 +389,11 @@ mod tests {
     }
 
     /* #wave2 row 10: destination-origin override (siteconfig
-       import-meta-origin "virtual"). The SW arms the override around
-       one synchronous rewriter call; the module lock serializes these
-       tests so the global cannot race. Each armed test clears the
-       override BEFORE asserting, so a failed assert cannot leave the
-       global armed for the next test. */
+    import-meta-origin "virtual"). The SW arms the override around
+    one synchronous rewriter call; the module lock serializes these
+    tests so the global cannot race. Each armed test clears the
+    override BEFORE asserting, so a failed assert cannot leave the
+    global armed for the next test. */
     static SERIAL: Mutex<()> = Mutex::new(());
 
     fn dest_lit() -> String {
@@ -424,11 +427,17 @@ mod tests {
     fn replace_origin_keeps_path_query_fragment() {
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
-            super::replace_origin("https://engine.host/j/abc?x=1#f", "https://accounts.google.com"),
+            super::replace_origin(
+                "https://engine.host/j/abc?x=1#f",
+                "https://accounts.google.com"
+            ),
             "https://accounts.google.com/j/abc?x=1#f"
         );
         assert_eq!(
-            super::replace_origin("https://engine.host:8443/dir/m.js", "https://accounts.google.com/"),
+            super::replace_origin(
+                "https://engine.host:8443/dir/m.js",
+                "https://accounts.google.com/"
+            ),
             "https://accounts.google.com/dir/m.js"
         );
     }

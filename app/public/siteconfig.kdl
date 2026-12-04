@@ -94,3 +94,12 @@ site "accounts.google.com" {
   // default off everywhere else.
   perf-stack "on"
 }
+
+site "x.com" {
+  // #745: the keyed literal split routes mint a different string
+  // for a JS URL literal than the html attribute pass mints for the
+  // same destination; the boot loader compares the two and never
+  // injects the entry bundle when they differ (black screen, login
+  // shell never hydrates). Keep literals whole-token here.
+  js-literal-split "off"
+}
