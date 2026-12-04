@@ -305,7 +305,7 @@ async function main() {
         return {
           seen: seen.map((s) => s.replace(/^https?:\/\/[^/]+/, "")),
           cls: cw.__CLS,
-          childCtrl: !!cw.(globalThis.__zlSwCtl||navigator.serviceWorker.controller),
+          childCtrl: !!(cw.__zlSwCtl||cw.navigator.serviceWorker.controller),
           nested: nested && nested.contentWindow ? nested.contentWindow.__ZL_NESTED : undefined,
           sheets: cw.document.styleSheets.length,
           img: im ? { w: im.naturalWidth, c: im.complete } : null,
@@ -409,7 +409,7 @@ async function main() {
         return {
           attr: f.getAttribute("srcdoc"),
           cls: cw.__CLS,
-          childCtrl: !!cw.(globalThis.__zlSwCtl||navigator.serviceWorker.controller),
+          childCtrl: !!(cw.__zlSwCtl||cw.navigator.serviceWorker.controller),
           sheets: cw.document.styleSheets.length,
           imgDecoded: im ? im.naturalWidth > 0 : false,
         };
