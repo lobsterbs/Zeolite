@@ -12,11 +12,14 @@
      already read through contentWindow (#132 identity: gstatic's channel
      establisher checks ev.source === iframe.contentWindow, and the shimmed
      getter hands out the proxy). ev.origin deliberately stays the native
-     ENGINE origin (#132 follow-up: recipients such as the reCAPTCHA channel
+     ENGINE origin for same-virtual-site senders (#132 follow-up: recipients such
      establishers derive the origin they expect from the rewritten src/co=
      URLs, which point at the engine; a virtual-origin relabel made every
      origin check fail and the setup port was never taken, so the widget timed
-     out). Events from the engine itself (worker pushes, unmarked frames,
+     out). A cross-virtual-site child frame is the exception (#451): challenge
+     providers keep a provider-direct script src for self-location, so their
+     widgets expect the sender's virtual origin and the filter relabels ev.origin
+     accordingly. Events from the engine itself (worker pushes, unmarked frames,
      native child realms) keep their native origin and source.
    Deliberate tradeoffs (#32 relaxation, user-authorized): page-realm scripts
    can read their own site's origin from __zlVO at runtime (the destination
@@ -28,7 +31,29 @@
  */
 
 import { swc } from "./siteid";
-import { childProxyByFrame } from "./postmsg";
+import { childProxyByFrame, onlyStashlessProxy, patchRawChildPm } from "./postmsg";
+
+/* #451: worker-pushed frame virtual origins, keyed by every engine URL the
+   frame can commit (the codec route and the query-route clean URL). The
+   worker knows a frame's destination at serve time even when the frame is
+   served verbatim with no bootstrap, so it never installs __zlVO itself;
+   this cache is how the recipient learns that sender's virtual origin. */
+const frameVOs = new Map<string, string>();
+const frameVORoutes = new Map<string, string>();
+const FRAME_VO_CAP = 256;
+
+function noteFrameVO(keys: unknown, vo: unknown, voRoute: unknown): void {
+  if (!Array.isArray(keys) || typeof vo !== "string" || !vo) return;
+  for (const k of keys) {
+    if (typeof k !== "string" || !k) continue;
+    if (frameVOs.size >= FRAME_VO_CAP && !frameVOs.has(k)) {
+      frameVOs.clear();
+      frameVORoutes.clear();
+    }
+    frameVOs.set(k, vo);
+    if (typeof voRoute === "string" && voRoute) frameVORoutes.set(k, voRoute);
+  }
+}
 
 export function applyVirtualOrigin(w: Record<string, unknown>): void {
   const ctl = swc();
@@ -58,6 +83,19 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
     return; // no channel: no marker, and no filter to feed
   }
 
+  /* #451: cache the worker's frame-VO pushes (zl:frameVO) so the relabel
+     below can name an unbootstrapped sender's virtual origin. */
+  try {
+    const sw = (navigator as { serviceWorker?: ServiceWorkerContainer }).serviceWorker;
+    sw?.addEventListener("message", (ev: MessageEvent) => {
+      const d = ev.data as { type?: unknown; keys?: unknown; vo?: unknown; voRoute?: unknown } | null;
+      if (d && d.type === "zl:frameVO") noteFrameVO(d.keys, d.vo, d.voRoute);
+    });
+  } catch {
+    /* no serviceWorker surface: the cache stays empty, senders without a
+       marker keep the engine origin */
+  }
+
   /* ---- filter: re-label engine-origin message event sources ------ */
   const relabel = (ev: unknown): unknown => {
     const e = ev as { origin?: unknown; source?: unknown };
@@ -73,6 +111,14 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
        raw. */
     const src = e.source;
     if (src && typeof src === "object" && (src as object) !== (w as object)) {
+      /* #451: patch a stashless same-origin sender's postMessage slot so
+         page replies to ev.source deliver instead of throwing on the
+         virtual targetOrigin. */
+      try {
+        if (typeof (src as Record<string, unknown>).__zlNativePM !== "function") {
+          patchRawChildPm(src as Record<string, unknown>, real);
+        }
+      } catch { /* cross-origin: skip */ }
       const px = childProxyByFrame(w, real, src);
       if (px) {
         try {
@@ -82,12 +128,86 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
         }
       }
     }
-    /* #132 follow-up: ev.origin deliberately stays the native ENGINE
-       origin. Channel establishers (reCAPTCHA gstatic among them)
+    /* #451: relabel ev.origin to the sender's VIRTUAL origin for cross-
+       virtual-site engine frames. Challenge providers (Turnstile's challenge
+       frame is challenges.cloudflare.com while the page is the embedded site)
+       keep a provider-direct <script src> for self-location (url_attrs.rs
+       carve-out), so the page-side widget derives its expected origin from
+       that raw src and checks ev.origin against the sender's virtual origin.
+       Same-virtual-site senders keep the engine origin (see below). */
+    const own = (w as Record<string, unknown>).__zlVO;
+    let svo: unknown;
+    let href: string | undefined;
+    if (src && typeof src === "object" && (src as object) !== (w as object)) {
+      try {
+        svo = (src as Record<string, unknown>).__zlVO;
+      } catch {
+        svo = undefined; /* cross-origin sender: keep engine origin */
+      }
+      try {
+        href = ((src as { location?: Location }).location as Location | undefined)?.href;
+      } catch {
+        href = undefined; /* opaque sender */
+      }
+      if ((typeof svo !== "string" || !svo) && href) {
+        /* Verbatim challenge frames carry no marker; the worker's
+           serve-time push named their virtual origin by committed URL. */
+        svo = frameVOs.get(href);
+      }
+    } else if (src && (src as object) === (w as object)) {
+      /* An unbootstrapped frame invokes this realm's wrapped postMessage,
+         so the browser stamps ev.source as THIS window; the real sender is
+         unidentifiable from the event. If exactly one known frame virtual
+         origin differs from this realm's, that frame is the only candidate
+         sender - relabel to it. Ambiguous or empty: keep the engine
+         origin (honest fallback). */
+      let cand: string | null = null;
+      let n = 0;
+      for (const v of new Set(frameVOs.values())) {
+        if (v !== own) {
+          cand = v;
+          n++;
+        }
+      }
+      if (n === 1) {
+        svo = cand;
+        for (const [k, v] of frameVOs) {
+          if (v === cand) {
+            href = k;
+            break;
+          }
+        }
+        /* #451: present the sole stashless child proxy as ev.source so the
+           widget's ev.source === contentWindow check passes (both sides
+           come from the same proxy cache). */
+        const spx = onlyStashlessProxy(real);
+        if (spx) {
+          try {
+            Object.defineProperty(e, "source", { get: () => spx, configurable: true });
+          } catch {
+            /* not redefinable: the listener sees the raw window */
+          }
+        }
+      }
+    }
+    if (typeof svo === "string" && svo && svo !== own) {
+      /* The widget's expected origins are URL literals rewritten to codec
+         routes, so present the sender origin in the same encoded shape;
+         fall back to the plain virtual origin. */
+      const label = (href && frameVORoutes.get(href)) || svo;
+      try {
+        Object.defineProperty(e, "origin", { get: () => label, configurable: true });
+      } catch {
+        /* not redefinable: the listener sees the engine origin */
+      }
+    }
+    /* #132 follow-up: ev.origin otherwise deliberately stays the native
+       ENGINE origin. Channel establishers (reCAPTCHA gstatic among them)
        derive the origin they expect from the rewritten src/co= URLs,
-       which point at the engine; relabeling to the sender's virtual
+       which point at the engine; relabeling those to the sender's virtual
        origin made every origin check fail and the setup port was
-       never taken (the widget timed out on exactly that). */
+       never taken (the widget timed out on exactly that). Same-virtual-
+       site frames share that shape, so they keep the engine origin. */
     return ev;
   };
 
