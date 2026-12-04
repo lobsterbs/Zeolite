@@ -551,7 +551,10 @@ fn over_cap_source_list_degrades_to_unsupported() {
     for i in 0..87 {
         sources.push_str(&format!(" https://host{}.example", i));
     }
-    let raw = format!("default-src 'self'; connect-src {}; font-src 'self'", sources);
+    let raw = format!(
+        "default-src 'self'; connect-src {}; font-src 'self'",
+        sources
+    );
     let p = planned(&raw);
     assert_eq!(p.enforced, vec!["font-src".to_string()]);
     assert_eq!(p.unsupported, vec!["connect-src".to_string()]);
