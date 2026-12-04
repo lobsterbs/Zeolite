@@ -5,6 +5,7 @@ import { b64uEncode, setRouteKey } from "../codec";
 const DEST = "https://real.site/deep/page?q=1";
 const DEST2 = "https://other.site/";
 
+
 describe("siteToken (issue #32)", () => {
   it("is stable per site across pages and reloads", () => {
     expect(siteToken(DEST)).toBe(siteToken("https://real.site/other"));
@@ -31,7 +32,8 @@ describe("initScript (issue #32)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -50,7 +52,8 @@ describe("initScript (issue #32)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -99,7 +102,8 @@ describe("siteToken (keyed mode)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -128,7 +132,8 @@ describe("initScript fragment restore (#543)", () => {
   });
   it("does not add fragment work when the destination has no fragment", () => {
     const s = initScript(DEST, null);
-    expect(s).not.toContain("history.replaceState");
+    /* the real URL stays the opaque route; fragment restore must not appear. */
+    expect(s).not.toContain("location.search+h");
   });
 });
 

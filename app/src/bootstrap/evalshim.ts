@@ -35,6 +35,7 @@
 
 
 import { NativeURL } from "./anchorshim";
+import { applyPerfStackShim } from "./perfstack";
 
 /* #714: the frame-ancestor stand-in for the adopted /_/bscframe
    realm. On the split-origin deployment (shell on the embedder
@@ -206,6 +207,17 @@ export function applyEvalShim(
      Proxy at the bottom still requires the SW's bscframe-sentinel
      document mark, so a page realm never wraps eval. */
   if (originMode !== "virtual") return;
+  /* #wave2 rows 11/12: the perf/stack relabel seam arms on its own
+     siteconfig key (perf-stack "on"), riding the window.__ZL init mark
+     page-wide for gated sites - independent of the eval lanes below,
+     so it installs even where every eval seam is disarmed. Fail-closed:
+     an unreadable init mark leaves the seam off. */
+  try {
+    const zl = (w as { __ZL?: { perfStack?: string } }).__ZL;
+    if (zl && zl.perfStack === "on") applyPerfStackShim(w);
+  } catch {
+    /* unreadable init: the seam stays off */
+  }
   const pageShim = evalShim === "on";
   /* #726/#708: the eval-rewrite lane (the AST call-site wrap)
      arms the same warmup plus the synchronous __zlRG stub below. */

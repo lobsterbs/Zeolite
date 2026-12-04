@@ -59,6 +59,17 @@ export interface SiteRule {
       scope-breaking eval Proxy stays disarmed. Default "off" keeps
       every body byte-identical. */
   evalRewrite?: "on" | "off";
+  /** #wave2 row 10: "virtual" makes the rewriter's import.meta.url
+      literal carry the DESTINATION origin (same path/query/fragment)
+      instead of the engine-origin virtual URL, for gated sites only.
+      The default keeps the host-opaque #32/#144 engine-origin shape. */
+  importMetaOrigin?: "virtual" | "native";
+  /** #wave2 rows 11/12: "on" arms the page-side perf/stack seam
+      (app/src/bootstrap/perfstack.ts): performance entry names and
+      Error stack script URLs that carry engine routes are relabeled to
+      virtual URLs in this realm. Default "off" keeps every name and
+      frame native. */
+  perfStack?: "on" | "off";
   /** #714 token-diff: "on" arms the escape-aware JS literal pass for
       this site: URL literals carrying JSON-style \\uXXXX escapes (the
       ds:5 CheckConnection handshake URL in Google's
@@ -116,6 +127,18 @@ export function siteRules(): Promise<SiteRules> {
           const j = w.parseSiteconfigKdl(body);
           if (j === null) throw new Error("siteconfig kdl parse failed");
           result = JSON.parse(j) as SiteRules;
+          /* #wave2: keys the seam wasm's parser predates
+             (import-meta-origin, perf-stack) are merged in from the TS
+             parse, so a gated site's arm keys reach the SW serve path
+             even when the wasm JSON omits them. One-time per SW
+             lifetime; unknown-to-wasm keys only. */
+          const tsRules = rulesFromNodes(parseKdl(body));
+          for (const k of Object.keys(tsRules)) {
+            const t = tsRules[k];
+            const r = (result[k] ??= {});
+            if (r.importMetaOrigin === undefined && t.importMetaOrigin !== undefined) r.importMetaOrigin = t.importMetaOrigin;
+            if (r.perfStack === undefined && t.perfStack !== undefined) r.perfStack = t.perfStack;
+          }
         } else {
           result = rulesFromNodes(parseKdl(body));
         }
@@ -181,6 +204,16 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "eval-rewrite") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.evalRewrite = mode;
+      }
+      else if (child.name === "import-meta-origin") {
+
+        const mode = child.args[0];
+        if (mode === "virtual" || mode === "native") rule.importMetaOrigin = mode;
+      }
+      else if (child.name === "perf-stack") {
+
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.perfStack = mode;
       }
       else if (child.name === "js-literal-unescape") {
         const mode = child.args[0];

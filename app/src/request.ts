@@ -6128,7 +6128,8 @@ export function handleFetch(e: FetchEvent): void {
              every hint follows the final profile/rule identity. */
           if (identityProfile?.matchUserAgent !== false) {
             const wireUa = sendHeaders.get("user-agent") ?? "";
-            // An unchanged native identity needs no high-entropy filtering.
+            // An unchanged native identity keeps every hint native, so the
+            // low- and high-entropy brand lists can never disagree.
             applyChUa(sendHeaders, wireUa, !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? ""));
           }
           /* 2.2 Arsenide: initiator context for the opt-in SameSite
@@ -9565,7 +9566,20 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   if (sf.dest) out.set("sec-fetch-dest", sf.dest);
   if (sf.user) out.set("sec-fetch-user", sf.user);
   if (sf.upgradeInsecureRequests) out.set("upgrade-insecure-requests", "1");
-  if (!out.has("accept-language")) out.set("accept-language", "en-US,en;q=0.9");
+  /* Wave-4 wire parity: the SW-visible request never carries
+     Accept-Encoding (the browser's network layer adds it after the
+     worker), so a real Chromium's wire always has it - synthesize the
+     Chrome value when the page did not send one. Same for priority:
+     "u=0, i" on documents, "u=1, i" on XHR/fetch (the batchexecute
+     shape); other subresource classes keep whatever the page sent. */
+  if (!out.has("accept-encoding")) out.set("accept-encoding", "br, gzip, deflate");
+  if (!out.has("priority")) {
+    if (req.mode === "navigate") out.set("priority", "u=0, i");
+    else if (req.mode === "cors") out.set("priority", "u=1, i");
+  }
+  /* No Accept-Language default: forward only what the physical request
+     or an armed fingerprint profile actually carries, matching direct
+     Chrome (a build with no locale sends none). */
   /* 1.8 Telluride: while a profile is active, the wire surface must
      match the document surface, so its UA and languages win over
      whatever the page sent. */

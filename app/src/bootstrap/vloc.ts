@@ -64,6 +64,19 @@ function navqStrip(search: string): [string, string] | null {
   return null;
 }
 
+/* bscframe row 8: location.ancestorOrigins is an own,
+   non-configurable accessor on the native location instance, so no
+   object-level virtualization reaches a native read; renamed reads
+   land on the __zl view, which must answer with a plausible empty
+   DOMStringList-like instead of undefined (a shape mismatch is a
+   tamper signal). One shared frozen instance, like the native
+   accessor returning the same object on every read. */
+const EMPTY_ANCESTOR_ORIGINS = Object.freeze({
+  length: 0,
+  item: (_index: number): string | null => null,
+  contains: (_s: string): boolean => false,
+});
+
 /* #107 phase 2: consumers (embedsync) subscribe to virtual-path
    changes. Module-level so applyVloc can run before the consumer
    registers; the hook must never break the location view. */
@@ -161,6 +174,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       host: natUrl.host,
       hostname: natUrl.hostname,
       port: natUrl.port,
+      ancestorOrigins: EMPTY_ANCESTOR_ORIGINS,
       assign(u: string): void {
         nat.assign(String(u));
       },
@@ -644,6 +658,11 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     },
     get port(): string {
       return voUrl()?.port ?? natUrl.port;
+    },
+    /* bscframe row 8: renamed reads (__zl.ancestorOrigins) get a
+       plausible empty list, never undefined. */
+    get ancestorOrigins(): typeof EMPTY_ANCESTOR_ORIGINS {
+      return EMPTY_ANCESTOR_ORIGINS;
     },
     assign(u: string): void {
       go(u, false);
