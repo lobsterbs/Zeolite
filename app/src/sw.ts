@@ -306,6 +306,11 @@ self.addEventListener("fetch", (e) => {
      Recapture it as an in-app tab and fold the window to the shell
      root; requests the engine can attribute keep handleFetch.
      The gate is sync so respondWith is called in the listener. */
+  if (shouldRecaptureStrayTopLevel(e)) {
+    e.respondWith(recaptureStrayTopLevel(e));
+    return;
+  }
+
   /* 2026-12-04 tenth live escape (Xylene #299): the sync gate's
      nested-pane oracle reads the VCTX subframe stamp, but the frame
      that drives the real MSAL breakout (the bare-path authorize page
