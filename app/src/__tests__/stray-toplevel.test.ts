@@ -29,7 +29,7 @@ import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
 import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";
+import { initiatorIsNestedFrameClient, isStrayTopLevelLoad, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";import { isStrayTopLevelLoad, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
 
@@ -330,6 +330,79 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const body = await resp.text();
     expect(body).toContain("zl:getEmbedder");
     expect(body).toContain("location.replace");
+  });
+
+  it("recaptures a root load initiated by a nested frame the stamp never covered (2026-12-04 tenth live escape: the bare-path MSAL authorize frame has no VCTX context, so the sync oracle was vacuous and the root was served)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) => (id === "msal-1" ? { type: "window", frameType: "nested", url: ORIGIN + "/common/oauth2/v2.0/authorize", postMessage } : null),
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "msal-1", resultingClientId: "", referrer: "" });
+    /* the sync gate cannot see the pane: no context, no referrer */
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await initiatorIsNestedFrameClient(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the standalone serve for a top-level initiator through the deep oracle (a standalone shell reload is not a pane breakout)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => ({ type: "window", frameType: "top-level", url: ORIGIN + "/", postMessage }),
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    establishContext(VCTX, "top-1", PAGE, "window", true, false, false);
+    const ev = mkEvent(ORIGIN + "/", { clientId: "top-1", resultingClientId: "top-1", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await initiatorIsNestedFrameClient(ev)).toBe(false);
+  });
+
+  it("does not consult the deep oracle when the gate is armed or the load is clientless", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "msal-1", resultingClientId: "" }))).toBe(false);
+    setEmbedderOrigin("");
+    expect(mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "" }))).toBe(false);
+  });
+
+  it("re-bounces a bounce client's own root reload instead of serving the shell (tenth live escape: the bounce page's reload/F5 was the serve hole)", async () => {
+    establishContext(VCTX, "pane-9", PAGE, "window", false, true, false);
+    windowClients = [shellClient(ORIGIN + "/")];
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + "/", { clientId: "pane-9", resultingClientId: "bc-1", referrer: ORIGIN + h });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get("content-type")).toContain("text/html");
+    /* the reload arrives from the parked bounce client: no context, not nested */
+    const reload = mkEvent(ORIGIN + "/", { clientId: "bc-1", resultingClientId: "bc-2", referrer: "" });
+    expect(shouldRecaptureStrayTopLevel(reload)).toBe(true);
+    const resp2 = await recaptureStrayTopLevel(reload);
+    expect(resp2.status).toBe(200);
+    expect(resp2.headers.get("content-type")).toContain("text/html");
+  });
+
+  it("never reloads the bounce page (the tenth live escape: the 30s reload was a context-less root load the engine served)", async () => {
+    establishContext(VCTX, "pane-9", PAGE, "window", false, true, false);
+    windowClients = [shellClient(ORIGIN + "/")];
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + "/", { clientId: "pane-9", resultingClientId: "", referrer: ORIGIN + h });
+    const resp = await recaptureStrayTopLevel(ev);
+    const body = await resp.text();
+    expect(body).toContain("zl:getEmbedder");
+    expect(body).toContain("location.replace");
+    expect(body).toContain("zl:learnEmbedder");
+    expect(body).toContain("history.back");
+    expect(body).not.toContain("location.reload");
   });
 
   it("keeps the scope-root fold when the boot page refuses or stays silent", async () => {
