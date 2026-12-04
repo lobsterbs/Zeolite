@@ -363,7 +363,38 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("https://app.example/");
   });
 
-  it("keeps the standalone serve when the window being navigated is this worker's own (a standalone self-navigation is not a breakout)", async () => {
+  it("recaptures a pane-driven root load even when the initiator strips the referrer (2026-12-04 twelfth live escape: the real MSAL breakout's top navigation carried no usable referrer, so the eleventh fix's referrer requirement never fired and live pin 264 served the SPA shell at the content root; the replaced window is the foreign split shell)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        /* the replaced window is the split shell on the embedder
+           origin: not this worker's client, so the lookup answers null */
+        get: async () => null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    /* the live twelfth-escape shape: the breakout navigation carries
+       the NEW document's client id and NO referrer (the initiator
+       page's no-referrer policy), and replaces the split shell */
+    const ev = mkEvent(ORIGIN + "/", {
+      clientId: "new-1",
+      resultingClientId: "new-1",
+      replacesClientId: "shell-1",
+      referrer: "",
+    });
+    /* the sync gate cannot see the pane: no stamp, and the client id
+       names the new document */
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayRootLoadIsBreakout(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the standalone serve when the window being navigated is this worker's own (a standalone self-navigation is not a breakout, with or without a referrer)", async () => {
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
@@ -378,7 +409,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       clientId: "top-1",
       resultingClientId: "top-1",
       replacesClientId: "top-1",
-      referrer: ORIGIN + STRAY_PATH,
+      referrer: "",
     });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayRootLoadIsBreakout(ev)).toBe(false);
@@ -395,23 +426,37 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(await strayRootLoadIsBreakout(ev)).toBe(true);
   });
 
-  it("does not consult the deep oracle when the gate is armed or the referrer is missing, cross-origin, or a root path", () => {
+  it("does not consult the deep oracle when the gate is armed, the URL is cross-origin, or the request is not a document navigation (the twelfth live escape: the referrer no longer gates)", () => {
     setEmbedderOrigin("https://app.example");
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
     ).toBe(false);
     setEmbedderOrigin("");
-    /* the address-bar shape: no referrer */
+    /* the address-bar shape: no referrer now reaches the oracle, and
+       the replaced window decides (nothing replaced -> recapture) */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
-    ).toBe(false);
-    /* an external link: cross-origin referrer */
+    ).toBe(true);
+    /* an external link: a cross-origin referrer no longer vouches */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: "https://elsewhere.example/page" })),
-    ).toBe(false);
-    /* a self reload or the scope-root fold re-request: root-path referrer */
+    ).toBe(true);
+    /* a self reload or the scope-root fold re-request: a root-path
+       referrer no longer vouches either */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + "/" })),
+    ).toBe(true);
+    /* a bare path is not a root stray: the ladder keeps it */
+    expect(
+      mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
+    ).toBe(false);
+    /* a subresource request never reaches the oracle */
+    expect(
+      mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", mode: "no-cors", destination: "script" })),
+    ).toBe(false);
+    /* a cross-origin URL is not this worker's to judge */
+    expect(
+      mayRecaptureStrayTopLevelDeep(mkEvent("https://elsewhere.example/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
     ).toBe(false);
   });
 

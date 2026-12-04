@@ -165,15 +165,21 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
     escaped page's own subresources then reuse - so the lookup always
     answered not-nested and failed open; probe-stray19 on live pin
     263 still escaped with the deep gate shipped. The initiator's
-    identity is not on the event, but two honest signals are: the
-    prefilter below already proved a same-origin pane referrer (the
-    initiating document's URL), and replacesClientId names the window
-    being navigated. A STANDALONE self-navigation replaces one of this
+    identity is not on the event, and the twelfth live escape
+    (2026-12-04, live pin 264) removed the referrer from the evidence
+    too (the MSAL initiator strips it, so the prefilter's referrer
+    requirement never fired and the SPA fallback served the shell at
+    the content root), so the one honest signal left is
+    replacesClientId, which names the window being navigated. A STANDALONE self-navigation replaces one of this
     worker's own window clients, so the lookup resolves it and the
     load keeps the standalone serve. The split breakout replaces the
     shell window on the EMBEDDER origin, which this worker cannot see,
     and a popup replaces nothing - both answer null and are
-    recaptured. Bounded; any failure or timeout answers "not a
+    recaptured. With the referrer requirement gone from the prefilter
+    an address-bar visit of the root (replaces nothing) is recaptured
+    to the self-healing bounce page instead of served; the page polls,
+    learns and history.back()s, so the operator rule holds even
+    there. Bounded; any failure or timeout answers "not a
     breakout" (fail open to the pre-existing serve rather than trapping
     a standalone reload on the bounce page). */
 export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
@@ -190,17 +196,24 @@ export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
 }
 
 /** Sync prefilter for the deep oracle: a disarmed top-level document
-    navigation of a root path whose REFERRER is a same-origin document
-    URL that is not itself a root path - a pane on this origin (a
-    bare-path realm document or an engine-route pane), the only
-    initiator that can drive the top window to a root path here. The
-    armed gate answers every document navigation already; an
-    address-bar load carries no referrer and stays served by design; a
-    cross-origin referrer (an external link) stays served; a root-path
-    referrer (a self reload, the scope-root fold's re-request) cannot
-    loop. The client id is useless as an initiator signal (on a
-    navigation request it names the NEW document, the eleventh live
-    escape), so it is not consulted. Pure, no awaits. */
+    navigation of a same-origin ROOT path - nothing else. Twelfth live
+    escape (Xylene #299, 2026-12-04): the eleventh fix required the
+    referrer to be a same-origin non-root document URL, but the
+    initiator's referrer policy is not the engine's to control - the
+    real MSAL breakout strips the referrer, so the prefilter answered
+    false and the SPA fallback served the shell at the content root on
+    live pin 264. The referrer is policy-dependent and therefore
+    useless as a discriminator; the replaced-window oracle below is
+    the only robust signal, so the prefilter admits every disarmed
+    same-origin root document navigation and the oracle sorts a
+    standalone self-navigation (replaces one of this worker's own
+    window clients, keeps the serve) from breakouts (a popup replaces
+    nothing, a split breakout replaces the foreign shell window; both
+    recapture, to the learned embedder fold or the self-healing bounce
+    page). The armed gate answers every document navigation already.
+    The client id is useless as an initiator signal (on a navigation
+    request it names the NEW document, the eleventh live escape), so
+    it is not consulted. Pure, no awaits. */
 export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   if (embedderGateActive()) return false;
   if (e.request.mode !== "navigate" || e.request.destination !== "document") return false;
@@ -212,17 +225,7 @@ export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   }
   if (url.origin !== self.location.origin) return false;
   const scopeRoot = new URL(self.registration.scope).pathname;
-  if (url.pathname !== scopeRoot && url.pathname !== "/index.html" && url.pathname !== "/guest-host.html") return false;
-  const ref = e.request.referrer;
-  if (!ref) return false;
-  let rurl: URL;
-  try {
-    rurl = new URL(ref);
-  } catch {
-    return false;
-  }
-  if (rurl.origin !== self.location.origin) return false;
-  return rurl.pathname !== scopeRoot && rurl.pathname !== "/index.html" && rurl.pathname !== "/guest-host.html";
+  return url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
 }
 
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {

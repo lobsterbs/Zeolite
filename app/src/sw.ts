@@ -322,9 +322,11 @@ self.addEventListener("fetch", (e) => {
      names the NEW document (live netlog: the authorize pane is client
      2bdd5578 while the pane-driven top load of "/" carries the id the
      escaped page then reuses), so the oracle always answered
-     not-nested and failed open. The honest signals now: the sync
-     prefilter proves a same-origin pane referrer (the initiating
-     document's URL), and the async oracle confirms the window being
+     not-nested and failed open. Twelfth live escape (same day, live
+     pin 264): the referrer the prefilter required is
+     policy-dependent and the real MSAL breakout strips it, so the
+     prefilter now admits every disarmed same-origin root document
+     navigation and the async oracle alone confirms the window being
      replaced is not one of this worker's own clients (the split shell
      lives on the embedder origin; a standalone self-navigation
      replaces our own window and keeps the serve). Every other request
