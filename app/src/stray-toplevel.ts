@@ -168,7 +168,12 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
     2bdd5578 while the pane-driven top load of "/" carries 674435f4,
     the id the escaped page's own subresources then reuse), which does
     not exist yet at fetch time, so the lookup answers null; a popup
-    carries no client id at all. Both recapture. The eleventh fix
+    carries no client id at all. Neither shape is breakout evidence
+    on its own: the location-targeting CI proved a fresh tab's first
+    root load looks identical (run 47355112719 on 3c925968 held the
+    new tab on the bounce page until history.back() returned it to
+    about:blank with no proxied frame), so both fall through to the
+    boot-page evidence check below, which alone decides. The eleventh fix
     keyed on replacesClientId instead, but this Chromium leaves
     replacesClientId EMPTY on every ordinary same-window navigation
     and reload, so the "replaces nothing" branch recaptured the
@@ -176,19 +181,66 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
     run 47352165754, location-targeting suite); the twelfth live
     escape (2026-12-04, live pin 264) had already removed the
     referrer from the evidence (the MSAL initiator strips it), so the
-    client-id lookup is the only robust discriminator left. An empty
-    client id fails CLOSED (recapture to the self-healing bounce
-    page, which polls, learns and history.back()s); a clients.get
-    rejection fails OPEN to the pre-existing serve rather than
-    trapping a standalone reload on the bounce page. Bounded. */
+    client-id lookup carries the first cut and the boot-page
+    evidence below the second. A live boot page client
+    (/zlsw-register, the split-origin shell's hidden pane, alive
+    for the life of the shell tab and destroyed only at the
+    breakout's commit, so it is still listed at fetch time) is
+    embedded-session evidence: recapture, and the bounce page asks
+    that same boot page for the embedder and folds. No boot page
+    (a standalone fresh tab, a standalone popup, an address-bar
+    load) keeps the pre-existing serve. A clients.get rejection
+    fails OPEN to the pre-existing serve rather than trapping a
+    standalone reload on the bounce page. Bounded. */
 export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
   const cid = e.clientId;
-  if (!cid) return true;
+  if (cid) {
+    try {
+      const c = (await raceBoot(self.clients.get(cid), "stray initiator lookup", STRAY_LOOKUP_BUDGET_MS)) as {
+        type?: string;
+      } | null | undefined;
+      if (!!c && c.type === "window") return false;
+    } catch {
+      return false;
+    }
+  }
+  return await bootPageClientLive();
+}
+
+/** Embedded-session evidence for the deep oracle: is a boot page
+    client (/zlsw-register) live in this worker right now? The boot
+    page is the split-origin shell's hidden pane (cpgate HOST_PATHS,
+    #107 phase 2); it exists only while a shell tab embeds this
+    engine - standalone main.ts opens none - and it stays listed for
+    the life of the shell tab, so at the fetch of a pane-driven top
+    breakout (whose commit destroys the shell tab only after the
+    fetch) it is still there. A few quick passes cover a boot page
+    that is mid-reload or not yet listed after a worker swap (the
+    eighth live escape taught that one matchAll scan can miss it).
+    Any failure answers false: no evidence, keep the serve. Bounded. */
+async function bootPageClientLive(): Promise<boolean> {
   try {
-    const c = (await raceBoot(self.clients.get(cid), "stray initiator lookup", STRAY_LOOKUP_BUDGET_MS)) as {
-      type?: string;
-    } | null | undefined;
-    return !(!!c && c.type === "window");
+    const deadline = Date.now() + STRAY_LOOKUP_BUDGET_MS;
+    for (let pass = 0; pass < 3; pass++) {
+      const left = deadline - Date.now();
+      if (left <= 0) break;
+      const wins = (await raceBoot(
+        self.clients.matchAll({ includeUncontrolled: true, type: "window" }),
+        "stray boot page scan",
+        left,
+      )) as { type?: string; url?: string }[] | null | undefined;
+      for (const c of wins ?? []) {
+        try {
+          if (c.type !== "window") continue;
+          if (new URL(c.url ?? "", self.location.origin).pathname !== "/zlsw-register") continue;
+          return true;
+        } catch {
+          /* unreadable client: skip */
+        }
+      }
+      if (pass < 2) await new Promise((r2) => setTimeout(r2, 25));
+    }
+    return false;
   } catch {
     return false;
   }
@@ -208,9 +260,11 @@ export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
     standalone self-navigation (the fetch's client id resolves to
     this worker's own window client, keeps the serve) from breakouts
     (a popup carries no client id, a pane-driven breakout carries the
-    not-yet-existing NEW document's id; both answer null and
-    recapture, to the learned embedder fold or the self-healing bounce
-    page). The armed gate answers every document navigation already.
+    not-yet-existing NEW document's id; both answer null and the
+    boot-page evidence check decides: recapture only while the
+    shell's boot page client is live, keep the serve otherwise - a
+    standalone fresh tab has no boot page, the location-targeting CI
+    shape, run 47355112719). The armed gate answers every document navigation already.
     The client id is useless as an initiator signal (on a navigation
     request it names the NEW document, the eleventh live escape), so
     it is not consulted. Pure, no awaits. */

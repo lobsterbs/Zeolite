@@ -426,6 +426,26 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(await strayRootLoadIsBreakout(ev)).toBe(true);
   });
 
+  it("keeps the serve for a clientless root load with no boot page client (2026-12-04 CI red on the location-targeting suite: a fresh tab's first root load carries no resolvable client id, and the fail-closed empty-id branch recaptured it - the bounce page held the tab until history.back() returned it to about:blank with no proxied frame, CI run 47355112719 on 3c925968; the boot page evidence alone separates the embedded breakout from the standalone fresh tab)", async () => {
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/?url=https%3A%2F%2Foutlook.live.com%2F", {
+      clientId: "",
+      resultingClientId: "new-1",
+      referrer: "",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayRootLoadIsBreakout(ev)).toBe(false);
+    /* the same shape carrying the new document's id (the pane-breakout
+       cid shape) with no boot page: still a serve - the id alone is
+       not evidence */
+    const ev2 = mkEvent(ORIGIN + "/", {
+      clientId: "new-1",
+      resultingClientId: "new-1",
+      referrer: "",
+    });
+    expect(await strayRootLoadIsBreakout(ev2)).toBe(false);
+  });
+
   it("does not consult the deep oracle when the gate is armed, the URL is cross-origin, or the request is not a document navigation (the twelfth live escape: the referrer no longer gates)", () => {
     setEmbedderOrigin("https://app.example");
     expect(

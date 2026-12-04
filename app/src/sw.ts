@@ -331,7 +331,10 @@ self.addEventListener("fetch", (e) => {
      (a same-window self-navigation keeps the serve; a popup carries
      no client id and a pane-driven breakout carries the
      not-yet-existing new document's id, so both answer null and
-     recapture). Every other request keeps the synchronous path
+     fall through to a boot-page evidence check that recaptures only
+     while the shell's boot page client is live - a standalone fresh
+     tab has none and keeps the serve, the location-targeting CI
+     shape, run 47355112719). Every other request keeps the synchronous path
      untouched. */
   if (mayRecaptureStrayTopLevelDeep(e)) {
     e.respondWith(
