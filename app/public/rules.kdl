@@ -51,3 +51,9 @@ allow "play.google.com" { types "fetch" }
 // the static allow entry (which beats the live matcher) is required
 // for playback. Telemetry stays blocked by the live lists.
 allow "googlevideo.com"
+// x.com login shell (#745): EasyPrivacy blocks the first-party
+// GraphQL handshake endpoints (viewer_context.json and the sibling
+// app_context/user_flow calls) as tracking, and the web app retries
+// viewer_context forever, so the login shell never hydrates (black
+// screen). Fetch-typed: scripts, styles and cosmetics stay filtered.
+allow "x.com" { types "fetch" }

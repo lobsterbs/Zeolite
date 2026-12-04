@@ -86,6 +86,7 @@ import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
 import { beginRecording, finishRecording } from "./recording";
 import { ghosteryListFetch, pageCacheClear, virtualHcaptchaFrameFragment } from "./request";
+import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
 import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
@@ -386,6 +387,53 @@ function senderOrigin(e: ExtendableMessageEvent): string | null {
   return null;
 }
 
+/* #745: a navset-committed client carries the clean virtual path in
+   its own URL, which no codec arm can decode alone, so the guest
+   seams' decodeClientUrl-only derivation nulled every such page and
+   zl:guestRegister answered "needs a verified page" for a page the
+   engine had just served. x.com's onboarding boot treats the failed
+   registration as fatal (Sentry envelope + location.reload loop,
+   blank login form). Fall back to the serve-time truths the rest of
+   the control plane already trusts - the client's VCTX context (the
+   full upstream URL), then the #725 realm-origin record - still
+   worker-recovered truth, never a page-supplied claim, fail closed. */
+function verifiedPageUrl(e: ExtendableMessageEvent): string | null {
+  const src = e.source as (Client & { id?: string }) | null;
+  if (src && src.url) {
+    try {
+      const d = decodeClientUrl(new URL(src.url, self.location.origin));
+      if (d !== null) return d;
+    } catch {
+      /* fall through to the serve-time records */
+    }
+  }
+  const sid = src && "id" in src ? src.id : undefined;
+  return contextOf(VCTX, sid)?.currentUrl ?? realmOriginFor(sid);
+}
+
+/* #745: the guest script fetch must carry the browser-shaped headers
+   every engine subresource carries. A bare wisp request (no user-agent,
+   no sec-fetch trio) is bot-scored by x.com's edge (403, empty body),
+   the registration rejects, and the onboarding boot treats the failed
+   register() as fatal: reload loop on a blank form. The virtual page
+   registers a same-origin script, so the sec-fetch facts are honest;
+   the persona UA and languages win when a profile is active, the
+   physical worker UA otherwise. */
+export function guestScriptFetchHeaders(): Headers {
+  const h = new Headers();
+  const profile = getFpProfile();
+  h.set(
+    "user-agent",
+    profile && profile.matchUserAgent !== false ? profile.userAgent : navigator.userAgent,
+  );
+  h.set("accept", "*/*");
+  h.set("accept-language", profile ? acceptLanguageValue(profile.languages) : "en-US,en;q=0.9");
+  h.set("sec-fetch-dest", "script");
+  h.set("sec-fetch-mode", "same-origin");
+  h.set("sec-fetch-site", "same-origin");
+  return h;
+}
+
 /* Control-plane torture fix: zl:wsOpen forwarded msg.protocols to the
    transport handshake verbatim. The elements are page-controlled,
    and a CRLF-bearing or otherwise non-token string is
@@ -561,15 +609,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         });
         reply({ ok: false, error });
       };
-      let pageUrl: string | null = null;
-      const src = e.source as Client | null;
-      if (src && src.url) {
-        try {
-          pageUrl = decodeClientUrl(new URL(src.url, self.location.origin));
-        } catch {
-          pageUrl = null;
-        }
-      }
+      const pageUrl = verifiedPageUrl(e);
       if (!pageUrl || typeof gr.scriptURL !== "string" || !gr.scriptURL) {
         grReject("guest register needs a verified page and a script URL", "no verified page or script URL");
         break;
@@ -590,7 +630,9 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       }
       let script = "";
       try {
-        const resp = await ghosteryListFetch(identity.scriptURL);
+        const resp = await ghosteryListFetch(identity.scriptURL, {
+          headers: guestScriptFetchHeaders(),
+        });
         if (resp.ok) script = await resp.text();
       } catch {
         script = "";
@@ -621,16 +663,8 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
     case "zl:guestUnregister": {
       /* Re-derive the caller's virtual origin and validate its exact
          registration identity before terminating a guest. */
-      const gu = e.source as Client | null;
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
-      let guPage: string | null = null;
-      if (gu && gu.url) {
-        try {
-          guPage = decodeClientUrl(new URL(gu.url, self.location.origin));
-        } catch {
-          guPage = null;
-        }
-      }
+      const guPage = verifiedPageUrl(e);
       if (!guPage || typeof gr.scriptURL !== "string" || typeof gr.scope !== "string") {
         reply({ ok: false, error: "guest unregister needs a verified page, script URL and scope" });
         break;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { swShimApply, type SwShimDeps } from "../swshim";
+import type { VirtualRegistration, VirtualWorker } from "../swshim";
 
 /* #576: registration is truthful end to end in the page realm.
    Rewriter-minted engine token arguments decode through the bounded
@@ -210,5 +211,36 @@ describe("swshim truthful registration (#576)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(done).toBe(true);
     expect(settled && settled.scope).toBe("https://web.example/dir/");
+  });
+});
+
+
+/* ---- #745: a real ServiceWorkerRegistration and ServiceWorker are
+   EventTargets; x.com's boot calls removeEventListener on the
+   registration and the old plain object threw, sinking the boot
+   after a successful register(). */
+describe("swshim registration surface (#745)", () => {
+  it("registration and worker are EventTargets, waiting is null, statechange fires", async () => {
+    const store = mkStore();
+    const c: Record<string, unknown> = {};
+    const deps: SwShimDeps = {
+      engineOrigin: ENG,
+      decodeRoutes: decodeStub(),
+      forwardRegister: async () => ({ ok: true }),
+    };
+    swShimApply(c, store, () => PAGE, deps);
+    const reg = (await (c.register as (u: string) => Promise<VirtualRegistration>)("sw.js"));
+    expect(typeof reg.addEventListener).toBe("function");
+    expect(typeof reg.removeEventListener).toBe("function");
+    expect(typeof reg.dispatchEvent).toBe("function");
+    expect(reg.waiting).toBeNull();
+    const worker = reg.installing as (VirtualWorker & EventTarget) | null;
+    expect(worker).not.toBeNull();
+    const seen: string[] = [];
+    worker!.addEventListener("statechange", () => seen.push(worker!.state));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual(["activated"]);
+    expect(reg.active).toBe(worker);
+    expect(reg.installing).toBeNull();
   });
 });
