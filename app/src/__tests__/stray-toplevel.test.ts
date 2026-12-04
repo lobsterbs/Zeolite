@@ -29,9 +29,9 @@ import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
 import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayRootLoadIsBreakout } from "../stray-toplevel";
+import { isStrayTopLevelLoad, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayTopLevelLoadIsBreakout } from "../stray-toplevel";
 import { routeReady } from "../request";
-import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../codec";
+import { b64uEncode, buildQueryHandleUrl, queryHandleToken, setRouteKey, setScheme } from "../codec";
 
 describe("stray top-level content URL recapture (Xylene #299)", () => {
   const ORIGIN = "https://shell.example";
@@ -357,7 +357,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
        names the new document */
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
-    expect(await strayRootLoadIsBreakout(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.status).toBe(302);
     expect(resp.headers.get("location")).toBe("https://app.example/");
@@ -388,13 +388,13 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
        names the new document */
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
-    expect(await strayRootLoadIsBreakout(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.status).toBe(302);
     expect(resp.headers.get("location")).toBe("https://app.example/");
   });
 
-  it("keeps the standalone serve when the fetch's client id resolves to this worker's own window (a same-window self-navigation is not a breakout, with or without a referrer)", async () => {
+  it("keeps the standalone serve for an engine-managed window when no boot page is live (genuine standalone mode: a proxied window navigating itself keeps the ordinary serve; thirteenth live escape: the boot-page evidence, not the window shortcut, decides)", async () => {
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
@@ -405,6 +405,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       },
     });
     establishContext(VCTX, "top-1", PAGE, "window", true, false, false);
+    windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", {
       clientId: "top-1",
       resultingClientId: "top-1",
@@ -412,7 +413,53 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       referrer: "",
     });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
-    expect(await strayRootLoadIsBreakout(ev)).toBe(false);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+  });
+
+  it("recaptures an engine-managed window's own reload while the boot page is live (2026-12-04 thirteenth live escape, live pin 265: the escaped outlook page's reload loop at the content root was re-served forever by the unconditional window-client shortcut; an embedded session must return that tab to the app)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + STRAY_PATH, postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    establishContext(VCTX, "top-1", PAGE, "window", true, false, false);
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + "/", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: "",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the serve for a window the engine does not manage even while the boot page is live (the same-origin embedder's own shell: no virtual context, not a proxied client, no realm origin)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + "/", postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    const ev = mkEvent(ORIGIN + "/settings", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: ORIGIN + "/",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
   });
 
   it("treats a popup with no client id as a breakout (the fourth live escape shape at the root; measured: a window.open navigation carries no client id)", async () => {
@@ -423,7 +470,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       referrer: ORIGIN + STRAY_PATH + STRAY_QS,
     });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
-    expect(await strayRootLoadIsBreakout(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
   });
 
   it("keeps the serve for a clientless root load with no boot page client (2026-12-04 CI red on the location-targeting suite: a fresh tab's first root load carries no resolvable client id, and the fail-closed empty-id branch recaptured it - the bounce page held the tab until history.back() returned it to about:blank with no proxied frame, CI run 47355112719 on 3c925968; the boot page evidence alone separates the embedded breakout from the standalone fresh tab)", async () => {
@@ -434,7 +481,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       referrer: "",
     });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
-    expect(await strayRootLoadIsBreakout(ev)).toBe(false);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
     /* the same shape carrying the new document's id (the pane-breakout
        cid shape) with no boot page: still a serve - the id alone is
        not evidence */
@@ -443,7 +490,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       resultingClientId: "new-1",
       referrer: "",
     });
-    expect(await strayRootLoadIsBreakout(ev2)).toBe(false);
+    expect(await strayTopLevelLoadIsBreakout(ev2)).toBe(false);
   });
 
   it("does not consult the deep oracle when the gate is armed, the URL is cross-origin, or the request is not a document navigation (the twelfth live escape: the referrer no longer gates)", () => {
@@ -466,10 +513,11 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + "/" })),
     ).toBe(true);
-    /* a bare path is not a root stray: the ladder keeps it */
+    /* thirteenth live escape: a bare path reaches the oracle too -
+       the ladder's carve-outs no longer decide alone */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
-    ).toBe(false);
+    ).toBe(true);
     /* a subresource request never reaches the oracle */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", mode: "no-cors", destination: "script" })),
@@ -478,6 +526,31 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent("https://elsewhere.example/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
     ).toBe(false);
+  });
+
+  it("admits every disarmed top-level document load to the oracle - query-handle paths and form POSTs included (2026-12-04 thirteenth live escape: the ladder is GET-only and excludes tokened, legacy-route and engine-owned paths wholesale, so a pane-initiated handle or POST breakout was served through the ordinary pipeline and the site page walked the tab to the content root)", async () => {
+    windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
+    /* a query-handle route: excluded by the ladder, admitted by the deep prefilter */
+    const handleQs = "?zlNavh=abc123";
+    expect(queryHandleToken(handleQs)).not.toBeNull();
+    const evHandle = mkEvent(ORIGIN + STRAY_PATH + handleQs, {
+      clientId: "new-1",
+      resultingClientId: "new-1",
+      replacesClientId: "shell-1",
+      referrer: ORIGIN + STRAY_PATH,
+    });
+    expect(mayRecaptureStrayTopLevelDeep(evHandle)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(evHandle)).toBe(true);
+    /* a form POST to a bare path: the ladder is GET-only, the prefilter is not */
+    const evPost = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, {
+      method: "POST",
+      clientId: "new-1",
+      resultingClientId: "new-1",
+      replacesClientId: "shell-1",
+      referrer: ORIGIN + STRAY_PATH,
+    });
+    expect(mayRecaptureStrayTopLevelDeep(evPost)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(evPost)).toBe(true);
   });
 
   it("re-bounces a bounce client's own root reload instead of serving the shell (tenth live escape: the bounce page's reload/F5 was the serve hole)", async () => {
