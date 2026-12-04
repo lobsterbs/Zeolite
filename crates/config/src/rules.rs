@@ -272,6 +272,16 @@ pub struct SiteRule {
     /// the pin-244 CheckConnection miss. Same on/off shape as the
     /// eval-shim family.
     pub literal_unescape: Option<EvalShimMode>,
+    /// The per-site `js-literal-split` key (#745): "off" keeps JS
+    /// URL literals in the whole-token route form, string-identical
+    /// with the html attribute route for the same destination, so
+    /// page loaders comparing getAttribute('href') against a
+    /// literal still match (x.com's boot loader). Default "on"
+    /// keeps the #112/#732 split forms. The wasm seam parser is the
+    /// worker's preferred siteconfig path, so a key the TS parser
+    /// knows but this mirror drops silently never reaches the
+    /// rewriter (the #714 pin-244 precedent).
+    pub literal_split: Option<EvalShimMode>,
     pub inject: Option<Vec<String>>,
     pub block: Option<Vec<String>>,
     pub plugins: Option<Vec<String>>,
@@ -403,6 +413,14 @@ fn apply_js_literal_unescape(rule: &mut SiteRule, child: &KdlNode) {
     set_eval_mode(&mut rule.literal_unescape, child);
 }
 
+/// js-literal-split child (#745): opts the site out of the keyed
+/// literal split routes so JS literals stay string-identical with
+/// the html attribute routes. Same on/off contract as the
+/// eval-shim family.
+fn apply_js_literal_split(rule: &mut SiteRule, child: &KdlNode) {
+    set_eval_mode(&mut rule.literal_split, child);
+}
+
 /// KDL site nodes -> rules map (rulesFromNodes, #265): host keys
 /// are normalized to lowercase at parse time - DNS names are
 /// case-insensitive and ruleFor matches against the lowercased
@@ -441,6 +459,7 @@ pub fn rules_from_nodes(nodes: &[KdlNode]) -> SiteRules {
                 "eval-shim-proxy" => apply_eval_shim_proxy(&mut rule, child),
                 "eval-rewrite" => apply_eval_rewrite(&mut rule, child),
                 "js-literal-unescape" => apply_js_literal_unescape(&mut rule, child),
+                "js-literal-split" => apply_js_literal_split(&mut rule, child),
                 "inject" => rule.inject = Some(strs),
                 "block" => rule.block = Some(strs),
                 "plugins" => rule.plugins = Some(strs),
