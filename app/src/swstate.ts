@@ -31,6 +31,8 @@ import { httpsUpgraded } from "./config";
 import { currentEngine } from "./transport";
 import { loadEmbedderOrigin, saveEmbedderOrigin } from "./embedderstore";
 
+declare const self: ServiceWorkerGlobalScope;
+
 /* #617: name the RUNNING build at bundle build time. CI stamps
    VITE_ZEOLITE_BUILD_ID (the workflow run id, the same id the dist
    publish step writes into the "engine bundle: build <id>" commit)
@@ -180,6 +182,59 @@ export function setEmbedderOrigin(o: string): void {
   embedderOriginState = o;
   settleEmbedderWaiters();
   void saveEmbedderOrigin(o);
+}
+
+/* Fourteenth live escape (Xylene #299, 2026-12-04, live pin 266): the
+   gate's embedder truth moves from transient CLIENT evidence
+   (registration posts, boot-page liveness) to the origin server's
+   DEPLOYMENT CONFIG. Every prior escape corner funneled into one
+   dependency: once a breakout commits, the shell tab and its boot
+   page can die, so bootPageClientLive() answers false forever and
+   the escaped window's reloads were re-served (the unhealable
+   loop), and any first-serve inside a boot-page-dead or racing
+   window passed. /build now carries splitShellOrigin (the
+   operator-set ZL_SPLIT_SHELL_ORIGIN); seeding it here arms the
+   gate durably from SERVER truth, which no client death can erase.
+   Single-flight and bounded; a failure or a standalone answer (no
+   field, or the shell is this origin) keeps the gate's current
+   truth and the next stray load retries (no negative cache - call
+   sites are rare). Never throws. */
+let splitConfigSeed: Promise<void> | null = null;
+const SPLIT_CONFIG_BUDGET_MS = 3_000;
+
+/** Seed the embedder gate from the origin server's deployment config
+    (/build splitShellOrigin) when no embedder is registered yet.
+    Arms the gate durably (setEmbedderOrigin mirrors to the
+    embedderstore) in split mode; a no-op in standalone mode. */
+export function ensureSplitConfigSeeded(): Promise<void> {
+  if (embedderOriginState !== "") return Promise.resolve();
+  if (splitConfigSeed) return splitConfigSeed;
+  splitConfigSeed = (async () => {
+    try {
+      const fetched = fetch("/build", { cache: "no-store" }).then(
+        (r) => r,
+        () => null as Response | null,
+      );
+      const resp = await Promise.race([
+        fetched,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), SPLIT_CONFIG_BUDGET_MS)),
+      ]);
+      if (!resp || !resp.ok) return;
+      const cfg = (await resp.json()) as { splitShellOrigin?: unknown };
+      const o = typeof cfg?.splitShellOrigin === "string" ? cfg.splitShellOrigin : "";
+      /* cross-origin https origin only: a same-origin answer is
+         standalone (the shell IS this origin - folding to it would
+         loop), and anything else is not a shell */
+      if (!/^https:\/\/[^/]+$/.test(o)) return;
+      if (o === self.location.origin) return;
+      setEmbedderOrigin(o);
+    } catch {
+      /* offline or standalone: keep the current truth */
+    } finally {
+      splitConfigSeed = null;
+    }
+  })();
+  return splitConfigSeed;
 }
 
 /** Test seam for the fail-closed cold-start window (2026-12-03 second

@@ -47,7 +47,7 @@ import { bindInstalledModules } from "./modules/bind";
 /* The shared service-worker runtime state (degraded flag, route
    key, fingerprint scripts, per-site profile cache) lives in
    ./swstate. */
-import { getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
+import { ensureSplitConfigSeeded, getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
 import { ALARMS, MGMT, TABS, SCRIPTING, DOWNLOADS, NOTIFY, ACTION, DEVTOOLS, PERMS, bootEnabled, extensions, wakeExtension } from "./extensions";
 
 import { messageListener } from "./control";
@@ -285,6 +285,20 @@ self.addEventListener("activate", (e) => {
         await syncCacheGeneration();
       } catch {
         /* caches-missing: the next activation retries the wipe */
+      }
+      /* Fourteenth live escape (Xylene #299, 2026-12-04): arm the
+         embedder gate from the origin server's deployment config
+         (/build splitShellOrigin) at activation, so the gate is armed
+         by SERVER truth from the first fetch of this worker's life,
+         not by transient client evidence (registration posts,
+         boot-page liveness) that a committed breakout or a closed
+         shell tab erases. Best-effort like the steps above: a
+         standalone deployment answers no field and the gate keeps
+         its current truth. */
+      try {
+        await ensureSplitConfigSeeded();
+      } catch {
+        /* config-missing: the next stray load retries the seed */
       }
     })(),
   );

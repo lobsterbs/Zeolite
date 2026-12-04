@@ -37,7 +37,7 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, realmOriginFor, setEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, embedderRegistered, embedderRestoreDone, ensureSplitConfigSeeded, getEmbedderOrigin, realmOriginFor, setEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -211,13 +211,29 @@ export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolea
            the boot-page evidence: recapture while the split shell's
            boot page is live (the fold's ask then returns the tab to
            the app), keep the serve in genuine standalone mode. */
-        if (!contextOf(VCTX, cid)?.currentUrl && !isProxiedClientId(cid) && !realmOriginFor(cid)) return false;
+        if (!contextOf(VCTX, cid)?.currentUrl && !isProxiedClientId(cid) && !realmOriginFor(cid)) {
+          /* Fourteenth live escape (2026-12-04, live pin 266): client
+             evidence no longer decides split mode. A window the engine
+             does not manage was served unconditionally - including the
+             SPA the fallback had already landed on the content root,
+             whose own reloads then looped forever. Consult the origin
+             server's deployment config: when /build names a split
+             shell the load is a breakout and the fold returns the
+             tab to the app; a standalone deployment (no field)
+             keeps the pre-existing serve. */
+          await ensureSplitConfigSeeded();
+          return getEmbedderOrigin() !== "";
+        }
       }
     } catch {
       return false;
     }
   }
-  return await bootPageClientLive();
+  if (await bootPageClientLive()) return true;
+  /* Fourteenth live escape: a dead boot page no longer vouches a
+     serve in split mode - the config decides. */
+  await ensureSplitConfigSeeded();
+  return getEmbedderOrigin() !== "";
 }
 
 /** Embedded-session evidence for the deep oracle: is a boot page
@@ -695,6 +711,16 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      gate self-heals) and the fold returns the user to the app shell.
      No boot page, a same-origin reply or a timeout keeps the honest
      standalone scope-root fold. */
+  /* Fourteenth live escape (Xylene #299, 2026-12-04): the boot page
+     dies with the shell tab, so a fold that reaches here with a dead
+     boot page used to fall to the bounce page (or the scope root)
+     forever. The origin server's deployment config is the durable
+     truth: seed it before the boot-page ask, so the fold reaches the
+     configured shell even when no client evidence exists at all. */
+  if (!emb) {
+    await ensureSplitConfigSeeded();
+    emb = getEmbedderOrigin();
+  }
   if (!emb) {
     const asked = await askBootPageEmbedder();
     if (asked) {

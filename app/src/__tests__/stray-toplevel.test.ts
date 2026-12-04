@@ -108,6 +108,12 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
         throw new Error("no cache storage");
       },
     });
+    /* Fourteenth live escape: the oracle and the fold consult the
+       origin server's deployment config when client evidence is
+       gone. The default answers a config with NO split shell, so
+       every pre-existing standalone expectation is unchanged; the
+       config tests below override this stub. */
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
   });
 
   afterEach(() => {
@@ -491,6 +497,81 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       referrer: "",
     });
     expect(await strayTopLevelLoadIsBreakout(ev2)).toBe(false);
+  });
+
+  it("seeds the gate from the origin server's deployment config and recaptures an engine-managed window's reload with a DEAD boot page (2026-12-04 fourteenth live escape, live pin 266: the boot page died with the shell tab while the escaped window lived on, so its reload loop was re-served forever; the config is the durable truth)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + STRAY_PATH, postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    establishContext(VCTX, "top-1", PAGE, "window", true, false, false);
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: "",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("recaptures a window the engine does not manage when the deployment config names a split shell (2026-12-04 fourteenth live escape: the SPA the fallback landed on the content root was served unconditionally; the config closes the class)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + "/", postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/settings", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: ORIGIN + "/",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+  });
+
+  it("folds a clientless stray to the CONFIGURED shell when no boot page can be asked (the fold's config consult: no registration, no boot page, no client evidence at all)", async () => {
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "new-1", referrer: "" });
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the serve when the config names no shell or names THIS origin (standalone unchanged; a same-origin answer would loop the fold)", async () => {
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"' + ORIGIN + '"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "new-1", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+    expect(getEmbedderOrigin()).toBe("");
+  });
+
+  it("seeds the config once at activation (sw.ts wiring: the activate handler arms the gate from the server config, best-effort like the other steps)", () => {
+    const swTxt = readFileSync(new URL("../sw.ts", import.meta.url), "utf8");
+    const act = swTxt.indexOf('self.addEventListener("activate"');
+    expect(act).toBeGreaterThanOrEqual(0);
+    const seedAt = swTxt.indexOf("ensureSplitConfigSeeded()", act);
+    expect(seedAt).toBeGreaterThanOrEqual(0);
+    expect(swTxt).toContain('import { ensureSplitConfigSeeded, getFpScript');
   });
 
   it("does not consult the deep oracle when the gate is armed, the URL is cross-origin, or the request is not a document navigation (the twelfth live escape: the referrer no longer gates)", () => {
