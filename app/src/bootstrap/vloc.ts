@@ -30,6 +30,7 @@
 
 import { NAVP } from "./navguard";
 import { NativeURL } from "./anchorshim";
+import { swc } from "./siteid";
 
 /* Local copy of the handle marker: the bootstrap bundle stays
    independent of codec.ts (size gate), same as navguard's NAV. */
@@ -397,8 +398,10 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       }
       const clean = escapeLeading(path0) + query0 + hash0;
       try {
-        const nav = (w as { navigator?: { serviceWorker?: { controller?: { postMessage(m: unknown): void } } } }).navigator;
-        nav?.serviceWorker?.controller?.postMessage({ type: "zl:navRecord", url: clean });
+        /* #708: the record rides the engine's held controller - the
+           page-facing getter is shadowed to null in virtualized
+           realms, so read it through swc(). */
+        swc()?.postMessage({ type: "zl:navRecord", url: clean });
       } catch { /* the record is best-effort; the in-tab context still resolves */ }
       return clean;
     }
