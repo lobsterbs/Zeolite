@@ -62,7 +62,27 @@ const murder = net.createServer((sock) => {
     sock.on("error", () => {});
     relay.on("error", () => sock.destroy());
     relay.on("data", (r) => sock.write(r));
-    sock.on("data", (r2) => relay.write(r2));
+    sock.on("data", (r2) => {
+          /* #709 contract: while armed, EVERY bare-root GET is destroyed
+             before any response byte - on fresh sockets AND on keep-alive
+             sockets pooled after arming. A SW-internal sub-fetch (the
+             stray-gate /build config probe) can open a post-arm relay that
+             the root passthrough then pools onto; without this check the
+             root request rides that relay un-sniffed and the engine answers
+             200 instead of the wire dying. Chromium writes each request as
+             its own segment (no pipelining), so the chunk first line is the
+             request line. */
+          if (armed) {
+            const line = r2.toString("latin1").split("\r\n")[0];
+            const m2 = /^(\S+)\s+(\S+)\s/.exec(line);
+            if (m2 && m2[1] === "GET" && m2[2].split("?")[0] === "/") {
+              relay.destroy();
+              sock.destroy();
+              return;
+            }
+          }
+          relay.write(r2);
+        });
     relay.on("close", () => sock.end());
     sock.on("close", () => relay && relay.end());
     relay.write(head);
