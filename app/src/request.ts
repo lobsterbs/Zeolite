@@ -43,6 +43,7 @@ import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
 import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamStatus, type DiagStage } from "./diag";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
+import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
    points below; no new interception logic. */
 import { CAPTCHA_TRACE, outcomeOf, type CaptchaProvider } from "./captcha-trace";
@@ -2515,7 +2516,7 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
    blob: worker client, the landing page) yields no context, so
    those requests keep the honest error. The referrer survives
    below this seam as the compatibility hint it already was. */
-async function rehydrateClientContext(
+export async function rehydrateClientContext(
   clientId: string | undefined,
 ): Promise<VirtualContext | undefined> {
   if (!clientId) return undefined;
@@ -5017,6 +5018,49 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
+      /* #720: the telemetry body seam - a play.google.com/log or jserror
+         POST payload is scrubbed of engine-minted facts (engine origin,
+         zlNavh tokens, __zl route markers) exactly like the URL above.
+         Text-shaped bodies only; anything else passes through
+         unchanged, the same honest-fallback rule as the other body
+         overrides. */
+      let telBodyOverride: string | undefined;
+      if (
+        e.request.method === "POST" &&
+        isTelemetryBeaconUrl(target) &&
+        ((e.request.headers.get("content-type") ?? "").includes("application/json") ||
+          (e.request.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded") ||
+          (e.request.headers.get("content-type") ?? "").startsWith("text/"))
+      ) {
+        try {
+          const raw = await e.request.clone().text();
+          const telPage = referrerPageUrl(e.request.referrer, initiator);
+          let telOrigin: string | null = null;
+          try {
+            telOrigin = telPage ? new URL(telPage).origin : null;
+          } catch {
+            telOrigin = null;
+          }
+          const fixed = scrubTelemetryBody(raw, self.location.origin, telOrigin ?? navRootHome);
+          if (fixed !== raw) {
+            telBodyOverride = fixed;
+            const tbid = DIAG.trace(e.resultingClientId || e.clientId);
+            DIAG.emit({
+              traceId: tbid,
+              requestId: tbid,
+              category: "REWRITE",
+              severity: "info",
+              stage: "REQUEST_INTERCEPTED",
+              message: "telemetry beacon body scrubbed of engine origin/tokens (#720)",
+              url: target,
+            });
+          }
+        } catch {
+          /* An unreadable body passes through unchanged (no-cors and
+             opaque shapes); the honest-fallback rule holds. */
+        }
+      }
+
       /* #565: the Disqus Universal Embed Code loader names the
          page in t_u= (t_i=) from the document URL (LegacyUnforgeable,
          the #112 co= class): on a virtualized page the parameter
@@ -5218,6 +5262,38 @@ export function handleFetch(e: FetchEvent): void {
           url: target,
         });
         target = ynxFixed;
+      }
+
+      /* #720: telemetry beacons (play.google.com/log, jserror,
+         gen_204?err=) must not carry engine-minted facts - the engine
+         origin, a zlNavh token, or a __zl route marker - upstream where
+         the sign-in risk engine can correlate them with the identifier
+         RPC. The engine origin is rewritten to the page's virtual
+         origin (the value the page itself sees); tokens and markers are
+         stripped. Narrow class only; a clean beacon passes byte-identical. */
+      if (isTelemetryBeaconUrl(target)) {
+        const telPage = referrerPageUrl(e.request.referrer, initiator);
+        let telOrigin: string | null = null;
+        try {
+          telOrigin = telPage ? new URL(telPage).origin : null;
+        } catch {
+          telOrigin = null;
+        }
+        telOrigin = telOrigin ?? navRootHome;
+        const telFixed = scrubTelemetryUrl(target, self.location.origin, telOrigin);
+        if (telFixed !== target) {
+          const tid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: tid,
+            requestId: tid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "telemetry beacon scrubbed of engine origin/tokens (#720)",
+            url: telFixed,
+          });
+          target = telFixed;
+        }
       }
 
       /* #129: challenge-widget frames stay engine-routed. The #120
@@ -6209,8 +6285,10 @@ export function handleFetch(e: FetchEvent): void {
               ? tokenBodyOverride
               : cfxBodyOverride !== undefined
                 ? cfxBodyOverride
-                : e.request.body;
-          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined)
+                : telBodyOverride !== undefined
+                  ? telBodyOverride
+                  : e.request.body;
+          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined || telBodyOverride !== undefined)
             sendHeaders.delete("content-length");
           /* #556 relay follow-up: when the body spooled, the File IS
              the chain body and the spool file must outlive the loop

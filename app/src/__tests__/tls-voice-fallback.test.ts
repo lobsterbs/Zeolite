@@ -71,7 +71,8 @@ describe("source contract: the auto-fallback seam stays pinned", () => {
   });
 
   it("the armed flag rebuilds the client on the native hello", () => {
-    expect(src.includes("options.identity = epoxyVoiceFallbackArmed")).toBe(true);
+    expect(src.includes("options.identity = effectiveEpoxyIdentity()")).toBe(true);
+    expect(src.includes("epoxyVoiceFallbackArmed ? 0 :")).toBe(true);
     expect(src.includes("TLS voice refused; auto-fallback to native")).toBe(true);
   });
 

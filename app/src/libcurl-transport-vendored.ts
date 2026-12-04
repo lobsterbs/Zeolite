@@ -449,6 +449,20 @@ export function epoxyTlsRefusalError(err: unknown): boolean {
   );
 }
 
+/** The effective wire identity for the next client build.
+    #719: an explicitly pinned voice (tlsVoice chromium/firefox/native)
+    wins; the UNPINNED default is the native hello (0), not the UA-synced
+    derivation. The shipped wasm ring build cannot reach real-browser
+    parity (9 of 15 cipher suites, no X25519MLKEM768 key share - a hello
+    no real Chrome sends while claiming a Chrome UA), and until a CI gate
+    byte-proves the wasm wire against the real-browser fixtures the
+    default voice stays native per this issue's acceptance. The
+    UA-synced derivation remains available to the TLS-refusal fallback
+    classifier below. */
+export function effectiveEpoxyIdentity(): number {
+  return epoxyVoiceFallbackArmed ? 0 : epoxyIdentityVoice ?? 0;
+}
+
 /** Pin or unpin the TLS voice. A real change drops the epoxy
     singletons (same shape as setEpoxyUserAgent) so the next init
     rebuilds on the new hello. */
@@ -495,15 +509,12 @@ async function getEpoxy(cfg: { websocket: string }): Promise<EpoxyFetchClient> {
       const options = new mod.EpoxyClientOptions();
       options.wisp_v2 = true;
       if (epoxyUserAgent) options.user_agent = epoxyUserAgent;
-      /* UA-synced TLS voice: the armed profile's UA picks the hello
-         (see the epoxy identity lane comment above); an explicitly
-         pinned voice (setEpoxyIdentityVoice, from the profile's
-         tlsVoice field) wins over the derivation. The effective value
-         is re-read on every rebuild because both setters drop the
+      /* TLS voice: an explicitly pinned voice (setEpoxyIdentityVoice,
+         from the profile's tlsVoice field) wins; the unpinned default
+         is native per #719 (see effectiveEpoxyIdentity). The effective
+         value is re-read on every rebuild because both setters drop the
          singletons on a real change. */
-      options.identity = epoxyVoiceFallbackArmed
-        ? 0
-        : epoxyIdentityVoice ?? epoxyIdentityForUa(epoxyUserAgent);
+      options.identity = effectiveEpoxyIdentity();
       epoxyClient = new mod.EpoxyClient(cfg.websocket, options);
       epoxyHandlers = mod.EpoxyHandlers ?? null;
     })();
@@ -1674,7 +1685,10 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       res = await clientFetch();
     } catch (err) {
       if (epoxyIdentityVoice !== null || epoxyVoiceFallbackArmed || !epoxyTlsRefusalError(err)) throw err;
-      if (epoxyIdentityForUa(epoxyUserAgent) === 0) throw err;
+      /* #719: the unpinned default is already the native hello, so a
+         refusal of it has nothing to fall back to; the lane stays armed
+         only while a derived/shaped voice is effectively on the wire. */
+      if (effectiveEpoxyIdentity() === 0) throw err;
       epoxyVoiceFallbackArmed = true;
       epoxyClient = null;
       epoxyInitPromise = null;
