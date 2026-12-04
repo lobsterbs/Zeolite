@@ -1,1 +1,215 @@
-[{"type":"resource","resource":{"uri":"sprite://mcp-zeolite/file?path=%2Fhome%2Fsprite%2Fz714%2Fapp%2Fsrc%2Fbootstrap%2Fperfstack.ts&workingDir=%2Fhome%2Fsprite","mimeType":"text/plain","text":"/* Performance-entry and Error-stack engine-route relabeling (#wave2\n   rows 11/12 of the bscframe leak checklist).\n\n   Re-emitted fetch/XHR/beacon entries and navigation entries name\n   ENGINE-ORIGIN routes, and Error().stack frames carry engine-route\n   script URLs - both hand the engine host to any environment probe.\n   This seam relabels them to virtual URLs in the page realm:\n\n   - performance.getEntries / getEntriesByName / getEntriesByType:\n     the returned entries are wrapped (Proxy over the native entry,\n     native toString) so `name` reads the relabeled URL.\n   - PerformanceObserver: the constructor is a Proxy over the native\n     one; the callback receives a wrapped entry list whose getEntries()\n     yields relabeled entries.\n   - Error.prepareStackTrace (V8): CallSites whose getFileName() is an\n     engine-route URL are proxied so the frame reports the relabeled\n     URL; an untouched stack is formatted by the previous prepareStackTrace\n     (or the default V8 format), so a realm where nothing matches keeps\n     byte-identical stack strings.\n\n   Relabel rule: a URL under this realm's NATIVE origin (the engine\n   host - the committed route's origin) first tries a real decode of\n   the route path (legacy keyless tails decode to the true\n   destination); otherwise the engine origin is swapped for the\n   realm's virtual origin (__zlVO) keeping path/query/fragment. Anything\n   not under the engine origin passes through untouched. Fail-closed\n   everywhere: a sealed performance/Error surface keeps native reads.\n\n   Armed only by the siteconfig perf-stack key (default off), delivered\n   as the window.__ZL init mark and installed by the eval shim; the\n   mark is non-enumerable like every other shim mark. */\n\nimport { decodePath } from \"../codec\";\n\ntype Relabel = (u: string) => string;\n\n/** Build the engine-route -> virtual-URL relabel for this realm. */\nfunction makeRelabel(w: Record<string, unknown>): Relabel {\n  const engineOrigin = (): string => {\n    try {\n      const lo = w.location as Location | undefined;\n      return lo && typeof lo.origin === \"string\" ? lo.origin : \"\";\n    } catch {\n      return \"\";\n    }\n  };\n  const virtualOrigin = (): string | null => {\n    const m = w.__zlVO;\n    return typeof m === \"string\" && m !== \"\" ? m : null;\n  };\n  return (u: string): string => {\n    if (typeof u !== \"string\" || u === \"\") return u;\n    const eo = engineOrigin();\n    if (eo === \"\" || !u.startsWith(eo)) return u;\n    const rest = u.slice(eo.length);\n    if (rest.startsWith(\"/\")) {\n      try {\n        const decoded = decodePath(rest);\n        if (decoded) return decoded;\n      } catch {\n        /* undecodable (keyed token without the SW-realm key): fall through */\n      }\n    }\n    const vo = virtualOrigin();\n    return vo !== null ? vo + rest : u;\n  };\n}\n\n/** Proxy a PerformanceEntry so `name` reads the relabeled URL. */\nfunction relabelEntry(e: unknown, relabel: Relabel): unknown {\n  if (!e || typeof e !== \"object\") return e;\n  const name = (e as { name?: unknown }).name;\n  if (typeof name !== \"string\") return e;\n  const r = relabel(name);\n  if (r === name) return e;\n  return new Proxy(e as object, {\n    get(t, p, rec) {\n      if (p === \"name\") return r;\n      const v = Reflect.get(t, p, t);\n      return typeof v === \"function\" ? (v as (...a: unknown[]) => unknown).bind(t) : v;\n    },\n  });\n}\n\n/** Proxy a PerformanceObserverEntryList so getEntries() relabels. */\nfunction relabelList(list: unknown, relabel: Relabel): unknown {\n  if (!list || typeof list !== \"object\") return list;\n  const natGet = (list as { getEntries?: unknown }).getEntries;\n  if (typeof natGet !== \"function\") return list;\n  return new Proxy(list as object, {\n    get(t, p, rec) {\n      if (p === \"getEntries\") {\n        return () =>\n          (Reflect.apply(natGet as (...a: unknown[]) => unknown, t, []) as unknown[]).map((e) =>\n            relabelEntry(e, relabel),\n          );\n      }\n      const v = Reflect.get(t, p, t);\n      return typeof v === \"function\" ? (v as (...a: unknown[]) => unknown).bind(t) : v;\n    },\n  });\n}\n\ntype CallSiteLike = { getFileName(): unknown; toString(): string };\n\n/** Default V8 stack format (used when no prepareStackTrace was set). */\nfunction defaultStack(err: Error, sites: CallSiteLike[]): string {\n  const head = err && err.message ? `${err.name}: ${err.message}` : String(err?.name ?? \"Error\");\n  let s = head;\n  for (const cs of sites) s += \"\\n    at \" + cs.toString();\n  return s;\n}\n\nexport function applyPerfStackShim(w: Record<string, unknown>): void {\n  if (w.__zlPerfStack) return; /* once per realm */\n  try {\n    Object.defineProperty(w, \"__zlPerfStack\", { value: true, configurable: true });\n  } catch {\n    return;\n  }\n  const relabel = makeRelabel(w);\n\n  /* performance.getEntries* : wrap the three accessors in place. */\n  const perf = w.performance as Record<string, unknown> | undefined;\n  if (perf) {\n    for (const m of [\"getEntries\", \"getEntriesByName\", \"getEntriesByType\"]) {\n      const nat = perf[m];\n      if (typeof nat !== \"function\") continue;\n      try {\n        Object.defineProperty(perf, m, {\n          value: function (this: unknown, ...args: unknown[]) {\n            const out = Reflect.apply(nat as (...a: unknown[]) => unknown, this, args);\n            return Array.isArray(out) ? out.map((e) => relabelEntry(e, relabel)) : out;\n          },\n          writable: true,\n          configurable: true,\n        });\n      } catch {\n        /* sealed performance object: this accessor stays native */\n      }\n    }\n  }\n\n  /* PerformanceObserver: Proxy over the native constructor (construct\n     and call), wrapping the callback's entry list. */\n  const PO = w.PerformanceObserver;\n  if (typeof PO === \"function\") {\n    const wrapCb = (cb: unknown): unknown => {\n      if (typeof cb !== \"function\") return cb;\n      return function (this: unknown, list: unknown, obs: unknown) {\n        return (cb as (...a: unknown[]) => unknown).call(this, relabelList(list, relabel), obs);\n      };\n    };\n    const wrapped = new Proxy(PO as (...a: unknown[]) => unknown, {\n      construct(t, args) {\n        args[0] = wrapCb(args[0]);\n        return Reflect.construct(t, args);\n      },\n      apply(t, thisArg, args) {\n        args[0] = wrapCb(args[0]);\n        return Reflect.apply(t, thisArg, args);\n      },\n    });\n    try {\n      Object.defineProperty(w, \"PerformanceObserver\", {\n        value: wrapped,\n        writable: true,\n        configurable: true,\n      });\n    } catch {\n      /* sealed global: observers stay native */\n    }\n  }\n\n  /* Error.prepareStackTrace: rewrite engine-route script URLs in\n     CallSite.getFileName(). Frames that do not change keep the original\n     CallSite object, and a fully unchanged stack is formatted by the\n     previously installed hook (native default when none). */\n  const E = w.Error as (ErrorConstructor & { prepareStackTrace?: unknown }) | undefined;\n  if (E) {\n    try {\n      const natPrep = E.prepareStackTrace as\n        | ((err: Error, sites: CallSiteLike[]) => string)\n        | undefined;\n      E.prepareStackTrace = (err: Error, sites: CallSiteLike[]): string => {\n        let changed = false;\n        const mapped = sites.map((cs) => {\n          let f: unknown;\n          try {\n            f = cs.getFileName();\n          } catch {\n            return cs;\n          }\n          const r = typeof f === \"string\" ? relabel(f) : f;\n          if (r === f) return cs;\n          changed = true;\n          return new Proxy(cs, {\n            get(t, p, rec) {\n              if (p === \"getFileName\") return () => r;\n              const v = Reflect.get(t, p, t);\n              return typeof v === \"function\"\n                ? (v as (...a: unknown[]) => unknown).bind(t)\n                : v;\n            },\n          }) as CallSiteLike;\n        });\n        const frames = changed ? mapped : sites;\n        if (typeof natPrep === \"function\") return natPrep(err, frames);\n        return defaultStack(err, frames);\n      };\n    } catch {\n      /* sealed Error: stacks stay native */\n    }\n  }\n}\n"}}]
+/* Performance-entry and Error-stack engine-route relabeling (#wave2
+   rows 11/12 of the bscframe leak checklist).
+
+   Re-emitted fetch/XHR/beacon entries and navigation entries name
+   ENGINE-ORIGIN routes, and Error().stack frames carry engine-route
+   script URLs - both hand the engine host to any environment probe.
+   This seam relabels them to virtual URLs in the page realm:
+
+   - performance.getEntries / getEntriesByName / getEntriesByType:
+     the returned entries are wrapped (Proxy over the native entry,
+     native toString) so `name` reads the relabeled URL.
+   - PerformanceObserver: the constructor is a Proxy over the native
+     one; the callback receives a wrapped entry list whose getEntries()
+     yields relabeled entries.
+   - Error.prepareStackTrace (V8): CallSites whose getFileName() is an
+     engine-route URL are proxied so the frame reports the relabeled
+     URL; an untouched stack is formatted by the previous prepareStackTrace
+     (or the default V8 format), so a realm where nothing matches keeps
+     byte-identical stack strings.
+
+   Relabel rule: a URL under this realm's NATIVE origin (the engine
+   host - the committed route's origin) first tries a real decode of
+   the route path (legacy keyless tails decode to the true
+   destination); otherwise the engine origin is swapped for the
+   realm's virtual origin (__zlVO) keeping path/query/fragment. Anything
+   not under the engine origin passes through untouched. Fail-closed
+   everywhere: a sealed performance/Error surface keeps native reads.
+
+   Armed only by the siteconfig perf-stack key (default off), delivered
+   as the window.__ZL init mark and installed by the eval shim; the
+   mark is non-enumerable like every other shim mark. */
+
+import { decodePath } from "../codec";
+
+type Relabel = (u: string) => string;
+
+/** Build the engine-route -> virtual-URL relabel for this realm. */
+function makeRelabel(w: Record<string, unknown>): Relabel {
+  const engineOrigin = (): string => {
+    try {
+      const lo = w.location as Location | undefined;
+      return lo && typeof lo.origin === "string" ? lo.origin : "";
+    } catch {
+      return "";
+    }
+  };
+  const virtualOrigin = (): string | null => {
+    const m = w.__zlVO;
+    return typeof m === "string" && m !== "" ? m : null;
+  };
+  return (u: string): string => {
+    if (typeof u !== "string" || u === "") return u;
+    const eo = engineOrigin();
+    if (eo === "" || !u.startsWith(eo)) return u;
+    const rest = u.slice(eo.length);
+    if (rest.startsWith("/")) {
+      try {
+        const decoded = decodePath(rest);
+        if (decoded) return decoded;
+      } catch {
+        /* undecodable (keyed token without the SW-realm key): fall through */
+      }
+    }
+    const vo = virtualOrigin();
+    return vo !== null ? vo + rest : u;
+  };
+}
+
+/** Proxy a PerformanceEntry so `name` reads the relabeled URL. */
+function relabelEntry(e: unknown, relabel: Relabel): unknown {
+  if (!e || typeof e !== "object") return e;
+  const name = (e as { name?: unknown }).name;
+  if (typeof name !== "string") return e;
+  const r = relabel(name);
+  if (r === name) return e;
+  return new Proxy(e as object, {
+    get(t, p, rec) {
+      if (p === "name") return r;
+      const v = Reflect.get(t, p, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
+}
+
+/** Proxy a PerformanceObserverEntryList so getEntries() relabels. */
+function relabelList(list: unknown, relabel: Relabel): unknown {
+  if (!list || typeof list !== "object") return list;
+  const natGet = (list as { getEntries?: unknown }).getEntries;
+  if (typeof natGet !== "function") return list;
+  return new Proxy(list as object, {
+    get(t, p, rec) {
+      if (p === "getEntries") {
+        return () =>
+          (Reflect.apply(natGet as (...a: unknown[]) => unknown, t, []) as unknown[]).map((e) =>
+            relabelEntry(e, relabel),
+          );
+      }
+      const v = Reflect.get(t, p, t);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+    },
+  });
+}
+
+type CallSiteLike = { getFileName(): unknown; toString(): string };
+
+/** Default V8 stack format (used when no prepareStackTrace was set). */
+function defaultStack(err: Error, sites: CallSiteLike[]): string {
+  const head = err && err.message ? `${err.name}: ${err.message}` : String(err?.name ?? "Error");
+  let s = head;
+  for (const cs of sites) s += "\n    at " + cs.toString();
+  return s;
+}
+
+export function applyPerfStackShim(w: Record<string, unknown>): void {
+  if (w.__zlPerfStack) return; /* once per realm */
+  try {
+    Object.defineProperty(w, "__zlPerfStack", { value: true, configurable: true });
+  } catch {
+    return;
+  }
+  const relabel = makeRelabel(w);
+
+  /* performance.getEntries* : wrap the three accessors in place. */
+  const perf = w.performance as Record<string, unknown> | undefined;
+  if (perf) {
+    for (const m of ["getEntries", "getEntriesByName", "getEntriesByType"]) {
+      const nat = perf[m];
+      if (typeof nat !== "function") continue;
+      try {
+        Object.defineProperty(perf, m, {
+          value: function (this: unknown, ...args: unknown[]) {
+            const out = Reflect.apply(nat as (...a: unknown[]) => unknown, this, args);
+            return Array.isArray(out) ? out.map((e) => relabelEntry(e, relabel)) : out;
+          },
+          writable: true,
+          configurable: true,
+        });
+      } catch {
+        /* sealed performance object: this accessor stays native */
+      }
+    }
+  }
+
+  /* PerformanceObserver: Proxy over the native constructor (construct
+     and call), wrapping the callback's entry list. */
+  const PO = w.PerformanceObserver;
+  if (typeof PO === "function") {
+    const wrapCb = (cb: unknown): unknown => {
+      if (typeof cb !== "function") return cb;
+      return function (this: unknown, list: unknown, obs: unknown) {
+        return (cb as (...a: unknown[]) => unknown).call(this, relabelList(list, relabel), obs);
+      };
+    };
+    const wrapped = new Proxy(PO as (...a: unknown[]) => unknown, {
+      construct(t, args) {
+        args[0] = wrapCb(args[0]);
+        return Reflect.construct(t, args);
+      },
+      apply(t, thisArg, args) {
+        args[0] = wrapCb(args[0]);
+        return Reflect.apply(t, thisArg, args);
+      },
+    });
+    try {
+      Object.defineProperty(w, "PerformanceObserver", {
+        value: wrapped,
+        writable: true,
+        configurable: true,
+      });
+    } catch {
+      /* sealed global: observers stay native */
+    }
+  }
+
+  /* Error.prepareStackTrace: rewrite engine-route script URLs in
+     CallSite.getFileName(). Frames that do not change keep the original
+     CallSite object, and a fully unchanged stack is formatted by the
+     previously installed hook (native default when none). */
+  const E = w.Error as (ErrorConstructor & { prepareStackTrace?: unknown }) | undefined;
+  if (E) {
+    try {
+      const natPrep = E.prepareStackTrace as
+        | ((err: Error, sites: CallSiteLike[]) => string)
+        | undefined;
+      E.prepareStackTrace = (err: Error, sites: CallSiteLike[]): string => {
+        let changed = false;
+        const mapped = sites.map((cs) => {
+          let f: unknown;
+          try {
+            f = cs.getFileName();
+          } catch {
+            return cs;
+          }
+          const r = typeof f === "string" ? relabel(f) : f;
+          if (r === f) return cs;
+          changed = true;
+          return new Proxy(cs, {
+            get(t, p, rec) {
+              if (p === "getFileName") return () => r;
+              const v = Reflect.get(t, p, t);
+              return typeof v === "function"
+                ? (v as (...a: unknown[]) => unknown).bind(t)
+                : v;
+            },
+          }) as CallSiteLike;
+        });
+        const frames = changed ? mapped : sites;
+        if (typeof natPrep === "function") return natPrep(err, frames);
+        return defaultStack(err, frames);
+      };
+    } catch {
+      /* sealed Error: stacks stay native */
+    }
+  }
+}
