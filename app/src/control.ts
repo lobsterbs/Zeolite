@@ -11,7 +11,7 @@ import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
-import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, type GuestPortLike } from "./kernel/guests/executor";
+import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, requestGuestHost, type GuestPortLike } from "./kernel/guests/executor";
 /* #477: canonical registration identity; inputs from untrusted pages
    pass the verified-client gates first (dispatch, below). */
 import { canonicalGuestRegistration } from "./kernel/guests/registration";
@@ -642,6 +642,18 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
           "guest script fetch failed, empty, or above the size cap",
           identity.scriptURL.slice(0, 120),
         );
+        break;
+      }
+      /* #745 second cause: an idle worker restart empties the kernel's
+         host registry and controllerchange never fires for it (the
+         relay heal records the same truth), so the guest host page
+         never re-registers and this register would reject "no guest
+         host page connected" forever - x.com's onboarding boot treats
+         that as fatal and reloads the document in a loop. Ask the page
+         to reconnect and wait once, bounded; the honest rejection
+         still lands when no page answers. */
+      if (!(await requestGuestHost())) {
+        grReject("no guest host page connected", "guest host reconnect unanswered after idle restart");
         break;
       }
       DIAG.emit({
