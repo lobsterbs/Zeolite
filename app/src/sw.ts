@@ -326,11 +326,13 @@ self.addEventListener("fetch", (e) => {
      pin 264): the referrer the prefilter required is
      policy-dependent and the real MSAL breakout strips it, so the
      prefilter now admits every disarmed same-origin root document
-     navigation and the async oracle alone confirms the window being
-     replaced is not one of this worker's own clients (the split shell
-     lives on the embedder origin; a standalone self-navigation
-     replaces our own window and keeps the serve). Every other request
-     keeps the synchronous path untouched. */
+     navigation and the async oracle alone confirms the fetch's
+     client id names one of this worker's own live window clients
+     (a same-window self-navigation keeps the serve; a popup carries
+     no client id and a pane-driven breakout carries the
+     not-yet-existing new document's id, so both answer null and
+     recapture). Every other request keeps the synchronous path
+     untouched. */
   if (mayRecaptureStrayTopLevelDeep(e)) {
     e.respondWith(
       new Promise<Response>((resolve) => {

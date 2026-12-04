@@ -156,37 +156,36 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
   return contextOf(VCTX, cid)?.subframe === true;
 }
 
-/** Eleventh live escape (Xylene #299, 2026-12-04): the tenth fix asked
-    clients.get(e.clientId) whether the INITIATOR was a nested frame,
-    but on a NAVIGATION request the browser reports the client id of
-    the NEW document, not the initiator's - the live pin 262 netlog
-    shows the MSAL authorize pane as client 2bdd5578 while the
-    pane-driven top load of "/" carries 674435f4, the very id the
-    escaped page's own subresources then reuse - so the lookup always
-    answered not-nested and failed open; probe-stray19 on live pin
-    263 still escaped with the deep gate shipped. The initiator's
-    identity is not on the event, and the twelfth live escape
-    (2026-12-04, live pin 264) removed the referrer from the evidence
-    too (the MSAL initiator strips it, so the prefilter's referrer
-    requirement never fired and the SPA fallback served the shell at
-    the content root), so the one honest signal left is
-    replacesClientId, which names the window being navigated. A STANDALONE self-navigation replaces one of this
-    worker's own window clients, so the lookup resolves it and the
-    load keeps the standalone serve. The split breakout replaces the
-    shell window on the EMBEDDER origin, which this worker cannot see,
-    and a popup replaces nothing - both answer null and are
-    recaptured. With the referrer requirement gone from the prefilter
-    an address-bar visit of the root (replaces nothing) is recaptured
-    to the self-healing bounce page instead of served; the page polls,
-    learns and history.back()s, so the operator rule holds even
-    there. Bounded; any failure or timeout answers "not a
-    breakout" (fail open to the pre-existing serve rather than trapping
-    a standalone reload on the bounce page). */
+/** Deep oracle for a disarmed root load: does the fetch's client id
+    name one of this worker's own live window clients? Semantics
+    measured on the live engine (probe-reload-semantics, Chromium):
+    a same-window navigation or reload of a controlled top-level
+    window carries the OLD document's window client id, and
+    clients.get resolves it (type "window") even while the old
+    document is not yet controlled - so the standalone self-navigation
+    keeps its serve. A pane-driven top breakout carries the id of the
+    NEW document (live pin 262 netlog: the authorize pane is client
+    2bdd5578 while the pane-driven top load of "/" carries 674435f4,
+    the id the escaped page's own subresources then reuse), which does
+    not exist yet at fetch time, so the lookup answers null; a popup
+    carries no client id at all. Both recapture. The eleventh fix
+    keyed on replacesClientId instead, but this Chromium leaves
+    replacesClientId EMPTY on every ordinary same-window navigation
+    and reload, so the "replaces nothing" branch recaptured the
+    engine's own shell loads and broke the e2e warm-reload claim (CI
+    run 47352165754, location-targeting suite); the twelfth live
+    escape (2026-12-04, live pin 264) had already removed the
+    referrer from the evidence (the MSAL initiator strips it), so the
+    client-id lookup is the only robust discriminator left. An empty
+    client id fails CLOSED (recapture to the self-healing bounce
+    page, which polls, learns and history.back()s); a clients.get
+    rejection fails OPEN to the pre-existing serve rather than
+    trapping a standalone reload on the bounce page. Bounded. */
 export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
-  const replaces = (e as FetchEvent & { replacesClientId?: string }).replacesClientId;
-  if (!replaces) return true;
+  const cid = e.clientId;
+  if (!cid) return true;
   try {
-    const c = (await raceBoot(self.clients.get(replaces), "stray replaced-window lookup", STRAY_LOOKUP_BUDGET_MS)) as {
+    const c = (await raceBoot(self.clients.get(cid), "stray initiator lookup", STRAY_LOOKUP_BUDGET_MS)) as {
       type?: string;
     } | null | undefined;
     return !(!!c && c.type === "window");
@@ -203,12 +202,13 @@ export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
     real MSAL breakout strips the referrer, so the prefilter answered
     false and the SPA fallback served the shell at the content root on
     live pin 264. The referrer is policy-dependent and therefore
-    useless as a discriminator; the replaced-window oracle below is
+    useless as a discriminator; the initiator-lookup oracle below is
     the only robust signal, so the prefilter admits every disarmed
     same-origin root document navigation and the oracle sorts a
-    standalone self-navigation (replaces one of this worker's own
-    window clients, keeps the serve) from breakouts (a popup replaces
-    nothing, a split breakout replaces the foreign shell window; both
+    standalone self-navigation (the fetch's client id resolves to
+    this worker's own window client, keeps the serve) from breakouts
+    (a popup carries no client id, a pane-driven breakout carries the
+    not-yet-existing NEW document's id; both answer null and
     recapture, to the learned embedder fold or the self-healing bounce
     page). The armed gate answers every document navigation already.
     The client id is useless as an initiator signal (on a navigation

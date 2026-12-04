@@ -332,13 +332,13 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(body).toContain("location.replace");
   });
 
-  it("recaptures a pane-driven root load the client fields cannot name (2026-12-04 eleventh live escape: on a navigation request clientId names the NEW document, so the clients.get-by-clientId oracle asked the wrong client and probe-stray19 still escaped on live pin 263; the pane's URL survives as the referrer and the replaced window is the foreign split shell)", async () => {
+  it("recaptures a pane-driven root load the client fields cannot name (2026-12-04 eleventh live escape: on a navigation request clientId names the NEW document, so the clients.get-by-clientId oracle asked the wrong client and probe-stray19 still escaped on live pin 263; the pane's URL survives as the referrer and the load's client id names the not-yet-existing new document)", async () => {
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
       clients: {
-        /* the replaced window is the split shell on the embedder
-           origin: not this worker's client, so the lookup answers null */
+        /* the load's client id names the NEW document, which does not
+           exist as a client at fetch time, so the lookup answers null */
         get: async () => null,
         matchAll: async () => windowClients.slice(),
       },
@@ -363,21 +363,21 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("https://app.example/");
   });
 
-  it("recaptures a pane-driven root load even when the initiator strips the referrer (2026-12-04 twelfth live escape: the real MSAL breakout's top navigation carried no usable referrer, so the eleventh fix's referrer requirement never fired and live pin 264 served the SPA shell at the content root; the replaced window is the foreign split shell)", async () => {
+  it("recaptures a pane-driven root load even when the initiator strips the referrer (2026-12-04 twelfth live escape: the real MSAL breakout's top navigation carried no usable referrer, so the eleventh fix's referrer requirement never fired and live pin 264 served the SPA shell at the content root; the load's client id names the not-yet-existing new document)", async () => {
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
       clients: {
-        /* the replaced window is the split shell on the embedder
-           origin: not this worker's client, so the lookup answers null */
+        /* the load's client id names the NEW document, which does not
+           exist as a client at fetch time, so the lookup answers null */
         get: async () => null,
         matchAll: async () => windowClients.slice(),
       },
     });
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
     /* the live twelfth-escape shape: the breakout navigation carries
-       the NEW document's client id and NO referrer (the initiator
-       page's no-referrer policy), and replaces the split shell */
+       the NEW document's client id (unresolvable at fetch time) and
+       NO referrer (the initiator page's no-referrer policy) */
     const ev = mkEvent(ORIGIN + "/", {
       clientId: "new-1",
       resultingClientId: "new-1",
@@ -394,7 +394,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("https://app.example/");
   });
 
-  it("keeps the standalone serve when the window being navigated is this worker's own (a standalone self-navigation is not a breakout, with or without a referrer)", async () => {
+  it("keeps the standalone serve when the fetch's client id resolves to this worker's own window (a same-window self-navigation is not a breakout, with or without a referrer)", async () => {
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
@@ -415,10 +415,10 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(await strayRootLoadIsBreakout(ev)).toBe(false);
   });
 
-  it("treats a pane-referrer popup with no replaced window as a breakout (the fourth live escape shape at the root)", async () => {
+  it("treats a popup with no client id as a breakout (the fourth live escape shape at the root; measured: a window.open navigation carries no client id)", async () => {
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
     const ev = mkEvent(ORIGIN + "/", {
-      clientId: "new-1",
+      clientId: "",
       resultingClientId: "new-1",
       referrer: ORIGIN + STRAY_PATH + STRAY_QS,
     });
@@ -432,8 +432,8 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
     ).toBe(false);
     setEmbedderOrigin("");
-    /* the address-bar shape: no referrer now reaches the oracle, and
-       the replaced window decides (nothing replaced -> recapture) */
+    /* the popup shape: no referrer now reaches the oracle, and the
+       client-id lookup decides (the id names no live client -> recapture) */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
     ).toBe(true);
