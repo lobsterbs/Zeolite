@@ -517,24 +517,18 @@ fn remove_dot_segments(tail: &str) -> String {
     let mut segs: Vec<&str> = Vec::new();
     for (i, seg) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
-        // the leading '/' produces an empty first segment; it is the
-        // root marker, not a segment
-        if i == 0 && seg.is_empty() {
-            continue;
-        }
-        match dot_segment(seg) {
-            Some(true) => {
+        // %2e spellings are dot segments too, or a "%2E/.." pair pops
+        // the wrong directory before normalize_http_path sees it.
+        match seg.to_ascii_lowercase().as_str() {
+            "." | "%2e" if last => segs.push(""),
+            "." | "%2e" => {}
+            ".." | ".%2e" | "%2e." | "%2e%2e" => {
                 segs.pop();
                 if last {
                     segs.push("");
                 }
             }
-            Some(false) => {
-                if last {
-                    segs.push("");
-                }
-            }
-            None => segs.push(seg),
+            _ => segs.push(seg),
         }
     }
     let path = if segs.is_empty() {
@@ -589,6 +583,8 @@ mod tests {
             ("/..", "https://b.example/"),
             ("https://x.com/a/../b", "https://x.com/b"),
             ("//x.com/%2e%2E/b/.%2e/c", "https://x.com/c"),
+            ("%2E/../b/c", "https://b.example/d/b/c"),
+            (".%2e/%2E/x", "https://b.example/d/x"),
             ("/a/%2e", "https://b.example/a/"),
             ("https://E.com", "https://e.com/"),
             ("//e.com?x=1", "https://e.com/?x=1"),
