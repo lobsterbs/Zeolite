@@ -63,7 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
-import { initiatorIsNestedFrameClient, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
+import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayRootLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
@@ -316,18 +316,24 @@ self.addEventListener("fetch", (e) => {
      that drives the real MSAL breakout (the bare-path authorize page
      the realm tier served inside the pane) never gets a stamp, so a
      disarmed root load it initiated was served and the user rested
-     top-level on the content root. The browser's client table answers
-     the question the stamp cannot (frameType "nested"), but clients.get
-     is async, so the narrow uncovered shape is decided inside the
-     respondWith promise: recapture when the initiator is a nested
-     frame, else hand the event to the engine with the exact existing
-     proxy wiring. The prefilter is sync and cheap; every other request
+     top-level on the content root. Eleventh live escape (same day,
+     live pin 263): the first deep oracle asked clients.get for the
+     initiator by client id, but on a navigation request the client id
+     names the NEW document (live netlog: the authorize pane is client
+     2bdd5578 while the pane-driven top load of "/" carries the id the
+     escaped page then reuses), so the oracle always answered
+     not-nested and failed open. The honest signals now: the sync
+     prefilter proves a same-origin pane referrer (the initiating
+     document's URL), and the async oracle confirms the window being
+     replaced is not one of this worker's own clients (the split shell
+     lives on the embedder origin; a standalone self-navigation
+     replaces our own window and keeps the serve). Every other request
      keeps the synchronous path untouched. */
   if (mayRecaptureStrayTopLevelDeep(e)) {
     e.respondWith(
       new Promise<Response>((resolve) => {
-        void initiatorIsNestedFrameClient(e).then((nested) => {
-          if (nested) {
+        void strayRootLoadIsBreakout(e).then((breakout) => {
+          if (breakout) {
             resolve(recaptureStrayTopLevel(e));
             return;
           }

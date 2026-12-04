@@ -156,48 +156,54 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
   return contextOf(VCTX, cid)?.subframe === true;
 }
 
-/** Tenth live escape (Xylene #299, 2026-12-04): the sync oracle above
-    reads the VCTX subframe stamp, but the frame that drives the real
-    MSAL breakout - the bare-path authorize page the realm tier served
-    inside the pane - never gets a stamp, because the establish seam
-    only stamps documents served from decodable engine routes. The
-    gate then read the pane-initiated root load as unattributed and the
-    SPA fallback served the shell at the content root (live
-    reproduction: probe-stray19/20 on pin 262, netlog verdict "escape:
-    same-origin unknown home" for GET /). The browser's own client
-    table answers the question the stamp cannot: a NESTED frameType on
-    the initiator client is the honest pane oracle. clients.get is
-    async, so this lives behind a sync prefilter the fetch listener
-    consults only for the narrow uncovered shape; every other request
-    keeps the exact existing wiring. Bounded; any failure or timeout
-    answers "not nested" (fail open to the pre-existing serve rather
-    than trapping a standalone reload on the bounce page). */
-export async function initiatorIsNestedFrameClient(e: FetchEvent): Promise<boolean> {
-  const cid = e.clientId;
-  if (!cid) return false;
+/** Eleventh live escape (Xylene #299, 2026-12-04): the tenth fix asked
+    clients.get(e.clientId) whether the INITIATOR was a nested frame,
+    but on a NAVIGATION request the browser reports the client id of
+    the NEW document, not the initiator's - the live pin 262 netlog
+    shows the MSAL authorize pane as client 2bdd5578 while the
+    pane-driven top load of "/" carries 674435f4, the very id the
+    escaped page's own subresources then reuse - so the lookup always
+    answered not-nested and failed open; probe-stray19 on live pin
+    263 still escaped with the deep gate shipped. The initiator's
+    identity is not on the event, but two honest signals are: the
+    prefilter below already proved a same-origin pane referrer (the
+    initiating document's URL), and replacesClientId names the window
+    being navigated. A STANDALONE self-navigation replaces one of this
+    worker's own window clients, so the lookup resolves it and the
+    load keeps the standalone serve. The split breakout replaces the
+    shell window on the EMBEDDER origin, which this worker cannot see,
+    and a popup replaces nothing - both answer null and are
+    recaptured. Bounded; any failure or timeout answers "not a
+    breakout" (fail open to the pre-existing serve rather than trapping
+    a standalone reload on the bounce page). */
+export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
+  const replaces = (e as FetchEvent & { replacesClientId?: string }).replacesClientId;
+  if (!replaces) return true;
   try {
-    const c = (await raceBoot(self.clients.get(cid), "stray nested-frame lookup", STRAY_LOOKUP_BUDGET_MS)) as {
+    const c = (await raceBoot(self.clients.get(replaces), "stray replaced-window lookup", STRAY_LOOKUP_BUDGET_MS)) as {
       type?: string;
-      frameType?: string;
     } | null | undefined;
-    return !!c && c.type === "window" && c.frameType === "nested";
+    return !(!!c && c.type === "window");
   } catch {
     return false;
   }
 }
 
 /** Sync prefilter for the deep oracle: a disarmed top-level document
-    navigation of a root path whose initiator carries a client id the
-    VCTX stamp does not know as a nested pane. The stamped shape was
-    already recaptured by the sync gate; the armed gate answers every
-    document navigation already; a clientless load is the address-bar
-    class that stays served by design. Pure, no awaits. */
+    navigation of a root path whose REFERRER is a same-origin document
+    URL that is not itself a root path - a pane on this origin (a
+    bare-path realm document or an engine-route pane), the only
+    initiator that can drive the top window to a root path here. The
+    armed gate answers every document navigation already; an
+    address-bar load carries no referrer and stays served by design; a
+    cross-origin referrer (an external link) stays served; a root-path
+    referrer (a self reload, the scope-root fold's re-request) cannot
+    loop. The client id is useless as an initiator signal (on a
+    navigation request it names the NEW document, the eleventh live
+    escape), so it is not consulted. Pure, no awaits. */
 export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   if (embedderGateActive()) return false;
   if (e.request.mode !== "navigate" || e.request.destination !== "document") return false;
-  const cid = e.clientId;
-  if (!cid) return false;
-  if (contextOf(VCTX, cid)?.subframe === true) return false;
   let url: URL;
   try {
     url = new URL(e.request.url);
@@ -206,7 +212,17 @@ export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   }
   if (url.origin !== self.location.origin) return false;
   const scopeRoot = new URL(self.registration.scope).pathname;
-  return url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
+  if (url.pathname !== scopeRoot && url.pathname !== "/index.html" && url.pathname !== "/guest-host.html") return false;
+  const ref = e.request.referrer;
+  if (!ref) return false;
+  let rurl: URL;
+  try {
+    rurl = new URL(ref);
+  } catch {
+    return false;
+  }
+  if (rurl.origin !== self.location.origin) return false;
+  return rurl.pathname !== scopeRoot && rurl.pathname !== "/index.html" && rurl.pathname !== "/guest-host.html";
 }
 
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
