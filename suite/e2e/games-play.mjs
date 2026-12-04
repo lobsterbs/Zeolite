@@ -70,12 +70,12 @@ async function play(dest) {
   const host = await ctx.newPage();
   await host.goto(ENGINE + '/?url=' + encodeURIComponent(dest), { waitUntil: 'domcontentloaded', timeout: 45000 });
   for (let i = 0; i < 80; i++) {
-    if (await host.evaluate('!!navigator.serviceWorker.controller').catch(() => false)) break;
+    if (await host.evaluate('!!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)').catch(() => false)) break;
     await sleep(500);
   }
   const h = await host.evaluate((d) => new Promise((res) => {
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: 'no controller' });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage({ type: 'zl:navHandle', dest: d }, [ch.port2]);

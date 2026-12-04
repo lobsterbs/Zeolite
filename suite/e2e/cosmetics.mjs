@@ -94,7 +94,7 @@ async function waitFor(what, timeoutMs, probe) {
 
 async function hostControl(pg, message, timeoutMs = 8000) {
   return await pg.evaluate(({ message, timeoutMs }) => new Promise((resolve_) => {
-    const ctl = navigator.serviceWorker.controller;
+    const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!ctl) return resolve_({ ok: false, error: "no controller" });
     const ch = new MessageChannel();
     let done = false;
@@ -323,7 +323,7 @@ async function main() {
           new Promise((resolve_) => {
             const big = [];
             for (let i = 0; i < 20000; i++) big.push("c" + i);
-            const ctl = navigator.serviceWorker.controller;
+            const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
             const ch = new MessageChannel();
             const timer = setTimeout(() => resolve_("timeout"), 8000);
             ch.port1.onmessage = (e) => {
@@ -340,7 +340,7 @@ async function main() {
       const again = await opened.frame.evaluate(
         () =>
           new Promise((resolve_) => {
-            const ctl = navigator.serviceWorker.controller;
+            const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
             const ch = new MessageChannel();
             const timer = setTimeout(() => resolve_("timeout"), 8000);
             ch.port1.onmessage = (e) => {

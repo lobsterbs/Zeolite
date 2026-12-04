@@ -81,9 +81,9 @@ const D_PAGE = [
   "window.__ZL_READY = false;",
   "navigator.serviceWorker.register('/sw.js').then(async () => {",
   "  await navigator.serviceWorker.ready;",
-  "  for (let i = 0; i < 100 && !navigator.serviceWorker.controller; i++)",
+  "  for (let i = 0; i < 100 && !(globalThis.__zlSwCtl||navigator.serviceWorker.controller); i++)",
   "    await new Promise((r) => setTimeout(r, 100));",
-  "  window.__ZL_READY = !!navigator.serviceWorker.controller;",
+  "  window.__ZL_READY = !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller);",
   "});",
   "</script>",
 ].join("");
@@ -292,7 +292,7 @@ async function main() {
         const seen = await new Promise((res) => {
           const ch = new MessageChannel();
           ch.port1.onmessage = (ev) => res(ev.data);
-          navigator.serviceWorker.controller.postMessage("zl-srcdoc-seen", [ch.port2]);
+          (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage("zl-srcdoc-seen", [ch.port2]);
           setTimeout(() => res([]), 5000);
         });
         const cw = f.contentWindow;
@@ -305,7 +305,7 @@ async function main() {
         return {
           seen: seen.map((s) => s.replace(/^https?:\/\/[^/]+/, "")),
           cls: cw.__CLS,
-          childCtrl: !!cw.navigator.serviceWorker.controller,
+          childCtrl: !!cw.(globalThis.__zlSwCtl||navigator.serviceWorker.controller),
           nested: nested && nested.contentWindow ? nested.contentWindow.__ZL_NESTED : undefined,
           sheets: cw.document.styleSheets.length,
           img: im ? { w: im.naturalWidth, c: im.complete } : null,
@@ -409,7 +409,7 @@ async function main() {
         return {
           attr: f.getAttribute("srcdoc"),
           cls: cw.__CLS,
-          childCtrl: !!cw.navigator.serviceWorker.controller,
+          childCtrl: !!cw.(globalThis.__zlSwCtl||navigator.serviceWorker.controller),
           sheets: cw.document.styleSheets.length,
           imgDecoded: im ? im.naturalWidth > 0 : false,
         };
@@ -464,7 +464,7 @@ async function main() {
           const m = /src=["']([^"']+)["']/.exec(f.getAttribute("srcdoc").match(/<img[^>]*>/)[0]);
           const b = document.createElement("iframe");
           document.body.appendChild(b);
-          b.contentDocument.write("<script>window.__ZL_B_CHILD = { ctrl: !!navigator.serviceWorker.controller, probe: null };</script>");
+          b.contentDocument.write("<script>window.__ZL_B_CHILD = { ctrl: !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller), probe: null };</script>");
           b.contentDocument.close();
           try {
             const r = await b.contentWindow.fetch(m[1]);
