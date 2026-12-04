@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+import type { GuestPortLike } from "../kernel/guests/executor";
 
 /* #745 second cause: an idle worker restart empties the kernel's host
    registry and controllerchange never fires on the guest host page,
@@ -9,7 +10,7 @@ import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
    state per test via vi.resetModules. */
 
 describe("guest host reconnect after a worker restart (#745)", () => {
-  let guestRegisterHost: (p: MessagePort) => void;
+  let guestRegisterHost: (p: GuestPortLike) => void;
   let guestHostConnected: () => boolean;
   let requestGuestHost: (d?: number) => Promise<boolean>;
 
@@ -52,7 +53,7 @@ describe("guest host reconnect after a worker restart (#745)", () => {
     await vi.advanceTimersByTimeAsync(5);
     expect(posts).toEqual([{ type: "zl:guestHostLost" }]);
     expect(guestHostConnected()).toBe(false);
-    guestRegisterHost(new FakePort() as unknown as MessagePort);
+    guestRegisterHost(new FakePort() as unknown as GuestPortLike);
     expect(await p).toBe(true);
     expect(guestHostConnected()).toBe(true);
   });
@@ -75,7 +76,7 @@ describe("guest host reconnect after a worker restart (#745)", () => {
     stubClients(posts, ["https://app.example/"]);
     expect(await requestGuestHost(5_000)).toBe(false);
     expect(posts).toEqual([]);
-    guestRegisterHost(new FakePort() as unknown as MessagePort);
+    guestRegisterHost(new FakePort() as unknown as GuestPortLike);
     expect(await requestGuestHost(5_000)).toBe(true);
   });
 
