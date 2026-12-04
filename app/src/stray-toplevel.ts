@@ -80,6 +80,28 @@ export function strayAskPollForTests(ms: number): void {
   strayAskPollMs = ms;
 }
 
+/* 2026-12-04 tenth live escape (Xylene #299): clients the engine parked
+   on the self-healing bounce page. A bounce client carries no virtual
+   context and is never a nested pane, so its own root reload or F5 fell
+   through every gate below and the SPA fallback served the shell at the
+   content root - the exact forbidden rest (live reproduction:
+   probe-stray19/20 on pin 262). Memory-only by design (like VCTX): the
+   set lives with the worker that served the bounce. Bounded FIFO so a
+   long-lived worker cannot grow it without limit. */
+const bounceClients = new Set<string>();
+const BOUNCE_CLIENTS_CAP = 128;
+
+function noteBounceClient(clientId: string): void {
+  if (!clientId) return;
+  bounceClients.add(clientId);
+  if (bounceClients.size > BOUNCE_CLIENTS_CAP) {
+    for (const k of bounceClients.keys()) {
+      bounceClients.delete(k);
+      break;
+    }
+  }
+}
+
 /** True when a request is a GET top-level document navigation to a
     same-origin bare path that is not the shell root or an engine
     surface. Pure so tests can pin every exclusion. */
@@ -132,6 +154,59 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
   const cid = e.clientId;
   if (!cid) return false;
   return contextOf(VCTX, cid)?.subframe === true;
+}
+
+/** Tenth live escape (Xylene #299, 2026-12-04): the sync oracle above
+    reads the VCTX subframe stamp, but the frame that drives the real
+    MSAL breakout - the bare-path authorize page the realm tier served
+    inside the pane - never gets a stamp, because the establish seam
+    only stamps documents served from decodable engine routes. The
+    gate then read the pane-initiated root load as unattributed and the
+    SPA fallback served the shell at the content root (live
+    reproduction: probe-stray19/20 on pin 262, netlog verdict "escape:
+    same-origin unknown home" for GET /). The browser's own client
+    table answers the question the stamp cannot: a NESTED frameType on
+    the initiator client is the honest pane oracle. clients.get is
+    async, so this lives behind a sync prefilter the fetch listener
+    consults only for the narrow uncovered shape; every other request
+    keeps the exact existing wiring. Bounded; any failure or timeout
+    answers "not nested" (fail open to the pre-existing serve rather
+    than trapping a standalone reload on the bounce page). */
+export async function initiatorIsNestedFrameClient(e: FetchEvent): Promise<boolean> {
+  const cid = e.clientId;
+  if (!cid) return false;
+  try {
+    const c = (await raceBoot(self.clients.get(cid), "stray nested-frame lookup", STRAY_LOOKUP_BUDGET_MS)) as {
+      type?: string;
+      frameType?: string;
+    } | null | undefined;
+    return !!c && c.type === "window" && c.frameType === "nested";
+  } catch {
+    return false;
+  }
+}
+
+/** Sync prefilter for the deep oracle: a disarmed top-level document
+    navigation of a root path whose initiator carries a client id the
+    VCTX stamp does not know as a nested pane. The stamped shape was
+    already recaptured by the sync gate; the armed gate answers every
+    document navigation already; a clientless load is the address-bar
+    class that stays served by design. Pure, no awaits. */
+export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
+  if (embedderGateActive()) return false;
+  if (e.request.mode !== "navigate" || e.request.destination !== "document") return false;
+  const cid = e.clientId;
+  if (!cid) return false;
+  if (contextOf(VCTX, cid)?.subframe === true) return false;
+  let url: URL;
+  try {
+    url = new URL(e.request.url);
+  } catch {
+    return false;
+  }
+  if (url.origin !== self.location.origin) return false;
+  const scopeRoot = new URL(self.registration.scope).pathname;
+  return url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
 }
 
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
@@ -237,6 +312,21 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
      fold to the scope root cannot loop here: the re-request's
      referrer is this origin's root, which does not decode as an
      engine route. */
+  /* 2026-12-04 tenth live escape (Xylene #299): a window the engine
+     parked on the bounce page must never be served the shell by its own
+     reload or F5. The bounce client carries no context and is never a
+     nested pane, so without this arm its root reload fell through the
+     ladder (the root is excluded) and served the SPA at the content
+     root. Recapture it back to the bounce page, or to the fold once an
+     embedder has been learned. */
+  if (
+    !embedderGateActive() &&
+    e.clientId &&
+    bounceClients.has(e.clientId) &&
+    e.request.mode === "navigate" &&
+    e.request.destination === "document" &&
+    (url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html")
+  ) return true;
   /* 2026-12-03 ninth live escape (Xylene #299): the arm above covered
      only CLIENTLESS root loads; a pane breaking out via top.location to
      the content root carries its own client id, so while the gate was
@@ -337,11 +427,43 @@ async function askBootPageEmbedder(): Promise<string | null> {
     return null;
   }
 }
+/** Tenth live escape (Xylene #299): the bounce page asks the worker to
+    LEARN the embedder (the zl:getEmbedder poll is a pure read of
+    in-memory state, so a disarmed gate answers null forever). Runs the
+    bounded boot-page ask and registers any cross-origin https reply
+    durably (setEmbedderOrigin mirrors to the embedderstore), so a
+    multi-tab session self-heals and the page's next poll leaves for the
+    shell. Returns the origin it learned, or null. */
+export async function learnEmbedderFromBootPage(): Promise<string | null> {
+  const known = getEmbedderOrigin();
+  if (known) return known;
+  const asked = await askBootPageEmbedder();
+  if (asked) {
+    setEmbedderOrigin(asked);
+    return getEmbedderOrigin();
+  }
+  return null;
+}
+
 /** Ninth live escape (Xylene #299): self-healing page served for a
    ROOT-path stray top-level load when no embedder origin can be learned.
    It polls zl:getEmbedder over a MessageChannel and leaves for the
    embedder origin as soon as one is known; after 30s it reloads, which
    standalone (the top client is never a nested pane) serves normally. */
+   It polls zl:getEmbedder over a MessageChannel and leaves for the
+   embedder origin as soon as one is known. Tenth live escape
+   (2026-12-04): the old 30s location.reload() was itself the escape -
+   a reload of this page is a root load from a context-less client the
+   engine then served as the SPA shell at the content root. The page
+   now NEVER reloads: it keeps polling, asks the worker to LEARN the
+   embedder every few seconds (zl:learnEmbedder runs the bounded
+   boot-page ask and registers the reply durably, healing multi-tab
+   sessions), and after 15s falls back to history.back() - the honest
+   exit back to wherever the user came from (the shell tab); a no-op
+   when there is no previous entry, and the poll keeps running either
+   way. The worker side re-bounces the page's own reload or F5 (the
+   bounceClients arm in the gate), so no path rests the user on the
+   content root. */
 const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to the app</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#d7dce2;font:15px/1.5 system-ui,sans-serif">Returning to the app&hellip;<script>
 (async () => {
   const ask = () => new Promise((res) => {
@@ -362,6 +484,40 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
       try { if (new URL(o).origin !== location.origin) { location.replace(new URL("/", o).href); return; } } catch {}
     }
     if (Date.now() - t0 > 30000) { location.reload(); return; }
+    await new Promise((r2) => setTimeout(r2, 500));
+  }
+})();  /* Fire-and-forget: the worker side runs the bounded boot-page ask
+     and registers the reply durably; the cheap poll above picks the
+     origin up as soon as it lands. */
+  const learn = () => {
+    try {
+      const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+      if (!sw) return;
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {};
+      sw.postMessage({ type: "zl:learnEmbedder" }, [ch.port2]);
+    } catch {}
+  };
+  const t0 = Date.now();
+  let lastLearn = 0;
+  let lastBack = 0;
+  for (;;) {
+    const r = await ask();
+    const o = r && typeof r.origin === "string" ? r.origin : "";
+    if (o.indexOf("https://") === 0) {
+      try { if (new URL(o).origin !== location.origin) { location.replace(new URL("/", o).href); return; } } catch {}
+    }
+    const now = Date.now();
+    if (now - lastLearn > 5000) { lastLearn = now; learn(); }
+    /* The honest exit when no embedder can ever be learned (a
+       single-tab session whose boot page died with the shell tab):
+       the user came from somewhere - the shell tab - so return them
+       there. A no-op when there is no previous entry (a popup), and
+       the poll keeps running either way. NEVER reload: a reload of
+       this page is a root load from a context-less client and the
+       engine served it as the shell at the content root (the tenth
+       live escape). */
+    if (now - t0 > 15000 && now - lastBack > 15000) { lastBack = now; try { history.back(); } catch {} }
     await new Promise((r2) => setTimeout(r2, 500));
   }
 })();
@@ -480,6 +636,11 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      stays for that window (pinned by the cold-start test). */
   const rootStray = url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
   if (rootStray && !emb && !embedderGateActive()) {
+    netLogPush({  if (rootStray && !emb && !embedderGateActive()) {
+    /* Tenth live escape: remember the client this page is served to, so
+       its own reload or F5 is re-bounced (the bounceClients arm in the
+       gate) instead of served as the shell at the content root. */
+    noteBounceClient(e.resultingClientId || "");
     netLogPush({
       method: e.request.method,
       traceId: stid,

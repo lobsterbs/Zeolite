@@ -98,6 +98,7 @@ import { altConfigured, altRegister, currentEngine, engineReady, setPrimaryWisp,
 import { loadInflight } from "./loadstate";
 import { activeStreams } from "./streams-alive";
 import { contextOf } from "./vctx";
+import { learnEmbedderFromBootPage } from "./stray-toplevel";
 import { wsBridge, wsRelayBridge } from "./ws-runtime";
 import type { PortLike } from "./wsbridge";
 import { wsIdentityHeaders } from "./wsidentity";
@@ -159,6 +160,8 @@ export interface ControlMessage {
     | "zl:getVirtualOrigin"
     | "zl:embedderOrigin"
     | "zl:getEmbedder"
+    | "zl:downloads"    | "zl:getEmbedder"
+    | "zl:learnEmbedder"
     | "zl:downloads"
     | "zl:cancelDownload"
     | "zl:pauseDownload"
@@ -1410,6 +1413,22 @@ case "zl:tracing":
         }
       }
       reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
+      break;
+    }
+
+      break;
+    }
+    case "zl:learnEmbedder": {
+      /* 2026-12-04 tenth live escape (Xylene #299): the bounce page's
+         zl:getEmbedder poll is a pure read of in-memory state, so a
+         disarmed gate answers null forever. The parked page asks the
+         worker to LEARN instead: run the bounded boot-page ask and
+         register any cross-origin https reply durably (setEmbedderOrigin
+         mirrors to the embedderstore), so a multi-tab session self-heals
+         and the page's next poll leaves for the shell. Page-facing by
+         design: the reply names only the public embedder origin. */
+      const learned = await learnEmbedderFromBootPage();
+      reply({ ok: !!learned, origin: learned || null });
       break;
     }
     case "zl:fingerprint":

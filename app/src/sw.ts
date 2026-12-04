@@ -63,7 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
-import { recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
+import { initiatorIsNestedFrameClient, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
@@ -306,8 +306,59 @@ self.addEventListener("fetch", (e) => {
      Recapture it as an in-app tab and fold the window to the shell
      root; requests the engine can attribute keep handleFetch.
      The gate is sync so respondWith is called in the listener. */
-  if (shouldRecaptureStrayTopLevel(e)) {
-    e.respondWith(recaptureStrayTopLevel(e));
+  /* 2026-12-04 tenth live escape (Xylene #299): the sync gate's
+     nested-pane oracle reads the VCTX subframe stamp, but the frame
+     that drives the real MSAL breakout (the bare-path authorize page
+     the realm tier served inside the pane) never gets a stamp, so a
+     disarmed root load it initiated was served and the user rested
+     top-level on the content root. The browser's client table answers
+     the question the stamp cannot (frameType "nested"), but clients.get
+     is async, so the narrow uncovered shape is decided inside the
+     respondWith promise: recapture when the initiator is a nested
+     frame, else hand the event to the engine with the exact existing
+     proxy wiring. The prefilter is sync and cheap; every other request
+     keeps the synchronous path untouched. */
+  if (mayRecaptureStrayTopLevelDeep(e)) {
+    e.respondWith(
+      new Promise<Response>((resolve) => {
+        void initiatorIsNestedFrameClient(e).then((nested) => {
+          if (nested) {
+            resolve(recaptureStrayTopLevel(e));
+            return;
+          }
+          handleFetch(
+            new Proxy(e, {
+              get(target, prop) {
+                if (prop === "respondWith") {
+                  return (r: Response | Promise<Response>) => {
+                    resolve(
+                      Promise.resolve(r).then(withCorp, (err: unknown) => {
+                        /* The engine contract is one Response per failure (error
+                           pages, 502 strands). A rejection escaping anyway is a
+                           contract violation: record it, then rethrow; the browser
+                           still sees the network error. */
+                        DIAG.emit({
+                          category: "RUNTIME",
+                          severity: "error",
+                          cause: "failure",
+                          message: "respondWith rejection escaped the request engine",
+                          technicalReason: String(err),
+                        });
+                        throw err;
+                      }),
+                    );
+                  };
+                }
+                const v = target[prop as keyof FetchEvent] as unknown;
+                return typeof v === "function"
+                  ? (v as (...args: unknown[]) => unknown).bind(target)
+                  : v;
+              },
+            }) as FetchEvent,
+          );
+        });
+      }),
+    );
     return;
   }
   handleFetch(
