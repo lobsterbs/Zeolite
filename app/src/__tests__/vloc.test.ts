@@ -254,6 +254,23 @@ describe("applyVloc (#236)", () => {
     applyVloc(w, "/two");
     expect(zl(w).pathname).toBe("/one");
   });
+
+  it("reports a plausible empty ancestorOrigins on the view (bscframe row 8)", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/real/page");
+    const l = zl(w) as unknown as {
+      ancestorOrigins: {
+        length: number;
+        item(i: number): string | null;
+        contains(s: string): boolean;
+      };
+    };
+    expect(l.ancestorOrigins.length).toBe(0);
+    expect(l.ancestorOrigins.item(0)).toBe(null);
+    expect(l.ancestorOrigins.contains(ENGINE)).toBe(false);
+    // the native accessor returns the same object on every read.
+    expect(l.ancestorOrigins).toBe(l.ancestorOrigins);
+  });
 });
 
 describe("route-shaped inputs decode, never stack (prel-of-prel mint)", () => {

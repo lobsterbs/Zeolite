@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyBodyLengthHeader, libcurlRequest } from "../libcurl-transport-vendored";
+import { contentLengthHeader, emptyBodyLengthHeader, libcurlRequest, orderWireHeaders } from "../libcurl-transport-vendored";
 
 /* #736 red-proof: an empty-body POST/PUT/PATCH/DELETE through the
    libcurl/wisp transport left the wire without Content-Length (the fork
@@ -107,5 +107,120 @@ describe("libcurlRequest wire headers (#736)", () => {
       undefined,
     );
     expect(seen.headers).toEqual([["content-length", "0"]]);
+  });
+});
+
+describe("contentLengthHeader wave-4 (known-length bodies)", () => {
+  it("frames non-empty known bodies with their byte length", () => {
+    expect(contentLengthHeader("POST", [], "f.req=abc", false)).toEqual(["content-length", "9"]);
+    expect(contentLengthHeader("POST", [], new ArrayBuffer(8), false)).toEqual(["content-length", "8"]);
+    expect(contentLengthHeader("POST", [], new Uint8Array([1, 2]), false)).toEqual(["content-length", "2"]);
+    expect(contentLengthHeader("POST", [], new Blob([new Uint8Array(4)]), false)).toEqual(["content-length", "4"]);
+    expect(contentLengthHeader("POST", [], new URLSearchParams("a=b"), false)).toEqual(["content-length", "3"]);
+  });
+
+  it("measures strings as UTF-8 bytes, not code units", () => {
+    expect(contentLengthHeader("POST", [], "é", false)).toEqual(["content-length", "2"]);
+  });
+
+  it("still covers zero-length and null bodies", () => {
+    expect(contentLengthHeader("POST", [], null, false)).toEqual(["content-length", "0"]);
+    expect(contentLengthHeader("POST", [], "", false)).toEqual(["content-length", "0"]);
+  });
+
+  it("leaves body-less methods, existing headers, armed uploads and streams alone", () => {
+    expect(contentLengthHeader("GET", [], "x", false)).toBeNull();
+    expect(contentLengthHeader("POST", [["content-length", "5"]], "x", false)).toBeNull();
+    expect(contentLengthHeader("POST", [], new Blob([new Uint8Array(4)]), true)).toBeNull();
+    const s = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(3)); c.close(); } });
+    expect(contentLengthHeader("POST", [], s, false)).toBeNull();
+  });
+});
+
+describe("orderWireHeaders (Chrome-like wire order)", () => {
+  it("emits pseudo-headers first, then the canonical order, unknowns last in arrival order", () => {
+    const out = orderWireHeaders([
+      ["x-goog-ext-1", "a"],
+      ["user-agent", "UA"],
+      ["sec-ch-ua", '"Chromium";v="159"'],
+      [":path", "/x"],
+      ["referer", "https://a.example/"],
+      ["accept", "*/*"],
+      ["priority", "u=1, i"],
+      ["cookie", "k=v"],
+      ["accept-encoding", "br, gzip, deflate"],
+      [":method", "POST"],
+      ["x-same-domain", "1"],
+    ]);
+    expect(out.map(([k]) => k)).toEqual([
+      ":path",
+      ":method",
+      "accept",
+      "accept-encoding",
+      "cookie",
+      "priority",
+      "referer",
+      "sec-ch-ua",
+      "user-agent",
+      "x-goog-ext-1",
+      "x-same-domain",
+    ]);
+  });
+
+  it("is stable for equal-rank names and case-insensitive", () => {
+    const out = orderWireHeaders([
+      ["X-Custom", "1"],
+      ["Content-Type", "text/plain"],
+      ["x-other", "2"],
+    ]);
+    expect(out.map(([k]) => k)).toEqual(["Content-Type", "X-Custom", "x-other"]);
+  });
+});
+
+describe("libcurlRequest wave-4 wire shape", () => {
+  function fakeClient(seen: { headers: Array<[string, string]> | null }) {
+    return {
+      request: async (
+        _u: URL,
+        _m: string,
+        _b: unknown,
+        headers: Array<[string, string]>,
+      ) => {
+        seen.headers = headers;
+        return { body: null, headers: [], status: 200, statusText: "OK" };
+      },
+    };
+  }
+
+  it("sends a known-length POST body with content-length in Chrome-like order", async () => {
+    const seen: { headers: Array<[string, string]> | null } = { headers: null };
+    await libcurlRequest(
+      fakeClient(seen) as never,
+      new URL("https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute"),
+      "POST",
+      "f.req=%5B%5B%5B%22UEkKwb%22%5D%5D%5D&",
+      [
+        ["user-agent", "UA"],
+        ["x-same-domain", "1"],
+        ["sec-ch-ua", '"Chromium";v="159"'],
+        ["content-type", "application/x-www-form-urlencoded;charset=utf-8"],
+        ["accept", "*/*"],
+        ["referer", "https://accounts.google.com/"],
+        ["priority", "u=1, i"],
+        ["accept-encoding", "br, gzip, deflate"],
+      ],
+      undefined,
+    );
+    expect(seen.headers).toEqual([
+      ["accept", "*/*"],
+      ["accept-encoding", "br, gzip, deflate"],
+      ["content-length", "37"],
+      ["content-type", "application/x-www-form-urlencoded;charset=utf-8"],
+      ["priority", "u=1, i"],
+      ["referer", "https://accounts.google.com/"],
+      ["sec-ch-ua", '"Chromium";v="159"'],
+      ["user-agent", "UA"],
+      ["x-same-domain", "1"],
+    ]);
   });
 });

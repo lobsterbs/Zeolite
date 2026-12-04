@@ -60,6 +60,37 @@ describe("shared UA identity (#429/#437)", () => {
     const h = new Headers({ "sec-ch-ua-platform-version": "native", "sec-ch-ua-model": "native" });
     applyChUa(h, NATIVE, true); expect(h.get("sec-ch-ua-model")).toBe("native"); expect(h.get("sec-ch-ua-platform-version")).toBe("native");
   });
+  it("never mixes derived low-entropy hints with preserved native high-entropy hints", () => {
+    /* Regression: the wire once carried sec-ch-ua rewritten to
+       "Google Chrome";v="159" next to a preserved native
+       sec-ch-ua-full-version-list of "HeadlessChrome" - brand lists
+       that disagree inside the client hints. */
+    const HEADLESS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36";
+    const nativeLow = '"HeadlessChrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"';
+    const nativeList = '"HeadlessChrome";v="159.0.8154.6", "Not/A)Brand";v="8.0.0.0", "Chromium";v="159.0.8154.6"';
+    const h = new Headers({
+      "sec-ch-ua": nativeLow,
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": '"Windows"',
+      "sec-ch-ua-full-version-list": nativeList,
+      "sec-ch-ua-full-version": '"159.0.8154.6"',
+    });
+    applyChUa(h, HEADLESS, true);
+    expect(h.get("sec-ch-ua")).toBe(nativeLow);
+    expect(h.get("sec-ch-ua-mobile")).toBe("?0");
+    expect(h.get("sec-ch-ua-platform")).toBe('"Windows"');
+    expect(h.get("sec-ch-ua-full-version-list")).toBe(nativeList);
+    expect(h.get("sec-ch-ua-full-version")).toBe('"159.0.8154.6"');
+    const brands = (v: string | null): string[] => [...(v ?? "").matchAll(/"([^"]+)";v=/g)].map((m) => m[1]);
+    expect(brands(h.get("sec-ch-ua"))).toEqual(brands(h.get("sec-ch-ua-full-version-list")));
+  });
+  it("derived low- and high-entropy brand lists agree when not preserving", () => {
+    const h = new Headers({ "sec-ch-ua": "stale", "sec-ch-ua-full-version-list": "stale", "sec-ch-ua-full-version": "stale" });
+    applyChUa(h, UA);
+    const brands = (v: string | null): string[] => [...(v ?? "").matchAll(/"([^"]+)";v=/g)].map((m) => m[1]);
+    expect(h.get("sec-ch-ua")).not.toBe("stale");
+    expect(brands(h.get("sec-ch-ua"))).toEqual(brands(h.get("sec-ch-ua-full-version-list")));
+  });
   it("does not send unrequested high entropy", () => {
     const h = new Headers(); applyChUa(h, UA);
     for (const k of ["full-version", "full-version-list", "arch"]) expect(h.has("sec-ch-ua-" + k)).toBe(false);

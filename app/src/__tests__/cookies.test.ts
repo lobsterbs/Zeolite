@@ -53,6 +53,31 @@ describe("set-cookie admission", () => {
     expect(cookieHeaderFor("https://www.a.example/x")).toBe("sid=2");
   });
 
+  it("captures every Set-Cookie of a multi-cookie transport response (__Host-GAPS and __Secure-ENID together)", () => {
+    /* A response whose raw header pairs carry two set-cookie lines must
+       admit both; the old Headers.get fallback joined them into one
+       blob and dropped every cookie after the first. Simulate a
+       runtime without getSetCookie to pin the raw-list path. */
+    const fakeResp = {
+      headers: new Headers(),
+      rawHeaders: [
+        ["content-type", "text/html"],
+        ["set-cookie", "__Host-GAPS=abc:def; Path=/; Secure; HttpOnly"],
+        ["set-cookie", "__Secure-ENID=xyz; Domain=.google.com; Path=/; Secure; HttpOnly; SameSite=None"],
+      ],
+    } as unknown as Response;
+    const jh = jarHeaders(fakeResp);
+    (jh as unknown as { getSetCookie?: unknown }).getSetCookie = undefined;
+    const r = applySetCookie("https://accounts.google.com/", jh);
+    expect(r.map((x) => x.name).sort()).toEqual(["__Host-GAPS", "__Secure-ENID"]);
+    expect(r.every((x) => x.stored)).toBe(true);
+    const header = cookieHeaderFor("https://accounts.google.com/_/signin/v1/lookup");
+    expect(header).toContain("__Host-GAPS=abc:def");
+    expect(header).toContain("__Secure-ENID=xyz");
+    /* the .google.com domain cookie also attaches to sibling hosts */
+    expect(cookieHeaderFor("https://play.google.com/log")).toContain("__Secure-ENID=xyz");
+  });
+
   it("hard gate: rejects a Domain that does not scope the response host", () => {
     const r = applySetCookie("https://a.example/", resp(["sid=3; Domain=b.example"]));
     expect(r[0].rejected).toBe("domain");

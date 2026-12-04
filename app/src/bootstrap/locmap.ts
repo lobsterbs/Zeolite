@@ -12,8 +12,12 @@
      so the native fallback inside the getter can never re-enter the accessor.
    - the reflection builtins that would list the key (getOwnPropertyNames,
      getOwnPropertySymbols, Reflect.ownKeys, getOwnPropertyDescriptors) are
-     wrapped to filter it off Object.prototype only; every other target keeps
-     its exact native answer. Each wrapper is a Proxy over the native callee:
+     wrapped to filter it off Object.prototype, and to filter the __zl*
+     string marks (__ZL, __zl, __zlVO, __zlAnc, __zlRG, __zlEvalShim, the
+     __zlp class) off the realm window: getOwnPropertyNames lists
+     non-enumerables, so the shim marks are visible there otherwise
+     (bscframe row 13 tamper signal). Every other target keeps its exact
+     native answer. Each wrapper is a Proxy over the native callee:
      toString is the spec-mandated callable-Proxy shape (the eval-shim test-9
      ceiling), never the native function text.
    - fail-closed: without __zl (no entry route, or a page that deleted it) the
@@ -27,8 +31,14 @@
      globals pass (specifier pass only), so worker realms need no dispatch.
  */
 
-/* Lockstep with crates/rewriter/src/js/globals.rs (ZLPL_BRACKET). */
-const KEY = "__zlLocation";
+/* Lockstep with crates/rewriter/src/js/globals.rs (ZLPL_BRACKET).
+   #714: a WELL-KNOWN SYMBOL, not a string. A string key on
+   Object.prototype is a first-order tamper signal ("__zlLocation"
+   in Object.prototype is true here, false in every real browser);
+   a Symbol.for key is invisible to `in`/`hasOwnProperty` with the
+   string spelling, and the reflection wrappers below already
+   filter it from the symbol enumerations. */
+const KEY = Symbol.for("__zlLocation");
 
 export function applyLocMap(w: Record<string, unknown>): void {
   const O = w.Object as unknown as (ObjectConstructor & Record<string, unknown>) | undefined;
@@ -70,9 +80,16 @@ export function applyLocMap(w: Record<string, unknown>): void {
 
   /* Hide the dispatch key from reflection enumerations of
      Object.prototype (ScramJet's isShimKey filter, tightened to one
-     key and one target). */
-  const hide = (v: unknown): boolean => v !== KEY;
+     key), and hide the __zl* shim marks when the target is the realm
+     window (bscframe row 13: getOwnPropertyNames lists the
+     non-enumerable marks, a tamper signal BotGuard reads). Every
+     other target keeps its exact native answer. */
+  const isZlMark = (v: unknown): boolean =>
+    typeof v !== "string" || (!v.startsWith("__zl") && !v.startsWith("__ZL"));
+  const hide = (v: unknown): boolean => v !== KEY && isZlMark(v);
   const onOP = (t: unknown): boolean => t === OP;
+  const onWin = (t: unknown): boolean => t === w;
+  const filtered = (t: unknown): boolean => onOP(t) || onWin(t);
   const wrapNames = (holder: Record<string, unknown>, name: string): void => {
     try {
       const native = holder[name] as ((t: unknown) => unknown) | undefined;
@@ -80,7 +97,7 @@ export function applyLocMap(w: Record<string, unknown>): void {
       const p = new Proxy(native, {
         apply(t, _th, args) {
           const out = Reflect.apply(t, undefined, args);
-          return onOP(args[0]) && Array.isArray(out) ? out.filter(hide) : out;
+          return filtered(args[0]) && Array.isArray(out) ? out.filter(hide) : out;
         },
       });
       O.defineProperty(holder, name, { value: p, writable: true, configurable: true });
@@ -97,7 +114,7 @@ export function applyLocMap(w: Record<string, unknown>): void {
       const p = new Proxy(ownKeys, {
         apply(t, _th, args) {
           const out = Reflect.apply(t, undefined, args);
-          return onOP(args[0]) && Array.isArray(out)
+          return filtered(args[0]) && Array.isArray(out)
             ? (out as unknown[]).filter(hide)
             : out;
         },
@@ -111,8 +128,13 @@ export function applyLocMap(w: Record<string, unknown>): void {
       const p = new Proxy(gopd, {
         apply(t, _th, args) {
           const out = Reflect.apply(t, undefined, args);
-          if (out && typeof out === "object" && onOP(args[0])) {
+          if (out && typeof out === "object" && filtered(args[0])) {
             delete out[KEY];
+            if (onWin(args[0])) {
+              for (const k of Object.keys(out)) {
+                if (!isZlMark(k)) delete out[k];
+              }
+            }
           }
           return out;
         },

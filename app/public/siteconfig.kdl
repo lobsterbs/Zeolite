@@ -84,4 +84,13 @@ site "accounts.google.com" {
   // matches. Scoped to this site; every other origin keeps the
   // verbatim bail byte-identical.
   js-literal-unescape "on"
+  // #wave2 row 10: import.meta.url in module bodies reads the
+  // destination origin (accounts.google.com) over the real path
+  // instead of the engine-origin virtual URL; every other origin
+  // keeps the host-opaque engine-origin shape.
+  import-meta-origin "virtual"
+  // #wave2 rows 11/12: relabel engine-route performance entry names
+  // and Error stack script URLs to virtual URLs in this realm;
+  // default off everywhere else.
+  perf-stack "on"
 }
