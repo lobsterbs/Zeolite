@@ -76,7 +76,7 @@ function relabelEntry(e: unknown, relabel: Relabel): unknown {
   return new Proxy(e as object, {
     get(t, p, rec) {
       if (p === "name") return r;
-      const v = Reflect.get(t, p, rec);
+      const v = Reflect.get(t, p, t);
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   });
@@ -95,7 +95,7 @@ function relabelList(list: unknown, relabel: Relabel): unknown {
             relabelEntry(e, relabel),
           );
       }
-      const v = Reflect.get(t, p, rec);
+      const v = Reflect.get(t, p, t);
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
     },
   });
@@ -197,7 +197,7 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
           return new Proxy(cs, {
             get(t, p, rec) {
               if (p === "getFileName") return () => r;
-              const v = Reflect.get(t, p, rec);
+              const v = Reflect.get(t, p, t);
               return typeof v === "function"
                 ? (v as (...a: unknown[]) => unknown).bind(t)
                 : v;
