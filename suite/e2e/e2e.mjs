@@ -190,7 +190,7 @@ async function evalIn(frame, label, js, timeoutMs = 15000) {
 
 async function hostControl(pg, message, timeoutMs = 6000) {
   return await pg.evaluate(({ message, timeoutMs }) => new Promise((resolve) => {
-    const ctl = navigator.serviceWorker.controller;
+    const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!ctl) return resolve({ ok: false, status: "unavailable", error: "no controller" });
     const ch = new MessageChannel();
     let done = false;
@@ -295,7 +295,7 @@ async function main() {
   await check("embed: the SW controls the engine page and the target renders proxied", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     eq(await frame.locator("#zl-marker").textContent(), "zl-fixture-page", "marker");
-    const controlled = await page.evaluate(() => navigator.serviceWorker.controller !== null);
+    const controlled = await page.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null);
     assert(controlled, "no SW controller on the engine page");
     assert(page.url().startsWith(ENGINE), "embed URL");
     return "frame " + frame.url().slice(0, 44);
@@ -366,7 +366,7 @@ async function main() {
 
   await check("doctor: proxied page cannot inspect host integration state (#495)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
-    const report = await evalIn(frame, "Doctor from proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = navigator.serviceWorker.controller; if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:doctor", format: "kdl" }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
+    const report = await evalIn(frame, "Doctor from proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller); if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:doctor", format: "kdl" }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
     eq(report?.ok, false, "proxied doctor call must fail");
     eq(report?.error, "host-only control message", "Doctor gate reason");
     assert(report.kdl === undefined, "refused proxied page received Doctor KDL");
@@ -378,7 +378,7 @@ async function main() {
     try {
       const pg = await isolated.newPage();
       await pg.goto(ENGINE + "/devtools.html");
-      eq(await pg.evaluate(() => navigator.serviceWorker.controller === null), true, "blocked context unexpectedly controlled");
+      eq(await pg.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) === null), true, "blocked context unexpectedly controlled");
       await pg.locator("#doctorInspect").click();
       const status = await pg.locator("#doctorStatus").textContent();
       assert(String(status).startsWith("Unavailable:"), "Doctor UI did not expose unavailable state: " + status);
@@ -672,7 +672,7 @@ async function main() {
     const dest = ORIGIN_B + "/dir/landing.html";
     const handle = await pg.evaluate((d) => new Promise((res) => {
       const ch = new MessageChannel();
-      const ctl = navigator.serviceWorker.controller;
+      const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
       if (!ctl) return res({ ok: false, error: "no controller" });
       ctl.postMessage({ type: "zl:navHandle", dest: d }, [ch.port2]);
       ch.port1.onmessage = (e) => res(e.data);
@@ -708,7 +708,7 @@ async function main() {
        generic host-only refusal, never a handle. */
     const r = await evalIn(frame, "navHandle from a proxied page", `() => new Promise((res) => {
       const ch = new MessageChannel();
-      navigator.serviceWorker.controller.postMessage({ type: "zl:navHandle", dest: ${JSON.stringify(ORIGIN_B + "/dir/landing.html")} }, [ch.port2]);
+      (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({ type: "zl:navHandle", dest: ${JSON.stringify(ORIGIN_B + "/dir/landing.html")} }, [ch.port2]);
       ch.port1.onmessage = (e) => res(e.data);
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     })`);
@@ -2381,7 +2381,7 @@ async function main() {
   await check("privacy: strict mode refuses diagnostics, keeps doctor, and a proxied page cannot flip it (#550)", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     const cid = await probeClientId(page, frame);
-    const flip = await evalIn(frame, "zl:privacy from a proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = navigator.serviceWorker.controller; if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:privacy", strict: true }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
+    const flip = await evalIn(frame, "zl:privacy from a proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller); if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:privacy", strict: true }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
     eq(flip.error, "host-only control message", "a proxied page flipped the strict privacy mode: " + JSON.stringify(flip));
     const on = await hostControl(page, { type: "zl:privacy", strict: true });
     assert(on.ok === true && on.strict === true, "strict toggle failed: " + JSON.stringify(on));
