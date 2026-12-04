@@ -65,6 +65,16 @@ describe("planEngineCsp (#527)", () => {
     expect(planned("script-src " + "https://x.example ".repeat(1200)).enforced).toEqual([]);
   });
 
+  it("an over-cap source list degrades the directive to unsupported, never a silent drop (#745)", () => {
+    const sources = ["'self'"];
+    for (let i = 0; i < 87; i++) sources.push("https://host" + i + ".example");
+    const p = planned("default-src 'self'; connect-src " + sources.join(" ") + "; font-src 'self'");
+    expect(p.enforced).toEqual(["font-src"]);
+    expect(p.unsupported).toEqual(["connect-src"]);
+    expect(p.sources.has("connect-src")).toBe(false);
+    expect(p.defaultSrc).toEqual([{ k: "self" }]);
+  });
+
   it("a non-network or malformed document URL yields an empty plan", () => {
     expect(planEngineCsp("script-src 'self'", "ftp://x.example/").enforced).toEqual([]);
     expect(planEngineCsp("script-src 'self'", "::::").enforced).toEqual([]);
@@ -165,6 +175,19 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     cspSetClient(reg, "c1", planned("script-src 'nonce-x'; img-src 'self'"));
     expect(cspGate(reg, "c1", "script", "https://evil.example/a.js").blocked).toBe(false);
     expect(cspGate(reg, "c1", "image", "https://evil.example/a.png").blocked).toBe(true);
+  });
+
+  it("an over-cap directive never falls back to default-src (#745)", () => {
+    const reg = newCspRegistry();
+    const sources = ["'self'"];
+    for (let i = 0; i < 87; i++) sources.push("https://host" + i + ".example");
+    cspSetClient(reg, "c1", planned("default-src 'self'; connect-src " + sources.join(" ")));
+    expect(cspGate(reg, "c1", "empty", "https://api.x.example/1.1/guest/activate.json")).toEqual({
+      blocked: false,
+      directive: "connect-src",
+    });
+    /* a directive genuinely absent from the policy still falls back */
+    expect(cspGate(reg, "c1", "font", "https://evil.example/a.woff").blocked).toBe(true);
   });
 
   it("maps fetch destinations to their directives", () => {

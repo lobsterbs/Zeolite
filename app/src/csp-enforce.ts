@@ -68,7 +68,8 @@ export interface CspEnginePlan {
   pageScheme: string;
   /** Fully evaluable directives, in policy order. */
   enforced: string[];
-  /** Directives seen but not enforceable (nonce/hash/strict-dynamic...). */
+  /** Directives seen but not enforceable (nonce/hash/strict-dynamic,
+      or a source list over the size cap). */
   unsupported: string[];
   sources: Map<string, CspSource[]>;
   defaultSrc: CspSource[] | null;
@@ -230,7 +231,15 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
     /* A directive with no source tokens is invalid: the browser ignores
       it, so the engine-side mirror stays unenforced too. */
     if (tokens.length < 2) continue;
-    if (tokens.length - 1 > MAX_SOURCES) continue;
+    /* #745: an over-cap source list is present but unenforceable at this
+       seam; a silent drop let default-src decide and false-blocked x.com's
+       87-source connect-src (api.x.com guest activate, the login reload
+       loop). The degrade stays a false allow: the gate already treats the
+       unsupported set as allow. */
+    if (tokens.length - 1 > MAX_SOURCES) {
+      plan.unsupported.push(name);
+      continue;
+    }
     if (!FETCH_DIRECTIVES.has(name) && name !== "default-src") continue;
     const list = parseSourceList(tokens.slice(1));
     if ("unverifiable" in list) {

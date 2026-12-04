@@ -546,6 +546,41 @@ fn unverifiable_directive_stays_false_allow_others_gate() {
 }
 
 #[test]
+fn over_cap_source_list_degrades_to_unsupported() {
+    let mut sources = String::from("'self'");
+    for i in 0..87 {
+        sources.push_str(&format!(" https://host{}.example", i));
+    }
+    let raw = format!(
+        "default-src 'self'; connect-src {}; font-src 'self'",
+        sources
+    );
+    let p = planned(&raw);
+    assert_eq!(p.enforced, vec!["font-src".to_string()]);
+    assert_eq!(p.unsupported, vec!["connect-src".to_string()]);
+    assert!(!p.sources.contains_key("connect-src"));
+}
+
+#[test]
+fn over_cap_directive_never_falls_back_to_default_src() {
+    let mut sources = String::from("'self'");
+    for i in 0..87 {
+        sources.push_str(&format!(" https://host{}.example", i));
+    }
+    let raw = format!("default-src 'self'; connect-src {}", sources);
+    let m = reg(&[("c1", raw.as_str())]);
+    assert!(!gate_decision(m.get("c1"), "empty", "https://api.x.example/activate.json").blocked);
+    assert!(gate_decision(m.get("c1"), "font", "https://evil.example/a.woff").blocked);
+}
+
+#[test]
+fn unsupported_directive_is_a_false_allow_not_a_default_src_fallback() {
+    let m = reg(&[("c1", "default-src 'self'; script-src 'nonce-x'")]);
+    assert!(!gate_decision(m.get("c1"), "script", "https://evil.example/a.js").blocked);
+    assert!(gate_decision(m.get("c1"), "font", "https://evil.example/a.woff").blocked);
+}
+
+#[test]
 fn gate_maps_destinations() {
     let m = reg(&[(
         "c1",

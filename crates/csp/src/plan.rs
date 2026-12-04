@@ -31,7 +31,8 @@ pub struct EnginePlan {
     pub page_scheme: String,
     /* Fully evaluable directives, in policy order. */
     pub enforced: Vec<String>,
-    /* Directives seen but not enforceable (nonce/hash/strict-dynamic). */
+    /* Directives seen but not enforceable (nonce/hash/strict-dynamic,
+    or a source list over the size cap). */
     pub unsupported: Vec<String>,
     pub sources: BTreeMap<String, Vec<SourceExpression>>,
     pub default_src: Option<Vec<SourceExpression>>,
@@ -96,7 +97,13 @@ pub fn plan_engine(raw: &str, doc_url: &str) -> EnginePlan {
         if tokens.len() < 2 {
             continue;
         }
+        /* #745: an over-cap source list is present but unenforceable
+        at this seam; a silent drop let default-src decide and
+        false-blocked x.com's 87-source connect-src. The degrade
+        stays a false allow: the gate treats the unsupported set
+        as allow. */
         if tokens.len() - 1 > MAX_SOURCES {
+            plan.unsupported.push(name);
             continue;
         }
         if !FETCH_DIRECTIVES.contains(&name.as_str()) && name != "default-src" {
