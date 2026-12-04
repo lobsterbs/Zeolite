@@ -5004,4 +5004,3 @@ document.write('<script src=x></script>');
         assert!(out.contains(&route), "href routing must not change: {out}");
     }
 }
-
