@@ -87,6 +87,11 @@ fn rewrite_literals(
     // matching ')' then ends a statement header, so a '/' after it
     // starts a regex, never a division.
     let mut parens: Vec<bool> = Vec::new();
+    // shortcut: once a quote kind (' " `) fails to terminate, it is
+    // never scanned again, or each stray one rescans to EOF and the
+    // whole file goes quadratic. Later literals of that kind in an
+    // already-broken script stay unrewritten; upgrade if it bites.
+    let mut dead = [false; 3];
     while i < b.len() {
         let c = b[i];
         // Comments: skip verbatim (never rewrite inside comments).
@@ -129,8 +134,13 @@ fn rewrite_literals(
             // probed bytes were only looked at, nothing pushed yet;
             // fall through and treat this '/' as division.
         }
-        let is_quote = c == b'"' || c == b'\'' || (allow_template && c == 96u8);
-        if is_quote {
+        let qi = match c {
+            b'\'' => 0,
+            b'"' => 1,
+            96u8 if allow_template => 2,
+            _ => 3,
+        };
+        if qi < 3 && !dead[qi] {
             let q = c as char;
             // #176: a template literal is ONE token, substitutions
             // included: its text is never code, so a '//' or quote in
@@ -142,6 +152,7 @@ fn rewrite_literals(
             } else {
                 find_literal_end(&js[i + 1..], q)
             };
+            dead[qi] = close.is_none();
             if let Some(close) = close {
                 let inner = &js[i + 1..i + 1 + close];
                 // #75: JSON-embedded URLs spell the slashes escaped
@@ -605,6 +616,17 @@ fn find_literal_end(s: &str, q: char) -> Option<usize> {
 /// substitution, which is code and is scanned for braces, strings
 /// and nested templates. None when unterminated.
 fn find_template_end(s: &str) -> Option<usize> {
+    template_end(s, 0)
+}
+
+/// Nesting cap: hostile `${`${`${ chains would otherwise recurse
+/// once per level and blow the (1 MB in wasm) stack.
+const MAX_TEMPLATE_DEPTH: usize = 32;
+
+fn template_end(s: &str, depth: usize) -> Option<usize> {
+    if depth > MAX_TEMPLATE_DEPTH {
+        return None;
+    }
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -612,7 +634,7 @@ fn find_template_end(s: &str) -> Option<usize> {
             b'\\' => i += 2,
             b'`' => return Some(i),
             b'$' if i + 1 < b.len() && b[i + 1] == b'{' => {
-                i = find_substitution_end(s, i + 2)?;
+                i = find_substitution_end(s, i + 2, depth)?;
             }
             _ => i += 1,
         }
@@ -623,7 +645,7 @@ fn find_template_end(s: &str) -> Option<usize> {
 /// Offset just past the '}' that closes a '${' substitution opened
 /// before s[start..]. Brace depth, string literals and nested
 /// templates are all tracked; None when unterminated.
-fn find_substitution_end(s: &str, start: usize) -> Option<usize> {
+fn find_substitution_end(s: &str, start: usize, nest: usize) -> Option<usize> {
     let b = s.as_bytes();
     let mut i = start;
     let mut depth = 1usize;
@@ -656,7 +678,7 @@ fn find_substitution_end(s: &str, start: usize) -> Option<usize> {
                 }
             }
             b'`' => {
-                i += find_template_end(&s[i + 1..])? + 2;
+                i += template_end(&s[i + 1..], nest + 1)? + 2;
             }
             _ => i += 1,
         }
@@ -1151,5 +1173,30 @@ mod tests {
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""[https://t.example/x]""#), "{}", out);
         assert!(out.contains("a++ / b"), "{}", out);
+    }
+
+    #[test]
+    fn hostile_unterminated_literals_stay_linear() {
+        let enc = |u: &str| format!("/r/{u}");
+        let n = 100_000;
+        for src in ["`${".repeat(n), "`${{".repeat(n), "'\\".repeat(n)] {
+            let t = std::time::Instant::now();
+            let out = rewrite_script_forced(&src, &enc);
+            assert_eq!(out, src);
+            assert!(t.elapsed().as_secs() < 2, "quadratic scan: {}", &src[..6]);
+        }
+    }
+
+    #[test]
+    fn nested_templates_and_big_regexes_still_scan() {
+        let enc = |u: &str| format!("[{u}]");
+        let src = "a = `${`${`${`${`x`}`}`}`}`; b = \"https://cdn.x.com/a.js\";";
+        let out = rewrite_script_forced(src, &enc);
+        assert!(out.contains("[https://cdn.x.com/a.js]"), "{out}");
+        let re = format!(
+            "/{}/.test(x); c = \"https://cdn.y.com/b.js\";",
+            "a".repeat(3000)
+        );
+        assert!(rewrite_script_forced(&re, &enc).contains("[https://cdn.y.com/b.js]"));
     }
 }
