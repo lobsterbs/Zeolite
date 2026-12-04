@@ -130,7 +130,7 @@ try {
   );
   let controlled = false;
   for (let i = 0; i < 80; i++) {
-    if (await host.evaluate(() => !!navigator.serviceWorker.controller).catch(() => false)) {
+    if (await host.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)).catch(() => false)) {
       controlled = true;
       break;
     }

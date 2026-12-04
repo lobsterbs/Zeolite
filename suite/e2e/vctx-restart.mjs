@@ -173,7 +173,7 @@ async function openProxied(context, target) {
     page.frames().find((f) => f.url().startsWith(ENGINE + "/j/")),
   );
   await waitFor("worker control for " + target, 30000, async () =>
-    frame.evaluate(() => !!navigator.serviceWorker.controller),
+    frame.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)),
   );
   return { page, frame };
 }
