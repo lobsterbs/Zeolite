@@ -566,7 +566,7 @@ fn over_cap_directive_never_falls_back_to_default_src() {
     }
     let raw = format!("default-src 'self'; connect-src {}", sources);
     let m = reg(&[("c1", raw.as_str())]);
-    assert!(!gate_decision(m.get("c1"), "empty", "https://api.x.example/1.1/guest/activate.json").blocked);
+    assert!(!gate_decision(m.get("c1"), "empty", "https://api.x.example/activate.json").blocked);
     assert!(gate_decision(m.get("c1"), "font", "https://evil.example/a.woff").blocked);
 }
 
