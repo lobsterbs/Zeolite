@@ -448,9 +448,6 @@ export async function learnEmbedderFromBootPage(): Promise<string | null> {
 /** Ninth live escape (Xylene #299): self-healing page served for a
    ROOT-path stray top-level load when no embedder origin can be learned.
    It polls zl:getEmbedder over a MessageChannel and leaves for the
-   embedder origin as soon as one is known; after 30s it reloads, which
-   standalone (the top client is never a nested pane) serves normally. */
-   It polls zl:getEmbedder over a MessageChannel and leaves for the
    embedder origin as soon as one is known. Tenth live escape
    (2026-12-04): the old 30s location.reload() was itself the escape -
    a reload of this page is a root load from a context-less client the
@@ -476,17 +473,7 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
       sw.postMessage({ type: "zl:getEmbedder" }, [ch.port2]);
     } catch { res(null); }
   });
-  const t0 = Date.now();
-  for (;;) {
-    const r = await ask();
-    const o = r && typeof r.origin === "string" ? r.origin : "";
-    if (o.indexOf("https://") === 0) {
-      try { if (new URL(o).origin !== location.origin) { location.replace(new URL("/", o).href); return; } } catch {}
-    }
-    if (Date.now() - t0 > 30000) { location.reload(); return; }
-    await new Promise((r2) => setTimeout(r2, 500));
-  }
-})();  /* Fire-and-forget: the worker side runs the bounded boot-page ask
+  /* Fire-and-forget: the worker side runs the bounded boot-page ask
      and registers the reply durably; the cheap poll above picks the
      origin up as soon as it lands. */
   const learn = () => {
@@ -636,7 +623,6 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      stays for that window (pinned by the cold-start test). */
   const rootStray = url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
   if (rootStray && !emb && !embedderGateActive()) {
-    netLogPush({  if (rootStray && !emb && !embedderGateActive()) {
     /* Tenth live escape: remember the client this page is served to, so
        its own reload or F5 is re-bounced (the bounceClients arm in the
        gate) instead of served as the shell at the content root. */

@@ -1415,9 +1415,6 @@ case "zl:tracing":
       reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
-
-      break;
-    }
     case "zl:learnEmbedder": {
       /* 2026-12-04 tenth live escape (Xylene #299): the bounce page's
          zl:getEmbedder poll is a pure read of in-memory state, so a
