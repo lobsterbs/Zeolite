@@ -139,6 +139,14 @@ describe("isEngineAsset", () => {
     expect(isEngineAsset("/wisp_wasm.js")).toBe(false);
     expect(isEngineAsset("/wisp_wasm_bg.wasm")).toBe(false);
   });
+
+  it("flags the /zlsw/ engine bundle mount (#740 / #299 regression guard)", () => {
+    expect(isEngineAsset("/zlsw")).toBe(true);
+    expect(isEngineAsset("/zlsw/sw.js")).toBe(true);
+    expect(isEngineAsset("/zlsw/devtools.html")).toBe(true);
+    expect(isEngineAsset("/zlsw/bootstrap.js")).toBe(true);
+    expect(isEngineAsset("/zlswX/not-the-mount")).toBe(false);
+  });
 });
 
 describe("route symmetry after rotation", () => {
