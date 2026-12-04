@@ -63,7 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
-import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayRootLoadIsBreakout } from "./stray-toplevel";
+import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
@@ -339,7 +339,7 @@ self.addEventListener("fetch", (e) => {
   if (mayRecaptureStrayTopLevelDeep(e)) {
     e.respondWith(
       new Promise<Response>((resolve) => {
-        void strayRootLoadIsBreakout(e).then((breakout) => {
+        void strayTopLevelLoadIsBreakout(e).then((breakout) => {
           if (breakout) {
             resolve(recaptureStrayTopLevel(e));
             return;

@@ -37,7 +37,7 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, embedderRegistered, embedderRestoreDone, getEmbedderOrigin, realmOriginFor, setEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -192,14 +192,27 @@ function initiatorIsNestedPane(e: FetchEvent): boolean {
     load) keeps the pre-existing serve. A clients.get rejection
     fails OPEN to the pre-existing serve rather than trapping a
     standalone reload on the bounce page. Bounded. */
-export async function strayRootLoadIsBreakout(e: FetchEvent): Promise<boolean> {
+export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolean> {
   const cid = e.clientId;
   if (cid) {
     try {
       const c = (await raceBoot(self.clients.get(cid), "stray initiator lookup", STRAY_LOOKUP_BUDGET_MS)) as {
         type?: string;
       } | null | undefined;
-      if (!!c && c.type === "window") return false;
+      if (!!c && c.type === "window") {
+        /* Thirteenth live escape (2026-12-04, live pin 265): a window
+           the ENGINE manages (a proxied page client, a client with a
+           virtual context, a realm-adopted origin) that rests
+           top-level on this origin is an escaped page, and its own
+           reload loop was re-served forever by the unconditional
+           shortcut. Only a window the engine does NOT manage keeps
+           the serve here: the same-origin embedder's own shell, an
+           engine surface. An engine-managed window falls through to
+           the boot-page evidence: recapture while the split shell's
+           boot page is live (the fold's ask then returns the tab to
+           the app), keep the serve in genuine standalone mode. */
+        if (!contextOf(VCTX, cid)?.currentUrl && !isProxiedClientId(cid) && !realmOriginFor(cid)) return false;
+      }
     } catch {
       return false;
     }
@@ -247,7 +260,7 @@ async function bootPageClientLive(): Promise<boolean> {
 }
 
 /** Sync prefilter for the deep oracle: a disarmed top-level document
-    navigation of a same-origin ROOT path - nothing else. Twelfth live
+    navigation of this origin - every path, every method. Twelfth live
     escape (Xylene #299, 2026-12-04): the eleventh fix required the
     referrer to be a same-origin non-root document URL, but the
     initiator's referrer policy is not the engine's to control - the
@@ -267,7 +280,18 @@ async function bootPageClientLive(): Promise<boolean> {
     shape, run 47355112719). The armed gate answers every document navigation already.
     The client id is useless as an initiator signal (on a navigation
     request it names the NEW document, the eleventh live escape), so
-    it is not consulted. Pure, no awaits. */
+    it is not consulted. Pure, no awaits.
+    Thirteenth live escape (Xylene #299, 2026-12-04, live pin 265):
+    the root-only prefilter left every OTHER top-level document load
+    to the sync ladder's carve-outs - the ladder is GET-only and it
+    excludes tokened, legacy-route and engine-owned paths wholesale -
+    so a pane-initiated breakout to a handle or tokened route (or a
+    form POST to a bare path) was served through the ordinary
+    pipeline while the gate read disarmed; the served site page then
+    walked the tab to the content root and its own reload loop
+    persisted (the oracle's window-client shortcut re-served the
+    escaped window forever). The prefilter now admits EVERY disarmed
+    same-origin top-level document navigation; the oracle sorts. */
 export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   if (embedderGateActive()) return false;
   if (e.request.mode !== "navigate" || e.request.destination !== "document") return false;
@@ -278,8 +302,7 @@ export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
     return false;
   }
   if (url.origin !== self.location.origin) return false;
-  const scopeRoot = new URL(self.registration.scope).pathname;
-  return url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
+  return true;
 }
 
 export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
