@@ -296,4 +296,24 @@ export async function captureErrorBodyPrefix(
   return text.slice(0, limit);
 }
 
+/** #734: record one upstream response status as a user-facing
+    diagnostic. A browser-level resource failure never fires for a
+    proxied response (the worker answered the fetch), so without this
+    an upstream 4xx/5xx cluster is invisible in the exported ring. 5xx
+    is an error, 4xx a warning; below 400 is a no-op. The event ring
+    bound (512) keeps a burst from flooding an export. */
+export function recordUpstreamStatus(traceId: string, status: number, url?: string): void {
+  if (!Number.isInteger(status) || status < 400) return;
+  DIAG.emit({
+    traceId,
+    requestId: traceId,
+    category: "UPSTREAM",
+    cause: "upstream",
+    severity: status >= 500 ? "error" : "warning",
+    stage: "UPSTREAM_RESPONSE",
+    message: "upstream status " + status + " served to the page (#734)",
+    url,
+  });
+}
+
 export const DIAG = new Diag();

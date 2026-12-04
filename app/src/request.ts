@@ -41,7 +41,7 @@ import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceT
 import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
-import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, type DiagStage } from "./diag";
+import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamStatus, type DiagStage } from "./diag";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
    points below; no new interception logic. */
@@ -6612,6 +6612,13 @@ export function handleFetch(e: FetchEvent): void {
           }
 
           DIAG.stage(traceId, "UPSTREAM_RESPONSE", { url: hopUrl, message: "upstream status " + resp.status });
+          /* #734: an upstream 4xx/5xx must surface in the user-facing
+             diagnostics as a visible status cluster: a browser-level
+             resource failure never fires for a proxied response (the
+             worker answered), so the ring is the only place a wedge
+             shows. 5xx is an error, 4xx a warning; the ring bound keeps
+             a burst from flooding an export. */
+          recordUpstreamStatus(traceId, resp.status, hopUrl);
           /* #647: an upstream 4xx/5xx body carries the origin's own refusal
              reason (an innertube 400 JSON names the bad field); tee the stream
              and capture a bounded, redacted prefix into the ring so the export
