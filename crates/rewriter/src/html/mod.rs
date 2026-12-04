@@ -1310,13 +1310,13 @@ impl Rewriter {
             return String::new();
         }
         /* Microsoft account boot (signup.live.com, the MSAL authorize
-           page): the inline boot script locates
-           link[rel='preload'][data-bundle='brs'] and requires its href
-           to start with a ServerData.loader.cdnRoots prefix (the
-           provider CDN origin). A routed href fails the prefix check,
-           the script throws "Invalid BrsConfig URL" and the page
-           renders white. The href stays provider-direct here; the
-           fetch itself is still SW-intercepted and proxied. */
+        page): the inline boot script locates
+        link[rel='preload'][data-bundle='brs'] and requires its href
+        to start with a ServerData.loader.cdnRoots prefix (the
+        provider CDN origin). A routed href fails the prefix check,
+        the script throws "Invalid BrsConfig URL" and the page
+        renders white. The href stays provider-direct here; the
+        fetch itself is still SW-intercepted and proxied. */
         let mut is_brs_preload = false;
         if name == "link" {
             let mut scan = rest;
@@ -1325,7 +1325,10 @@ impl Rewriter {
             while let Some(a) = next_attr(scan, true) {
                 if a.name.eq_ignore_ascii_case("rel") {
                     if let Some(val) = a.value.as_deref() {
-                        if val.split_whitespace().any(|w| w.eq_ignore_ascii_case("preload")) {
+                        if val
+                            .split_whitespace()
+                            .any(|w| w.eq_ignore_ascii_case("preload"))
+                        {
                             rel_preload = true;
                         }
                     }
@@ -1409,16 +1412,15 @@ impl Rewriter {
                         // BrsConfig preload hrefs stay provider-direct
                         // (see the link scan above): the MS boot script
                         // prefix-checks them against cdnRoots.
-                        if is_brs_preload && lower == "href" {
-                            None
                         // Challenge-provider script srcs stay
                         // provider-direct (#123): Turnstile's api.js
                         // locates its own <script> tag by the original
                         // src, silently no-ops on a routed src, and the
                         // widget never injects (infinite spinner).
-                        } else if name == "script"
-                            && matches!(lower.as_str(), "src" | "href")
-                            && url_attrs::is_challenge_script_src(&resolve(&v, &self.base))
+                        if (is_brs_preload && lower == "href")
+                            || (name == "script"
+                                && matches!(lower.as_str(), "src" | "href")
+                                && url_attrs::is_challenge_script_src(&resolve(&v, &self.base)))
                         {
                             None
                         } else {
@@ -2946,7 +2948,9 @@ document.write('<script src=x></script>');
             r.finish()
         );
         assert!(
-            full.contains("href=\"https://logincdn.msftauth.net/shared/5/brs/r3/brs_5.395.446.json\""),
+            full.contains(
+                "href=\"https://logincdn.msftauth.net/shared/5/brs/r3/brs_5.395.446.json\""
+            ),
             "brs preload href must stay absolute, got: {}",
             full
         );
@@ -2971,7 +2975,11 @@ document.write('<script src=x></script>');
             r3.process("<link rel=\"stylesheet\" href=\"/s.css\">"),
             r3.finish()
         );
-        assert!(!full3.contains("href=\"/s.css\""), "stylesheet must be routed, got: {}", full3);
+        assert!(
+            !full3.contains("href=\"/s.css\""),
+            "stylesheet must be routed, got: {}",
+            full3
+        );
     }
 
     #[test]
@@ -4996,3 +5004,4 @@ document.write('<script src=x></script>');
         assert!(out.contains(&route), "href routing must not change: {out}");
     }
 }
+
