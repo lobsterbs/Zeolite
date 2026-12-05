@@ -188,7 +188,7 @@ function callSetImportMetaDest(mod: RewriterMod, dest: string | null): boolean {
 let rewriterMod: Promise<RewriterMod> | null = null;
 export function rewriter(): Promise<RewriterMod> {
   if (!rewriterMod) {
-    rewriterMod = (async () => {
+    const p = (async () => {
       const mod = rewriterWasm as unknown as RewriterMod;
       // Vite freezes the wasm-pack default URL to the origin root, which 404s
       // when the bundle is aliased under a subpath (LobsterBrowse /zlsw/).
@@ -198,7 +198,10 @@ export function rewriter(): Promise<RewriterMod> {
       }
       return mod;
     })().catch((err) => {
-      deps!.setDegraded("rewriter wasm: " + String(err));
+      /* #745 pin 277 CI fix: deps is null when rewriter() fires before
+         initTransform (some test contexts); the catch handler must
+         never crash on it. */
+      deps?.setDegraded("rewriter wasm: " + String(err));
       rewriterMod = null; // allow retry on next response
       DIAG.emit({
         category: "REWRITE",
@@ -208,6 +211,11 @@ export function rewriter(): Promise<RewriterMod> {
       });
       throw err;
     });
+    /* A lazy rewriter() whose rejection nobody awaits must not surface
+       as an unhandled rejection (vitest fails the whole run on exactly
+       one); callers that await rewriter() still observe it. */
+    p.catch(() => {});
+    rewriterMod = p;
   }
   return rewriterMod;
 }
