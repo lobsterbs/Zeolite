@@ -642,10 +642,19 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          script travels the normal policy/transport path and is bounded
          like a host spawn; the realm itself stays network-blind. */
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
+      /* #745: a register outcome belongs to the requesting document.
+         Mint a sender trace and attach it to every register DIAG row,
+         so the document's scoped ring (and a "this document" export)
+         names the exact step that failed; worker-global rows stay
+         global, this row is the document's own registration. */
+      const grSrc = e.source as (Client & { id?: string }) | null;
+      const grTrace =
+        grSrc && typeof grSrc.id === "string" && grSrc.id ? DIAG.trace(grSrc.id) : undefined;
       /* #576: every rejection is also a bounded diagnostic, so a
          failed virtual registration is observable in the panel. */
       const grReject = (error: string, technical: string): void => {
         DIAG.emit({
+          traceId: grTrace,
           category: "SERVICE_WORKER",
           severity: "warning",
           cause: "failure",
@@ -702,6 +711,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         break;
       }
       DIAG.emit({
+        traceId: grTrace,
         category: "SERVICE_WORKER",
         severity: "info",
         cause: "unknown",
@@ -713,7 +723,20 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          on a guest realm that is actually running. */
       guestSpawn(
         { pageUrl: identity.origin + "/", scriptURL: identity.scriptURL, scope: identity.scope, script, confirm: true },
-        reply,
+        (r) => {
+          /* #745: the confirm reply is the spawn handshake outcome (or
+             the lazy-reap timeout); record it against the registering
+             document so a dead handshake shows in its own export. */
+          DIAG.emit({
+            traceId: grTrace,
+            category: "SERVICE_WORKER",
+            severity: r.ok ? "info" : "warning",
+            cause: r.ok ? "unknown" : "failure",
+            message: r.ok ? "guest spawn confirmed" : "guest spawn not confirmed",
+            technicalReason: r.ok ? identity.origin : String(r.error ?? "").slice(0, 160),
+          });
+          reply(r);
+        },
       );
       break;
     }
