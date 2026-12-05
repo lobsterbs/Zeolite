@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forwardedHeaders } from "../request";
-import { PROXY_INJECTED_HEADERS, acceptLanguageValue, applyChUa, navigationAccept, secFetchHeaders } from "../origin";
+import { PROXY_INJECTED_HEADERS, acceptChHintsFor, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders } from "../origin";
 
 /* 2026-10-14 report: Sec-Fetch headers are BUILT from the virtual
    facts, never copied from the engine request. The exact sets a real
@@ -252,5 +252,135 @@ describe("acceptLanguageValue", () => {
     expect(acceptLanguageValue(["en-US", "en"])).toBe("en-US,en;q=0.9");
     expect(acceptLanguageValue(["en-US", "en", "fr"])).toBe("en-US,en;q=0.9,fr;q=0.8");
     expect(acceptLanguageValue(["de"])).toBe("de");
+  });
+});
+
+/* #714 suspect H: the wire seam synthesizes the high-entropy sec-ch-ua*
+   hints an upstream origin opted into via Accept-CH, because the
+   browser only sends those to origins it has seen the opt-in from and
+   the engine origin is fresh. */
+describe("Accept-CH opt-in registry (#714)", () => {
+  it("records only sec-ch-ua* hints, matched by host with dot-suffix", () => {
+    noteUpstreamAcceptCh("https://ch714-a.example/signin", new Headers({
+      "accept-ch": "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, sec-ch-ua-full-version-list, x-custom-hint, Sec-CH-UA-Form-Factors",
+    }));
+    expect(acceptChHintsFor("https://ch714-a.example/v3/signin/data/batchexecute")).toEqual(
+      expect.arrayContaining(["sec-ch-ua-arch", "sec-ch-ua-bitness", "sec-ch-ua-full-version-list", "sec-ch-ua-form-factors"]),
+    );
+    expect(acceptChHintsFor("https://ch714-a.example/x")).not.toContain("x-custom-hint");
+    // subdomain of the opted-in host inherits the opt-in
+    expect(acceptChHintsFor("https://sub.ch714-a.example/x")).toContain("sec-ch-ua-arch");
+    // unrelated host: nothing
+    expect(acceptChHintsFor("https://ch714-b.example/x")).toEqual([]);
+  });
+
+  it("a response without Accept-CH records nothing", () => {
+    noteUpstreamAcceptCh("https://ch714-c.example/", new Headers({}));
+    expect(acceptChHintsFor("https://ch714-c.example/x")).toEqual([]);
+  });
+});
+
+describe("applyAcceptedChUa (#714)", () => {
+  const GOOGLE_ACCEPT_CH = new Headers({
+    "accept-ch": "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Model, Sec-CH-UA-WoW64, Sec-CH-UA-Form-Factors, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version",
+  });
+
+  it("no-op for an origin that never sent Accept-CH", async () => {
+    const h = new Headers({ "sec-ch-ua": '"Chromium";v="124"' });
+    await applyAcceptedChUa(h, "https://ch714-noop.example/x", CHROME_WIN, true);
+    expect(h.get("sec-ch-ua-arch")).toBeNull();
+    expect(h.keys().next().value).toBe("sec-ch-ua");
+  });
+
+  it("native identity: fills the requested hints from the physical userAgentData read, never overwrites existing", async () => {
+    noteUpstreamAcceptCh("https://ch714-native.example/", GOOGLE_ACCEPT_CH);
+    const h = new Headers({
+      "sec-ch-ua": '"Chromium";v="159", "Not/A)Brand";v="8"',
+      "sec-ch-ua-mobile": "?0",
+      "sec-ch-ua-platform": '"Windows"',
+      "sec-ch-ua-arch": '"arm"', // already present: must survive
+    });
+    const reader = async (hints: string[]) => ({
+      architecture: "x86",
+      bitness: "64",
+      fullVersion: "159.0.8154.6",
+      fullVersionList: [{ brand: "Chromium", version: "159.0.8154.6" }, { brand: "Not/A)Brand", version: "8.0.0.0" }],
+      model: "",
+      platformVersion: "10.0.0",
+      wow64: false,
+      formFactors: ["Desktop"],
+      requested: hints,
+    });
+    await applyAcceptedChUa(h, "https://ch714-native.example/v3/signin/data/batchexecute", CHROME_WIN, true, reader);
+    expect(h.get("sec-ch-ua-arch")).toBe('"arm"');
+    expect(h.get("sec-ch-ua-bitness")).toBe('"64"');
+    expect(h.get("sec-ch-ua-full-version")).toBe('"159.0.8154.6"');
+    expect(h.get("sec-ch-ua-full-version-list")).toBe('"Chromium";v="159.0.8154.6", "Not/A)Brand";v="8.0.0.0"');
+    expect(h.get("sec-ch-ua-model")).toBe('""');
+    expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
+    expect(h.get("sec-ch-ua-wow64")).toBe("?0");
+    // Chromium 159 wire form: the bare JSON string, not a list (CDP-verified)
+    expect(h.get("sec-ch-ua-form-factors")).toBe('"Desktop"');
+    // the low-entropy trio the browser already sent is untouched
+    expect(h.get("sec-ch-ua-mobile")).toBe("?0");
+  });
+
+  it("non-native identity: hints derived from the wire UA, physical read ignored", async () => {
+    noteUpstreamAcceptCh("https://ch714-derived.example/", GOOGLE_ACCEPT_CH);
+    const h = new Headers({ "sec-ch-ua": '"Chromium";v="124"', "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"' });
+    const reader = async () => ({ architecture: "arm", bitness: "64" }); // must NOT be used
+    await applyAcceptedChUa(h, "https://ch714-derived.example/x", CHROME_WIN, false, reader);
+    expect(h.get("sec-ch-ua-arch")).toBe('"x86"');
+    expect(h.get("sec-ch-ua-bitness")).toBe('"64"');
+    expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
+    expect(h.get("sec-ch-ua-model")).toBe('""');
+    expect(h.get("sec-ch-ua-wow64")).toBe("?0");
+    // the wire UA itself carries the full build, so the list derives from it
+    expect(h.get("sec-ch-ua-full-version-list")).toBe(
+      '"Chromium";v="124.0.0.0", "Google Chrome";v="124.0.0.0", "Not-A.Brand";v="99.0.0.0"',
+    );
+  });
+
+  it("native identity without a physical reader falls back to the derived path", async () => {
+    noteUpstreamAcceptCh("https://ch714-fallback.example/", GOOGLE_ACCEPT_CH);
+    const h = new Headers({ "sec-ch-ua-platform": '"Windows"' });
+    // reader that throws: derived path must still fill the family
+    await applyAcceptedChUa(h, "https://ch714-fallback.example/x", CHROME_WIN, true, async () => { throw new Error("no uad"); });
+    expect(h.get("sec-ch-ua-arch")).toBe('"x86"');
+    expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
+  });
+
+  it("only hints the origin requested are attached (nothing unsolicited)", async () => {
+    noteUpstreamAcceptCh("https://ch714-sparse.example/", new Headers({ "accept-ch": "Sec-CH-UA-Arch" }));
+    const h = new Headers({});
+    await applyAcceptedChUa(h, "https://ch714-sparse.example/x", CHROME_WIN, false);
+    expect(h.get("sec-ch-ua-arch")).toBe('"x86"');
+    expect(h.get("sec-ch-ua-bitness")).toBeNull();
+    expect(h.get("sec-ch-ua-model")).toBeNull();
+  });
+});
+
+/* #714 suspect F: the Glif flow header on the sign-in batchexecute -
+   wire-verified to move MI613e past the [13] generic refusal. */
+describe("applyGlifFlowHeader (#714)", () => {
+  it("sets the Glif flow header on an accounts.google.com batchexecute when absent", () => {
+    const h = new Headers();
+    applyGlifFlowHeader(h, "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e");
+    expect(h.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
+  });
+
+  it("never overwrites a page-minted value", () => {
+    const h = new Headers({ "x-goog-ext-278367001-jspb": '["WebLiteSignIn"]' });
+    applyGlifFlowHeader(h, "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e");
+    expect(h.get("x-goog-ext-278367001-jspb")).toBe('["WebLiteSignIn"]');
+  });
+
+  it("leaves other hosts and paths untouched", () => {
+    const h1 = new Headers();
+    applyGlifFlowHeader(h1, "https://example.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e");
+    expect(h1.get("x-goog-ext-278367001-jspb")).toBeNull();
+    const h2 = new Headers();
+    applyGlifFlowHeader(h2, "https://accounts.google.com/v3/signin/identifier");
+    expect(h2.get("x-goog-ext-278367001-jspb")).toBeNull();
   });
 });

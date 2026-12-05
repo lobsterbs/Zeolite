@@ -66,7 +66,7 @@ import { raceBoot } from "./lifecycle";
 
 
 
-import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyChUa, navigationAccept, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
+import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
 import {
   capContexts,
   contextOf,
@@ -6496,12 +6496,25 @@ export function handleFetch(e: FetchEvent): void {
           }
           /* #429/#437: opting out keeps native UA/Client Hints. Otherwise
              every hint follows the final profile/rule identity. */
+          const wireUa = sendHeaders.get("user-agent") ?? "";
+          // An unchanged native identity keeps every hint native, so the
+          // low- and high-entropy brand lists can never disagree.
+          const nativeIdentity = !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? "");
           if (identityProfile?.matchUserAgent !== false) {
-            const wireUa = sendHeaders.get("user-agent") ?? "";
-            // An unchanged native identity keeps every hint native, so the
-            // low- and high-entropy brand lists can never disagree.
-            applyChUa(sendHeaders, wireUa, !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? ""));
+            applyChUa(sendHeaders, wireUa, nativeIdentity);
           }
+          /* #714 suspect H: the browser only attaches high-entropy client
+             hints to origins it saw Accept-CH on, and the engine origin is
+             fresh - so the page's request to the SW carries the low-entropy
+             trio and the wire request inherited that gap. For upstream
+             origins that opted in via Accept-CH, synthesize the requested
+             sec-ch-ua* hints here: physical userAgentData when the wire
+             identity is native, derived from the wire UA otherwise. */
+          await applyAcceptedChUa(sendHeaders, target, wireUa, nativeIdentity);
+          /* #714 suspect F: the Glif flow header the lite-variant page
+             never mints (see origin.ts); wire-verified to move MI613e
+             past the [13] generic refusal. */
+          applyGlifFlowHeader(sendHeaders, target);
           /* 2.2 Arsenide: initiator context for the opt-in SameSite
              policy. Issue #33: the initiator comes from the client's own
              virtual context first (a SW-assigned key, not a page-supplied
@@ -6689,6 +6702,11 @@ export function handleFetch(e: FetchEvent): void {
             releaseHopSpool();
             throw err;
           }
+          /* #714: remember this origin's Accept-CH opt-in so the wire
+             seam can synthesize the requested high-entropy hints on
+             later requests (the browser only sends them to origins it
+             has seen the opt-in from; the engine origin is fresh). */
+          noteUpstreamAcceptCh(hopUrl, resp.headers);
           /* #722: only real redirect statuses are followed (301/302/
              303/307/308); a 300/304/305 with a Location is surfaced
              as-is, not chased. */
@@ -6876,6 +6894,9 @@ export function handleFetch(e: FetchEvent): void {
               releaseHopSpool();
               throw err;
             }
+            /* #714: the re-issued hop's response can carry the Accept-CH
+               opt-in too (a 3xx hop may be the one that set it). */
+            noteUpstreamAcceptCh(hopUrl, resp.headers);
           }
           /* #140/#200: every response settles - an idle-stalled upstream
              body errors instead of pending forever. The TTFB deadline
