@@ -1381,6 +1381,7 @@ export async function replayableInit(
     relayFilePossible?: boolean;
     hopReplay?: boolean;
     spoolAuthorized?: boolean;
+    traceId?: string;
   } = {},
 ): Promise<{ method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal; spool?: SpoolHandle }> {
   const body = init.body;
@@ -1447,17 +1448,14 @@ export async function replayableInit(
     }
   } else if (!opts.relayPossible && !opts.hopReplay) {
     return init;
-  } else {
-    /* #556: an unannounced body with a live replay path spools when
-       the spool is authorized (default-on since the #556 follow-up;
-       zl:config spoolUploads false opts out): even a chunked upload
-       becomes replayable without a memory copy, and the spool cap (not
-       the 32 MiB memory cap) bounds it. #556 relay follow-up: the
-       upfront spool stays hop-only - a relay body buffers in memory
-       and reaches the spool through the overflow handover below. */
-    const spool = await trySpool(hopSpoolable);
-    if (spool) return { ...init, body: spool.file, spool };
   }
+  /* #745: an unannounced body with a live replay path buffers in
+     memory below (bounded by the same replay cap) and hands over to
+     the OPFS spool only on cap overflow via spoolFromReader. The old
+     upfront spool put EVERY streamed POST behind an OPFS
+     open/write/close; a wedged OPFS on the content origin stalled the
+     dispatch with no ring row while the page's boot watchdog reloaded
+     the document in a loop (the x.com activate.json reload spam). */
   const reader = (body as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -1503,6 +1501,22 @@ export async function replayableInit(
   for (const part of parts) {
     buf.set(part, off);
     off += part.byteLength;
+  }
+  /* #745: the buffered truth speaks on the wire. Chromium never
+     exposes the announced Content-Length on an intercepted request,
+     so without this the outgoing set carries no length and the
+     transport can send the POST bodyless or chunked-open, making the
+     upstream wait for a body that never completes (the activate.json
+     hang signature). Mirrors the spool branch, which sets the spooled
+     truth. */
+  init.headers?.set("content-length", String(total));
+  if (opts.traceId) {
+    DIAG.emit({
+      category: "TRANSPORT",
+      severity: "info",
+      message: "stream body buffered in memory: " + total + " bytes, content-length set (#745)",
+      traceId: opts.traceId,
+    });
   }
   return { ...init, body: buf.buffer };
 }
@@ -6598,7 +6612,7 @@ export function handleFetch(e: FetchEvent): void {
                  spoolUploads:false opt-out keeps upload bytes out of
                  persistent storage and restores the surfaced
                  one-shot. */
-              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled() },
+              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled(), traceId },
             );
             hopBody = buffered.body ?? null;
             if (buffered.spool) {

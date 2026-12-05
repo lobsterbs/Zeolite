@@ -262,17 +262,21 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
     expect(events.some((e) => /replay spool unavailable/.test(e.message))).toBe(true);
   });
 
-  it("spools an unannounced hop-replay body without adding a content-length", async () => {
+  it("buffers an unannounced hop-replay body in memory and sets content-length from the buffered truth (#745)", async () => {
     setSpoolRootForTests(spoolTestRoot());
+    const before = DIAG.snapshot(0).events.length;
     const out = await replayableInit(
       { method: "POST", headers: new Headers(), body: streamOf(["chunked"]) },
-      { hopReplay: true, spoolAuthorized: true },
+      { hopReplay: true, spoolAuthorized: true, traceId: "zl-test-745" },
     );
-    expect(out.body).toBeInstanceOf(File);
-    expect(out.headers.get("content-length")).toBeNull();
-    const bytes = new Uint8Array(await (out.body as File).arrayBuffer());
+    /* no upfront OPFS spool on the small-body path anymore */
+    expect(out.spool).toBeUndefined();
+    expect(out.body).toBeInstanceOf(ArrayBuffer);
+    const bytes = new Uint8Array(out.body as ArrayBuffer);
     expect(new TextDecoder().decode(bytes)).toBe("chunked");
-    await out.spool!.release();
+    expect(out.headers.get("content-length")).toBe("7");
+    const events = DIAG.snapshot(0).events.slice(before);
+    expect(events.some((e) => /stream body buffered in memory: 7 bytes/.test(e.message))).toBe(true);
   });
 
   it("relay-only unannounced body still buffers in memory (no spool)", async () => {
