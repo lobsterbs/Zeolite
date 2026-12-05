@@ -42,7 +42,7 @@ import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
 import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
-import { recordNavigation } from "./navloop";
+import { navLoopBlocked, navLoopBreakHtml, recordNavigation } from "./navloop";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
@@ -5803,7 +5803,32 @@ export function handleFetch(e: FetchEvent): void {
            navigation's client id). */
         if (e.request.mode === "navigate") {
           recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination);
+          /* #745 follow-up: break a self-reloading document loop. Once
+             the detector fires for this destination, further document
+             navigations get the pause interstitial (one-shot manual
+             bypass via zl:navLoopBypass) instead of another upstream
+             proxy of the same document. */
+          if (e.request.destination === "document" && navLoopBlocked(target)) {
+            DIAG.emit({
+              traceId,
+              requestId: traceId,
+              category: "NAVIGATION",
+              severity: "warning",
+              stage: "REQUEST_INTERCEPTED",
+              message:
+                "reload loop broken: served the pause interstitial instead of proxying another navigate to " +
+                target + " (#745 follow-up)",
+              technicalReason:
+                "same-destination navigate-mode requests repeated inside the loop window; the page reloads itself (navigation entry type reload)",
+              url: target,
+            });
+            return new Response(navLoopBreakHtml(target), {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+            });
+          }
         }
+
         /* Issue #34: a foreign-origin request has no engine-local path;
            the full URL is its internal identity (and the netLog path). */
         const internalUrl = foreign ? url.href : url.pathname + url.search;
