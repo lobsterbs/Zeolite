@@ -102,8 +102,22 @@ const IGNORED_KEYWORDS = new Set([
    only decodes http/https destinations): ignoring them is a false
    allow, and they cannot cause a false block. */
 const NON_NETWORK_SCHEMES = new Set([
-  "data", "blob", "filesystem", "mediastream", "ws", "wss",
+  "data", "blob", "filesystem", "mediastream",
 ]);
+
+/* CSP3 scheme-part matching: a source scheme also admits its secure
+   upgrades (http covers https; ws covers wss, http and https; wss
+   covers https). ws/wss sources therefore reach plain fetches, so
+   ignoring them blocked requests the browser allows. */
+const SCHEME_UPGRADES: Record<string, string[]> = {
+  http: ["https"],
+  ws: ["wss", "http", "https"],
+  wss: ["https"],
+};
+function schemeOk(src: string, url: string): boolean {
+  return src === url || (SCHEME_UPGRADES[src]?.includes(url) ?? false);
+}
+const NETWORK_SOURCE_SCHEMES = new Set(["http", "https", "ws", "wss"]);
 
 type TokenVerdict =
   | { ok: true; src?: CspSource }
@@ -135,7 +149,7 @@ function parseToken(tok: string): TokenVerdict {
   const [, scheme, host, port, path] = m;
   if (scheme !== undefined) {
     const s = scheme.toLowerCase();
-    if (s !== "http" && s !== "https") return { ok: false, ignore: true };
+    if (!NETWORK_SOURCE_SCHEMES.has(s)) return { ok: false, ignore: true };
   }
   if (host === "*") return { ok: true, src: { k: "any" } };
   let wildcard = false;

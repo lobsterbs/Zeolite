@@ -661,7 +661,9 @@ export function cssRewriteStream(
           if (out) controller.enqueue(encoder.encode(out));
         };
         const headerLabel = charsetFromHeader(contentType);
-        let decoder: TextDecoder | null = headerLabel ? makeDecoder(headerLabel) : null;
+        /* A BOM outranks the header label (Encoding "decode"), so the
+           first bytes are held until resolveCharset can see them. */
+        let decoder: TextDecoder | null = null;
         let held: Uint8Array[] = [];
         let heldLen = 0;
         /* #682: event-loop yield tracker for the pump below. */
@@ -694,7 +696,7 @@ export function cssRewriteStream(
           }
           held.push(value);
           heldLen += value.length;
-          if (heldLen < 64) continue; /* @charset must sit at the very start */
+          if (heldLen < (headerLabel ? 3 : 64)) continue; /* @charset must sit at the very start; 3 bytes decide any BOM */
           decoder = makeDecoder(resolveCharset(contentType, cat(held), false));
           emit(rw.process(decoder.decode(cat(held), { stream: true })));
           held = [];
