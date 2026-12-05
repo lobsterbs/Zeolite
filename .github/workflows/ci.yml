@@ -414,8 +414,12 @@ jobs:
           # bootstrap/perfstack.ts (performance-entry + Error stack
           # relabeling) plus the locmap/vloc reflection-filter updates
           # ride bootstrap.js; measured 64998 on the merge ref.
-          # Baseline 61440.
-          if [ "$SIZE" -ge 66560 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 66560)"; exit 1; fi
+          # Raised 66560 -> 68608: bootstrap.js grew past the old budget
+          # on main (measured 68055 on c662a5a0, CI run 47529173055); the
+          # growth rides the post-#714 commits (#745 navloop detector,
+          # #299 fifteenth-escape stray-gate wave).
+          # Baseline 66560.
+          if [ "$SIZE" -ge 68608 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 68608)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
