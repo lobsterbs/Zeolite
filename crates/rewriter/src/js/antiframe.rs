@@ -374,8 +374,7 @@ fn antiframe_scan(s: &str) -> String {
         let mut tlen = 0usize;
         for tok in TOKS {
             if bytes[i..].starts_with(tok)
-                && (i == 0
-                    || !(bytes[i - 1] == b'.' || bytes[i - 1] == b'#' || is_ident(bytes[i - 1])))
+                && (i == 0 || !(bytes[i - 1] == b'.' || is_ident(bytes[i - 1])))
                 && (i + tok.len() >= bytes.len() || !is_ident(bytes[i + tok.len()]))
             {
                 tlen = tok.len();

@@ -124,23 +124,7 @@ pub fn plan_engine(raw: &str, doc_url: &str) -> EnginePlan {
     plan
 }
 
-const SCHEME_DEFAULT_PORTS: [(&str, &str); 4] = [
-    ("http", "80"),
-    ("https", "443"),
-    ("ws", "80"),
-    ("wss", "443"),
-];
-
-/* CSP3 scheme-part matching: a source scheme also admits its secure
-upgrades (http covers https; ws covers wss, http and https; wss
-covers https). */
-fn scheme_ok(src: &str, url: &str) -> bool {
-    src == url
-        || matches!(
-            (src, url),
-            ("http", "https") | ("ws", "wss" | "http" | "https") | ("wss", "https")
-        )
-}
+const SCHEME_DEFAULT_PORTS: [(&str, &str); 2] = [("http", "80"), ("https", "443")];
 
 fn default_port(scheme: &str) -> Option<&str> {
     SCHEME_DEFAULT_PORTS
@@ -175,8 +159,10 @@ pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> boo
             port,
             path,
         } => {
-            if !scheme_ok(scheme.as_deref().unwrap_or(&plan.page_scheme), &url.scheme) {
-                return false;
+            match scheme {
+                Some(s) if url.scheme != *s => return false,
+                None if url.scheme != plan.page_scheme => return false,
+                _ => {}
             }
             let host_ok = if *wildcard {
                 url.host.ends_with(&format!(".{host}"))

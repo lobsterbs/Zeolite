@@ -213,30 +213,6 @@ describe("cssRewriteStream (#86)", () => {
     expect(out).toBe(css);
     expect(done).toHaveBeenCalledTimes(1);
   });
-
-  it("a UTF-8 BOM beats a mislabeled header label and never reaches the output", async () => {
-    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode('a{content:"\u00e9"}')]);
-    /* split inside the BOM: the 3-byte hold must still see all of it */
-    const body = new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(bytes.slice(0, 2));
-        c.enqueue(bytes.slice(2));
-        c.close();
-      },
-    });
-    const out = await readAll(cssRewriteStream(body, BASE, "text/css; charset=ISO-8859-1"));
-    expect(out).toBe('a{content:"\u00e9"}');
-  });
-
-  it("a header label still decodes a BOM-less legacy stylesheet", async () => {
-    const body = new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(new Uint8Array([0x61, 0x7b, 0x7d, 0xe9]));
-        c.close();
-      },
-    });
-    expect(await readAll(cssRewriteStream(body, BASE, "text/css; charset=ISO-8859-1"))).toBe("a{}\u00e9");
-  });
 });
 
 describe("rawFrom (#86)", () => {

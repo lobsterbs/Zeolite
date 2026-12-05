@@ -85,7 +85,7 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
         None => TokenVerdict::Unverifiable,
         Some(p) => {
             if let Some(s) = p.scheme {
-                if !is_network_scheme(&s.to_ascii_lowercase()) {
+                if s != "http" && s != "https" {
                     return TokenVerdict::Ignore;
                 }
             }
@@ -118,11 +118,6 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
             })
         }
     }
-}
-
-/* ws/wss are network sources: CSP3 lets them match http(s) URLs. */
-fn is_network_scheme(s: &str) -> bool {
-    matches!(s, "http" | "https" | "ws" | "wss")
 }
 
 pub fn parse_source_list(tokens: &[&str]) -> Option<Vec<SourceExpression>> {

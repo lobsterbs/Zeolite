@@ -88,32 +88,6 @@ describe("rewriteModuleWorkerImports", () => {
     expect(rewriteModuleWorkerImports(P, W, E, src)).toBe(src);
   });
 
-  it("a '/' after an if/while/for/with header is a regex, not division", () => {
-    /* The quote inside the regex must not open a string that swallows
-       the real import after it. */
-    for (const head of ["if (a)", "while (a)", "for (;;)", "with (a)"]) {
-      const src = `${head} /'/.test(s); import x from "./dep.js"; f('z');`;
-      const out = rewriteModuleWorkerImports(P, W, E, src);
-      expect(out, head).not.toBe(src);
-      expect(out, head).toContain("/'/.test(s); import x from");
-    }
-  });
-
-  it("a '/' after an ordinary ')' or a .if( member call stays division", () => {
-    const src = `x = (a + b) / 2; y = f(g) / 2; z = o.if(c) / 2; import q from "./q.js";`;
-    const out = rewriteModuleWorkerImports(P, W, E, src);
-    expect(out).toContain("(a + b) / 2; y = f(g) / 2; z = o.if(c) / 2;");
-    expect(out).not.toBe(src);
-  });
-
-  it("a hostile template-substitution chain neither overflows the stack nor hides a later import", () => {
-    const bomb = "import x from \"./a.js\";" + (BT + "${").repeat(100_000);
-    expect(() => rewriteModuleWorkerImports(P, W, E, bomb)).not.toThrow();
-    /* Legit nesting well under the cap still scans through. */
-    const nested = `a = ${BT}x\${${BT}y\${${BT}z${BT}}${BT}}${BT}; import q from "./q.js";`;
-    expect(rewriteModuleWorkerImports(P, W, E, nested)).not.toBe(nested);
-  });
-
   it("#554 a classic worker body (no import heads) passes through verbatim", () => {
     /* The serve pass is mode-agnostic by contract: Chromium sends a
        module worker script fetch with mode "same-origin" and

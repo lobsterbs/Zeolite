@@ -109,12 +109,6 @@ pub struct Rewriter {
     /// A terminated close marker was held; the buffer waits for its
     /// closing '>'.
     raw_pass_closing: bool,
-    /// Where the next close-tag search of the retained raw body can
-    /// resume (byte offset, script escaped flags). Set only when a
-    /// search found nothing and the buffer was left untouched, taken on
-    /// the next chunk: without it every chunk rescanned the whole body,
-    /// so a 2 MB inline script in 16 KB chunks cost ~128 MB of scanning.
-    raw_hint: Option<(usize, bool, bool)>,
     /// #529: opt-in token-level decision tracing. None = tracing off
     /// (the default): record() checks this first and allocates
     /// nothing. RefCell because the encode helpers take &self.
@@ -539,12 +533,7 @@ impl Rewriter {
         // target page genuinely using the prefix as a plain path still
         // rewrites normally.
         if let Some(innermost) = self.cfg.unwrap_engine_route(url) {
-            // unwrap_engine_route hands back a plain URL unchanged;
-            // that one still needs resolve() below (host case, tabs,
-            // newlines, backslashes), so only a peeled layer counts.
-            if innermost != url
-                && (innermost.starts_with("http://") || innermost.starts_with("https://"))
-            {
+            if innermost.starts_with("http://") || innermost.starts_with("https://") {
                 self.trace_rec(pass, "already-routed");
                 let (bare, frag) = match innermost.split_once('#') {
                     Some((b, f)) => (b.to_string(), format!("#{}", f)),
@@ -1080,26 +1069,6 @@ impl Rewriter {
     }
 
     pub fn process(&mut self, chunk: &str) -> String {
-        // shortcut: every token drains the buffer front (O(len)), so a huge single chunk
-        // is quadratic; slicing bounds the buffer. Output is chunk-invariant by test.
-        const SLICE: usize = 32 * 1024;
-        if chunk.len() <= SLICE {
-            return self.process_slice(chunk);
-        }
-        let mut out = String::with_capacity(chunk.len());
-        let mut rest = chunk;
-        while !rest.is_empty() {
-            let mut n = SLICE.min(rest.len());
-            while !rest.is_char_boundary(n) {
-                n += 1;
-            }
-            out.push_str(&self.process_slice(&rest[..n]));
-            rest = &rest[n..];
-        }
-        out
-    }
-
-    fn process_slice(&mut self, chunk: &str) -> String {
         self.buf.push_str(chunk);
         let mut out = String::with_capacity(self.buf.len());
         loop {
@@ -1123,15 +1092,12 @@ impl Rewriter {
                                     }
                                 }
                                 None => {
-                                    // Literal '<' that start no markup,
-                                    // taken as one run: a drain per '<'
-                                    // moved the whole buffer each time.
-                                    let n = literal_lt_run(&self.buf);
-                                    if n == 0 {
+                                    if self.buf.len() < 10 {
                                         break; // '<' near the end: wait for more input
                                     }
-                                    out.push_str(&self.buf[..n]);
-                                    self.buf.drain(..n);
+                                    // A literal '<' that starts no markup (rare).
+                                    out.push('<');
+                                    self.buf.remove(0);
                                 }
                             }
                         }
@@ -1262,37 +1228,11 @@ impl Rewriter {
                     // inner </script> of a double-escaped block,
                     // leaving the tail parsed as markup: literal URLs
                     // unrewritten, antiframe skipped.
-                    let hint = self.raw_hint.take();
-                    let mut next_hint = None;
                     let found = if self.cur_tag == "script" {
-                        let from = hint.map_or(ScriptScan::default(), |(i, escaped, double)| {
-                            ScriptScan { i, escaped, double }
-                        });
-                        let (f, st) = scan_script_close(&self.buf, from);
-                        next_hint = Some((st.i, st.escaped, st.double));
-                        f
+                        find_script_close(&self.buf)
                     } else {
-                        let from = hint.map_or(0, |h| h.0);
-                        match find_ci_terminated_from(&self.buf, &close, from) {
-                            Some(ci) => match self.buf[ci..].find('>') {
-                                Some(k) => Some((ci, ci + k + 1)),
-                                None => {
-                                    // Close seen, its '>' not yet: resume here.
-                                    next_hint = Some((ci, false, false));
-                                    None
-                                }
-                            },
-                            None => {
-                                // Starts before this could still match
-                                // once more bytes arrive.
-                                next_hint = Some((
-                                    self.buf.len().saturating_sub(close.len()),
-                                    false,
-                                    false,
-                                ));
-                                None
-                            }
-                        }
+                        find_ci_terminated(&self.buf, &close)
+                            .and_then(|ci| self.buf[ci..].find('>').map(|k| (ci, ci + k + 1)))
                     };
                     let Some((ci, end)) = found else {
                         if !self.drop_raw && self.buf.len() > RAW_PASS_CAP {
@@ -1308,11 +1248,6 @@ impl Rewriter {
                             self.raw_pass_scan(&mut out);
                         } else {
                             self.trim_drop_raw();
-                            // A blocked element's buffer is trimmed from
-                            // the front, which would shift the offset.
-                            if !self.drop_raw {
-                                self.raw_hint = next_hint;
-                            }
                         }
                         break;
                     };
@@ -1384,3 +1319,68 @@ impl Rewriter {
                             } else if self.origin_pinning_skip {
                                 crate::js::rewrite_script(&raw, &|u| self.enc_literal(u))
                             } else {
+                                /* #618: relaxed instance. */
+                                crate::js::rewrite_script_forced(&raw, &|u| self.enc_literal(u))
+                            };
+                            /* #529: fixed-vocabulary decisions; the
+                            origin-pin recheck is gated on tracing. */
+                            if self.tracing() {
+                                if rewritten != raw {
+                                    self.trace_rec("js-literal", "rewritten");
+                                } else if self.origin_pinning_skip
+                                    && crate::js::has_origin_pinning_regex(&raw)
+                                {
+                                    self.trace_rec("js-literal", "origin-pin-skip");
+                                } else {
+                                    self.trace_rec("js-literal", "unchanged");
+                                }
+                            }
+                            /* #253 (Xylene): same turbopack chunk-base
+                            routing for inline bodies; a pinned body
+                            keeps its literals verbatim (#449). */
+                            let rewritten = if self.origin_pinning_skip
+                                && crate::js::has_origin_pinning_regex(&raw)
+                            {
+                                rewritten
+                            } else {
+                                self.turbopack_base_body(&rewritten)
+                            };
+                            let neutral = crate::js::antiframe(&rewritten);
+                            if self.tracing() && neutral != rewritten {
+                                self.trace_rec("antiframe", "neutralized");
+                            }
+                            // #525: inline module bodies get the same
+                            // import.meta.url virtualization.
+                            let with_meta = self.meta_body(&neutral);
+                            // #235: the same globals pass the external
+                            // body path runs, on the final body.
+                            let with_globals = self.location_body(&with_meta);
+                            if self.tracing() && with_globals != with_meta {
+                                self.trace_rec("globals", "rewritten");
+                            }
+                            out.push_str(&with_globals);
+                        } else {
+                            out.push_str(&raw);
+                        }
+                        // Emit the close tag verbatim, return to Text.
+                        out.push_str(&self.buf[ci..end]);
+                        self.buf.drain(..end);
+                    }
+                    self.st = St::Text;
+                    self.drop_raw = false;
+                    self.cur_tag.clear();
+                }
+            }
+        }
+        out
+    }
+
+    /// Flush: emit retained buffer as-is (end of stream).
+    pub fn finish(&mut self) -> String {
+        let mut out = std::mem::take(&mut self.buf);
+        out.push_str(&self.emit_injections());
+        self.st = St::Text;
+        out
+    }
+
+    /// Try to fully parse + rewrite the tag at the start of buf.
