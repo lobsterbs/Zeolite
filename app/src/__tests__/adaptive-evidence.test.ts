@@ -346,3 +346,22 @@ describe("failure-source classification and version invalidation (#539)", () => 
     expect(literalPassDemotion("https://r.example/a.js")).toBe(false);
   });
 });
+
+describe("nativeCandidate hint (observe-only)", () => {
+  const same = { specifierChanged: false, literalChanged: false, literalSkipped: false };
+  const cand = (h: string) => adaptiveEvidenceSnapshot().entries.find((x) => x.origin === h)!.nativeCandidate;
+
+  it("needs 20 serves, all unchanged, and no failure; it never demotes", () => {
+    adaptiveEvidenceReset();
+    for (let i = 0; i < 19; i++) recordJsServeOutcome("https://a.example/x.js", same);
+    expect(cand("a.example")).toBe(false);
+    recordJsServeOutcome("https://a.example/x.js", same);
+    expect(cand("a.example")).toBe(true);
+    recordJsServeOutcome("https://a.example/x.js", { ...same, literalChanged: true });
+    expect(cand("a.example")).toBe(false);
+    for (let i = 0; i < 20; i++) recordJsServeOutcome("https://b.example/x.js", same);
+    recordBodyPassFailure("https://b.example/x.js", "t1");
+    expect(cand("b.example")).toBe(false);
+    expect(literalPassDemotion("https://a.example/x.js")).toBe(false);
+  });
+});
