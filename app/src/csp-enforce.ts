@@ -124,7 +124,8 @@ function parseToken(tok: string): TokenVerdict {
   /* Scheme-only source. */
   if (/^[a-z][a-z0-9+.-]*:$/i.test(tok)) {
     const scheme = tok.slice(0, -1).toLowerCase();
-    if (scheme === "http" || scheme === "https")
+    // #722: CSP3 scheme sources - http/https plus ws/wss.
+    if (scheme === "http" || scheme === "https" || scheme === "ws" || scheme === "wss")
       return { ok: true, src: { k: "scheme", scheme } };
     return { ok: false, ignore: true };
   }
@@ -262,10 +263,20 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
    match a https://host URL exactly like an absent port. */
 const SCHEME_DEFAULT_PORTS: Record<string, string> = { "http": "80", "https": "443" };
 
+/** #722 CSP3 scheme matching: "http:" also admits https URLs (scheme
+    upgrade), and ws:/wss: sources also reach plain http(s) fetches. */
+export function schemeSourceMatches(source: string, urlScheme: string): boolean {
+  if (source === urlScheme) return true;
+  if (source === "http") return urlScheme === "https";
+  if (source === "ws" || source === "wss")
+    return urlScheme === "http" || urlScheme === "https" || urlScheme === "ws" || urlScheme === "wss";
+  return false;
+}
+
 export function sourceMatches(s: CspSource, u: URL, plan: CspEnginePlan): boolean {
   if (s.k === "self") return u.origin === plan.selfOrigin;
   if (s.k === "any") return u.protocol === "http:" || u.protocol === "https:";
-  if (s.k === "scheme") return u.protocol === s.scheme + ":";
+  if (s.k === "scheme") return schemeSourceMatches(s.scheme!, u.protocol.replace(/:$/, ""));
   /* host */
   if (s.scheme) {
     if (u.protocol !== s.scheme + ":") return false;

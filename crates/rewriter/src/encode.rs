@@ -371,6 +371,14 @@ pub fn resolve(url: &str, base: &str) -> String {
                 && url[ci..].starts_with("://")
             {
                 let (userinfo, hostport, tail) = split_authority(&url[ci + 3..]);
+                // #722: a plain absolute URL normalizes its path the
+                // same way a relative one does - dot segments
+                // (including %2e spellings) are removed.
+                let tail = if tail.starts_with('/') {
+                    remove_dot_segments(tail)
+                } else {
+                    tail.to_string()
+                };
                 return format!(
                     "{}://{}{}{}",
                     sch.to_ascii_lowercase(),
@@ -426,33 +434,58 @@ pub fn resolve(url: &str, base: &str) -> String {
     // directory. "." and ".." as the final segment resolve to an empty
     // final segment (a trailing slash); empty segments from "//" are
     // preserved (issue #19).
-    let (path_part, suffix) = match rel.find(['?', '#']) {
-        Some(i) => (&rel[..i], &rel[i..]),
-        None => (rel.as_str(), ""),
-    };
     let base_dir = base_path.split(['?', '#']).next().unwrap_or("/");
     let dir = match base_dir.rfind('/') {
         Some(i) => &base_dir[..i + 1],
         None => "/",
     };
-    let mut segs: Vec<&str> = if dir == "/" {
-        Vec::new()
-    } else {
-        dir[1..dir.len() - 1].split('/').collect()
+    let merged = format!("{}{}", dir, rel);
+    let path = remove_dot_segments(&merged);
+    format!("{}{}", root, path)
+}
+
+/// #722: WHATWG dot segment, including the %2e spellings ("." /
+/// "%2e", ".." / ".%2e" / "%2e." / "%2e%2e", case-insensitive).
+/// Some(true) is "..", Some(false) is ".".
+fn dot_segment(seg: &str) -> Option<bool> {
+    match seg.to_ascii_lowercase().as_str() {
+        "." | "%2e" => Some(false),
+        ".." | ".%2e" | "%2e." | "%2e%2e" => Some(true),
+        _ => None,
+    }
+}
+
+/// Dot-segment elimination on a path that starts with '/' (query and
+/// fragment, if present, ride along in the tail). "." and ".." as the
+/// final segment resolve to an empty final segment (a trailing slash);
+/// empty segments from "//" are preserved (issue #19).
+fn remove_dot_segments(tail: &str) -> String {
+    let (path_part, suffix) = match tail.find(['?', '#']) {
+        Some(i) => (&tail[..i], &tail[i..]),
+        None => (tail, ""),
     };
     let parts: Vec<&str> = path_part.split('/').collect();
+    let mut segs: Vec<&str> = Vec::new();
     for (i, seg) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
-        match *seg {
-            "." if last => segs.push(""),
-            "." => {}
-            ".." => {
+        // the leading '/' produces an empty first segment; it is the
+        // root marker, not a segment
+        if i == 0 && seg.is_empty() {
+            continue;
+        }
+        match dot_segment(seg) {
+            Some(true) => {
                 segs.pop();
                 if last {
                     segs.push("");
                 }
             }
-            s => segs.push(s),
+            Some(false) => {
+                if last {
+                    segs.push("");
+                }
+            }
+            None => segs.push(seg),
         }
     }
     let path = if segs.is_empty() {
@@ -460,7 +493,7 @@ pub fn resolve(url: &str, base: &str) -> String {
     } else {
         format!("/{}", segs.join("/"))
     };
-    format!("{}{}{}", root, path, suffix)
+    format!("{}{}", path, suffix)
 }
 
 /// Extract the host from an absolute URL (scheme://[user@]host[:port]/...).
@@ -536,6 +569,24 @@ mod tests {
         assert_eq!(
             b64u_decode(&b64u_encode("https://example.com/x?y=1".as_bytes())),
             Some("https://example.com/x?y=1".as_bytes().to_vec())
+        );
+    }
+
+    #[test]
+    fn resolve_dot_segments_including_percent2e() {
+        // #722: %2e spellings are dot segments in path-relative refs,
+        // and plain absolute URLs normalize their path the same way.
+        let b = "https://example.com/a/b/c.html";
+        assert_eq!(resolve("%2e/d.png", b), "https://example.com/a/b/d.png");
+        assert_eq!(resolve("%2E%2e/up", b), "https://example.com/a/up");
+        assert_eq!(resolve("x/%2e%2e/y", b), "https://example.com/a/b/y");
+        assert_eq!(
+            resolve("https://other.example/a/../b/./c?q=1", b),
+            "https://other.example/b/c?q=1"
+        );
+        assert_eq!(
+            resolve("https://other.example/a/%2e%2e/b", b),
+            "https://other.example/b"
         );
     }
 

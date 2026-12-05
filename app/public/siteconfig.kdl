@@ -103,3 +103,17 @@ site "x.com" {
   // shell never hydrates). Keep literals whole-token here.
   js-literal-split "off"
 }
+
+site "creepjs.org" {
+  // #724: the Next.js webpack chunks carry a hardcoded
+  // partner-provider dataset plus a client-side integrity validator
+  // that host-checks every URL literal against each entry's
+  // approvedHosts at module init. The JS URL-literal pass rewrites
+  // those DATA literals into engine routes and the validator rejects
+  // its own dataset ("Invalid proxy provider bright-data"), so the
+  // root layout throws and the error boundary replaces the page.
+  // Keep URL literals verbatim for this host's script bodies; the
+  // specifier, frame-buster/globals passes and every runtime seam
+  // stay, so literals still route through the engine at runtime.
+  literal-rewrite "off"
+}

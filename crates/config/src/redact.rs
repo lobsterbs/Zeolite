@@ -69,8 +69,13 @@ pub fn redact_secrets(input: &str) -> String {
     let s = redact_url_userinfo(input);
     let s = redact_query_secrets(&s);
     let s = redact_authorization(&s);
-    let s = keyword_value_pass(&s, &["authorization"], |ch| !js_ws(ch));
-    let s = keyword_value_pass(&s, &["cookie"], |ch| ch != ';' && !js_ws(ch));
+    // #722: any Authorization scheme loses its credential too, not
+    // just bearer/basic ("Mac abc123" included).
+    let s = redact_authorization_any_scheme(&s);
+    // #722: the cookie value runs to the end of the line - every
+    // "name=value" pair after a ';' is redacted too, not just the
+    // first.
+    let s = keyword_value_pass(&s, &["cookie"], |ch| ch != '\n' && ch != '\r');
     let s = redact_bearer_token(&s);
     keyword_value_pass(
         &s,
@@ -246,7 +251,70 @@ fn redact_authorization(s: &str) -> String {
     out
 }
 
-/// Passes 4, 5 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
+/// Pass 4 (#722): authorization + ANY scheme + credential. After the
+/// keyword and its separators, consume one word (the scheme), then an
+/// optional whitespace run plus one more word (the credential).
+fn redact_authorization_any_scheme(s: &str) -> String {
+    let lower = s.to_ascii_lowercase();
+    let lbytes = lower.as_bytes();
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len() + 16);
+    let mut i = 0;
+    while i < bytes.len() {
+        if lbytes[i..].starts_with(b"authorization") {
+            let mut j = i + 13;
+            while j < bytes.len() {
+                let (ch, l) = char_at(s, j);
+                if !is_sep(ch) {
+                    break;
+                }
+                j += l;
+            }
+            if j > i + 13 {
+                let mut k = j;
+                while k < bytes.len() {
+                    let (ch, l) = char_at(s, k);
+                    if js_ws(ch) {
+                        break;
+                    }
+                    k += l;
+                }
+                let scheme_end = k;
+                if k > j {
+                    let mut m = k;
+                    while m < bytes.len() {
+                        let (ch, l) = char_at(s, m);
+                        if !js_ws(ch) {
+                            break;
+                        }
+                        m += l;
+                    }
+                    if m > k {
+                        while m < bytes.len() {
+                            let (ch, l) = char_at(s, m);
+                            if js_ws(ch) {
+                                break;
+                            }
+                            m += l;
+                        }
+                    }
+                    if m > scheme_end {
+                        out.push_str(&s[i..j]);
+                        out.push_str("[redacted]");
+                        i = m;
+                        continue;
+                    }
+                }
+            }
+        }
+        let l = char_len(bytes[i]);
+        out.push_str(&s[i..i + l]);
+        i += l;
+    }
+    out
+}
+
+/// Passes 5 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
 /// One shared scanner: keyword, one-or-more separator chars, then
 /// one-or-more value chars; on any failure the JS regex advances a
 /// single position, which copying one char reproduces.

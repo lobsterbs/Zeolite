@@ -72,7 +72,9 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     /* Scheme-only source. */
     if is_scheme_source(tok) {
         let scheme = tok[..tok.len() - 1].to_ascii_lowercase();
-        return if scheme == "http" || scheme == "https" {
+        // #722: CSP3 scheme sources - http/https plus ws/wss (which also
+        // reach plain http(s) fetches, see plan.rs scheme_source_matches).
+        return if matches!(scheme.as_str(), "http" | "https" | "ws" | "wss") {
             TokenVerdict::Parsed(SourceExpression::Scheme { scheme })
         } else {
             TokenVerdict::Ignore

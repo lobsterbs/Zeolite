@@ -89,7 +89,11 @@ export type DiagStage =
   /* #694: the verbatim challenge serve spliced the storage-firewall
      prelude (engine-own zl- and zeolite- prefixed names denied in the
      doc realm). Informational, never a failure point. */
-  | "CHALLENGE_FIREWALL";
+  | "CHALLENGE_FIREWALL"
+  /* #724: a siteconfig literal-rewrite "off" rule skipped the JS
+     URL-literal pass on this serve (integrity-checked DATA
+     literals). Informational, never a failure point. */
+  | "SITE_LITERAL_OFF";
 
 export type DiagDeliveryState =
   | "definitely-not-delivered"
@@ -168,8 +172,11 @@ export function redactSecrets(s: string): string {
     // Match the whole authorization value: redacting only the word
     // "Bearer" would leave its actual credential in diagnostic text.
     .replace(/(authorization["'\s:=]+)(?:bearer|basic)\s+\S+/gi, "$1[redacted]")
-    .replace(/(authorization["'\s:=]+)(\S+)/gi, "$1[redacted]")
-    .replace(/(cookie["'\s:=]+)([^;\s]+)/gi, "$1[redacted]")
+    // #722: any scheme loses its credential too, not just bearer/basic
+    .replace(/(authorization["'\s:=]+)\S+(?:\s+\S+)?/gi, "$1[redacted]")
+    // #722: every Cookie pair is redacted, not just the first - the
+    // value runs to the end of the line (pairs after a ';' included).
+    .replace(/(cookie["'\s:=]+)[^\r\n]*/gi, "$1[redacted]")
     .replace(/((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
     .replace(/((?:token|password|secret|api[_-]?key)["'\s:=]+)([^&\s;]+)/gi, "$1[redacted]");
 }

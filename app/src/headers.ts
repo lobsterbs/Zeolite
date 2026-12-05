@@ -76,8 +76,10 @@ export function mapRefreshHeader(headers: Headers, dest: string): void {
   let v = refresh.slice(m.index + m[0].length).trim();
   /* #291: a quoted url ends at its closing quote - later header
      params are not part of it; an unquoted url ends at ';'. */
-  if (v.startsWith('"')) {
-    const end = v.indexOf('"', 1);
+  /* #722: single-quoted urls unquote the same way as double-quoted. */
+  if (v.startsWith('"') || v.startsWith("'")) {
+    const q = v[0]!;
+    const end = v.indexOf(q, 1);
     v = end === -1 ? v.slice(1) : v.slice(1, end);
   } else {
     const semi = v.indexOf(";");
@@ -149,7 +151,9 @@ function latin1(head: Uint8Array, max: number): string {
 /** The TextDecoder label a rewritable body decodes with. */
 export function resolveCharset(contentType: string, head: Uint8Array | null, html: boolean): string {
   const fromHeader = charsetFromHeader(contentType);
-  if (fromHeader && !html) return fromHeader;
+  /* #722: a BOM outranks the header charset label for CSS and
+     scripts too (the header may be split across chunks, but the BOM
+     is in the first bytes and is authoritative). */
   if (head && head.length >= 2) {
     for (const [bom, label] of BOMS) {
       if (bom.every((b, i) => head[i] === b)) return label;

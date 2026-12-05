@@ -127,7 +127,10 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
             }
         }
         if bytes[i..].starts_with(pb)
-            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.'))
+            // #722: a '#' before the pattern is a private name
+            // (#parent), not the global - folding it to #self is a
+            // SyntaxError (pdf.js).
+            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
             && (i + pb.len() >= bytes.len() || !is_ident(bytes[i + pb.len()]))
             && (!fold
                 || i + pb.len() >= bytes.len()
@@ -168,6 +171,10 @@ struct LexState {
     word: [u8; MAX_KEYWORD],
     wlen: usize,
     w_member: bool,
+    // #722: paren-stack of header keywords (if/while/for/with), same
+    // rule as literals.rs - a '/' after such a group's ')' is a regex.
+    paren_hdr: Vec<bool>,
+    last_paren_hdr: bool,
 }
 
 impl LexState {
@@ -177,6 +184,8 @@ impl LexState {
             word: [0; MAX_KEYWORD],
             wlen: 0,
             w_member: false,
+            paren_hdr: Vec::new(),
+            last_paren_hdr: false,
         }
     }
 
@@ -211,6 +220,21 @@ impl LexState {
             // so the '/' after it is division, never a regex start.
             b'+' if self.last_sig == b'+' => self.last_sig = b'x',
             b'-' if self.last_sig == b'-' => self.last_sig = b'x',
+            b'(' => {
+                self.paren_hdr.push(
+                    !self.w_member
+                        && matches!(&self.word[..self.wlen], b"if" | b"while" | b"for" | b"with"),
+                );
+                self.last_sig = c;
+                self.wlen = 0;
+                self.w_member = false;
+            }
+            b')' => {
+                self.last_paren_hdr = self.paren_hdr.pop().unwrap_or(false);
+                self.last_sig = c;
+                self.wlen = 0;
+                self.w_member = false;
+            }
             _ => {
                 self.last_sig = c;
                 self.wlen = 0;
@@ -226,7 +250,14 @@ impl LexState {
 /// first by the callers).
 fn regex_span(s: &str, i: usize, lex: &mut LexState) -> Option<usize> {
     let bytes = s.as_bytes();
-    if bytes[i] != b'/' || !regex_allowed(lex.last_sig, &lex.word[..lex.wlen], lex.w_member) {
+    if bytes[i] != b'/'
+        || !regex_allowed(
+            lex.last_sig,
+            &lex.word[..lex.wlen],
+            lex.w_member,
+            lex.last_paren_hdr,
+        )
+    {
         return None;
     }
     let close = find_regex_end(&s[i + 1..])?;
@@ -451,6 +482,15 @@ fn scan_sink(bytes: &[u8], i: &mut usize, out: &mut String, tlen: usize) {
 mod tests {
     use super::antiframe;
     use std::time::Instant;
+
+    #[test]
+    fn private_names_are_not_folded() {
+        // #722: '#parent' is a private field name, not the global;
+        // folding it to '#self' is a SyntaxError (pdf.js).
+        let out = antiframe("class A{#parent=1;check(){return this.#parent==window;}}");
+        assert!(out.contains("#parent"), "got: {out}");
+        assert!(!out.contains("#self"), "got: {out}");
+    }
 
     #[test]
     fn folds_framed_guards() {
