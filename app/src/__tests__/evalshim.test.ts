@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyEvalShim } from "../bootstrap/evalshim";
 
 /* Fake realm: a native eval that records its calls, an optional
@@ -781,5 +781,78 @@ describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
     expect(w.__zlAnc).toBeDefined();
     /* the scope-breaking Proxy stays disarmed */
     expect(w.eval).toBe(native);
+  });
+});
+
+/* #726 (issue #726): the acceptance trio for the armed eval Proxy in
+   the gated /_/bscframe sentinel realm, run against a REAL eval (the
+   Proxy's Reflect.apply is an indirect eval, so the renamed program
+   reads the test realm's global scope): an eval'd string with a bare
+   location read reports the virtual origin (accounts.google.com),
+   the proxy key "off" keeps native behavior, and a non-gated realm
+   (location-origin "native") is untouched. */
+describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => {
+  /* reading the intrinsic off the global and calling it through the
+     alias is an indirect eval (global scope), no comma operator */
+  const indirect = globalThis.eval as (s: string) => unknown;
+  let savedZl: unknown;
+  beforeEach(() => {
+    savedZl = (globalThis as Record<string, unknown>).__zl;
+    (globalThis as Record<string, unknown>).__zl = {
+      href: "https://accounts.google.com/",
+      origin: "https://accounts.google.com",
+    };
+    vi.stubGlobal("location", { origin: "https://engine.example" });
+  });
+  afterEach(() => {
+    if (savedZl === undefined) delete (globalThis as Record<string, unknown>).__zl;
+    else (globalThis as Record<string, unknown>).__zl = savedZl;
+    vi.unstubAllGlobals();
+  });
+  /* A realm whose native eval really executes and records the bytes
+     it received, so the rename is asserted on the wire, not just the
+     result. */
+  function makeRealWin() {
+    const seen: string[] = [];
+    const rec = (s: string) => {
+      seen.push(s);
+      return indirect(s);
+    };
+    const w: Record<string, unknown> = {
+      eval: rec,
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+    };
+    return { w, seen, rec };
+  }
+  const renamer = (js: string): string => js.replace(/\blocation\b/g, "__zl");
+
+  it("eval of a bare-location string in the gated sentinel realm reports accounts.google.com", () => {
+    const { w, seen, rec } = makeRealWin();
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    expect(w.eval).not.toBe(rec); /* the Proxy is installed */
+    w.__zlRG = renamer;
+    const out = (w.eval as (s: string) => unknown)("location.origin");
+    expect(seen).toEqual(["__zl.origin"]); /* renamed before native eval */
+    expect(out).toBe("https://accounts.google.com");
+  });
+
+  it("proxy key off keeps native behavior in the same realm shape", () => {
+    const { w, seen, rec } = makeRealWin();
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on");
+    expect(w.eval).toBe(rec); /* never wrapped */
+    w.__zlRG = renamer;
+    const out = (w.eval as (s: string) => unknown)("location.origin");
+    expect(seen).toEqual(["location.origin"]); /* bytes untouched */
+    expect(out).toBe("https://engine.example");
+  });
+
+  it("a non-gated realm (location-origin native) is unaffected even with the key on", () => {
+    const { w, seen, rec } = makeRealWin();
+    applyEvalShim(w, "native", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    expect(w.eval).toBe(rec);
+    w.__zlRG = renamer;
+    const out = (w.eval as (s: string) => unknown)("location.origin");
+    expect(seen).toEqual(["location.origin"]);
+    expect(out).toBe("https://engine.example");
   });
 });

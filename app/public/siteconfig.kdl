@@ -50,13 +50,21 @@ site "accounts.google.com" {
   location-origin "virtual"
   eval-shim "off"
   eval-shim-renamer "on"
-  // #726/#708: the eval Proxy lane is DISARMED. The pin-230
-  // conviction stands: replacing the eval binding converts every
-  // syntactically direct eval into an indirect eval (global
-  // scope), which broke the identifier page UI. The replacement
-  // lane is the AST call-site wrap below - the eval binding stays
-  // native, so direct-eval local scope is preserved.
-  eval-shim-proxy "off"
+  // #726 (issue #726, the #725 residual): the eval Proxy lane is
+  // ARMED, scoped by construction to the /_/bscframe sentinel
+  // document only - transform.ts hard-ANDs bscframeDoc, so the
+  // Proxy can never install in the identifier page realm (the
+  // pin-230 page-UI break). The AST call-site wrap below leaves
+  // member callees (window.eval), sequence callees ((0, eval)),
+  // shadowed bindings and optional calls native; the BotGuard VM
+  // program arrives as a string eval'd through exactly those paths
+  // inside the adopted bscframe realm, so the Proxy over the
+  // realm's eval binding is the lane that runs it through
+  // rewriteGlobals before native eval. Accepted residual, honest:
+  // inside the sentinel realm a syntactically direct eval under
+  // the Proxy runs in global scope (spec-guaranteed indirect
+  // eval); the VM's string programs are eval'd indirectly anyway.
+  eval-shim-proxy "on"
   // #726/#708 (ScramJet wrap parity): the rewriter wraps bare
   // direct eval call sites at serve time, eval(a, ...rest) ->
   // eval(__zlRG(a), ...rest). The call stays a DIRECT eval (local
