@@ -47,6 +47,7 @@ vi.mock("../libcurl-transport-vendored", () => ({
 }));
 
 import { transportResetForTests, wispTransport } from "../transport";
+import { TRANSPORT_BODY_BOUND } from "../transport-body";
 import { TransportDeliveryError, deliveryStateOf } from "../delivery";
 
 beforeEach(() => {
@@ -99,18 +100,36 @@ describe("transport retry safety (#251)", () => {
     expect(h.calls.length).toBe(1);
   });
 
-  it("a stream body is never retried, even on a GET", async () => {
+  it("a small stream body is buffered and framed on the default wisp path, so a GET may retry once (#745 follow-up)", async () => {
     h.failFirst = "failed sending data";
     const body = new ReadableStream({
       start(c) {
-        c.enqueue(new Uint8Array([1]));
+        c.enqueue(new Uint8Array([1, 2, 3]));
+        c.close();
+      },
+    });
+    const r = await wispTransport.fetch("https://a.example/", { method: "GET", body, headers: new Headers() });
+    expect(r.status).toBe(200);
+    expect(h.calls.length).toBe(2);
+    /* the dispatched body was the buffered copy, framed by a content-length */
+    expect(h.calls[0].body).toBeInstanceOf(ArrayBuffer);
+    expect((h.calls[0].body as ArrayBuffer).byteLength).toBe(3);
+  });
+
+  it("an over-bound stream body keeps the one-shot shape and is never retried, even on a GET (#745 follow-up)", async () => {
+    h.failFirst = "failed sending data";
+    const big = new Uint8Array(TRANSPORT_BODY_BOUND + 1);
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(big);
         c.close();
       },
     });
     await expect(
-      wispTransport.fetch("https://a.example/", { method: "GET", body }),
+      wispTransport.fetch("https://a.example/", { method: "GET", body, headers: new Headers() }),
     ).rejects.toThrow("failed sending data");
     expect(h.calls.length).toBe(1);
+    expect(h.calls[0].body).toBeInstanceOf(ReadableStream);
   });
 
   it("PUT and DELETE with byte bodies are replayable and retried", async () => {
