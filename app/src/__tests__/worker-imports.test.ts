@@ -106,6 +106,14 @@ describe("rewriteModuleWorkerImports", () => {
     expect(out).not.toBe(src);
   });
 
+  it("a hostile template-substitution chain neither overflows the stack nor hides a later import", () => {
+    const bomb = "import x from \"./a.js\";" + (BT + "${").repeat(100_000);
+    expect(() => rewriteModuleWorkerImports(P, W, E, bomb)).not.toThrow();
+    /* Legit nesting well under the cap still scans through. */
+    const nested = `a = ${BT}x\${${BT}y\${${BT}z${BT}}${BT}}${BT}; import q from "./q.js";`;
+    expect(rewriteModuleWorkerImports(P, W, E, nested)).not.toBe(nested);
+  });
+
   it("#554 a classic worker body (no import heads) passes through verbatim", () => {
     /* The serve pass is mode-agnostic by contract: Chromium sends a
        module worker script fetch with mode "same-origin" and
