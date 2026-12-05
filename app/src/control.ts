@@ -8,6 +8,7 @@ import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
 import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
+import { armNavLoopBypass } from "./navloop";
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
@@ -121,6 +122,7 @@ export interface ControlMessage {
     | "zl:config"
     | "zl:wispAuth"
     | "zl:reloadBypass"
+    | "zl:navLoopBypass"
     | "zl:mint"
     | "zl:decodeRoutes"
     | "zl:navHandle"
@@ -1921,7 +1923,22 @@ case "zl:tracing":
           } });
       break;
     }
+    case "zl:navLoopBypass": {
+      /* #745 follow-up: a reload-loop interstitial asks for a one-shot
+         bypass of its own destination. The page supplies only a string;
+         the worker validates scheme and length here, so this grants no
+         cross-site capability. */
+      const dest = String((msg as { dest?: unknown }).dest ?? "").slice(0, 2048);
+      if (!/^https?:\/\//i.test(dest)) {
+        reply({ ok: false, error: "bad dest" });
+        break;
+      }
+      armNavLoopBypass(dest);
+      reply({ ok: true });
+      break;
+    }
     case "zl:getDiag": {
+
       /* UI -> SW: diagnostics delta poll. Same cursor protocol as
          zl:getNetLog so the devtools page can poll both cheaply. */
       const since = (msg as { since?: number }).since ?? 0;
@@ -2149,7 +2166,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 
