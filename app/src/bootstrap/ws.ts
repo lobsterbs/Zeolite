@@ -171,6 +171,17 @@ const disp = (e: Event) => {
         } else if (m.ev === "close") {
           wsState = 3;
           disp(new CloseEvent("close", { code: m.code, wasClean: m.clean }));
+        } else if ((m as { ok?: unknown }).ok === false) {
+          /* #755 residual: the control plane's top-level catch answers
+             an unexpected zl:wsOpen handler throw with {ok:false} on
+             this port; every other failure path posts ev:"error"/"close"
+             (wsPreBridgeFail, the bridge), so an unrecognized control
+             reply here means the socket died at the seam. Fail like a
+             dead endpoint instead of staying CONNECTING forever (the
+             QR-spin class). */
+          wsState = 3;
+          disp(new Event("error"));
+          disp(new CloseEvent("close", { code: 1006, wasClean: false }));
         }
       };
       const ctl = swc();
