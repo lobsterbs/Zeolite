@@ -5807,8 +5807,11 @@ export function handleFetch(e: FetchEvent): void {
              the detector fires for this destination, further document
              navigations get the pause interstitial (one-shot manual
              bypass via zl:navLoopBypass) instead of another upstream
-             proxy of the same document. */
-          if (e.request.destination === "document" && navLoopBlocked(target)) {
+             proxy of the same document. Pin 284: gate on DOC_DESTS, not
+             destination === "document" - the looping pane is an iframe,
+             whose navigation destination is "iframe", so the document-only
+             gate never fired in the pane (probe24-27: 29 reloads, 0 breaks). */
+          if (DOC_DESTS.has(e.request.destination) && navLoopBlocked(target)) {
             DIAG.emit({
               traceId,
               requestId: traceId,
