@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* #155: the upstreamFetch choke point buffers a POST body that
    arrives as a ReadableStream exactly once, so the relay can carry
@@ -513,7 +514,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     return { ev, armed, awaited };
   };
 
-  beforeEach(() => {
+  beforeEach(() => { navLoopResetForTests();
     hopMock.urls = [];
     hopMock.inits = [];
     hopMock.queue = [];

@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* #416 slice 1: the shell navigation lockdown. A hijacked top-level
    navigation is the one request shape whose committed URL the host UI
@@ -91,7 +92,7 @@ describe("shell escape recapture (#416 slice 1)", () => {
     await routeReady;
   });
 
-  beforeEach(() => {
+  beforeEach(() => { navLoopResetForTests();
     transportMock.calls = 0;
     transportMock.urls = [];
     transportMock.queue = [

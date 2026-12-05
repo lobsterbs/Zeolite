@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* Issue #687 regression: the #685 context-less realm fallback
    (fallbackRealmDest -> latestWindowContext) resolved a blob realm's
@@ -143,7 +144,7 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     expect(VCTX.has(clientId)).toBe(true);
   }
 
-  beforeEach(() => {
+  beforeEach(() => { navLoopResetForTests();
     transportMock.calls = 0;
     transportMock.urls = [];
     transportMock.cookies = [];

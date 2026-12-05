@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* #521: the webRequest observe lifecycle must report the requests that
    actually traverse the engine's fetch pipeline — the same wire events
@@ -67,7 +68,7 @@ function opts() {
    pin the Firefox delivery order, not only the payloads. */
 let log: Array<{ ev: string; url?: string; redirectUrl?: string; status?: number }>;
 
-beforeEach(() => {
+beforeEach(() => { navLoopResetForTests();
   WEBREQ.resetForTests();
   transportMock.urls = [];
   transportMock.queue = [];

@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* #511 (the cyber.blooket join class): a same-virtual-origin
    navigation the page performed through a NATIVE location write
@@ -70,7 +71,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
   return { ev, armed };
 };
 
-beforeEach(async () => {
+beforeEach(async () => { navLoopResetForTests();
   /* the module-eval routeRestore can replace the key set after this
      file first awaits (a fresh idb mints a new key), so let it settle
      BEFORE the key is set: the minted token must decode on every test. */

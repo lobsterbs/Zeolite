@@ -27,6 +27,10 @@ export interface NavLoopHit {
   clientId: string;
   destination: string;
   traceId?: string;
+  /* #745 follow-up: true when the navigation carried Sec-Fetch-User: ?1
+     (a human-initiated reload). Scripted location.reload() loops do
+     not send it. */
+  user?: boolean;
 }
 
 let hits: NavLoopHit[] = [];
@@ -79,8 +83,9 @@ export function recordNavigationAt(
   now: number,
   destination = "",
   traceId?: string,
+  user = false,
 ): void {
-  hits.push({ url: dest, ts: now, clientId: clientId ?? "", destination, traceId });
+  hits.push({ url: dest, ts: now, clientId: clientId ?? "", destination, traceId, user });
   while (hits.length > 0 && now - hits[0].ts > NAVLOOP_WINDOW_MS) hits.shift();
   if (hits.length > NAVLOOP_CAP) hits = hits.slice(-NAVLOOP_CAP);
   const verdict = navLoopVerdict(hits, dest, now);
@@ -112,8 +117,9 @@ export function recordNavigation(
   clientId: string | undefined,
   traceId?: string,
   destination?: string,
+  user = false,
 ): void {
-  recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId);
+  recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId, user);
 }
 
 /* #745 follow-up (reload-loop breaker): once the detector fires for a
@@ -136,19 +142,27 @@ export function armNavLoopBypass(dest: string): void {
 }
 
 /** True when dest is looping inside the window and no one-shot bypass is
-    armed for it. An armed bypass is consumed (one manual reload). */
+    armed for it. An armed bypass is consumed (one manual reload).
+
+    Live evidence (2026-12-05, pin 282 probe24): a same-frame
+    location.reload() loop keeps ONE client id across generations
+    (35 reloads in 45s, all the same client), so a distinct-client key
+    never trips; the raw count does. Verdict: threshold met inside the
+    window AND the latest hit is not user-initiated (Sec-Fetch-User:
+    ?1, which a human F5 sends and a scripted reload does not) OR enough
+    DISTINCT clients (multi-frame loops). */
 export function navLoopBlockedAt(dest: string, now: number): boolean {
   if (bypasses.has(dest)) {
     bypasses.delete(dest);
     return false;
   }
-  /* A real reload loop mints a NEW client id per generation (each
-     reload is a fresh document), so the breaker keys on distinct
-     client ids, not raw hit count: repeated navigations from one
-     client (tests, in-page scripted hops) never trip it. */
   const same = hits.filter((h) => h.url === dest && now - h.ts <= NAVLOOP_WINDOW_MS);
+  if (same.length < NAVLOOP_THRESHOLD) return false;
   const clients = new Set(same.map((h) => h.clientId).filter((c) => c !== ""));
-  return clients.size >= NAVLOOP_THRESHOLD;
+  if (clients.size >= NAVLOOP_THRESHOLD) return true;
+  const last = same[same.length - 1];
+  if (last.user) return false;
+  return true;
 }
 
 export function navLoopBlocked(dest: string): boolean {
@@ -180,4 +194,3 @@ export function navLoopResetForTests(): void {
   hits = [];
   bypasses.clear();
 }
-

@@ -110,3 +110,35 @@ describe("unansweredUpstreams (#745 pin 277)", () => {
     expect(un.samples.join(" ")).toContain("activate.json");
   });
 });
+
+describe("navLoopBlockedAt same-client reload loop (#745 follow-up, pin 283)", () => {
+  it("blocks a same-client scripted reload loop (live x.com shape: one client id, many reloads)", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "same-frame", 1000, "document", undefined, false);
+    recordNavigationAt("https://x.com/", "same-frame", 2200, "document", undefined, false);
+    expect(navLoopBlockedAt("https://x.com/", 2500)).toBe(false);
+    recordNavigationAt("https://x.com/", "same-frame", 3400, "document", undefined, false);
+    expect(navLoopBlockedAt("https://x.com/", 3500)).toBe(true);
+  });
+  it("never blocks when the latest hit is user-initiated (Sec-Fetch-User ?1, human F5)", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "same-frame", 1000, "document", undefined, false);
+    recordNavigationAt("https://x.com/", "same-frame", 2000, "document", undefined, false);
+    recordNavigationAt("https://x.com/", "same-frame", 3000, "document", undefined, true);
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(false);
+  });
+  it("a human reload in the middle does not rescue a scripted loop", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c", 1000, "document", undefined, false);
+    recordNavigationAt("https://x.com/", "c", 2000, "document", undefined, true);
+    recordNavigationAt("https://x.com/", "c", 3000, "document", undefined, false);
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
+  });
+  it("default user flag is false, so old 4-arg recordNavigationAt calls behave as scripted", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c1", 1000, "document");
+    recordNavigationAt("https://x.com/", "c1", 2000, "document");
+    recordNavigationAt("https://x.com/", "c1", 3000, "document");
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
+  });
+});
