@@ -1332,6 +1332,36 @@ export function recoverJoinedPath(path: string): string | null {
   return recoverPath(path);
 }
 
+/** #755: recover a SCHEME-glued origin-join. Page JS that builds
+    "https://" + location.origin + <rewritten route path> (Discord's
+    /api/v9/experiments class) makes the URL parser split the request
+    as host "https" (or "http") and pathname "//<engine authority>/...",
+    so the request arrives at the foreign arm looking like a foreign
+    URL whose host is a scheme name, and the plain foreign fallback
+    ships the garbage to the transport (SSL error 35 against host
+    "http"). The inner URL is host + ":" + pathname; only an
+    engine-shaped inner path with a MAC-verified route decodes, the
+    same trust model as recoverJoinedPath (the glued authority is
+    never trusted, the token MAC is the only gate). Fail closed on
+    every other shape. */
+export function recoverSchemeGlued(u: URL): string | null {
+  const h = u.host.toLowerCase();
+  if (h !== "http" && h !== "https") return null;
+  const pn = u.pathname;
+  if (!pn.startsWith("//")) return null;
+  let inner: URL;
+  try {
+    inner = new URL(h + ":" + pn);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(inner.protocol)) return null;
+  const p = inner.pathname;
+  if (isEnginePath(p)) return decodePath(p) ?? recoverPath(p);
+  if (/^\/https?:\/\/[^\/]/.test(p)) return recoverPath(p);
+  return null;
+}
+
 /** #113: a legacy route minted under a prefix this worker has not
     configured yet (a cold start, before the boot config lands) is
     invisible to decodePath, which knows only the configured prefix,
@@ -1409,6 +1439,15 @@ export function isWorkerDestination(d: string): boolean {
     reroute (finding 3: the referrer fallback must not capture them).
     Mirrors the dist path gate in app/scripts/check-dist-paths.mjs. */
 export function isEngineAsset(path: string): boolean {
+  /* #740/#299 regression guard: the engine bundle mount lives under
+     /zlsw/ on the split-origin deployment ("/devtools.html" is a 404
+     there; the live paths are /zlsw/devtools.html, /zlsw/sw.js, ...).
+     Without this arm a fresh top-level load of any /zlsw/* page fell
+     through the root-level asset list, got classified as a bare
+     content URL by the #299 stray recapture / the request passthrough
+     gate, and the host-only control plane (zl:config et al.) fail-closed
+     for that tab. */
+  if (path === "/zlsw" || path.startsWith("/zlsw/")) return true;
   switch (path) {
     case "/sw.js":
     case "/bootstrap.js":
