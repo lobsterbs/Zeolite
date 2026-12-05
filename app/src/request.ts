@@ -41,7 +41,7 @@ import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceT
 import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
-import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamStatus, type DiagStage } from "./diag";
+import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
@@ -6880,6 +6880,12 @@ export function handleFetch(e: FetchEvent): void {
              shows. 5xx is an error, 4xx a warning; the ring bound keeps
              a burst from flooding an export. */
           recordUpstreamStatus(traceId, resp.status, hopUrl);
+          /* #742: a 202 answered with an empty body (the relay-egress
+             wedge behind the deepseek.com/en/ white screen) is below the
+             #734 400 bound, so it never rings on its own; surface it as
+             its own warning cluster. */
+          if (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"))
+            recordUpstreamEmptyAccepted(traceId, hopUrl);
           /* #647: an upstream 4xx/5xx body carries the origin's own refusal
              reason (an innertube 400 JSON names the bad field); tee the stream
              and capture a bounded, redacted prefix into the ring so the export
@@ -7726,14 +7732,24 @@ export function handleFetch(e: FetchEvent): void {
              document - the embedder sees a blank frame and no error,
              the exact intermittent-blank the beta reported. No
              Content is not a navigable response; surface the honest
-             error page instead of the silent empty commit. */
-          if (e.request.mode === "navigate" && (resp.status === 204 || resp.status === 205))
+             error page instead of the silent empty commit.
+             #742: same class for a 202 with an empty body (relay-egress
+             wedge: the navigation commits a white document with no
+             error anywhere). */
+          const emptyNav =
+            resp.status === 204 ||
+            resp.status === 205 ||
+            (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"));
+          if (e.request.mode === "navigate" && emptyNav)
             return new Response(
               errorPage({
                 route: url.pathname + url.search,
                 category: "route",
                 engineVersion: ZEOLITE_VERSION,
-                reason: "upstream answered the navigation with " + resp.status + " No Content",
+                reason:
+                  "upstream answered the navigation with " +
+                  resp.status +
+                  (resp.status === 202 ? " Accepted and an empty body" : " No Content"),
                 traceId,
                 status: 502,
               }),

@@ -323,4 +323,23 @@ export function recordUpstreamStatus(traceId: string, status: number, url?: stri
   });
 }
 
+/** #742: an upstream 202 (Accepted) answered with an empty body is the
+    relay-egress wedge signature (deepseek.com/en/ boots white against
+    empty CSS/JS). A browser-level resource failure never fires for a
+    proxied response (the worker answered the fetch), so without this
+    the wedge is invisible in the exported ring. Warning cluster, same
+    shape as the #734 ring. */
+export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void {
+  DIAG.emit({
+    traceId,
+    requestId: traceId,
+    category: "UPSTREAM",
+    cause: "upstream",
+    severity: "warning",
+    stage: "UPSTREAM_RESPONSE",
+    message: "upstream status 202 with an empty body served to the page (#742)",
+    url,
+  });
+}
+
 export const DIAG = new Diag();
