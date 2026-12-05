@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { getEmbedderOrigin, setEmbedderOrigin } from "../swstate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* Control-plane torture suite (bug-scout round, coverage-guided).
@@ -479,6 +480,20 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
     expect(reply.origin).toBe("https://app.example");
     expect(reply.url).toBe("https://frame.example/");
     expect(typeof reply.clientId).toBe("string");
+  });
+
+  it("getEmbedder answers the durably seeded/learned origin even when the registration post was lost (fifteenth live escape, 2026-12-05, live pin 276)", async () => {
+    const prev = getEmbedderOrigin();
+    setEmbedderOrigin("https://seeded.example");
+    try {
+      const ev = pageEvent("https://frame.example", { type: "zl:getEmbedder" });
+      await handleControlEvent(ev.ev, mkDeps());
+      const reply = ev.posted[0] as { ok: boolean; origin: string | null };
+      expect(reply.ok).toBe(true);
+      expect(reply.origin).toBe("https://seeded.example");
+    } finally {
+      setEmbedderOrigin(prev);
+    }
   });
 });
 

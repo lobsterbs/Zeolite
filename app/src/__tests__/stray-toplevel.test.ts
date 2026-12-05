@@ -27,7 +27,7 @@ vi.mock("../transport", () => ({
 
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
-import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
+import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, splitConfigSeedDeepForTests, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
 import { isStrayTopLevelLoad, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayTopLevelLoadIsBreakout } from "../stray-toplevel";
 import { routeReady } from "../request";
@@ -906,5 +906,58 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     embedderRestorePendingForTests(true);
     setEmbedderOrigin(ORIGIN);
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" }))).toBe(false);
+  });
+});
+
+describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the disarmed-gate fail-open window on a cold origin", () => {
+  afterEach(() => {
+    splitConfigSeedDeepForTests(12_000);
+  });
+
+  it("answers breakout when the deployment config lands only after the shallow budget expires (a cold origin server outlasting the 3s activate-time seed)", async () => {
+    splitConfigSeedDeepForTests(1_000);
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      if (calls === 1) throw new Error("cold origin: first /build outlasts the shallow budget");
+      return new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } });
+    });
+    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+    expect(getEmbedderOrigin()).toBe("https://app.example");
+  });
+
+  it("keeps the standalone serve when the config answers no split shell even on the deep budget", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+    expect(getEmbedderOrigin()).toBe("");
+  });
+
+  it("keeps the serve when the config is unreachable even on the deep budget (ambiguous stays standalone; a live split origin answers)", async () => {
+    splitConfigSeedDeepForTests(150);
+    vi.stubGlobal("fetch", async () => new Promise<Response>(() => {})); /* never settles */
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+  });
+
+  it("a clients.get rejection falls through to the config evidence instead of failing open to a serve", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => { throw new Error("client lookup wedged"); },
+        matchAll: async () => [shellClient(ORIGIN + "/")],
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    const ev = mkEvent(ORIGIN + "/", { clientId: "wedged-1", resultingClientId: "wedged-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
   });
 });
