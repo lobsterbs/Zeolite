@@ -42,6 +42,7 @@ import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
 import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
+import { recordNavigation } from "./navloop";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
@@ -5782,6 +5783,13 @@ export function handleFetch(e: FetchEvent): void {
         let bodyShot: string | undefined;
         const traceId = DIAG.trace(e.resultingClientId || e.clientId);
         DIAG.stage(traceId, "REQUEST_INTERCEPTED", { url: target });
+        /* #745 pin 277: feed the navigation-loop detector on every
+           navigate-mode request, so a reload-spamming document gets a
+           loop row in its OWN scoped export (the trace carries this
+           navigation's client id). */
+        if (e.request.mode === "navigate") {
+          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination);
+        }
         /* Issue #34: a foreign-origin request has no engine-local path;
            the full URL is its internal identity (and the netLog path). */
         const internalUrl = foreign ? url.href : url.pathname + url.search;
@@ -6967,6 +6975,25 @@ export function handleFetch(e: FetchEvent): void {
           }
 
           DIAG.stage(traceId, "UPSTREAM_RESPONSE", { url: hopUrl, message: "upstream status " + resp.status });
+          /* #745 pin 277: a slow upstream answer is a reload-driver
+             candidate (a site boot watchdog fires on it), so ring it
+             with the elapsed dispatch-to-response time; the trace
+             scopes the row to the requesting client. */
+          {
+            const upMs = Date.now() - (tSend || t0);
+            if (upMs >= 1000) {
+              DIAG.emit({
+                traceId,
+                requestId: traceId,
+                category: "UPSTREAM",
+                cause: "upstream",
+                severity: "warning",
+                stage: "UPSTREAM_RESPONSE",
+                message: "slow upstream response: status " + resp.status + " after " + upMs + "ms (#745)",
+                url: hopUrl,
+              });
+            }
+          }
           /* #734: an upstream 4xx/5xx must surface in the user-facing
              diagnostics as a visible status cluster: a browser-level
              resource failure never fires for a proxied response (the

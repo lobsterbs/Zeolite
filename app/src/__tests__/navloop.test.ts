@@ -1,0 +1,68 @@
+/* #745 pin 277 gate: the navigation-loop detector must count repeats
+   inside the window, scope its row to the current navigation's client,
+   and report upstream requests that never produced a response row. */
+import { describe, expect, it } from "vitest";
+import { DIAG } from "../diag";
+import {
+  navLoopResetForTests,
+  navLoopVerdict,
+  recordNavigationAt,
+  unansweredUpstreams,
+} from "../navloop";
+
+describe("navLoopVerdict (#745 pin 277)", () => {
+  const hits = [
+    { url: "https://x.com/", ts: 1000, clientId: "a", destination: "document" },
+    { url: "https://x.com/", ts: 2000, clientId: "b", destination: "document" },
+    { url: "https://x.com/", ts: 2500, clientId: "c", destination: "document" },
+    { url: "https://other.example/", ts: 2600, clientId: "d", destination: "document" },
+  ];
+  it("counts same-destination hits inside the window and ignores others", () => {
+    expect(navLoopVerdict(hits, "https://x.com/", 3000)).toEqual({ count: 3, spanMs: 2000 });
+    expect(navLoopVerdict(hits, "https://other.example/", 3000)).toBeNull();
+    expect(navLoopVerdict(hits.slice(0, 2), "https://x.com/", 3000)).toBeNull();
+  });
+  it("expires hits outside the window", () => {
+    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000 + 1)).toBeNull();
+    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000)).toEqual({ count: 3, spanMs: 29_000 });
+  });
+});
+
+describe("recordNavigationAt (#745 pin 277)", () => {
+  it("emits a client-scoped NAVIGATION warning once the threshold is met", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c1", 1000, "document", "zl-t1-1");
+    recordNavigationAt("https://x.com/", "c2", 2000, "document", "zl-t2-2");
+    expect(DIAG.eventsSince(0, "c3").length).toBe(0);
+    recordNavigationAt("https://x.com/", "c3", 3000, "document", "zl-t3-3");
+    const rows = DIAG.eventsSince(0, "c3").filter((e) => e.category === "NAVIGATION");
+    expect(rows.length).toBe(1);
+    expect(rows[0].severity).toBe("warning");
+    expect(rows[0].message).toContain("navigation loop");
+    expect(rows[0].message).toContain("https://x.com/");
+    expect(rows[0].message).toContain("3 navigate-mode requests");
+    expect(rows[0].clientId).toBe("c3");
+    expect(rows[0].url).toBe("https://x.com/");
+  });
+  it("does not emit without a client id", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://other.example/", undefined, 1000);
+    recordNavigationAt("https://other.example/", undefined, 2000);
+    recordNavigationAt("https://other.example/", undefined, 3000);
+    expect(
+      DIAG.eventsSince(0).filter((e) => e.category === "NAVIGATION" && e.url === "https://other.example/").length,
+    ).toBe(0);
+  });
+});
+
+describe("unansweredUpstreams (#745 pin 277)", () => {
+  it("counts dispatched upstream requests with no later row on the trace", () => {
+    DIAG.emit({ traceId: "zl-tu-1", category: "TRANSPORT", severity: "info", stage: "REQUEST_INTERCEPTED", message: "request intercepted", url: "https://x.com/" });
+    DIAG.emit({ traceId: "zl-tu-1", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_REQUEST", message: "upstream request", url: "https://api.x.com/1.1/guest/activate.json" });
+    DIAG.emit({ traceId: "zl-tu-2", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_REQUEST", message: "upstream request", url: "https://abs.twimg.com/a.js" });
+    DIAG.emit({ traceId: "zl-tu-2", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_RESPONSE", message: "upstream status 200", url: "https://abs.twimg.com/a.js" });
+    const un = unansweredUpstreams(Date.now());
+    expect(un.total).toBeGreaterThanOrEqual(1);
+    expect(un.samples.join(" ")).toContain("activate.json");
+  });
+});

@@ -650,6 +650,20 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       const grSrc = e.source as (Client & { id?: string }) | null;
       const grTrace =
         grSrc && typeof grSrc.id === "string" && grSrc.id ? DIAG.trace(grSrc.id) : undefined;
+      /* #745 pin 277: a receipt row, so a register that hangs between
+         receipt and accept/reject still leaves a scoped trace in the
+         requesting document's own export. */
+      if (grTrace) {
+        DIAG.emit({
+          traceId: grTrace,
+          category: "SERVICE_WORKER",
+          severity: "info",
+          cause: "unknown",
+          message: "guest register received",
+          technicalReason:
+            typeof gr.scriptURL === "string" && gr.scriptURL ? gr.scriptURL.slice(0, 120) : "no script URL",
+        });
+      }
       /* #576: every rejection is also a bounded diagnostic, so a
          failed virtual registration is observable in the panel. */
       const grReject = (error: string, technical: string): void => {
