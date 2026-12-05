@@ -37,7 +37,7 @@ import { raceBoot } from "./lifecycle";
 import { navGetSync } from "./navstore";
 import { netLogPush } from "./netlog";
 import { classifyRtype, reqDest } from "./request";
-import { embedderGateActive, embedderRegistered, embedderRestoreDone, ensureSplitConfigSeeded, getEmbedderOrigin, realmOriginFor, setEmbedderOrigin, VCTX } from "./swstate";
+import { embedderGateActive, embedderRegistered, embedderRestoreDone, ensureSplitConfigSeeded, ensureSplitConfigSeededDeep, getEmbedderOrigin, realmOriginFor, setEmbedderOrigin, VCTX } from "./swstate";
 import { contextOf, unambiguousWindowContext } from "./vctx";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -221,18 +221,24 @@ export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolea
              shell the load is a breakout and the fold returns the
              tab to the app; a standalone deployment (no field)
              keeps the pre-existing serve. */
-          await ensureSplitConfigSeeded();
+          await ensureSplitConfigSeededDeep();
           return getEmbedderOrigin() !== "";
         }
       }
     } catch {
-      return false;
+      /* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276):
+         a clients.get rejection used to fail OPEN to a serve here,
+         resting a breakout top-level load on the content root. Fall
+         through to the boot-page and deployment-config evidence below,
+         which fails closed in split mode. */
     }
   }
   if (await bootPageClientLive()) return true;
   /* Fourteenth live escape: a dead boot page no longer vouches a
-     serve in split mode - the config decides. */
-  await ensureSplitConfigSeeded();
+     serve in split mode - the config decides. Fifteenth live escape:
+     the config retry is deep, so a cold origin server still arms the
+     gate before the oracle answers. */
+  await ensureSplitConfigSeededDeep();
   return getEmbedderOrigin() !== "";
 }
 
@@ -588,14 +594,15 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
   /* Fire-and-forget: the worker side runs the bounded boot-page ask
      and registers the reply durably; the cheap poll above picks the
      origin up as soon as it lands. */
-  const learn = () => {
+  const learn = () => new Promise((res) => {
     try {
       const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
-      if (!sw) return;
+      if (!sw) { res(null); return; }
       const ch = new MessageChannel();
-      ch.port1.onmessage = () => {};
+      const to = setTimeout(() => res(null), 3000);
+      ch.port1.onmessage = (ev) => { clearTimeout(to); res(ev.data && typeof ev.data.origin === "string" ? ev.data.origin : null); };
       sw.postMessage({ type: "zl:learnEmbedder" }, [ch.port2]);
-    } catch {}
+    } catch { res(null); }
   };
   const t0 = Date.now();
   let lastLearn = 0;
@@ -607,7 +614,18 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
       try { if (new URL(o).origin !== location.origin) { location.replace(new URL("/", o).href); return; } } catch {}
     }
     const now = Date.now();
-    if (now - lastLearn > 5000) { lastLearn = now; learn(); }
+    if (now - lastLearn > 5000) {
+      lastLearn = now;
+      /* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276):
+         consume the learn reply directly - the worker registers the
+         origin durably (swstate) and answers it - so the page leaves
+         for the shell on the same tick instead of waiting for the next
+         zl:getEmbedder poll. */
+      const learned = await learn();
+      if (learned && learned.indexOf("https://") === 0) {
+        try { if (new URL(learned).origin !== location.origin) { location.replace(new URL("/", learned).href); return; } } catch {}
+      }
+    }
     /* The honest exit when no embedder can ever be learned (a
        single-tab session whose boot page died with the shell tab):
        the user came from somewhere - the shell tab - so return them
@@ -718,7 +736,9 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
      truth: seed it before the boot-page ask, so the fold reaches the
      configured shell even when no client evidence exists at all. */
   if (!emb) {
-    await ensureSplitConfigSeeded();
+    /* Fifteenth live escape: deep config retry - a cold origin server
+       must not park the fold on the bounce page at the content root. */
+    await ensureSplitConfigSeededDeep();
     emb = getEmbedderOrigin();
   }
   if (!emb) {
