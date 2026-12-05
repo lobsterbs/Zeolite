@@ -199,7 +199,7 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
     /* hostile payload: ignore */
   }
   const nav = g.navigator as { serviceWorker?: { controller?: unknown } } | undefined;
-  const ctl = nav?.serviceWorker?.controller as { postMessage(d: unknown, t: unknown[]): void } | undefined;
+  const ctl = ((g as unknown as { __zlSwCtl?: unknown }).__zlSwCtl || nav?.serviceWorker?.controller) as { postMessage(d: unknown, t: unknown[]): void } | undefined;
   if (!ctl || typeof ctl.postMessage !== "function") return;
   const doc = g.document as DocLike | undefined;
   if (!doc || typeof doc.querySelectorAll !== "function") return;

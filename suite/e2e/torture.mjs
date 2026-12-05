@@ -433,7 +433,7 @@ async function main() {
        suite proves on a fresh page. */
     const handle = await pg.evaluate((d) => new Promise((res) => {
       const ch = new MessageChannel();
-      const ctl = navigator.serviceWorker.controller;
+      const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
       if (!ctl) return res({ ok: false, error: "no controller" });
       ctl.postMessage({ type: "zl:navHandle", dest: d }, [ch.port2]);
       ch.port1.onmessage = (e) => res(e.data);

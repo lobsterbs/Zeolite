@@ -87,7 +87,7 @@ function startFixture() {
 function send(pg, msg, timeoutMs = 10000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: "no controller" });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage(m, [ch.port2]);
@@ -117,7 +117,7 @@ try {
   await host.evaluate(() => navigator.serviceWorker.register("/sw.js", { scope: "/", type: "module" }).catch(() => null));
   let controlled = false;
   for (let i = 0; i < 80; i++) {
-    if (await host.evaluate(() => !!navigator.serviceWorker.controller).catch(() => false)) { controlled = true; break; }
+    if (await host.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)).catch(() => false)) { controlled = true; break; }
     await sleep(500);
   }
   if (!controlled) throw new Error("HARNESS-ERROR: the service worker never controlled the host page");

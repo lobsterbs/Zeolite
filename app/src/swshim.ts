@@ -23,8 +23,12 @@
  with the kernel's stable failure reason), so a successful
  registration always means an executable guest worker exists.
 
- Honest limits, by design: controller stays the engine's real
- worker, and the fake states skip the real waiting periods. */
+ Honest limits, by design: the fake states skip the real waiting
+ periods. #708: controller is virtualized too - once the page's
+ virtual base resolves off the engine origin the container's
+ controller reads null, exactly like a direct load of a site with
+ no active worker; the engine's own seams keep the captured worker
+ via the __zlSwCtl handle (siteid.swc). */
 import { NativeURL } from "./bootstrap/anchorshim";
 
 export interface VirtualWorker extends EventTarget {
@@ -395,6 +399,47 @@ export function swShimApply(
       : null;
   } catch {
     guestCtl = null;
+  }
+  /* #708: controller was the last native engine-origin leak on this
+     container: a virtualized page reading
+     navigator.serviceWorker.controller got the engine worker (scriptURL
+     https://<engine-host>/zlsw/sw.js) while a direct load of the same
+     site shows null. Publish the captured worker for the engine's own
+     seams and shadow the instance property: page code sees null once
+     the virtual base resolves off the engine origin. While the marker
+     has not landed the base is the raw engine URL, so the getter
+     returns the real worker (fail-open to native, the same lazy-base
+     contract as register/getRegistration below). */
+  /* Only virtualize when a real engine worker was captured: a real
+     ServiceWorker always has postMessage, so a container whose
+     controller does gets the shadow; anything else keeps the
+     native property untouched. */
+  if (guestCtl) {
+    try {
+      Object.defineProperty(globalThis, "__zlSwCtl", {
+        configurable: true,
+        writable: true,
+        enumerable: false,
+        value: guestCtl,
+      });
+    } catch {
+      /* the held handle stays module-local */
+    }
+    try {
+      Object.defineProperty(c, "controller", {
+        configurable: true,
+        get: () => {
+          const eo = deps && deps.engineOrigin;
+          if (!eo) return guestCtl;
+          const b = shimPageBase(pageUrl);
+          const o = originOf(b);
+          if (o && o !== eo) return null;
+          return guestCtl;
+        },
+      });
+    } catch {
+      /* controller stays native */
+    }
   }
   c.register = ((u: string | URL, o?: { scope?: string }) => {
     /* #474: a native-style rejected promise, not a sync throw. */

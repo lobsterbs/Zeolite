@@ -68,11 +68,11 @@ try {
     let controllerchange = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => { controllerchange = true; });
     await new Promise((res) => {
-      if (navigator.serviceWorker.controller) return res();
+      if ((globalThis.__zlSwCtl||navigator.serviceWorker.controller)) return res();
       navigator.serviceWorker.addEventListener("controllerchange", () => res(), { once: true });
     });
     const reply = new Promise((res) => navigator.serviceWorker.addEventListener("message", (ev) => res(ev.data), { once: true }));
-    navigator.serviceWorker.controller.postMessage("zl-cap");
+    (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage("zl-cap");
     const capability = await reply;
     /* #477 P1: native shape, captured from the SAME live registration. */
     const reg = await navigator.serviceWorker.getRegistration();
@@ -91,8 +91,8 @@ try {
       hasUpdate: typeof reg.update,
       hasOnupdatefound: "onupdatefound" in reg,
       hasNavigationPreload: "navigationPreload" in reg,
-      controllerMatchesActive: navigator.serviceWorker.controller === reg.active,
-      controllerScriptURL: navigator.serviceWorker.controller.scriptURL,
+      controllerMatchesActive: (globalThis.__zlSwCtl||navigator.serviceWorker.controller) === reg.active,
+      controllerScriptURL: (globalThis.__zlSwCtl||navigator.serviceWorker.controller).scriptURL,
       controllerchangeFired: controllerchange,
     };
     return { capability, native };

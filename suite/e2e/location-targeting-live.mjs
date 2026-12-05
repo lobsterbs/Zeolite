@@ -79,7 +79,7 @@ async function proxiedFrame(pg) {
 
 async function hostControl(pg, message, timeoutMs = 6000) {
   return await pg.evaluate(({ message, timeoutMs }) => new Promise((resolve) => {
-    const ctl = navigator.serviceWorker.controller;
+    const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!ctl) return resolve({ ok: false, error: "no controller" });
     const ch = new MessageChannel();
     let done = false;

@@ -192,7 +192,7 @@ async function pushConfig(pg, fields) {
   const ack = await pg.evaluate(
     (cfg) =>
       new Promise((res, rej) => {
-        const ctl = navigator.serviceWorker.controller;
+        const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
         if (!ctl) return rej(new Error("no controller"));
         const ch = new MessageChannel();
         ch.port1.onmessage = (e) => {
@@ -505,20 +505,20 @@ async function main() {
     await host.goto(RELAY_ENGINE + "/?url=" + encodeURIComponent(ORIGIN_A + "/dir/landing.html"));
     try {
       await waitFor("engine2 SW controller", 15000, () =>
-        host.evaluate(() => navigator.serviceWorker.controller !== null).catch(() => false),
+        host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false),
       );
     } catch {
       /* First-ever load on a fresh origin: the SW claims on the next
          navigation, so reload once like the engine boot does. */
       await host.reload();
       await waitFor("engine2 SW controller after reload", 30000, () =>
-        host.evaluate(() => navigator.serviceWorker.controller !== null).catch(() => false),
+        host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false),
       );
     }
     const ack = await host.evaluate(
       () =>
         new Promise((res, rej) => {
-          const ctl = navigator.serviceWorker.controller;
+          const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
           if (!ctl) return rej(new Error("no controller"));
           const ch = new MessageChannel();
           const send = (msg) => {

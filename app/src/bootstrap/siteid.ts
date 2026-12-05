@@ -31,6 +31,11 @@ export function pageOrigin(dest: string): string {
    bridge): the transpiled optional chain is the minified bundle's
    most expensive idiom, a shared helper keeps the size gate fed. */
 export function swc(): ServiceWorker | undefined {
+  /* #708: in a virtualized page realm the sw shim shadows the
+     container's controller getter to null; the engine's own seams
+     keep the real worker through the handle captured at bootstrap. */
+  const held = (globalThis as unknown as { __zlSwCtl?: ServiceWorker }).__zlSwCtl;
+  if (held) return held;
   const sw = (navigator as { serviceWorker?: { controller?: ServiceWorker } })
     .serviceWorker;
   return sw && sw.controller;

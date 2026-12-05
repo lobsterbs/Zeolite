@@ -60,7 +60,7 @@ async function main() {
     const host = await ctx.newPage();
     const ctl = (msg) => host.evaluate((m) => new Promise((res) => {
       const ch = new MessageChannel();
-      const c = navigator.serviceWorker.controller;
+      const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
       if (!c) return res({ ok: false, error: 'no controller on host page' });
       ch.port1.onmessage = (e) => res(e.data);
       c.postMessage(m, [ch.port2]);
@@ -71,10 +71,10 @@ async function main() {
       await host.goto(ENGINE + '/?url=' + encodeURIComponent('https://example.com'), { waitUntil: 'domcontentloaded', timeout: 30000 });
       const t0 = Date.now();
       while (Date.now() - t0 < 15000) {
-        if (await host.evaluate(() => !!navigator.serviceWorker.controller)) break;
+        if (await host.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller))) break;
         await sleep(300);
       }
-      if (!(await host.evaluate(() => !!navigator.serviceWorker.controller))) throw new Error('no controller');
+      if (!(await host.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)))) throw new Error('no controller');
       return 'controlled';
     });
 

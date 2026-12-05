@@ -271,7 +271,7 @@ async function pullTrace() {
   return await host.evaluate(
     () =>
       new Promise((res, rej) => {
-        const ctl = navigator.serviceWorker.controller;
+        const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
         if (!ctl) return rej(new Error("no controller"));
         const ch = new MessageChannel();
         ch.port1.onmessage = (e) => {
@@ -361,10 +361,10 @@ async function main() {
   /* The app shell registers the SW only with a ?url= target (main.ts); a bare-root boot never produces a controller. */
   await host.goto(ENGINE + "/?url=" + encodeURIComponent(ORIGIN + "/ping"));
   try {
-    await waitFor("engine SW controller", 15000, () => host.evaluate(() => navigator.serviceWorker.controller !== null).catch(() => false));
+    await waitFor("engine SW controller", 15000, () => host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false));
   } catch {
     await host.reload();
-    await waitFor("engine SW controller after reload", 30000, () => host.evaluate(() => navigator.serviceWorker.controller !== null).catch(() => false));
+    await waitFor("engine SW controller after reload", 30000, () => host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false));
   }
 
   for (const p of Object.keys(KEYS)) {

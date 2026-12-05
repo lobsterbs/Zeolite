@@ -64,7 +64,7 @@ export const SPA404_WATCHER =
   "(function(){function q(){try{var m=/\\b404\\b|\\bnot found\\b/i;" +
   'var t=document.title||"";var h=document.querySelector("h1,h2");' +
   'if(m.test(t)||(h&&m.test(h.textContent||"")))' +
-  'navigator.serviceWorker.controller.postMessage({type:"zl:spa404"})}catch(e){}}' +
+  '(globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({type:"zl:spa404"})}catch(e){}}' +
   "function s(){setTimeout(q,800);setTimeout(q,2500)}" +
   'if(document.readyState==="complete")s();else addEventListener("load",s)})();';
 
@@ -104,7 +104,7 @@ export const ANCHOR_DL_WATCHER =
   'var d=t.getAttribute("download");if(d===null)return;' +
   'var u=new URL(t.getAttribute("href")||"",document.baseURI);' +
   'if(u.origin!==location.origin)return;' +
-  'navigator.serviceWorker.controller.postMessage({type:"zl:dlIntent",url:u.href,filename:String(d).slice(0,512)})' +
+  '(globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({type:"zl:dlIntent",url:u.href,filename:String(d).slice(0,512)})' +
   '}catch(e){}}' +
   'document.addEventListener("click",h,true)})();';
 

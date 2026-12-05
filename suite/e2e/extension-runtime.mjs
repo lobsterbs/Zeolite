@@ -93,7 +93,7 @@ let browser = null, host = null, consoleBuf = [];
 async function ctl(msg) {
   return await host.evaluate((m) => new Promise((res) => {
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: 'no controller on host page' });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage(m, [ch.port2]);
@@ -114,7 +114,7 @@ async function installFiles(dirName, files) {
       return [p, u];
     });
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: 'no controller' });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage({ type: 'zl:installExtFiles', files }, [ch.port2]);
@@ -151,7 +151,7 @@ async function main() {
     await host.goto(ENGINE + '/?url=' + encodeURIComponent('https://example.com'), { waitUntil: 'domcontentloaded', timeout: 30000 });
     const fr = await contentFrame(host, 30000);
     if (!fr) throw new Error('no proxied frame rendered');
-    const ctlOk = await host.evaluate(() => !!navigator.serviceWorker.controller);
+    const ctlOk = await host.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller));
     if (!ctlOk) throw new Error('no controller on the embed page');
     return 'frame ' + fr.url().slice(0, 40);
   });
@@ -431,7 +431,7 @@ async function main() {
     if (!fr) throw new Error('no frame');
     const r = await fr.evaluate(() => new Promise((res) => {
       const ch = new MessageChannel();
-      const c = navigator.serviceWorker.controller;
+      const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
       if (!c) return res({ ok: false, error: 'no controller' });
       ch.port1.onmessage = (e) => res(e.data);
       c.postMessage({ type: 'zl:installExtFiles', files: [['manifest.json', new TextEncoder().encode(JSON.stringify({ manifest_version: 2, name: 'zl-gate-probe', version: '1.0' }))]] }, [ch.port2]);
