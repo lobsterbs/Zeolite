@@ -310,16 +310,16 @@ describe("replayableInit configured cap (zl:config replayCapMb, #556)", () => {
     ).rejects.toThrow("request body exceeds the replay buffer cap");
   });
 
-  it("spools an over-cap body at the tightened cap when the host authorized the spool", async () => {
+  it("hands an unannounced body that passes the tightened memory cap to the spool on overflow (#745: no upfront spool)", async () => {
     setReplayCapMb(1);
     setSpoolRootForTests(spoolTestRoot());
     const out = await replayableInit(
-      { method: "POST", headers: new Headers(), body: streamOf(["a".repeat(700 * 1024)]) },
+      { method: "POST", headers: new Headers(), body: streamOf(["a".repeat(1200 * 1024)]) },
       { hopReplay: true, spoolAuthorized: true },
     );
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
-    expect(out.spool!.bytes).toBe(700 * 1024);
+    expect(out.spool!.bytes).toBe(1200 * 1024);
     await out.spool!.release();
   });
 });
@@ -331,11 +331,17 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
 
   it("materializes a spooled File body as a byte-exact ArrayBuffer", async () => {
     setSpoolRootForTests(spoolTestRoot());
+    /* announced over-cap: the spool branch (unchanged by #745) owns it */
     const out = await replayableInit(
-      { method: "POST", headers: new Headers(), body: streamOf(["hello", "-" , "spool"]) },
+      {
+        method: "POST",
+        headers: new Headers({ "content-length": String(64 * 1024 * 1024) }),
+        body: streamOf(["hello", "-" , "spool"]),
+      },
       { hopReplay: true, spoolAuthorized: true },
     );
     expect(out.spool).toBeDefined();
+    expect(out.headers.get("content-length")).toBe("11");
     const init = { body: out.spool!.file as BodyInit };
     await materializeBlobBody(init);
     expect(init.body).toBeInstanceOf(ArrayBuffer);
