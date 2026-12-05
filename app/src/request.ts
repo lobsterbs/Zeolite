@@ -5802,7 +5802,7 @@ export function handleFetch(e: FetchEvent): void {
            loop row in its OWN scoped export (the trace carries this
            navigation's client id). */
         if (e.request.mode === "navigate") {
-          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination);
+          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination, e.request.headers.get("sec-fetch-user") === "?1");
           /* #745 follow-up: break a self-reloading document loop. Once
              the detector fires for this destination, further document
              navigations get the pause interstitial (one-shot manual
