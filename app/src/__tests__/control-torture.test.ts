@@ -115,7 +115,7 @@ import { DIAG } from "../diag";
 import { setTracing, tracingSnapshot } from "../tracing";
 import { encryptSession } from "../session";
 import { establishContext } from "../vctx";
-import { VCTX, recordRealmOrigin } from "../swstate";
+import { VCTX, recordRealmOrigin, realmOriginReset } from "../swstate";
 
 const ORIGIN = "https://w.example.org";
 
@@ -924,6 +924,29 @@ describe("D10. zl:docCookie port (#35/#534)", () => {
     const cs = ev.posted[2] as { rid: number; items: unknown };
     expect(cs.rid).toBe(7);
     expect(Array.isArray(cs.items)).toBe(true);
+  });
+
+  it("#714 B2: an undecodable bare-path sender (the /_/bscframe sentinel class) is served from the recorded realm origin, not refused", async () => {
+    realmOriginReset();
+    try {
+      const cid = "bscframe-frame-1";
+      recordRealmOrigin(cid, "https://accounts.google.com/_/bscframe");
+      const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: cid });
+      await handleControlEvent(ev.ev, mkDeps());
+      /* the sentinel realm reads the accounts.google.com jar view
+         (here: the just-written cookie), exactly like the main page
+         realm - a real same-origin frame shares the jar. */
+      expect(ev.posted[0]).toMatchObject({ ok: true, cookie: "a=1" });
+    } finally {
+      realmOriginReset();
+    }
+  });
+
+  it("#714 B2: an undecodable sender with NO realm record still fails closed", async () => {
+    realmOriginReset();
+    const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: "bscframe-unknown" });
+    await handleControlEvent(ev.ev, mkDeps());
+    expect(ev.posted).toEqual([{ ok: false, error: "bad zl:docCookie" }]);
   });
 });
 

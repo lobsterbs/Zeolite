@@ -1387,7 +1387,15 @@ case "zl:tracing":
          page could read or write another site's jar cookies by
          claiming its origin. The sender's own client route decides
          the jar; the claim is never read. */
-      const origin = senderOrigin(e);
+      /* #714 B2: a bare clean-path commit (the /_/bscframe sentinel
+         class) never decodes as a client URL, so senderOrigin fails
+         closed and the sentinel realm's document.cookie stayed empty
+         while a real same-origin frame shares the page jar. Fall
+         back to the serve-time realm-origin record - the same
+         worker-recovered truth the zl:getVirtualOrigin lane uses,
+         never a page-supplied claim; unrecorded senders still fail
+         closed. */
+      const origin = senderOrigin(e) ?? realmOriginFor((e.source as { id?: string } | null)?.id);
       if (!port || !origin) {
         reply({ ok: false, error: "bad zl:docCookie" });
         break;
