@@ -907,8 +907,6 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     setEmbedderOrigin(ORIGIN);
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" }))).toBe(false);
   });
-});
-
 describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the disarmed-gate fail-open window on a cold origin", () => {
   afterEach(() => {
     splitConfigSeedDeepForTests(12_000);
@@ -960,4 +958,6 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
     const ev = mkEvent(ORIGIN + "/", { clientId: "wedged-1", resultingClientId: "wedged-1", referrer: "" });
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
   });
+});
+
 });
