@@ -106,9 +106,23 @@ export function mintChildProxy(
   }
   const cached = m ? (m.get(real) as AnyRecord | undefined) : childProxies.get(c);
   if (cached) return cached;
+  /* #451: proxies minted for stashless verbatim children are remembered
+     per realm origin, so the recipient relabel can present the same proxy
+     as ev.source for that child's self-stamped events (see vorigin). */
+  const stashless = typeof c.__zlNativePM !== "function" && typeof c.__zlVO !== "string";
   let np: ((...a: unknown[]) => void) | undefined;
   try {
     np = c.__zlNativePM;
+    /* #451: a verbatim child realm (challenge frames serve with no
+       bootstrap) has neither stash nor marker; its own current postMessage
+       is native, and running it from this realm delivers with this realm
+       as ev.source - the correct parent->child shape. Proxy it like a
+       stashed child so page->frame calls rewrite a virtual targetOrigin
+       instead of throwing on the raw window. A child carrying a marker
+       but no stash stays raw (bootstrapped-shape identity, #132). */
+    if (typeof np !== "function" && typeof c.__zlVO !== "string") {
+      np = c.postMessage as ((...a: unknown[]) => void) | undefined;
+    }
   } catch {
     return undefined; /* cross-origin child: raw identity */
   }
@@ -116,7 +130,22 @@ export function mintChildProxy(
   const px = proxyOf(c, senderPm(c, np, real));
   if (m) m.set(real, px);
   else childProxies.set(c, px);
+  if (stashless) {
+    if (stashlessMinted.size >= 8) stashlessMinted.clear();
+    stashlessMinted.set(real, px);
+  }
   return px;
+}
+
+/* #451: the proxies minted for stashless verbatim children (challenge
+   frames), per realm origin. The recipient relabel presents the sole one
+   as ev.source for that child's self-stamped message events. */
+const stashlessMinted = new Map<string, AnyRecord>();
+
+/** The single minted stashless-child proxy for this realm origin, or
+    undefined when zero or several exist (ambiguous: raw source stays). */
+export function onlyStashlessProxy(real: string): AnyRecord | undefined {
+  return stashlessMinted.size === 1 ? stashlessMinted.get(real) : undefined;
 }
 
 /* The shared proxy for a delivered event sender, only when the
@@ -130,8 +159,37 @@ export function childProxyByFrame(w: AnyRecord, real: string, src: unknown): Any
   const hit = childProxyOf(src, real);
   if (hit) return hit;
   try {
-    const els = (w.document as Document | undefined)?.querySelectorAll("iframe,frame");
-    if (!els) return undefined;
+    /* #451: challenge widgets (Turnstile) mount their frame inside a
+       shadow root, so a flat querySelectorAll never sees it. Collect
+       frames from the document and every open shadow root below it. */
+    const seen = new Set<object>();
+    const els: AnyRecord[] = [];
+    const collect = (root: AnyRecord): void => {
+      let frames: ArrayLike<AnyRecord>;
+      let all: ArrayLike<AnyRecord>;
+      try {
+        frames = root.querySelectorAll("iframe,frame");
+        all = root.querySelectorAll("*");
+      } catch {
+        return;
+      }
+      for (let i = 0; i < frames.length; i++) els.push(frames[i]);
+      for (let i = 0; i < all.length; i++) {
+        let sr: unknown;
+        try {
+          sr = all[i].shadowRoot;
+        } catch {
+          continue;
+        }
+        if (sr && typeof sr === "object" && !seen.has(sr)) {
+          seen.add(sr);
+          collect(sr as AnyRecord);
+        }
+      }
+    };
+    const doc = w.document as Document | undefined;
+    if (!doc) return undefined;
+    collect(doc as unknown as AnyRecord);
     for (const el of els) {
       try {
         /* A pre-bootstrap child reads raw here, and mint then
@@ -222,6 +280,49 @@ function proxyOf(
   });
 }
 
+/* #451: a child realm served verbatim (challenge frames carry no
+   bootstrap) has no stash, so mintChildProxy keeps it raw - and a raw
+   window's native postMessage throws on a foreign (virtual) targetOrigin.
+   Patch the raw child's own postMessage slot (same real origin, so the
+   defineProperty is legal) to rewrite a foreign targetOrigin to the real
+   engine origin; identity stays raw. */
+const pmPatched = new WeakSet<object>();
+
+/* Exported for vorigin: a relabeled event's raw source window also needs
+   its postMessage slot patched, because page code commonly answers an
+   incoming message by calling ev.source.postMessage (the raw window). */
+export function patchRawChildPm(c: AnyRecord, real: string): void {
+  if (pmPatched.has(c)) return;
+  const native = c.postMessage as ((...a: unknown[]) => void) | undefined;
+  if (typeof native !== "function") return;
+  const wrapped = function (...args: unknown[]): void {
+    const a2 = args[1];
+    const a3 = args[2];
+    const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;
+    if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
+      let want = "";
+      try {
+        want = new NativeURL(origin).origin;
+      } catch {
+        want = ""; /* malformed: the native keeps its SyntaxError */
+      }
+      if (want && want !== real) {
+        const ports = typeof a2 === "string" ? a3 : a2;
+        if (Array.isArray(ports)) native.call(c, args[0], real, ports);
+        else native.call(c, args[0], real);
+        return;
+      }
+    }
+    native.apply(c, args);
+  };
+  try {
+    Object.defineProperty(c, "postMessage", { value: wrapped, configurable: true });
+    pmPatched.add(c);
+  } catch {
+    /* sealed child: native messaging stays (documented gap) */
+  }
+}
+
 /* #132 child half: shadow contentWindow on the iframe/frame
    prototypes so a parent messaging its child delivers from the
    PARENT realm (the unproxied shape). Cached per child window so
@@ -231,7 +332,10 @@ function applyChildWindowShim(w: AnyRecord, real: string): void {
   const wrap = (child: unknown): unknown => {
     const c = child as AnyRecord | null;
     if (!c || typeof c !== "object") return child;
-    return mintChildProxy(real, c) ?? child;
+    const px = mintChildProxy(real, c);
+    if (px) return px;
+    patchRawChildPm(c, real);
+    return child;
   };
   const shadow = (ctorName: string): void => {
     const proto = (w[ctorName] as AnyRecord | undefined)?.prototype as AnyRecord | undefined;

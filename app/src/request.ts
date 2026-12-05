@@ -5596,7 +5596,34 @@ export function handleFetch(e: FetchEvent): void {
             self.location.origin,
           );
         }
-        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) capContexts(VCTX, VCTX_CAP);
+        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) {
+          capContexts(VCTX, VCTX_CAP);
+          /* #451: broadcast this document's virtual origin under every
+             engine URL it can commit (codec route and query-route clean
+             URL) so recipient pages can relabel message-event origins of
+             senders that serve verbatim and carry no __zlVO marker. */
+          if (e.request.mode === "navigate") {
+            try {
+              const vo = new URL(target).origin;
+              const tu = new URL(target);
+              const clean = self.location.origin + tu.pathname + tu.search;
+              /* #451: also the codec-encoded form of the origin - page-side
+                 URL literals for this origin were rewritten to exactly that
+                 route string, so widget origin checks compare against it. */
+              const voRoute = self.location.origin + encodeDest(vo);
+              void self
+                .clients.matchAll({ type: "window" })
+                .then((cs) => {
+                  for (const wc of cs) {
+                    try {
+                      wc.postMessage({ type: "zl:frameVO", keys: [e.request.url, clean], vo, voRoute });
+                    } catch { /* a dead client drops the push */ }
+                  }
+                })
+                .catch(() => { /* matchAll failure: no push, pages fall back */ });
+            } catch { /* unparseable target: no push */ }
+          }
+        }
         /* #531: the stale page's expectations must not gate the next
            document's subresources. */
         if (e.request.mode === "navigate") {
