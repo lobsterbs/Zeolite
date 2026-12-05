@@ -620,6 +620,33 @@ impl Rewriter {
             && self.literal_split
             && matches!(self.cfg.codec, crate::encode::Codec::Keyed { .. })
         {
+            /* #732/#743: a literal with a non-root path mints the
+            CANONICAL origin-token + verbatim-path split (the same
+            string the html attribute / script-src pass mints for the
+            same destination, since #296). Two mint shapes for one
+            destination decode to the same upstream URL but are
+            different route strings, so a module fetched through both
+            (a vite base literal in a JS chunk vs the script tag in
+            the HTML, #743 chat.z.ai) instantiates twice - two React
+            copies, Minified React error #321 (invalid hook call).
+            Pages also resolve relative URLs against such literals at
+            runtime (new URL(entry, base) in module federation,
+            #732); against an opaque /j/<token> route, resolution
+            replaces the token segment and the result is undecodable,
+            so the entry fetch gets the engine HTML shell instead of
+            the script and the app never hydrates. The split decodes
+            via recoverPath back to origin + path, so resolution
+            semantics survive. */
+            if let Some(split) = self.enc_literal_final(bare) {
+                self.trace_rec("js-literal", "literal-split-routed");
+                return split;
+            }
+            /* #112 fallback: a directory-shaped literal whose full
+            path exceeds the recoverPath cap keeps the shorter
+            parent-token + "/seg/" split (still decodable, tail
+            checks still see the last segment). Root-only
+            destinations have no path segment and keep the opaque
+            token. */
             if let Some((parent, seg)) = Self::split_dir_dest(bare) {
                 let mut o = self.cfg.encode_url(parent);
                 o.push('/');
@@ -627,21 +654,6 @@ impl Rewriter {
                 o.push('/');
                 self.trace_rec("js-literal", "literal-split-routed");
                 return o;
-            }
-            /* #732: a FILE-shaped literal (.../vmok-manifest.json) must
-            keep its path visible too. Pages resolve relative URLs
-            against such literals at runtime (new URL(entry, base)
-            in module federation); against an opaque /j/<token>
-            route, resolution replaces the token segment and the
-            result is undecodable, so the entry fetch gets the
-            engine HTML shell instead of the script and the app
-            never hydrates. The origin-token + verbatim-path split
-            decodes via recoverPath back to origin + path, so
-            resolution semantics survive (the shape script-src has
-            used since #296). */
-            if let Some(split) = self.enc_literal_final(bare) {
-                self.trace_rec("js-literal", "literal-split-routed");
-                return split;
             }
         }
         self.trace_rec(
@@ -4202,12 +4214,14 @@ document.write('<script src=x></script>');
         assert_eq!(twice, once, "second pass must re-emit one route, not wrap");
     }
 
-    /// #112: a JS literal whose destination path ends in "/" keeps
-    /// the last path segment visible after the keyed token, so
-    /// runtime tail checks (reCAPTCHA enterprise appends "api2/"
-    /// unless its api base ends with "enterprise/") still hold, and
-    /// the appended suffix lands on recoverPath, which decodes
-    /// token(parent) + "/seg/..." back to parent + "/seg/...".
+    /// #112/#743: a JS literal whose destination path ends in "/"
+    /// keeps the FULL path visible after the origin token (the
+    /// canonical split form shared with html attributes and script
+    /// srcs), so runtime tail checks (reCAPTCHA enterprise appends
+    /// "api2/" unless its api base ends with "enterprise/") still
+    /// hold, and the appended suffix lands on recoverPath, which
+    /// decodes token(origin) + "/full/path/..." back to the same
+    /// destination.
     #[test]
     fn js_literal_directory_keeps_last_segment_visible() {
         let mut c = cfg();
@@ -4220,13 +4234,13 @@ document.write('<script src=x></script>');
         r.set_base(base);
         let js = "var api='https://www.google.com/recaptcha/enterprise/';var page='https://www.google.com/';var file='https://www.google.com/x.js';";
         let out = r.rewrite_js_body(js);
-        // Directory literal: token(parent) + "/enterprise/".
-        let parent = c.encode_url("https://www.google.com/recaptcha");
-        let dir_route = parent + "/enterprise/";
+        // Directory literal: origin token + verbatim full path, the
+        // same string the attribute pass mints for the destination.
+        let oroot = c.encode_url("https://www.google.com");
+        let dir_route = format!("{oroot}/recaptcha/enterprise/");
         assert!(
-            out.contains(&format!("'{}'", dir_route)),
-            "directory literal split: {}",
-            out
+            out.contains(&format!("'{dir_route}'")),
+            "directory literal split: {out}",
         );
         // Not the single token for the whole directory.
         assert!(
@@ -4297,6 +4311,68 @@ document.write('<script src=x></script>');
                 &c.encode_url("https://www.tiktok.com/module_meta/common-login/vmok-manifest.json")
             ),
             "opaque whole-file token must be gone: {out}"
+        );
+    }
+
+    /// #743 (chat.z.ai "Something went wrong", Minified React error
+    /// #321 invalid hook call): a vite-style base literal
+    /// "https://cdn.example/z-ai/frontend/prod-fe/assets/" in a JS
+    /// chunk used to mint the #112 parent-token + "/seg/" split,
+    /// while the html attribute pass minted origin-token + full path
+    /// for the same file. Both decode to the same destination but
+    /// are different route strings, so a shared chunk fetched via
+    /// base+relative from the chunk and via the html script tag
+    /// instantiated twice - two React copies, invalid hook call.
+    /// The literal must mint the SAME canonical route as the
+    /// attribute, so base + "x.js" is byte-equal to the routed
+    /// script src of x.js.
+    #[test]
+    fn js_literal_base_matches_attribute_route_743() {
+        let mut c = cfg();
+        c.origin = "https://engine.example".to_string();
+        c.codec = Codec::Keyed {
+            prefix: "/j/".into(),
+            key: core::array::from_fn(|i| i as u8),
+        };
+        let base_url = "https://cdn.example/z-ai/frontend/prod-fe/assets/";
+        let file_url = "https://cdn.example/z-ai/frontend/prod-fe/assets/index-abc.js";
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://chat.z.ai/");
+        let js = format!("var base='{base_url}';var u=base+'index-abc.js';");
+        let js_out = r.rewrite_js_body(&js);
+        let mut r2 = Rewriter::new(c.clone());
+        r2.set_base("https://chat.z.ai/");
+        let doc =
+            format!("<html><head><script src=\"{file_url}\"></script></head><body></body></html>");
+        let html_out = format!("{}{}", r2.process(&doc), r2.finish());
+        let attr = html_out
+            .split("src=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let lit = js_out
+            .split("var base='")
+            .nth(1)
+            .unwrap()
+            .split('\'')
+            .next()
+            .unwrap();
+        assert_eq!(
+            format!("{lit}index-abc.js"),
+            attr,
+            "base literal + relative file must equal the attribute route: js={js_out} html={html_out}"
+        );
+        // And the route must decode (recoverPath) back to the file.
+        let key = core::array::from_fn(|i| i as u8);
+        let token =
+            crate::encode::b64u_encode(&crate::encode::keyed_token(&key, b"https://cdn.example"));
+        assert!(
+            attr.contains(&format!(
+                "/j/{token}/z-ai/frontend/prod-fe/assets/index-abc.js"
+            )),
+            "canonical origin-token + full path split: {attr}"
         );
     }
 
