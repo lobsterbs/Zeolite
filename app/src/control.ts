@@ -89,7 +89,7 @@ import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcapt
 import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
-import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
+import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, ensureSplitConfigSeededDeep, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
 import { adaptiveEvidenceReset, adaptiveEvidenceSnapshot } from "./adaptive-evidence";
 import { locationTargetSnapshot, recordSpa404Report } from "./location-targeting";
 import { setTracing, tracingSnapshot } from "./tracing";
@@ -1565,6 +1565,14 @@ case "zl:tracing":
          on a direct zl:embedderOrigin post - so a fresh origin whose
          registration post was lost answered null forever and the root
          bounce page never folded back to the shell. */
+      /* Sixteenth live escape (Xylene #299, 2026-12-05, live pin 277):
+         a disarmed worker whose activate-time seed missed (a cold origin
+         server outlasting it) answered null on every poll forever, so a
+         bounce page parked at the content URL never folded. Re-run the
+         bounded deployment-config seed on each read (single-flight, a
+         no-op once armed): as soon as /build answers, the reply carries
+         the shell origin and the parked page leaves for the app. */
+      await ensureSplitConfigSeededDeep();
       reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }

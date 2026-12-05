@@ -215,6 +215,19 @@ export function splitConfigSeedDeepForTests(ms: number): void {
   splitConfigSeedDeepMs = ms;
 }
 
+/* Sixteenth live escape (Xylene #299, 2026-12-05, live pin 277): the
+   seed outcome is tri-state now. "unknown" (the /build config was
+   unreachable or unreadable within the budget) used to be
+   indistinguishable from "standalone" (the config answered and names
+   no split shell), and the stray oracle failed open to a serve on it,
+   so a cold origin server outlasting the deep budget rested a
+   top-level load on the content root. */
+export type SplitConfigSeedOutcome = "seeded" | "standalone" | "unknown";
+let splitConfigOutcome: SplitConfigSeedOutcome = "unknown";
+export function lastSplitConfigSeedOutcome(): SplitConfigSeedOutcome {
+  return embedderOriginState !== "" ? "seeded" : splitConfigOutcome;
+}
+
 /** Seed the embedder gate from the origin server's deployment config
     (/build splitShellOrigin) when no embedder is registered yet.
     Arms the gate durably (setEmbedderOrigin mirrors to the
@@ -232,17 +245,26 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
         fetched,
         new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
-      if (!resp || !resp.ok) return;
+      if (!resp || !resp.ok) {
+        /* Sixteenth live escape: an unreachable or erroring config is
+           "unknown", NOT standalone. */
+        splitConfigOutcome = "unknown";
+        return;
+      }
       const cfg = (await resp.json()) as { splitShellOrigin?: unknown };
       const o = typeof cfg?.splitShellOrigin === "string" ? cfg.splitShellOrigin : "";
       /* cross-origin https origin only: a same-origin answer is
          standalone (the shell IS this origin - folding to it would
          loop), and anything else is not a shell */
-      if (!/^https:\/\/[^/]+$/.test(o)) return;
-      if (o === self.location.origin) return;
+      if (!/^https:\/\/[^/]+$/.test(o) || o === self.location.origin) {
+        splitConfigOutcome = "standalone";
+        return;
+      }
+      splitConfigOutcome = "seeded";
       setEmbedderOrigin(o);
     } catch {
-      /* offline or standalone: keep the current truth */
+      /* offline or unreadable config: unknown, keep the current truth */
+      splitConfigOutcome = "unknown";
     } finally {
       splitConfigSeed = null;
     }
@@ -254,10 +276,11 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
    the recapture fold): after the shallow attempt, retry the
    deployment-config seed with a much longer bounded budget, so a cold
    origin server still arms the gate instead of failing open. */
-export async function ensureSplitConfigSeededDeep(): Promise<void> {
+export async function ensureSplitConfigSeededDeep(): Promise<SplitConfigSeedOutcome> {
   await ensureSplitConfigSeeded(SPLIT_CONFIG_BUDGET_MS);
-  if (embedderOriginState !== "") return;
+  if (embedderOriginState !== "") return "seeded";
   await ensureSplitConfigSeeded(splitConfigSeedDeepMs);
+  return lastSplitConfigSeedOutcome();
 }
 
 /** Test seam for the fail-closed cold-start window (2026-12-03 second

@@ -495,6 +495,27 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
       setEmbedderOrigin(prev);
     }
   });
+
+  it("getEmbedder re-runs the deployment-config seed on the read, so a cold-origin worker heals once /build answers (sixteenth live escape, live pin 277)", async () => {
+    const prev = getEmbedderOrigin();
+    const prevBody = fetchState.body;
+    const prevStatus = fetchState.status;
+    setEmbedderOrigin("");
+    fetchState.body = '{"splitShellOrigin":"https://cfg.example"}';
+    fetchState.status = 200;
+    try {
+      const ev = pageEvent("https://frame.example", { type: "zl:getEmbedder" });
+      await handleControlEvent(ev.ev, mkDeps());
+      const reply = ev.posted[0] as { ok: boolean; origin: string | null };
+      expect(reply.ok).toBe(true);
+      expect(reply.origin).toBe("https://cfg.example");
+      expect(getEmbedderOrigin()).toBe("https://cfg.example");
+    } finally {
+      setEmbedderOrigin(prev);
+      fetchState.body = prevBody;
+      fetchState.status = prevStatus;
+    }
+  });
 });
 
 describe("D2. zl:fingerprint cache-drop (#377)", () => {
