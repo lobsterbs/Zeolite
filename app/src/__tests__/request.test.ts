@@ -1,1 +1,1152 @@
-[{"type":"resource","resource":{"uri":"sprite://zl-probe-1/file?path=app%2Fsrc%2F__tests__%2Frequest.test.ts&workingDir=%2Fhome%2Fsprite%2Fprobe%2Fzeolite","mimeType":"text/plain","text":"import \"fake-indexeddb/auto\";\nimport { afterEach, beforeEach, describe, expect, it, vi } from \"vitest\";\nimport { navLoopResetForTests } from \"../navloop\";\n\n/* #745 follow-up breaker: the navloop ring is module-global, so reset it\n   before every test like the other worker-global rings. */\nbeforeEach(() => {\n  navLoopResetForTests();\n});\n\n/* The request lifecycle moved out of sw.ts (issue #82): the engine\n   module no longer registers the service worker, so its seams are\n   directly importable under vitest (the entrypoint stays\n   unimportable here by design: its module body wires the worker).\n   The transport module is mocked the way control.test.ts mocks it:\n   the vendored libcurl bundle is a browser/wasm artifact, and these\n   tests pin classification and pass-through, not transport. */\n\nconst transportMock = vi.hoisted(() => ({\n  calls: 0,\n  gate: undefined as undefined | Promise<void>,\n  urls: [] as string[],\n  queue: [] as Response[],\n  inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,\n}));\n\n/* The transport fetch is controllable: the stale-cache tests gate the\n   upstream round trip and count calls (dedup coverage). */\nvi.mock(\"../transport\", () => ({\n  currentEngine: () => \"libcurl\",\n  wispTransport: {\n    ready: async () => {},\n    fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {\n      transportMock.calls++;\n      transportMock.urls.push(url);\n      /* snapshot: the hop loop mutates one shared Headers object across hops (the cross-origin Authorization drop), so a live reference would show hop N state at hop 0 */\n      transportMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);\n      if (transportMock.gate) await transportMock.gate;\n      const queued = transportMock.queue.shift();\n      if (queued) return queued;\n      return new Response(\"mock\", { headers: { \"content-type\": \"text/html\" } });\n    },\n  },\n}));\n\nimport { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCacheMatch, pageCacheStore, reqDest, scheduleJarClientPrune, stripCrossOriginHopHeaders, withDeadline } from \"../request\";\nimport { setFingerprint, setSiteEnabled } from \"../swstate\";\nimport { establishContext, resolveRelative } from \"../vctx\";\nimport { VCTX } from \"../swstate\";\nimport { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from \"../codec\";\n\ndescribe(\"reqDest (#82 seam)\", () => {\n  it(\"falls back to sec-fetch-dest when destination is empty (Firefox, #40)\", () => {\n    const req = new Request(\"https://e.example/x\", {\n      headers: { \"sec-fetch-dest\": \"document\" },\n    });\n    expect(reqDest(req)).toBe(\"document\");\n  });\n\n  it(\"maps an absent header to the honest empty destination\", () => {\n    expect(reqDest(new Request(\"https://e.example/x\"))).toBe(\"empty\");\n  });\n\n  it(\"lowercases the header value\", () => {\n    const req = new Request(\"https://e.example/x\", {\n      headers: { \"sec-fetch-dest\": \"IFRAME\" },\n    });\n    expect(reqDest(req)).toBe(\"iframe\");\n  });\n});\n\ndescribe(\"classifyRtype (#82 seam)\", () => {\n  it(\"classifies by destination first, content type second, OTHER last\", () => {\n    expect(classifyRtype(\"document\", \"\")).toBe(\"DOCUMENT\");\n    expect(classifyRtype(\"style\", \"\")).toBe(\"STYLE\");\n    expect(classifyRtype(\"\", \"text/css\")).toBe(\"STYLE\");\n    expect(classifyRtype(\"script\", \"text/plain\")).toBe(\"SCRIPT\");\n    expect(classifyRtype(\"\", \"text/javascript;charset=utf-8\")).toBe(\"SCRIPT\");\n    expect(classifyRtype(\"image\", \"\")).toBe(\"IMAGE\");\n    expect(classifyRtype(\"\", \"image/webp\")).toBe(\"IMAGE\");\n    expect(classifyRtype(\"font\", \"\")).toBe(\"FONT\");\n    expect(classifyRtype(\"\", \"font/woff2\")).toBe(\"FONT\");\n    expect(classifyRtype(\"audio\", \"\")).toBe(\"MEDIA\");\n    expect(classifyRtype(\"\", \"video/mp4\")).toBe(\"MEDIA\");\n    expect(classifyRtype(\"worker\", \"\")).toBe(\"WORKER\");\n    expect(classifyRtype(\"sharedworker\", \"\")).toBe(\"WORKER\");\n    expect(classifyRtype(\"serviceworker\", \"\")).toBe(\"WORKER\");\n    expect(classifyRtype(\"manifest\", \"\")).toBe(\"MANIFEST\");\n    expect(classifyRtype(\"websocket\", \"\")).toBe(\"WEBSOCKET\");\n    expect(classifyRtype(\"eventsource\", \"\")).toBe(\"EVENTSOURCE\");\n    expect(classifyRtype(\"\", \"application/wasm\")).toBe(\"WASM\");\n    expect(classifyRtype(\"empty\", \"text/plain\")).toBe(\"FETCH\");\n    expect(classifyRtype(\"audioworklet\", \"text/plain\")).toBe(\"OTHER\");\n  });\n});\n\ndescribe(\"handleFetch synchronous pass-through checks (#82 seam)\", () => {\n  it(\"leaves opaque-scheme URLs to the browser without arming respondWith\", () => {\n    const armed: unknown[] = [];\n    const ev = {\n      request: new Request(\"data:text/plain,hi\"),\n      respondWith: (p: unknown) => void armed.push(p),\n    } as unknown as FetchEvent;\n    handleFetch(ev);\n    expect(armed).toEqual([]);\n  });\n\n  it(\"leaves blob: URLs to the browser without arming respondWith\", () => {\n    const armed: unknown[] = [];\n    const ev = {\n      request: new Request(\"blob:https://e.example/1\"),\n      respondWith: (p: unknown) => void armed.push(p),\n    } as unknown as FetchEvent;\n    handleFetch(ev);\n    expect(armed).toEqual([]);\n  });\n});\n\n\ndescribe(\"classifyRtype document destinations (#103)\", () => {\n  it(\"classifies iframe/frame/fencedframe/embed/object/xslt as DOCUMENT\", () => {\n    for (const d of [\"iframe\", \"frame\", \"fencedframe\", \"embed\", \"object\", \"xslt\"]) {\n      expect(classifyRtype(d, \"\")).toBe(\"DOCUMENT\");\n    }\n    expect(classifyRtype(\"document\", \"\")).toBe(\"DOCUMENT\");\n  });\n\n  it(\"destination still wins over content type; empty stays FETCH\", () => {\n    expect(classifyRtype(\"iframe\", \"text/html\")).toBe(\"DOCUMENT\");\n    expect(classifyRtype(\"style\", \"text/html\")).toBe(\"STYLE\");\n    expect(classifyRtype(\"empty\", \"\")).toBe(\"FETCH\");\n  });\n});\n\ndescribe(\"withDeadline (#107)\", () => {\n  it(\"returns the settled value or rejection inside the deadline\", async () => {\n    await expect(withDeadline(Promise.resolve(7), 5000, \"x\")).resolves.toBe(7);\n    await expect(\n      withDeadline(Promise.reject(new Error(\"upstream\")), 5000, \"x\"),\n    ).rejects.toThrow(\"upstream\");\n  });\n\n  it(\"rejects with the deadline message when the upstream never answers\", async () => {\n    const never = new Promise<string>(() => {});\n    await expect(withDeadline(never, 25, \"no first byte\")).rejects.toThrow(\n      \"no first byte\",\n    );\n  });\n\n  it(\"a non-positive deadline passes the promise through untouched\", async () => {\n    const p = Promise.resolve(\"ok\");\n    expect(withDeadline(p, 0, \"x\")).toBe(p);\n  });\n});\n\ndescribe(\"pageCacheMatch stale-while-revalidate dedup\", () => {\n  /* A Map-backed cache bucket: pageCacheMatch only needs\n     open/match/put/delete/keys on the one bucket. */\n  const pagesStub = (urls: string[]) => {\n    const store = new Map(urls.map((u) => [u, staleEntry()] as const));\n    const cache = {\n      match: async (req: Request) => store.get(req.url),\n      put: async (req: Request, resp: Response) => void store.set(req.url, resp),\n      delete: async (req: Request) => store.delete(req.url),\n      keys: async () => [...store.keys()].map((u) => new Request(u)),\n    };\n    return { open: async () => cache };\n  };\n\n  /* No cache-control header: the default 10-minute TTL applies, so a\n     cached-at 20 minutes old is stale. */\n  const staleEntry = (): Response =>\n    new Response(\"<html></html>\", {\n      headers: {\n        \"content-type\": \"text/html\",\n        \"x-zl-cached-at\": String(Date.now() - 20 * 60 * 1000),\n      },\n    });\n\n  const PAGES = [\n    \"https://e.example/page\",\n    \"https://e.example/other\",\n    \"https://e.example/again\",\n    \"https://e.example/hop\",\n  ];\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.gate = undefined;\n    vi.stubGlobal(\"caches\", pagesStub(PAGES));\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"serves the stale hit without waiting on the upstream refresh\", async () => {\n    transportMock.gate = new Promise(() => {}); /* never settles */\n    const kept: Promise<unknown>[] = [];\n    const hit = await pageCacheMatch(new Request(PAGES[0]), (p) => {\n      kept.push(p);\n    });\n    expect(hit?.status).toBe(200);\n    /* the refresh rides waitUntil, it must not block the response */\n    expect(kept.length).toBe(1);\n    await vi.waitFor(() => expect(transportMock.calls).toBe(1));\n  });\n\n  it(\"coalesces concurrent stale hits into one upstream fetch\", async () => {\n    let release!: () => void;\n    transportMock.gate = new Promise<void>((res) => {\n      release = res;\n    });\n    const hits = await Promise.all([\n      pageCacheMatch(new Request(PAGES[1])),\n      pageCacheMatch(new Request(PAGES[1])),\n      pageCacheMatch(new Request(PAGES[1])),\n    ]);\n    expect(hits.every((h) => h?.status === 200)).toBe(true);\n    await vi.waitFor(() => expect(transportMock.calls).toBe(1));\n    release();\n  });\n\n  it(\"starts a new refresh once the in-flight one has settled\", async () => {\n    let release!: () => void;\n    transportMock.gate = new Promise<void>((res) => {\n      release = res;\n    });\n    const kept: Promise<unknown>[] = [];\n    await pageCacheMatch(new Request(PAGES[2]), (p) => {\n      kept.push(p);\n    });\n    await vi.waitFor(() => expect(transportMock.calls).toBe(1));\n    release();\n    await Promise.all(kept);\n    transportMock.gate = undefined;\n    await pageCacheMatch(new Request(PAGES[2]), (p) => {\n      kept.push(p);\n    });\n    await vi.waitFor(() => expect(transportMock.calls).toBe(2));\n  });\n\n  it(\"runs refresh redirect hops through the live-path upgrade gate (#376)\", async () => {\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"http://tracker.example/x\" } }),\n    ];\n    const base = transportMock.urls.length;\n    const kept: Promise<unknown>[] = [];\n    const hit = await pageCacheMatch(new Request(PAGES[3]), (p) => {\n      kept.push(p);\n    });\n    expect(hit?.status).toBe(200);\n    await Promise.all(kept);\n    /* the http: redirect target is upgraded before the next hop, like\n       the live path */\n    expect(transportMock.urls[base + 1]).toBe(\"https://tracker.example/x\");\n  });\n});\n\n/* #110: a navigation the hop chain redirects must leave the client's\n   virtual context on the final destination, or every relative URL the\n   page builds resolves against the pre-redirect origin (google.com vs\n   www.google.com: the apex 404s /async/hpba where www serves the AI\n   Mode panel batch). Plain-object requests/events like the pass-through\n   tests above: mode \"navigate\" is constructor-illegal on a node Request,\n   and the navigation path reads FetchEvent fields only. */\ndescribe(\"redirect finalization updates the client virtual context (#110)\", () => {\n  const ORIGIN = \"https://w.example.org\";\n\n  const mkEvent = (routeUrl: string, clientId: string, mode: string, destination: string) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: routeUrl,\n        method: \"GET\",\n        mode,\n        destination,\n        credentials: \"same-origin\",\n        referrer: \"\",\n        body: null,\n        headers: new Headers(),\n      },\n      clientId,\n      resultingClientId: clientId + \"-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.gate = undefined;\n    transportMock.urls = [];\n    transportMock.queue = [];\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    /* no cache storage: the cache-first lookup misses, the store warns once */\n    vi.stubGlobal(\"caches\", {\n      open: async () => {\n        throw new Error(\"no cache storage\");\n      },\n    });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"replaces the context with the post-redirect destination after a 301\", async () => {\n    transportMock.queue = [\n      new Response(null, {\n        status: 301,\n        headers: { location: \"https://www.site.example/\" },\n      }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"nav-1\", \"navigate\", \"document\");\n    handleFetch(ev);\n    expect(armed.length).toBe(1);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls).toEqual([\"https://site.example/\", \"https://www.site.example/\"]);\n    expect(resolveRelative(VCTX, \"nav-1-new\", \"/async/hpba?yv=3\")).toBe(\n      \"https://www.site.example/async/hpba?yv=3\",\n    );\n  });\n\n  it(\"keeps the pre-redirect target when the chain does not redirect\", async () => {\n    transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"nav-2\", \"navigate\", \"document\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls).toEqual([\"https://site.example/\"]);\n    expect(resolveRelative(VCTX, \"nav-2-new\", \"/x\")).toBe(\"https://site.example/x\");\n  });\n\n  it(\"never rewrites the document context from a subresource redirect\", async () => {\n    establishContext(VCTX, \"doc-1\", \"https://site.example/\");\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"https://cdn.site.example/m.js\" } }),\n      new Response(\"js\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/lib.js\"), \"doc-1\", \"cors\", \"script\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(resolveRelative(VCTX, \"doc-1\", \"/y\")).toBe(\"https://site.example/y\");\n  });\n});\n\n\n/* 2026-10-14 report: the hop chain buffers a stream body once before\n   the loop, so 307/308 (and any body-carrying hop) replay it; the\n   remaining one-shot case is an announced Content-Length over the\n   cap, which surfaces the redirect to the page per spec. */\ndescribe(\"redirect body replay (307/308, cap, Authorization)\", () => {\n  const ORIGIN = \"https://w.example.org\";\n\n  const streamBody = (parts: string[]) =>\n    new ReadableStream<Uint8Array>({\n      start(c) {\n        const enc = new TextEncoder();\n        for (const p of parts) c.enqueue(enc.encode(p));\n        c.close();\n      },\n    });\n\n  const mkPostEvent = (target: string, body: unknown, headers: Headers) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: ORIGIN + encodeDestLegacy(target),\n        method: \"POST\",\n        mode: \"navigate\",\n        destination: \"document\",\n        credentials: \"same-origin\",\n        referrer: \"\",\n        body,\n        headers,\n      },\n      clientId: \"post-1\",\n      resultingClientId: \"post-1-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  const bytesOf = (b: unknown) =>\n    new TextDecoder().decode(new Uint8Array(b as ArrayBuffer));\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.gate = undefined;\n    transportMock.urls = [];\n    transportMock.queue = [];\n    transportMock.inits = [];\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    vi.stubGlobal(\"caches\", {\n      open: async () => {\n        throw new Error(\"no cache storage\");\n      },\n    });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"replays a streamed POST body on a 307 hop\", async () => {\n    transportMock.queue = [\n      new Response(null, { status: 307, headers: { location: \"https://site.example/next\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkPostEvent(\"https://site.example/form\", streamBody([\"he\", \"llo=1\"]), new Headers());\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls).toEqual([\"https://site.example/form\", \"https://site.example/next\"]);\n    expect(transportMock.inits.map((i) => i?.method)).toEqual([\"POST\", \"POST\"]);\n    expect(transportMock.inits[0]?.body).toBeInstanceOf(ArrayBuffer);\n    expect(bytesOf(transportMock.inits[0]?.body)).toBe(\"hello=1\");\n    expect(bytesOf(transportMock.inits[1]?.body)).toBe(\"hello=1\");\n  });\n\n  it(\"replays a streamed POST body on a 308 hop\", async () => {\n    transportMock.queue = [\n      new Response(null, { status: 308, headers: { location: \"https://site.example/next\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkPostEvent(\"https://site.example/form\", streamBody([\"a\", \"=2\"]), new Headers());\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls).toEqual([\"https://site.example/form\", \"https://site.example/next\"]);\n    expect(bytesOf(transportMock.inits[1]?.body)).toBe(\"a=2\");\n  });\n\n  it(\"surfaces the 307 when the announced body is over the replay cap\", async () => {\n    const headers = new Headers({ \"content-length\": String(33 * 1024 * 1024) });\n    transportMock.queue = [\n      new Response(null, { status: 307, headers: { location: \"https://site.example/next\" } }),\n    ];\n    const { ev, armed } = mkPostEvent(\"https://site.example/form\", streamBody([\"x\"]), headers);\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(307);\n    expect(transportMock.calls).toBe(1);\n  });\n\n  it(\"drops Authorization on a cross-origin hop, keeps it same-origin\", async () => {\n    transportMock.queue = [\n      new Response(null, { status: 307, headers: { location: \"https://other.example/x\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkPostEvent(\n      \"https://site.example/form\",\n      streamBody([\"a\"]),\n      new Headers({ authorization: \"Bearer tok\" }),\n    );\n    handleFetch(ev);\n    await armed[0]!;\n    expect(transportMock.inits[0]?.headers?.get(\"authorization\")).toBe(\"Bearer tok\");\n    expect(transportMock.inits[1]?.headers?.get(\"authorization\")).toBe(null);\n\n    transportMock.queue = [\n      new Response(null, { status: 307, headers: { location: \"https://site.example/next\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    transportMock.inits = [];\n    const second = mkPostEvent(\n      \"https://site.example/form\",\n      streamBody([\"a\"]),\n      new Headers({ authorization: \"Bearer tok\" }),\n    );\n    handleFetch(second.ev);\n    await second.armed[0]!;\n    expect(transportMock.inits[1]?.headers?.get(\"authorization\")).toBe(\"Bearer tok\");\n  });\n\n  it(\"withDeadline aborts the upstream controller when the deadline fires\", async () => {\n    const ctl = new AbortController();\n    const never = new Promise<string>(() => {});\n    await expect(withDeadline(never, 25, \"no first byte\", ctl)).rejects.toThrow(\n      \"no first byte\",\n    );\n    expect(ctl.signal.aborted).toBe(true);\n  });\n});\n\n/* Storage Access Headers ship in Chrome 133: the persona claim decides\n   whether Sec-Fetch-Storage-Access rides a credentialed cross-site\n   fetch (the physical browser's value is never forwarded). */\ndescribe(\"Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)\", () => {\n  const UA149 =\n    \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36\";\n  const UA124 =\n    \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\";\n\n  const req = (credentials: RequestCredentials) =>\n    ({\n      method: \"GET\",\n      mode: \"cors\",\n      destination: \"script\",\n      credentials,\n      headers: new Headers(),\n      referrer: \"\",\n    }) as unknown as Request;\n\n  afterEach(() => {\n    setFingerprint(null);\n  });\n\n  it(\"synthesizes none for a 133+ persona on a credentialed cross-site fetch\", () => {\n    expect(setFingerprint({ userAgent: UA149 }).ok).toBe(true);\n    const out = forwardedHeaders(req(\"include\"), \"https://cdn.other.example/x.js\", \"https://site.example/\");\n    expect(out.get(\"sec-fetch-site\")).toBe(\"cross-site\");\n    expect(out.get(\"sec-fetch-storage-access\")).toBe(\"none\");\n  });\n\n  it(\"omits it for a pre-133 persona, same-site targets and credential-less fetches\", () => {\n    expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);\n    expect(\n      forwardedHeaders(req(\"include\"), \"https://cdn.other.example/x.js\", \"https://site.example/\").get(\n        \"sec-fetch-storage-access\",\n      ),\n    ).toBe(null);\n    expect(setFingerprint({ userAgent: UA149 }).ok).toBe(true);\n    expect(\n      forwardedHeaders(req(\"include\"), \"https://site.example/x.js\", \"https://site.example/\").get(\n        \"sec-fetch-storage-access\",\n      ),\n    ).toBe(null);\n    expect(\n      forwardedHeaders(req(\"omit\"), \"https://cdn.other.example/x.js\", \"https://site.example/\").get(\n        \"sec-fetch-storage-access\",\n      ),\n    ).toBe(null);\n  });\n});\n\n/* #186: the engine-side hop chain runs the request gates for every\n   hop target, not only the first. #194: a cross-origin hop drops the\n   page-minted Referer and the headers injected for the previous\n   host. */\ndescribe(\"redirect hop gates and cross-origin header scoping (#186, #194)\", () => {\n  const ORIGIN = \"https://w.example.org\";\n\n  const mkEvent = (routeUrl: string, clientId: string, referrer: string) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: routeUrl,\n        method: \"GET\",\n        mode: \"navigate\",\n        destination: \"document\",\n        credentials: \"same-origin\",\n        referrer,\n        body: null,\n        headers: new Headers(),\n      },\n      clientId,\n      resultingClientId: clientId + \"-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.gate = undefined;\n    transportMock.urls = [];\n    transportMock.queue = [];\n    transportMock.inits = [];\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    vi.stubGlobal(\"caches\", {\n      open: async () => {\n        throw new Error(\"no cache storage\");\n      },\n    });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n    setSiteEnabled(\"blocked.example\", true);\n  });\n\n  it(\"keeps profile UA and requested hints together, with native opt-out (#429/#437)\", async () => {\n    const nativeUa = \"Mozilla/5.0 (X11; CrOS x86_64 16123.0.0) AppleWebKit/537.36 Chrome/154.0.0.0 Safari/537.36\";\n    const profileUa = \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.7827.12 Safari/537.36\";\n    try {\n      for (const matchUserAgent of [false, true]) {\n        expect(setFingerprint({ userAgent: profileUa, matchUserAgent }).ok).toBe(true);\n        transportMock.inits = [];\n        transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n        const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/identity-\" + matchUserAgent), \"identity-437\", \"\");\n        (ev.request as any).headers = new Headers({ \"user-agent\": nativeUa, \"sec-ch-ua-platform\": '\"Chrome OS\"',\n          \"sec-ch-ua-full-version\": '\"154.0.1234.2\"', \"sec-ch-ua-model\": '\"physical-device\"' });\n        handleFetch(ev);\n        expect((await armed[0]!).status).toBe(200);\n        const sent = transportMock.inits[0]?.headers!;\n        expect(sent.get(\"user-agent\")).toBe(matchUserAgent ? profileUa : nativeUa);\n        expect(sent.get(\"sec-ch-ua-platform\")).toBe(matchUserAgent ? '\"Windows\"' : '\"Chrome OS\"');\n        expect(sent.get(\"sec-ch-ua-full-version\")).toBe(matchUserAgent ? '\"149.0.7827.12\"' : '\"154.0.1234.2\"');\n        expect(sent.get(\"sec-ch-ua-model\")).toBe(matchUserAgent ? '\"\"' : '\"physical-device\"');\n      }\n    } finally { setFingerprint(null); }\n  });\n\n  it(\"blocks a redirect hop to a disabled site (#186)\", async () => {\n    setSiteEnabled(\"blocked.example\", false);\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"https://blocked.example/x\" } }),\n      new Response(\"no\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"hop-186\", \"\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(403);\n    expect(transportMock.calls).toBe(1);\n    expect(transportMock.urls).toEqual([\"https://site.example/\"]);\n  });\n\n  it(\"allows a same-origin hop to a disabled site of another host (#186 control)\", async () => {\n    setSiteEnabled(\"blocked.example\", false);\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"https://site.example/next\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"hop-186b\", \"\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.calls).toBe(2);\n  });\n\n  it(\"drops the Referer on a cross-origin hop, keeps it same-origin (#194)\", async () => {\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"https://other.example/x\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    const ref = ORIGIN + encodeDestLegacy(\"https://page.example/a\");\n    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"hop-194\", ref);\n    handleFetch(ev);\n    await armed[0]!;\n    expect(transportMock.inits[0]?.headers?.get(\"referer\")).toBe(\"https://page.example/a\");\n    expect(transportMock.inits[1]?.headers?.get(\"referer\")).toBe(null);\n\n    transportMock.queue = [\n      new Response(null, { status: 302, headers: { location: \"https://site.example/next\" } }),\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    transportMock.inits = [];\n    const second = mkEvent(ORIGIN + encodeDestLegacy(\"https://site.example/\"), \"hop-194b\", ref);\n    handleFetch(second.ev);\n    await second.armed[0]!;\n    expect(transportMock.inits[1]?.headers?.get(\"referer\")).toBe(\"https://page.example/a\");\n  });\n\n  it(\"strips referer and injected keys, keeps the rest (#194 unit)\", () => {\n    const h = new Headers({\n      referer: \"https://a.example/x\",\n      \"x-inject\": \"1\",\n      \"x-mine\": \"2\",\n      authorization: \"Bearer t\",\n    });\n    stripCrossOriginHopHeaders(h, [\"x-inject\"]);\n    expect(h.get(\"referer\")).toBe(null);\n    expect(h.get(\"x-inject\")).toBe(null);\n    expect(h.get(\"x-mine\")).toBe(\"2\");\n    expect(h.get(\"authorization\")).toBe(\"Bearer t\");\n  });\n});\n\n\n/* 2026-10-16 live strand (Brave Ask): a JS-literal mint encodes the\n   full destination - query inside the token. The Ask SPA then does a\n   query-only relative navigation (\"?q=...\"), so the route search must\n   REPLACE the token-encoded query (browser \"?x\" resolution), never\n   concatenate it (\"...?a=1?b=2\" strands the new question upstream). */\ndescribe(\"route search joins a token-encoded query (Brave Ask / MSAL strands)\", () => {\n  const ORIGIN = \"https://w.example.org\";\n\n  const mkEvent = (routeUrl: string, clientId: string) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: routeUrl,\n        method: \"GET\",\n        mode: \"navigate\",\n        destination: \"document\",\n        credentials: \"same-origin\",\n        referrer: \"\",\n        body: null,\n        headers: new Headers(),\n      },\n      clientId,\n      resultingClientId: clientId + \"-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.gate = undefined;\n    transportMock.urls = [];\n    transportMock.queue = [];\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    vi.stubGlobal(\"caches\", {\n      open: async () => {\n        throw new Error(\"no cache storage\");\n      },\n    });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"joins the route search onto the token-encoded query, outer winning per key\", async () => {\n    transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n    const route =\n      ORIGIN + encodeDestLegacy(\"https://site.example/ask?q=old+question&source=web\");\n    const { ev, armed } = mkEvent(route + \"?q=new+question&conversation=\", \"ask-1\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls).toEqual([\n      \"https://site.example/ask?q=new+question&source=web&conversation=\",\n    ]);\n  });\n\n  it(\"keeps the token-encoded query when page JS appends a runtime param with the wrong separator (MSAL AADSTS900144 strand)\", async () => {\n    transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n    const token =\n      \"https://login.microsoftonline.com/common/oauth2/v2.0/authorize\" +\n      \"?client_id=9199bf20-a13f-4107-85dc-02114787ef48\" +\n      \"&redirect_uri=https%3A%2F%2Foutlook.office.com%2Fmail%2F\" +\n      \"&response_type=code\";\n    const route = ORIGIN + encodeDestLegacy(token);\n    const { ev, armed } = mkEvent(route + \"?iframe-request-id=cf4f4f92\", \"ask-4\");\n    handleFetch(ev);\n    await armed[0]!;\n    expect(transportMock.urls).toEqual([token + \"&iframe-request-id=cf4f4f92\"]);\n  });\n\n  it(\"keeps the token-encoded query when the route carries no search\", async () => {\n    transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n    const route =\n      ORIGIN + encodeDestLegacy(\"https://site.example/ask?q=old+question&source=web\");\n    const { ev, armed } = mkEvent(route, \"ask-2\");\n    handleFetch(ev);\n    await armed[0]!;\n    expect(transportMock.urls).toEqual([\n      \"https://site.example/ask?q=old+question&source=web\",\n    ]);\n  });\n\n  it(\"appends the route search onto a query-free decode (#38 shape)\", async () => {\n    transportMock.queue = [new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } })];\n    const route = ORIGIN + encodeDestLegacy(\"https://site.example/ask\") + \"?q=x\";\n    const { ev, armed } = mkEvent(route, \"ask-3\");\n    handleFetch(ev);\n    await armed[0]!;\n    expect(transportMock.urls).toEqual([\"https://site.example/ask?q=x\"]);\n  });\n\n  it(\"mergeRouteSearch unit: union, per-key override, and no-op shapes\", () => {\n    expect(mergeRouteSearch(\"https://s.example/a?b=1\", \"?c=2\")).toBe(\"https://s.example/a?b=1&c=2\");\n    expect(mergeRouteSearch(\"https://s.example/a\", \"?c=2\")).toBe(\"https://s.example/a?c=2\");\n    expect(mergeRouteSearch(\"https://s.example/a?b=1\", \"\")).toBe(\"https://s.example/a?b=1\");\n    expect(mergeRouteSearch(\"https://s.example/a?b=1&d=2\", \"?b=9\")).toBe(\"https://s.example/a?b=9&d=2\");\n    expect(mergeRouteSearch(\"https://s.example/a?\", \"?c=2\")).toBe(\"https://s.example/a?c=2\");\n  });\n});\n\n/* #366: the prune matchAll must count worker and shared-worker clients,\n   or their jar-root bindings are pruned every 128 fetches. */\ndescribe(\"jar client prune options (#366)\", () => {\n  const ORIGIN = \"https://pr.example\";\n\n  it(\"prunes with includeUncontrolled and type all\", async () => {\n    let seen: Record<string, unknown> | null = null;\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: {\n        get: async () => null,\n        matchAll: async (o: Record<string, unknown>) => {\n          seen = o;\n          return [];\n        },\n      },\n    });\n    /* scheduleJarClientPrune fires every 128th call; the module counter\n       is shared with the tests above, so drive a full window. */\n    for (let i = 0; i < 128; i++) scheduleJarClientPrune();\n    await new Promise((r) => setTimeout(r, 0));\n    expect(seen).toEqual({ includeUncontrolled: true, type: \"all\" });\n  });\n});\n\n/* #389: a route-shaped same-origin path nothing decodes must be\n   answered by the engine, never passed to the origin: LB answers a\n   /zl/ hit with a misleading 503 \"Engine offline\". */\ndescribe(\"escape seam fails closed on route-shaped paths (#389)\", () => {\n  const ORIGIN = \"https://esc.example\";\n\n  const mkEvent = (routeUrl: string, clientId: string) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: routeUrl,\n        method: \"GET\",\n        mode: \"cors\",\n        destination: \"empty\",\n        credentials: \"same-origin\",\n        referrer: \"\",\n        body: null,\n        headers: new Headers(),\n      },\n      clientId,\n      resultingClientId: clientId + \"-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    vi.stubGlobal(\"caches\", { open: async () => { throw new Error(\"no cache storage\"); } });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"answers an undecodable /zl/ tail from the engine, not the origin\", async () => {\n    const { ev, armed } = mkEvent(ORIGIN + \"/zl/w44garbg\", \"esc-1\");\n    handleFetch(ev);\n    expect(armed.length).toBe(1);\n    const served = await armed[0]!;\n    expect(served.status).toBe(404);\n    expect(transportMock.calls).toBe(0);\n  });\n\n  it(\"keeps the #101 passthrough for non-route-shaped paths\", async () => {\n    vi.stubGlobal(\"fetch\", async () => new Response(\"origin-asset\", { status: 200 }));\n    const { ev, armed } = mkEvent(ORIGIN + \"/assets/index-9f2.js\", \"esc-2\");\n    handleFetch(ev);\n    expect(armed.length).toBe(1);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(await served.text()).toBe(\"origin-asset\");\n  });\n});\n\n/* Wave 46 follow-up (the split-origin URL-bar strand): a legacy\n   /zl/<b64u> route minted under a prefix this worker has not\n   configured (LB split mode: the app worker owns /zl/, the\n   content worker keeps its own prefix) reaches the escape seam,\n   where the settled client context used to resolve the ROUTE PATH\n   against the previous page's virtual origin - a guaranteed\n   upstream 404 for every URL-bar navigation once the previous\n   page had settled. The legacy decode wins ahead of the context\n   recovery; genuine escaped relative paths are untouched. */\ndescribe(\"split-origin legacy routes decode ahead of the context recovery\", () => {\n  const ORIGIN = \"https://esc46.example\";\n\n  const mkEvent = (routeUrl: string, clientId: string) => {\n    const armed: Promise<Response>[] = [];\n    const ev = {\n      request: {\n        url: routeUrl,\n        method: \"GET\",\n        mode: \"navigate\",\n        destination: \"document\",\n        credentials: \"same-origin\",\n        referrer: \"\",\n        body: null,\n        headers: new Headers(),\n      },\n      clientId,\n      resultingClientId: clientId + \"-new\",\n      respondWith: (p: Promise<Response>) => void armed.push(p),\n      waitUntil: () => {},\n    } as unknown as FetchEvent;\n    return { ev, armed };\n  };\n\n  beforeEach(() => {\n    transportMock.calls = 0;\n    transportMock.urls = [];\n    transportMock.queue = [\n      new Response(\"ok\", { headers: { \"content-type\": \"text/plain\" } }),\n    ];\n    setScheme(\"/j/\");\n    vi.stubGlobal(\"self\", {\n      location: { origin: ORIGIN },\n      registration: { scope: ORIGIN + \"/\" },\n      clients: { get: async () => null },\n    });\n    vi.stubGlobal(\"caches\", { open: async () => { throw new Error(\"no cache storage\"); } });\n  });\n\n  afterEach(() => {\n    vi.unstubAllGlobals();\n  });\n\n  it(\"serves the decoded destination, never the previous page's virtual origin\", async () => {\n    establishContext(VCTX, \"esc-46a\", \"https://prev.example/dir/page.html\");\n    const tail = b64uEncode(new TextEncoder().encode(\"https://target.example/path?q=1\"));\n    const { ev, armed } = mkEvent(ORIGIN + \"/zl/\" + tail, \"esc-46a\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    expect(served.status).toBe(200);\n    expect(transportMock.urls[0]).toBe(\"https://target.example/path?q=1\");\n  });\n\n  it(\"keeps the settled-context recovery for a genuine escaped path\", async () => {\n    establishContext(VCTX, \"esc-46b\", \"https://prev.example/dir/page.html\");\n    const { ev, armed } = mkEvent(ORIGIN + \"/dir/img.png\", \"esc-46b\");\n    handleFetch(ev);\n    const served = await armed[0]!;\n    /* #511 + stored-handle transport: a bare-path GET navigation with a settled\n       context answers the navset mint route now; the SW then lands the\n       clean tail + nav-store record. No token in a committed URL. */\n    expect(served.status).toBe(302);\n    const loc = served.headers.get(\"location\")!;\n    expect(loc.startsWith(\"/zlsw/navset?h=\")).toBe(true);\n    const h = new URL(loc, ORIGIN).searchParams.get(\"h\")!;\n    expect(decodeNavHandle(h)).toBe(\"https://prev.example\");\n  });\n});\n\n/* #525 computed-sink suite fallout: the physical browser's hop-by-hop\n   tokens (h2c upgrade on engine-origin navigations) must never be\n   replayed upstream; strict origins answer a replayed Upgrade with a\n   destroyed socket and the page dies as an empty-reply 502. */\ndescribe(\"forwardedHeaders drops hop-by-hop tokens (#525)\", () => {\n  const req = (headers: Record<string, string>) =>\n    ({\n      method: \"GET\",\n      mode: \"navigate\",\n      destination: \"document\",\n      credentials: \"include\",\n      headers: new Headers(headers),\n      referrer: \"\",\n    }) as unknown as Request;\n\n  it(\"drops the h2c upgrade tokens a Chromium navigation carries\", () => {\n    const out = forwardedHeaders(\n      req({\n        accept: \"text/html\",\n        upgrade: \"h2c\",\n        \"http2-settings\": \"AAMAAABkAAQAAQAAAAIAAAAA\",\n        connection: \"Upgrade, HTTP2-Settings\",\n        \"upgrade-insecure-requests\": \"1\",\n      }),\n      \"https://site.example/dir/page.html\",\n    );\n    expect(out.get(\"upgrade\")).toBe(null);\n    expect(out.get(\"http2-settings\")).toBe(null);\n    expect(out.get(\"connection\")).toBe(null);\n    expect(out.get(\"accept\")).toBe(\"text/html\");\n  });\n\n  it(\"drops a header the request's own Connection token names\", () => {\n    const out = forwardedHeaders(\n      req({\n        \"x-custom-hop\": \"must-not-travel\",\n        connection: \"X-Custom-Hop\",\n        \"accept-language\": \"en-US\",\n      }),\n      \"https://site.example/dir/page.html\",\n    );\n    expect(out.get(\"x-custom-hop\")).toBe(null);\n    expect(out.get(\"accept-language\")).toBe(\"en-US\");\n  });\n\n  it(\"drops the standard keep-alive and proxy hop set\", () => {\n    const out = forwardedHeaders(\n      req({\n        \"keep-alive\": \"timeout=5\",\n        \"proxy-connection\": \"keep-alive\",\n        te: \"trailers\",\n        \"transfer-encoding\": \"chunked\",\n      }),\n      \"https://site.example/dir/page.html\",\n    );\n    expect(out.get(\"keep-alive\")).toBe(null);\n    expect(out.get(\"proxy-connection\")).toBe(null);\n    expect(out.get(\"te\")).toBe(null);\n    expect(out.get(\"transfer-encoding\")).toBe(null);\n  });\n\n  it(\"forwards the page-set Google RPC headers unmodified (x-same-domain, x-goog-ext-*)\", () => {\n    /* The batchexecute XHR sets x-same-domain and x-goog-ext-*-jspb on\n       the request; the wire must carry them upstream byte-identical,\n       never stripped or renamed. */\n    const out = forwardedHeaders(\n      req({\n        \"content-type\": \"application/x-www-form-urlencoded;charset=utf-8\",\n        \"x-same-domain\": \"1\",\n        \"x-goog-ext-278367001-jspb\": '[\"GlifWebSignIn\"]',\n        \"x-goog-ext-391502476-jspb\": '[\"S255301260:1796329993570435\"]',\n      }),\n      \"https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e\",\n      \"https://accounts.google.com/v3/signin/identifier\",\n    );\n    expect(out.get(\"x-same-domain\")).toBe(\"1\");\n    expect(out.get(\"x-goog-ext-278367001-jspb\")).toBe('[\"GlifWebSignIn\"]');\n    expect(out.get(\"x-goog-ext-391502476-jspb\")).toBe('[\"S255301260:1796329993570435\"]');\n    /* a cross-origin hop strips only engine-injected keys, never the\n       page-set RPC headers */\n    stripCrossOriginHopHeaders(out, [\"x-zl-sri\"]);\n    expect(out.get(\"x-same-domain\")).toBe(\"1\");\n    expect(out.get(\"x-goog-ext-278367001-jspb\")).toBe('[\"GlifWebSignIn\"]');\n  });\n});\n\ndescribe(\"pageCacheStore keepView strips internal headers (#632)\", () => {\n  afterEach(() => { vi.unstubAllGlobals(); });\n\n  it(\"serves the page a copy free of x-zl-vary while the stored entry keeps them\", async () => {\n    /* #632: storeVaryMeta decorates the shared headers object with the\n       internal x-zl-vary bookkeeping; the keepView fork must not hand\n       those to the page (#338), while the stored entry keeps them. */\n    const g = globalThis as Record<string, unknown>;\n    const hadSelf = \"self\" in g;\n    const prevSelf = g.self;\n    g.self = { location: { origin: \"https://engine.example\" } };\n    try {\n      const storedPuts: Response[] = [];\n      const fakeCache = {\n        put: async (_r: Request, s: Response) => { storedPuts.push(s); },\n        keys: async () => [],\n        match: async () => undefined,\n        delete: async () => false,\n      } as unknown as Cache;\n      vi.stubGlobal(\"caches\", { open: async () => fakeCache });\n      const req = new Request(\"https://site.example/page\");\n      const resp = new Response(\n        new ReadableStream<Uint8Array>({\n          start(c) { c.enqueue(new TextEncoder().encode(\"hello\")); c.close(); },\n        }),\n        {\n          status: 200,\n          headers: {\n            \"content-type\": \"text/html\",\n            \"cache-control\": \"public, max-age=60\",\n            vary: \"accept-encoding\",\n            \"content-length\": \"5\",\n          },\n        },\n      );\n      const out = await pageCacheStore(req, resp, true);\n      expect(out).not.toBeNull();\n      expect(out!.headers.get(\"x-zl-vary\")).toBeNull();\n      expect(out!.headers.get(\"x-zl-vary-values\")).toBeNull();\n      expect(out!.headers.get(\"x-zl-cached-at\")).toBeNull();\n      expect(out!.headers.get(\"vary\")).toBe(\"accept-encoding\");\n      expect(storedPuts).toHaveLength(1);\n      expect(storedPuts[0]!.headers.get(\"x-zl-vary\")).toBe(\"accept-encoding\");\n      expect(storedPuts[0]!.headers.get(\"x-zl-cached-at\")).not.toBeNull();\n    } finally {\n      if (hadSelf) g.self = prevSelf;\n      else delete g.self;\n    }\n  });\n});\n\n/* Wave-4 wire parity: the engine-built header set must match the direct\n   Chrome wire shape - accept-encoding on every request, priority on\n   navigations (\"u=0, i\") and XHR/fetch (\"u=1, i\"), and no Accept-Language\n   the physical request did not carry. */\ndescribe(\"forwardedHeaders wave-4 wire parity\", () => {\n  const UA124 =\n    \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\";\n\n  const req = (mode: string, headers: Record<string, string> = {}) =>\n    ({\n      method: \"GET\",\n      mode,\n      destination: mode === \"navigate\" ? \"document\" : \"empty\",\n      credentials: \"include\",\n      headers: new Headers(headers),\n      referrer: \"\",\n    }) as unknown as Request;\n\n  afterEach(() => {\n    setFingerprint(null);\n  });\n\n  it(\"synthesizes accept-encoding when the page sent none\", () => {\n    const out = forwardedHeaders(req(\"cors\"), \"https://accounts.google.com/x\", \"https://accounts.google.com/\");\n    expect(out.get(\"accept-encoding\")).toBe(\"br, gzip, deflate\");\n  });\n\n  it(\"keeps a page-sent accept-encoding\", () => {\n    const out = forwardedHeaders(\n      req(\"cors\", { \"accept-encoding\": \"gzip\" }),\n      \"https://a.example/x\",\n      \"https://a.example/\",\n    );\n    expect(out.get(\"accept-encoding\")).toBe(\"gzip\");\n  });\n\n  it(\"sends priority u=0, i on navigations and u=1, i on cors fetches\", () => {\n    expect(forwardedHeaders(req(\"navigate\"), \"https://a.example/\", undefined).get(\"priority\")).toBe(\"u=0, i\");\n    expect(forwardedHeaders(req(\"cors\"), \"https://a.example/x\", \"https://a.example/\").get(\"priority\")).toBe(\"u=1, i\");\n  });\n\n  it(\"does not invent accept-language when the physical request has none\", () => {\n    const out = forwardedHeaders(req(\"navigate\"), \"https://accounts.google.com/\", undefined);\n    expect(out.get(\"accept-language\")).toBe(null);\n  });\n\n  it(\"still forwards a physical accept-language and a profile's languages\", () => {\n    expect(\n      forwardedHeaders(req(\"navigate\", { \"accept-language\": \"de-DE,de;q=0.9\" }), \"https://a.example/\", undefined).get(\"accept-language\"),\n    ).toBe(\"de-DE,de;q=0.9\");\n    expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);\n    expect(forwardedHeaders(req(\"navigate\"), \"https://a.example/\", undefined).get(\"accept-language\")).toBe(\"en-US,en;q=0.9\");\n  });\n});\n"}}]
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
+
+/* #745 follow-up breaker: the navloop ring is module-global, so reset it
+   before every test like the other worker-global rings. */
+beforeEach(() => {
+  navLoopResetForTests();
+});
+
+/* The request lifecycle moved out of sw.ts (issue #82): the engine
+   module no longer registers the service worker, so its seams are
+   directly importable under vitest (the entrypoint stays
+   unimportable here by design: its module body wires the worker).
+   The transport module is mocked the way control.test.ts mocks it:
+   the vendored libcurl bundle is a browser/wasm artifact, and these
+   tests pin classification and pass-through, not transport. */
+
+const transportMock = vi.hoisted(() => ({
+  calls: 0,
+  gate: undefined as undefined | Promise<void>,
+  urls: [] as string[],
+  queue: [] as Response[],
+  inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,
+}));
+
+/* The transport fetch is controllable: the stale-cache tests gate the
+   upstream round trip and count calls (dedup coverage). */
+vi.mock("../transport", () => ({
+  currentEngine: () => "libcurl",
+  wispTransport: {
+    ready: async () => {},
+    fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {
+      transportMock.calls++;
+      transportMock.urls.push(url);
+      /* snapshot: the hop loop mutates one shared Headers object across hops (the cross-origin Authorization drop), so a live reference would show hop N state at hop 0 */
+      transportMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);
+      if (transportMock.gate) await transportMock.gate;
+      const queued = transportMock.queue.shift();
+      if (queued) return queued;
+      return new Response("mock", { headers: { "content-type": "text/html" } });
+    },
+  },
+}));
+
+import { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCacheMatch, pageCacheStore, reqDest, scheduleJarClientPrune, stripCrossOriginHopHeaders, withDeadline } from "../request";
+import { setFingerprint, setSiteEnabled } from "../swstate";
+import { establishContext, resolveRelative } from "../vctx";
+import { VCTX } from "../swstate";
+import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
+
+describe("reqDest (#82 seam)", () => {
+  it("falls back to sec-fetch-dest when destination is empty (Firefox, #40)", () => {
+    const req = new Request("https://e.example/x", {
+      headers: { "sec-fetch-dest": "document" },
+    });
+    expect(reqDest(req)).toBe("document");
+  });
+
+  it("maps an absent header to the honest empty destination", () => {
+    expect(reqDest(new Request("https://e.example/x"))).toBe("empty");
+  });
+
+  it("lowercases the header value", () => {
+    const req = new Request("https://e.example/x", {
+      headers: { "sec-fetch-dest": "IFRAME" },
+    });
+    expect(reqDest(req)).toBe("iframe");
+  });
+});
+
+describe("classifyRtype (#82 seam)", () => {
+  it("classifies by destination first, content type second, OTHER last", () => {
+    expect(classifyRtype("document", "")).toBe("DOCUMENT");
+    expect(classifyRtype("style", "")).toBe("STYLE");
+    expect(classifyRtype("", "text/css")).toBe("STYLE");
+    expect(classifyRtype("script", "text/plain")).toBe("SCRIPT");
+    expect(classifyRtype("", "text/javascript;charset=utf-8")).toBe("SCRIPT");
+    expect(classifyRtype("image", "")).toBe("IMAGE");
+    expect(classifyRtype("", "image/webp")).toBe("IMAGE");
+    expect(classifyRtype("font", "")).toBe("FONT");
+    expect(classifyRtype("", "font/woff2")).toBe("FONT");
+    expect(classifyRtype("audio", "")).toBe("MEDIA");
+    expect(classifyRtype("", "video/mp4")).toBe("MEDIA");
+    expect(classifyRtype("worker", "")).toBe("WORKER");
+    expect(classifyRtype("sharedworker", "")).toBe("WORKER");
+    expect(classifyRtype("serviceworker", "")).toBe("WORKER");
+    expect(classifyRtype("manifest", "")).toBe("MANIFEST");
+    expect(classifyRtype("websocket", "")).toBe("WEBSOCKET");
+    expect(classifyRtype("eventsource", "")).toBe("EVENTSOURCE");
+    expect(classifyRtype("", "application/wasm")).toBe("WASM");
+    expect(classifyRtype("empty", "text/plain")).toBe("FETCH");
+    expect(classifyRtype("audioworklet", "text/plain")).toBe("OTHER");
+  });
+});
+
+describe("handleFetch synchronous pass-through checks (#82 seam)", () => {
+  it("leaves opaque-scheme URLs to the browser without arming respondWith", () => {
+    const armed: unknown[] = [];
+    const ev = {
+      request: new Request("data:text/plain,hi"),
+      respondWith: (p: unknown) => void armed.push(p),
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    expect(armed).toEqual([]);
+  });
+
+  it("leaves blob: URLs to the browser without arming respondWith", () => {
+    const armed: unknown[] = [];
+    const ev = {
+      request: new Request("blob:https://e.example/1"),
+      respondWith: (p: unknown) => void armed.push(p),
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    expect(armed).toEqual([]);
+  });
+});
+
+
+describe("classifyRtype document destinations (#103)", () => {
+  it("classifies iframe/frame/fencedframe/embed/object/xslt as DOCUMENT", () => {
+    for (const d of ["iframe", "frame", "fencedframe", "embed", "object", "xslt"]) {
+      expect(classifyRtype(d, "")).toBe("DOCUMENT");
+    }
+    expect(classifyRtype("document", "")).toBe("DOCUMENT");
+  });
+
+  it("destination still wins over content type; empty stays FETCH", () => {
+    expect(classifyRtype("iframe", "text/html")).toBe("DOCUMENT");
+    expect(classifyRtype("style", "text/html")).toBe("STYLE");
+    expect(classifyRtype("empty", "")).toBe("FETCH");
+  });
+});
+
+describe("withDeadline (#107)", () => {
+  it("returns the settled value or rejection inside the deadline", async () => {
+    await expect(withDeadline(Promise.resolve(7), 5000, "x")).resolves.toBe(7);
+    await expect(
+      withDeadline(Promise.reject(new Error("upstream")), 5000, "x"),
+    ).rejects.toThrow("upstream");
+  });
+
+  it("rejects with the deadline message when the upstream never answers", async () => {
+    const never = new Promise<string>(() => {});
+    await expect(withDeadline(never, 25, "no first byte")).rejects.toThrow(
+      "no first byte",
+    );
+  });
+
+  it("a non-positive deadline passes the promise through untouched", async () => {
+    const p = Promise.resolve("ok");
+    expect(withDeadline(p, 0, "x")).toBe(p);
+  });
+});
+
+describe("pageCacheMatch stale-while-revalidate dedup", () => {
+  /* A Map-backed cache bucket: pageCacheMatch only needs
+     open/match/put/delete/keys on the one bucket. */
+  const pagesStub = (urls: string[]) => {
+    const store = new Map(urls.map((u) => [u, staleEntry()] as const));
+    const cache = {
+      match: async (req: Request) => store.get(req.url),
+      put: async (req: Request, resp: Response) => void store.set(req.url, resp),
+      delete: async (req: Request) => store.delete(req.url),
+      keys: async () => [...store.keys()].map((u) => new Request(u)),
+    };
+    return { open: async () => cache };
+  };
+
+  /* No cache-control header: the default 10-minute TTL applies, so a
+     cached-at 20 minutes old is stale. */
+  const staleEntry = (): Response =>
+    new Response("<html></html>", {
+      headers: {
+        "content-type": "text/html",
+        "x-zl-cached-at": String(Date.now() - 20 * 60 * 1000),
+      },
+    });
+
+  const PAGES = [
+    "https://e.example/page",
+    "https://e.example/other",
+    "https://e.example/again",
+    "https://e.example/hop",
+  ];
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    vi.stubGlobal("caches", pagesStub(PAGES));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("serves the stale hit without waiting on the upstream refresh", async () => {
+    transportMock.gate = new Promise(() => {}); /* never settles */
+    const kept: Promise<unknown>[] = [];
+    const hit = await pageCacheMatch(new Request(PAGES[0]), (p) => {
+      kept.push(p);
+    });
+    expect(hit?.status).toBe(200);
+    /* the refresh rides waitUntil, it must not block the response */
+    expect(kept.length).toBe(1);
+    await vi.waitFor(() => expect(transportMock.calls).toBe(1));
+  });
+
+  it("coalesces concurrent stale hits into one upstream fetch", async () => {
+    let release!: () => void;
+    transportMock.gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const hits = await Promise.all([
+      pageCacheMatch(new Request(PAGES[1])),
+      pageCacheMatch(new Request(PAGES[1])),
+      pageCacheMatch(new Request(PAGES[1])),
+    ]);
+    expect(hits.every((h) => h?.status === 200)).toBe(true);
+    await vi.waitFor(() => expect(transportMock.calls).toBe(1));
+    release();
+  });
+
+  it("starts a new refresh once the in-flight one has settled", async () => {
+    let release!: () => void;
+    transportMock.gate = new Promise<void>((res) => {
+      release = res;
+    });
+    const kept: Promise<unknown>[] = [];
+    await pageCacheMatch(new Request(PAGES[2]), (p) => {
+      kept.push(p);
+    });
+    await vi.waitFor(() => expect(transportMock.calls).toBe(1));
+    release();
+    await Promise.all(kept);
+    transportMock.gate = undefined;
+    await pageCacheMatch(new Request(PAGES[2]), (p) => {
+      kept.push(p);
+    });
+    await vi.waitFor(() => expect(transportMock.calls).toBe(2));
+  });
+
+  it("runs refresh redirect hops through the live-path upgrade gate (#376)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "http://tracker.example/x" } }),
+    ];
+    const base = transportMock.urls.length;
+    const kept: Promise<unknown>[] = [];
+    const hit = await pageCacheMatch(new Request(PAGES[3]), (p) => {
+      kept.push(p);
+    });
+    expect(hit?.status).toBe(200);
+    await Promise.all(kept);
+    /* the http: redirect target is upgraded before the next hop, like
+       the live path */
+    expect(transportMock.urls[base + 1]).toBe("https://tracker.example/x");
+  });
+});
+
+/* #110: a navigation the hop chain redirects must leave the client's
+   virtual context on the final destination, or every relative URL the
+   page builds resolves against the pre-redirect origin (google.com vs
+   www.google.com: the apex 404s /async/hpba where www serves the AI
+   Mode panel batch). Plain-object requests/events like the pass-through
+   tests above: mode "navigate" is constructor-illegal on a node Request,
+   and the navigation path reads FetchEvent fields only. */
+describe("redirect finalization updates the client virtual context (#110)", () => {
+  const ORIGIN = "https://w.example.org";
+
+  const mkEvent = (routeUrl: string, clientId: string, mode: string, destination: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    transportMock.urls = [];
+    transportMock.queue = [];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    /* no cache storage: the cache-first lookup misses, the store warns once */
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("replaces the context with the post-redirect destination after a 301", async () => {
+    transportMock.queue = [
+      new Response(null, {
+        status: 301,
+        headers: { location: "https://www.site.example/" },
+      }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "nav-1", "navigate", "document");
+    handleFetch(ev);
+    expect(armed.length).toBe(1);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/", "https://www.site.example/"]);
+    expect(resolveRelative(VCTX, "nav-1-new", "/async/hpba?yv=3")).toBe(
+      "https://www.site.example/async/hpba?yv=3",
+    );
+  });
+
+  it("keeps the pre-redirect target when the chain does not redirect", async () => {
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "nav-2", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/"]);
+    expect(resolveRelative(VCTX, "nav-2-new", "/x")).toBe("https://site.example/x");
+  });
+
+  it("never rewrites the document context from a subresource redirect", async () => {
+    establishContext(VCTX, "doc-1", "https://site.example/");
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://cdn.site.example/m.js" } }),
+      new Response("js", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/lib.js"), "doc-1", "cors", "script");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(resolveRelative(VCTX, "doc-1", "/y")).toBe("https://site.example/y");
+  });
+});
+
+
+/* 2026-10-14 report: the hop chain buffers a stream body once before
+   the loop, so 307/308 (and any body-carrying hop) replay it; the
+   remaining one-shot case is an announced Content-Length over the
+   cap, which surfaces the redirect to the page per spec. */
+describe("redirect body replay (307/308, cap, Authorization)", () => {
+  const ORIGIN = "https://w.example.org";
+
+  const streamBody = (parts: string[]) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        const enc = new TextEncoder();
+        for (const p of parts) c.enqueue(enc.encode(p));
+        c.close();
+      },
+    });
+
+  const mkPostEvent = (target: string, body: unknown, headers: Headers) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + encodeDestLegacy(target),
+        method: "POST",
+        mode: "navigate",
+        destination: "document",
+        credentials: "same-origin",
+        referrer: "",
+        body,
+        headers,
+      },
+      clientId: "post-1",
+      resultingClientId: "post-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  const bytesOf = (b: unknown) =>
+    new TextDecoder().decode(new Uint8Array(b as ArrayBuffer));
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    transportMock.urls = [];
+    transportMock.queue = [];
+    transportMock.inits = [];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("replays a streamed POST body on a 307 hop", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 307, headers: { location: "https://site.example/next" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkPostEvent("https://site.example/form", streamBody(["he", "llo=1"]), new Headers());
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/form", "https://site.example/next"]);
+    expect(transportMock.inits.map((i) => i?.method)).toEqual(["POST", "POST"]);
+    expect(transportMock.inits[0]?.body).toBeInstanceOf(ArrayBuffer);
+    expect(bytesOf(transportMock.inits[0]?.body)).toBe("hello=1");
+    expect(bytesOf(transportMock.inits[1]?.body)).toBe("hello=1");
+  });
+
+  it("replays a streamed POST body on a 308 hop", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 308, headers: { location: "https://site.example/next" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkPostEvent("https://site.example/form", streamBody(["a", "=2"]), new Headers());
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/form", "https://site.example/next"]);
+    expect(bytesOf(transportMock.inits[1]?.body)).toBe("a=2");
+  });
+
+  it("surfaces the 307 when the announced body is over the replay cap", async () => {
+    const headers = new Headers({ "content-length": String(33 * 1024 * 1024) });
+    transportMock.queue = [
+      new Response(null, { status: 307, headers: { location: "https://site.example/next" } }),
+    ];
+    const { ev, armed } = mkPostEvent("https://site.example/form", streamBody(["x"]), headers);
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(307);
+    expect(transportMock.calls).toBe(1);
+  });
+
+  it("drops Authorization on a cross-origin hop, keeps it same-origin", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 307, headers: { location: "https://other.example/x" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkPostEvent(
+      "https://site.example/form",
+      streamBody(["a"]),
+      new Headers({ authorization: "Bearer tok" }),
+    );
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.inits[0]?.headers?.get("authorization")).toBe("Bearer tok");
+    expect(transportMock.inits[1]?.headers?.get("authorization")).toBe(null);
+
+    transportMock.queue = [
+      new Response(null, { status: 307, headers: { location: "https://site.example/next" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    transportMock.inits = [];
+    const second = mkPostEvent(
+      "https://site.example/form",
+      streamBody(["a"]),
+      new Headers({ authorization: "Bearer tok" }),
+    );
+    handleFetch(second.ev);
+    await second.armed[0]!;
+    expect(transportMock.inits[1]?.headers?.get("authorization")).toBe("Bearer tok");
+  });
+
+  it("withDeadline aborts the upstream controller when the deadline fires", async () => {
+    const ctl = new AbortController();
+    const never = new Promise<string>(() => {});
+    await expect(withDeadline(never, 25, "no first byte", ctl)).rejects.toThrow(
+      "no first byte",
+    );
+    expect(ctl.signal.aborted).toBe(true);
+  });
+});
+
+/* Storage Access Headers ship in Chrome 133: the persona claim decides
+   whether Sec-Fetch-Storage-Access rides a credentialed cross-site
+   fetch (the physical browser's value is never forwarded). */
+describe("Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)", () => {
+  const UA149 =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+  const UA124 =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+  const req = (credentials: RequestCredentials) =>
+    ({
+      method: "GET",
+      mode: "cors",
+      destination: "script",
+      credentials,
+      headers: new Headers(),
+      referrer: "",
+    }) as unknown as Request;
+
+  afterEach(() => {
+    setFingerprint(null);
+  });
+
+  it("synthesizes none for a 133+ persona on a credentialed cross-site fetch", () => {
+    expect(setFingerprint({ userAgent: UA149 }).ok).toBe(true);
+    const out = forwardedHeaders(req("include"), "https://cdn.other.example/x.js", "https://site.example/");
+    expect(out.get("sec-fetch-site")).toBe("cross-site");
+    expect(out.get("sec-fetch-storage-access")).toBe("none");
+  });
+
+  it("omits it for a pre-133 persona, same-site targets and credential-less fetches", () => {
+    expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);
+    expect(
+      forwardedHeaders(req("include"), "https://cdn.other.example/x.js", "https://site.example/").get(
+        "sec-fetch-storage-access",
+      ),
+    ).toBe(null);
+    expect(setFingerprint({ userAgent: UA149 }).ok).toBe(true);
+    expect(
+      forwardedHeaders(req("include"), "https://site.example/x.js", "https://site.example/").get(
+        "sec-fetch-storage-access",
+      ),
+    ).toBe(null);
+    expect(
+      forwardedHeaders(req("omit"), "https://cdn.other.example/x.js", "https://site.example/").get(
+        "sec-fetch-storage-access",
+      ),
+    ).toBe(null);
+  });
+});
+
+/* #186: the engine-side hop chain runs the request gates for every
+   hop target, not only the first. #194: a cross-origin hop drops the
+   page-minted Referer and the headers injected for the previous
+   host. */
+describe("redirect hop gates and cross-origin header scoping (#186, #194)", () => {
+  const ORIGIN = "https://w.example.org";
+
+  const mkEvent = (routeUrl: string, clientId: string, referrer: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode: "navigate",
+        destination: "document",
+        credentials: "same-origin",
+        referrer,
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    transportMock.urls = [];
+    transportMock.queue = [];
+    transportMock.inits = [];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSiteEnabled("blocked.example", true);
+  });
+
+  it("keeps profile UA and requested hints together, with native opt-out (#429/#437)", async () => {
+    const nativeUa = "Mozilla/5.0 (X11; CrOS x86_64 16123.0.0) AppleWebKit/537.36 Chrome/154.0.0.0 Safari/537.36";
+    const profileUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.7827.12 Safari/537.36";
+    try {
+      for (const matchUserAgent of [false, true]) {
+        expect(setFingerprint({ userAgent: profileUa, matchUserAgent }).ok).toBe(true);
+        transportMock.inits = [];
+        transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+        const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/identity-" + matchUserAgent), "identity-437", "");
+        (ev.request as any).headers = new Headers({ "user-agent": nativeUa, "sec-ch-ua-platform": '"Chrome OS"',
+          "sec-ch-ua-full-version": '"154.0.1234.2"', "sec-ch-ua-model": '"physical-device"' });
+        handleFetch(ev);
+        expect((await armed[0]!).status).toBe(200);
+        const sent = transportMock.inits[0]?.headers!;
+        expect(sent.get("user-agent")).toBe(matchUserAgent ? profileUa : nativeUa);
+        expect(sent.get("sec-ch-ua-platform")).toBe(matchUserAgent ? '"Windows"' : '"Chrome OS"');
+        expect(sent.get("sec-ch-ua-full-version")).toBe(matchUserAgent ? '"149.0.7827.12"' : '"154.0.1234.2"');
+        expect(sent.get("sec-ch-ua-model")).toBe(matchUserAgent ? '""' : '"physical-device"');
+      }
+    } finally { setFingerprint(null); }
+  });
+
+  it("blocks a redirect hop to a disabled site (#186)", async () => {
+    setSiteEnabled("blocked.example", false);
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://blocked.example/x" } }),
+      new Response("no", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "hop-186", "");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(403);
+    expect(transportMock.calls).toBe(1);
+    expect(transportMock.urls).toEqual(["https://site.example/"]);
+  });
+
+  it("allows a same-origin hop to a disabled site of another host (#186 control)", async () => {
+    setSiteEnabled("blocked.example", false);
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://site.example/next" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "hop-186b", "");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.calls).toBe(2);
+  });
+
+  it("drops the Referer on a cross-origin hop, keeps it same-origin (#194)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://other.example/x" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    const ref = ORIGIN + encodeDestLegacy("https://page.example/a");
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "hop-194", ref);
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.inits[0]?.headers?.get("referer")).toBe("https://page.example/a");
+    expect(transportMock.inits[1]?.headers?.get("referer")).toBe(null);
+
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://site.example/next" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    transportMock.inits = [];
+    const second = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "hop-194b", ref);
+    handleFetch(second.ev);
+    await second.armed[0]!;
+    expect(transportMock.inits[1]?.headers?.get("referer")).toBe("https://page.example/a");
+  });
+
+  it("strips referer and injected keys, keeps the rest (#194 unit)", () => {
+    const h = new Headers({
+      referer: "https://a.example/x",
+      "x-inject": "1",
+      "x-mine": "2",
+      authorization: "Bearer t",
+    });
+    stripCrossOriginHopHeaders(h, ["x-inject"]);
+    expect(h.get("referer")).toBe(null);
+    expect(h.get("x-inject")).toBe(null);
+    expect(h.get("x-mine")).toBe("2");
+    expect(h.get("authorization")).toBe("Bearer t");
+  });
+});
+
+
+/* 2026-10-16 live strand (Brave Ask): a JS-literal mint encodes the
+   full destination - query inside the token. The Ask SPA then does a
+   query-only relative navigation ("?q=..."), so the route search must
+   REPLACE the token-encoded query (browser "?x" resolution), never
+   concatenate it ("...?a=1?b=2" strands the new question upstream). */
+describe("route search joins a token-encoded query (Brave Ask / MSAL strands)", () => {
+  const ORIGIN = "https://w.example.org";
+
+  const mkEvent = (routeUrl: string, clientId: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode: "navigate",
+        destination: "document",
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    transportMock.urls = [];
+    transportMock.queue = [];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("joins the route search onto the token-encoded query, outer winning per key", async () => {
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const route =
+      ORIGIN + encodeDestLegacy("https://site.example/ask?q=old+question&source=web");
+    const { ev, armed } = mkEvent(route + "?q=new+question&conversation=", "ask-1");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual([
+      "https://site.example/ask?q=new+question&source=web&conversation=",
+    ]);
+  });
+
+  it("keeps the token-encoded query when page JS appends a runtime param with the wrong separator (MSAL AADSTS900144 strand)", async () => {
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const token =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize" +
+      "?client_id=9199bf20-a13f-4107-85dc-02114787ef48" +
+      "&redirect_uri=https%3A%2F%2Foutlook.office.com%2Fmail%2F" +
+      "&response_type=code";
+    const route = ORIGIN + encodeDestLegacy(token);
+    const { ev, armed } = mkEvent(route + "?iframe-request-id=cf4f4f92", "ask-4");
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.urls).toEqual([token + "&iframe-request-id=cf4f4f92"]);
+  });
+
+  it("keeps the token-encoded query when the route carries no search", async () => {
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const route =
+      ORIGIN + encodeDestLegacy("https://site.example/ask?q=old+question&source=web");
+    const { ev, armed } = mkEvent(route, "ask-2");
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.urls).toEqual([
+      "https://site.example/ask?q=old+question&source=web",
+    ]);
+  });
+
+  it("appends the route search onto a query-free decode (#38 shape)", async () => {
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const route = ORIGIN + encodeDestLegacy("https://site.example/ask") + "?q=x";
+    const { ev, armed } = mkEvent(route, "ask-3");
+    handleFetch(ev);
+    await armed[0]!;
+    expect(transportMock.urls).toEqual(["https://site.example/ask?q=x"]);
+  });
+
+  it("mergeRouteSearch unit: union, per-key override, and no-op shapes", () => {
+    expect(mergeRouteSearch("https://s.example/a?b=1", "?c=2")).toBe("https://s.example/a?b=1&c=2");
+    expect(mergeRouteSearch("https://s.example/a", "?c=2")).toBe("https://s.example/a?c=2");
+    expect(mergeRouteSearch("https://s.example/a?b=1", "")).toBe("https://s.example/a?b=1");
+    expect(mergeRouteSearch("https://s.example/a?b=1&d=2", "?b=9")).toBe("https://s.example/a?b=9&d=2");
+    expect(mergeRouteSearch("https://s.example/a?", "?c=2")).toBe("https://s.example/a?c=2");
+  });
+});
+
+/* #366: the prune matchAll must count worker and shared-worker clients,
+   or their jar-root bindings are pruned every 128 fetches. */
+describe("jar client prune options (#366)", () => {
+  const ORIGIN = "https://pr.example";
+
+  it("prunes with includeUncontrolled and type all", async () => {
+    let seen: Record<string, unknown> | null = null;
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => null,
+        matchAll: async (o: Record<string, unknown>) => {
+          seen = o;
+          return [];
+        },
+      },
+    });
+    /* scheduleJarClientPrune fires every 128th call; the module counter
+       is shared with the tests above, so drive a full window. */
+    for (let i = 0; i < 128; i++) scheduleJarClientPrune();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual({ includeUncontrolled: true, type: "all" });
+  });
+});
+
+/* #389: a route-shaped same-origin path nothing decodes must be
+   answered by the engine, never passed to the origin: LB answers a
+   /zl/ hit with a misleading 503 "Engine offline". */
+describe("escape seam fails closed on route-shaped paths (#389)", () => {
+  const ORIGIN = "https://esc.example";
+
+  const mkEvent = (routeUrl: string, clientId: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode: "cors",
+        destination: "empty",
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", { open: async () => { throw new Error("no cache storage"); } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("answers an undecodable /zl/ tail from the engine, not the origin", async () => {
+    const { ev, armed } = mkEvent(ORIGIN + "/zl/w44garbg", "esc-1");
+    handleFetch(ev);
+    expect(armed.length).toBe(1);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("keeps the #101 passthrough for non-route-shaped paths", async () => {
+    vi.stubGlobal("fetch", async () => new Response("origin-asset", { status: 200 }));
+    const { ev, armed } = mkEvent(ORIGIN + "/assets/index-9f2.js", "esc-2");
+    handleFetch(ev);
+    expect(armed.length).toBe(1);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(await served.text()).toBe("origin-asset");
+  });
+});
+
+/* Wave 46 follow-up (the split-origin URL-bar strand): a legacy
+   /zl/<b64u> route minted under a prefix this worker has not
+   configured (LB split mode: the app worker owns /zl/, the
+   content worker keeps its own prefix) reaches the escape seam,
+   where the settled client context used to resolve the ROUTE PATH
+   against the previous page's virtual origin - a guaranteed
+   upstream 404 for every URL-bar navigation once the previous
+   page had settled. The legacy decode wins ahead of the context
+   recovery; genuine escaped relative paths are untouched. */
+describe("split-origin legacy routes decode ahead of the context recovery", () => {
+  const ORIGIN = "https://esc46.example";
+
+  const mkEvent = (routeUrl: string, clientId: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode: "navigate",
+        destination: "document",
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.urls = [];
+    transportMock.queue = [
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    setScheme("/j/");
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", { open: async () => { throw new Error("no cache storage"); } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("serves the decoded destination, never the previous page's virtual origin", async () => {
+    establishContext(VCTX, "esc-46a", "https://prev.example/dir/page.html");
+    const tail = b64uEncode(new TextEncoder().encode("https://target.example/path?q=1"));
+    const { ev, armed } = mkEvent(ORIGIN + "/zl/" + tail, "esc-46a");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://target.example/path?q=1");
+  });
+
+  it("keeps the settled-context recovery for a genuine escaped path", async () => {
+    establishContext(VCTX, "esc-46b", "https://prev.example/dir/page.html");
+    const { ev, armed } = mkEvent(ORIGIN + "/dir/img.png", "esc-46b");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    /* #511 + stored-handle transport: a bare-path GET navigation with a settled
+       context answers the navset mint route now; the SW then lands the
+       clean tail + nav-store record. No token in a committed URL. */
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe("https://prev.example");
+  });
+});
+
+/* #525 computed-sink suite fallout: the physical browser's hop-by-hop
+   tokens (h2c upgrade on engine-origin navigations) must never be
+   replayed upstream; strict origins answer a replayed Upgrade with a
+   destroyed socket and the page dies as an empty-reply 502. */
+describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
+  const req = (headers: Record<string, string>) =>
+    ({
+      method: "GET",
+      mode: "navigate",
+      destination: "document",
+      credentials: "include",
+      headers: new Headers(headers),
+      referrer: "",
+    }) as unknown as Request;
+
+  it("drops the h2c upgrade tokens a Chromium navigation carries", () => {
+    const out = forwardedHeaders(
+      req({
+        accept: "text/html",
+        upgrade: "h2c",
+        "http2-settings": "AAMAAABkAAQAAQAAAAIAAAAA",
+        connection: "Upgrade, HTTP2-Settings",
+        "upgrade-insecure-requests": "1",
+      }),
+      "https://site.example/dir/page.html",
+    );
+    expect(out.get("upgrade")).toBe(null);
+    expect(out.get("http2-settings")).toBe(null);
+    expect(out.get("connection")).toBe(null);
+    expect(out.get("accept")).toBe("text/html");
+  });
+
+  it("drops a header the request's own Connection token names", () => {
+    const out = forwardedHeaders(
+      req({
+        "x-custom-hop": "must-not-travel",
+        connection: "X-Custom-Hop",
+        "accept-language": "en-US",
+      }),
+      "https://site.example/dir/page.html",
+    );
+    expect(out.get("x-custom-hop")).toBe(null);
+    expect(out.get("accept-language")).toBe("en-US");
+  });
+
+  it("drops the standard keep-alive and proxy hop set", () => {
+    const out = forwardedHeaders(
+      req({
+        "keep-alive": "timeout=5",
+        "proxy-connection": "keep-alive",
+        te: "trailers",
+        "transfer-encoding": "chunked",
+      }),
+      "https://site.example/dir/page.html",
+    );
+    expect(out.get("keep-alive")).toBe(null);
+    expect(out.get("proxy-connection")).toBe(null);
+    expect(out.get("te")).toBe(null);
+    expect(out.get("transfer-encoding")).toBe(null);
+  });
+
+  it("forwards the page-set Google RPC headers unmodified (x-same-domain, x-goog-ext-*)", () => {
+    /* The batchexecute XHR sets x-same-domain and x-goog-ext-*-jspb on
+       the request; the wire must carry them upstream byte-identical,
+       never stripped or renamed. */
+    const out = forwardedHeaders(
+      req({
+        "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+        "x-same-domain": "1",
+        "x-goog-ext-278367001-jspb": '["GlifWebSignIn"]',
+        "x-goog-ext-391502476-jspb": '["S255301260:1796329993570435"]',
+      }),
+      "https://accounts.google.com/v3/signin/_/AccountsSignInUi/data/batchexecute?rpcids=MI613e",
+      "https://accounts.google.com/v3/signin/identifier",
+    );
+    expect(out.get("x-same-domain")).toBe("1");
+    expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
+    expect(out.get("x-goog-ext-391502476-jspb")).toBe('["S255301260:1796329993570435"]');
+    /* a cross-origin hop strips only engine-injected keys, never the
+       page-set RPC headers */
+    stripCrossOriginHopHeaders(out, ["x-zl-sri"]);
+    expect(out.get("x-same-domain")).toBe("1");
+    expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
+  });
+});
+
+describe("pageCacheStore keepView strips internal headers (#632)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("serves the page a copy free of x-zl-vary while the stored entry keeps them", async () => {
+    /* #632: storeVaryMeta decorates the shared headers object with the
+       internal x-zl-vary bookkeeping; the keepView fork must not hand
+       those to the page (#338), while the stored entry keeps them. */
+    const g = globalThis as Record<string, unknown>;
+    const hadSelf = "self" in g;
+    const prevSelf = g.self;
+    g.self = { location: { origin: "https://engine.example" } };
+    try {
+      const storedPuts: Response[] = [];
+      const fakeCache = {
+        put: async (_r: Request, s: Response) => { storedPuts.push(s); },
+        keys: async () => [],
+        match: async () => undefined,
+        delete: async () => false,
+      } as unknown as Cache;
+      vi.stubGlobal("caches", { open: async () => fakeCache });
+      const req = new Request("https://site.example/page");
+      const resp = new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) { c.enqueue(new TextEncoder().encode("hello")); c.close(); },
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "text/html",
+            "cache-control": "public, max-age=60",
+            vary: "accept-encoding",
+            "content-length": "5",
+          },
+        },
+      );
+      const out = await pageCacheStore(req, resp, true);
+      expect(out).not.toBeNull();
+      expect(out!.headers.get("x-zl-vary")).toBeNull();
+      expect(out!.headers.get("x-zl-vary-values")).toBeNull();
+      expect(out!.headers.get("x-zl-cached-at")).toBeNull();
+      expect(out!.headers.get("vary")).toBe("accept-encoding");
+      expect(storedPuts).toHaveLength(1);
+      expect(storedPuts[0]!.headers.get("x-zl-vary")).toBe("accept-encoding");
+      expect(storedPuts[0]!.headers.get("x-zl-cached-at")).not.toBeNull();
+    } finally {
+      if (hadSelf) g.self = prevSelf;
+      else delete g.self;
+    }
+  });
+});
+
+/* Wave-4 wire parity: the engine-built header set must match the direct
+   Chrome wire shape - accept-encoding on every request, priority on
+   navigations ("u=0, i") and XHR/fetch ("u=1, i"), and no Accept-Language
+   the physical request did not carry. */
+describe("forwardedHeaders wave-4 wire parity", () => {
+  const UA124 =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+  const req = (mode: string, headers: Record<string, string> = {}) =>
+    ({
+      method: "GET",
+      mode,
+      destination: mode === "navigate" ? "document" : "empty",
+      credentials: "include",
+      headers: new Headers(headers),
+      referrer: "",
+    }) as unknown as Request;
+
+  afterEach(() => {
+    setFingerprint(null);
+  });
+
+  it("synthesizes accept-encoding when the page sent none", () => {
+    const out = forwardedHeaders(req("cors"), "https://accounts.google.com/x", "https://accounts.google.com/");
+    expect(out.get("accept-encoding")).toBe("br, gzip, deflate");
+  });
+
+  it("keeps a page-sent accept-encoding", () => {
+    const out = forwardedHeaders(
+      req("cors", { "accept-encoding": "gzip" }),
+      "https://a.example/x",
+      "https://a.example/",
+    );
+    expect(out.get("accept-encoding")).toBe("gzip");
+  });
+
+  it("sends priority u=0, i on navigations and u=1, i on cors fetches", () => {
+    expect(forwardedHeaders(req("navigate"), "https://a.example/", undefined).get("priority")).toBe("u=0, i");
+    expect(forwardedHeaders(req("cors"), "https://a.example/x", "https://a.example/").get("priority")).toBe("u=1, i");
+  });
+
+  it("does not invent accept-language when the physical request has none", () => {
+    const out = forwardedHeaders(req("navigate"), "https://accounts.google.com/", undefined);
+    expect(out.get("accept-language")).toBe(null);
+  });
+
+  it("still forwards a physical accept-language and a profile's languages", () => {
+    expect(
+      forwardedHeaders(req("navigate", { "accept-language": "de-DE,de;q=0.9" }), "https://a.example/", undefined).get("accept-language"),
+    ).toBe("de-DE,de;q=0.9");
+    expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);
+    expect(forwardedHeaders(req("navigate"), "https://a.example/", undefined).get("accept-language")).toBe("en-US,en;q=0.9");
+  });
+});

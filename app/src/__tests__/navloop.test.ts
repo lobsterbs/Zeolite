@@ -1,1 +1,112 @@
-[{"type":"resource","resource":{"uri":"sprite://zl-probe-1/file?path=app%2Fsrc%2F__tests__%2Fnavloop.test.ts&workingDir=%2Fhome%2Fsprite%2Fprobe%2Fzeolite","mimeType":"text/plain","text":"/* #745 pin 277 gate: the navigation-loop detector must count repeats\n   inside the window, scope its row to the current navigation's client,\n   and report upstream requests that never produced a response row. */\nimport { describe, expect, it } from \"vitest\";\nimport { DIAG } from \"../diag\";\nimport {\n  armNavLoopBypass,\n  navLoopBlockedAt,\n  navLoopBreakHtml,\n  navLoopResetForTests,\n  navLoopVerdict,\n  recordNavigationAt,\n  unansweredUpstreams,\n} from \"../navloop\";\n\n\ndescribe(\"navLoopVerdict (#745 pin 277)\", () => {\n  const hits = [\n    { url: \"https://x.com/\", ts: 1000, clientId: \"a\", destination: \"document\" },\n    { url: \"https://x.com/\", ts: 2000, clientId: \"b\", destination: \"document\" },\n    { url: \"https://x.com/\", ts: 2500, clientId: \"c\", destination: \"document\" },\n    { url: \"https://other.example/\", ts: 2600, clientId: \"d\", destination: \"document\" },\n  ];\n  it(\"counts same-destination hits inside the window and ignores others\", () => {\n    expect(navLoopVerdict(hits, \"https://x.com/\", 3000)).toEqual({ count: 3, spanMs: 2000 });\n    expect(navLoopVerdict(hits, \"https://other.example/\", 3000)).toBeNull();\n    expect(navLoopVerdict(hits.slice(0, 2), \"https://x.com/\", 3000)).toBeNull();\n  });\n  it(\"expires hits outside the window\", () => {\n    expect(navLoopVerdict(hits, \"https://x.com/\", 1000 + 30_000 + 1)).toBeNull();\n    expect(navLoopVerdict(hits, \"https://x.com/\", 1000 + 30_000)).toEqual({ count: 3, spanMs: 30_000 });\n  });\n});\n\ndescribe(\"recordNavigationAt (#745 pin 277)\", () => {\n  it(\"emits a client-scoped NAVIGATION warning once the threshold is met\", () => {\n    navLoopResetForTests();\n    recordNavigationAt(\"https://x.com/\", \"c1\", 1000, \"document\", \"zl-t1-1\");\n    recordNavigationAt(\"https://x.com/\", \"c2\", 2000, \"document\", \"zl-t2-2\");\n    expect(DIAG.eventsSince(0, \"c3\").length).toBe(0);\n    recordNavigationAt(\"https://x.com/\", \"c3\", 3000, \"document\", \"zl-t3-3\");\n    const rows = DIAG.eventsSince(0, \"c3\").filter((e) => e.category === \"NAVIGATION\");\n    expect(rows.length).toBe(1);\n    expect(rows[0].severity).toBe(\"warning\");\n    expect(rows[0].message).toContain(\"navigation loop\");\n    expect(rows[0].message).toContain(\"https://x.com/\");\n    expect(rows[0].message).toContain(\"3 navigate-mode requests\");\n    expect(rows[0].clientId).toBe(\"c3\");\n    expect(rows[0].url).toBe(\"https://x.com/\");\n  });\n  it(\"does not emit without a client id\", () => {\n    navLoopResetForTests();\n    recordNavigationAt(\"https://other.example/\", undefined, 1000);\n    recordNavigationAt(\"https://other.example/\", undefined, 2000);\n    recordNavigationAt(\"https://other.example/\", undefined, 3000);\n    expect(\n      DIAG.eventsSince(0).filter((e) => e.category === \"NAVIGATION\" && e.url === \"https://other.example/\").length,\n    ).toBe(0);\n  });\n});\n\ndescribe(\"navLoopBlockedAt (#745 follow-up breaker)\", () => {\n  it(\"blocks only once the loop threshold is met, and only for that destination\", () => {\n    navLoopResetForTests();\n    recordNavigationAt(\"https://x.com/\", \"c1\", 1000, \"document\");\n    recordNavigationAt(\"https://x.com/\", \"c2\", 2000, \"document\");\n    expect(navLoopBlockedAt(\"https://x.com/\", 2500)).toBe(false);\n    recordNavigationAt(\"https://x.com/\", \"c3\", 3000, \"document\");\n    expect(navLoopBlockedAt(\"https://x.com/\", 3100)).toBe(true);\n    expect(navLoopBlockedAt(\"https://other.example/\", 3100)).toBe(false);\n  });\n  it(\"a one-shot bypass lets exactly one navigation through, then blocks again\", () => {\n    navLoopResetForTests();\n    recordNavigationAt(\"https://x.com/\", \"c1\", 1000, \"document\");\n    recordNavigationAt(\"https://x.com/\", \"c2\", 2000, \"document\");\n    recordNavigationAt(\"https://x.com/\", \"c3\", 3000, \"document\");\n    expect(navLoopBlockedAt(\"https://x.com/\", 3100)).toBe(true);\n    armNavLoopBypass(\"https://x.com/\");\n    expect(navLoopBlockedAt(\"https://x.com/\", 3200)).toBe(false);\n    expect(navLoopBlockedAt(\"https://x.com/\", 3300)).toBe(true);\n  });\n  it(\"armNavLoopBypass rejects non-http destinations and the reset clears bypasses\", () => {\n    navLoopResetForTests();\n    armNavLoopBypass(\"javascript:alert(1)\");\n    recordNavigationAt(\"https://x.com/\", \"c1\", 1000, \"document\");\n    recordNavigationAt(\"https://x.com/\", \"c2\", 2000, \"document\");\n    recordNavigationAt(\"https://x.com/\", \"c3\", 3000, \"document\");\n    armNavLoopBypass(\"https://x.com/\");\n    navLoopResetForTests();\n    expect(navLoopBlockedAt(\"https://x.com/\", 3100)).toBe(false);\n  });\n  it(\"the interstitial names the destination, escapes html, and wires the bypass button\", () => {\n    const html = navLoopBreakHtml(\"https://x.com/?a=<b>\");\n    expect(html).toContain(\"https://x.com/?a=&lt;b&gt;\");\n    expect(html).toContain(\"zl:navLoopBypass\");\n    expect(html).toContain(\"location.reload()\");\n    expect(navLoopBreakHtml(\"https://x.com/\")).not.toContain(\"<script>alert\");\n  });\n});\n\ndescribe(\"unansweredUpstreams (#745 pin 277)\", () => {\n\n  it(\"counts dispatched upstream requests with no later row on the trace\", () => {\n    DIAG.emit({ traceId: \"zl-tu-1\", category: \"TRANSPORT\", severity: \"info\", stage: \"REQUEST_INTERCEPTED\", message: \"request intercepted\", url: \"https://x.com/\" });\n    DIAG.emit({ traceId: \"zl-tu-1\", category: \"TRANSPORT\", severity: \"info\", stage: \"UPSTREAM_REQUEST\", message: \"upstream request\", url: \"https://api.x.com/1.1/guest/activate.json\" });\n    DIAG.emit({ traceId: \"zl-tu-2\", category: \"TRANSPORT\", severity: \"info\", stage: \"UPSTREAM_REQUEST\", message: \"upstream request\", url: \"https://abs.twimg.com/a.js\" });\n    DIAG.emit({ traceId: \"zl-tu-2\", category: \"TRANSPORT\", severity: \"info\", stage: \"UPSTREAM_RESPONSE\", message: \"upstream status 200\", url: \"https://abs.twimg.com/a.js\" });\n    const un = unansweredUpstreams(Date.now());\n    expect(un.total).toBeGreaterThanOrEqual(1);\n    expect(un.samples.join(\" \")).toContain(\"activate.json\");\n  });\n});\n"}}]
+/* #745 pin 277 gate: the navigation-loop detector must count repeats
+   inside the window, scope its row to the current navigation's client,
+   and report upstream requests that never produced a response row. */
+import { describe, expect, it } from "vitest";
+import { DIAG } from "../diag";
+import {
+  armNavLoopBypass,
+  navLoopBlockedAt,
+  navLoopBreakHtml,
+  navLoopResetForTests,
+  navLoopVerdict,
+  recordNavigationAt,
+  unansweredUpstreams,
+} from "../navloop";
+
+
+describe("navLoopVerdict (#745 pin 277)", () => {
+  const hits = [
+    { url: "https://x.com/", ts: 1000, clientId: "a", destination: "document" },
+    { url: "https://x.com/", ts: 2000, clientId: "b", destination: "document" },
+    { url: "https://x.com/", ts: 2500, clientId: "c", destination: "document" },
+    { url: "https://other.example/", ts: 2600, clientId: "d", destination: "document" },
+  ];
+  it("counts same-destination hits inside the window and ignores others", () => {
+    expect(navLoopVerdict(hits, "https://x.com/", 3000)).toEqual({ count: 3, spanMs: 2000 });
+    expect(navLoopVerdict(hits, "https://other.example/", 3000)).toBeNull();
+    expect(navLoopVerdict(hits.slice(0, 2), "https://x.com/", 3000)).toBeNull();
+  });
+  it("expires hits outside the window", () => {
+    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000 + 1)).toBeNull();
+    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000)).toEqual({ count: 3, spanMs: 30_000 });
+  });
+});
+
+describe("recordNavigationAt (#745 pin 277)", () => {
+  it("emits a client-scoped NAVIGATION warning once the threshold is met", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c1", 1000, "document", "zl-t1-1");
+    recordNavigationAt("https://x.com/", "c2", 2000, "document", "zl-t2-2");
+    expect(DIAG.eventsSince(0, "c3").length).toBe(0);
+    recordNavigationAt("https://x.com/", "c3", 3000, "document", "zl-t3-3");
+    const rows = DIAG.eventsSince(0, "c3").filter((e) => e.category === "NAVIGATION");
+    expect(rows.length).toBe(1);
+    expect(rows[0].severity).toBe("warning");
+    expect(rows[0].message).toContain("navigation loop");
+    expect(rows[0].message).toContain("https://x.com/");
+    expect(rows[0].message).toContain("3 navigate-mode requests");
+    expect(rows[0].clientId).toBe("c3");
+    expect(rows[0].url).toBe("https://x.com/");
+  });
+  it("does not emit without a client id", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://other.example/", undefined, 1000);
+    recordNavigationAt("https://other.example/", undefined, 2000);
+    recordNavigationAt("https://other.example/", undefined, 3000);
+    expect(
+      DIAG.eventsSince(0).filter((e) => e.category === "NAVIGATION" && e.url === "https://other.example/").length,
+    ).toBe(0);
+  });
+});
+
+describe("navLoopBlockedAt (#745 follow-up breaker)", () => {
+  it("blocks only once the loop threshold is met, and only for that destination", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c1", 1000, "document");
+    recordNavigationAt("https://x.com/", "c2", 2000, "document");
+    expect(navLoopBlockedAt("https://x.com/", 2500)).toBe(false);
+    recordNavigationAt("https://x.com/", "c3", 3000, "document");
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
+    expect(navLoopBlockedAt("https://other.example/", 3100)).toBe(false);
+  });
+  it("a one-shot bypass lets exactly one navigation through, then blocks again", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "c1", 1000, "document");
+    recordNavigationAt("https://x.com/", "c2", 2000, "document");
+    recordNavigationAt("https://x.com/", "c3", 3000, "document");
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
+    armNavLoopBypass("https://x.com/");
+    expect(navLoopBlockedAt("https://x.com/", 3200)).toBe(false);
+    expect(navLoopBlockedAt("https://x.com/", 3300)).toBe(true);
+  });
+  it("armNavLoopBypass rejects non-http destinations and the reset clears bypasses", () => {
+    navLoopResetForTests();
+    armNavLoopBypass("javascript:alert(1)");
+    recordNavigationAt("https://x.com/", "c1", 1000, "document");
+    recordNavigationAt("https://x.com/", "c2", 2000, "document");
+    recordNavigationAt("https://x.com/", "c3", 3000, "document");
+    armNavLoopBypass("https://x.com/");
+    navLoopResetForTests();
+    expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(false);
+  });
+  it("the interstitial names the destination, escapes html, and wires the bypass button", () => {
+    const html = navLoopBreakHtml("https://x.com/?a=<b>");
+    expect(html).toContain("https://x.com/?a=&lt;b&gt;");
+    expect(html).toContain("zl:navLoopBypass");
+    expect(html).toContain("location.reload()");
+    expect(navLoopBreakHtml("https://x.com/")).not.toContain("<script>alert");
+  });
+});
+
+describe("unansweredUpstreams (#745 pin 277)", () => {
+
+  it("counts dispatched upstream requests with no later row on the trace", () => {
+    DIAG.emit({ traceId: "zl-tu-1", category: "TRANSPORT", severity: "info", stage: "REQUEST_INTERCEPTED", message: "request intercepted", url: "https://x.com/" });
+    DIAG.emit({ traceId: "zl-tu-1", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_REQUEST", message: "upstream request", url: "https://api.x.com/1.1/guest/activate.json" });
+    DIAG.emit({ traceId: "zl-tu-2", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_REQUEST", message: "upstream request", url: "https://abs.twimg.com/a.js" });
+    DIAG.emit({ traceId: "zl-tu-2", category: "TRANSPORT", severity: "info", stage: "UPSTREAM_RESPONSE", message: "upstream status 200", url: "https://abs.twimg.com/a.js" });
+    const un = unansweredUpstreams(Date.now());
+    expect(un.total).toBeGreaterThanOrEqual(1);
+    expect(un.samples.join(" ")).toContain("activate.json");
+  });
+});
