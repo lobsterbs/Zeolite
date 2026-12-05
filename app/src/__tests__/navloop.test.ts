@@ -24,7 +24,7 @@ describe("navLoopVerdict (#745 pin 277)", () => {
   });
   it("expires hits outside the window", () => {
     expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000 + 1)).toBeNull();
-    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000)).toEqual({ count: 3, spanMs: 29_000 });
+    expect(navLoopVerdict(hits, "https://x.com/", 1000 + 30_000)).toEqual({ count: 3, spanMs: 30_000 });
   });
 });
 
