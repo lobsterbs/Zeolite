@@ -426,15 +426,8 @@ fn resolve_parts(url: &str, base: &str) -> String {
             if (sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
                 && url[ci..].starts_with("://")
             {
-                let (userinfo, hostport, tail) = split_authority(&url[ci + 3..]);
-                // #722: a plain absolute URL normalizes its path the
-                // same way a relative one does - dot segments
-                // (including %2e spellings) are removed.
-                let tail = if tail.starts_with('/') {
-                    remove_dot_segments(&tail)
-                } else {
-                    tail
-                };
+                let (userinfo, hostport, tail) =
+                    split_authority(slashes_before_query(&url[ci + 3..]).trim_start_matches('/'));
                 return format!(
                     "{}://{}{}{}",
                     sch.to_ascii_lowercase(),
