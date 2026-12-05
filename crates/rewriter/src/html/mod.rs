@@ -762,6 +762,144 @@ impl Rewriter {
         Some((&one[..seg_slash], &one[seg_slash + 1..]))
     }
 
+    /// #253 (Xylene): Next.js turbopack chunk registration resolves
+    /// its dependency promises by comparing each chunk script RAW
+    /// src attribute against TURBOPACK_CHUNK_BASE_PATH (or the
+    /// compiled root-relative fallback) plus the chunk relative
+    /// path. Routed script srcs are absolute engine routes, so the
+    /// comparison never matches, the boot promise never settles and
+    /// the app never hydrates - silently, because nothing throws.
+    /// Routing the fallback into the path-preserving split form for
+    /// the script origin makes base + path byte-equal to the routed
+    /// src attribute, so the protocol holds through the engine.
+    /// Keyed codec only, like every split mint: recoverPath refuses
+    /// legacy tails.
+    fn enc_turbopack_base(&self, site_base: &str) -> Option<String> {
+        if !site_base.starts_with('/') || site_base.contains(['?', '#']) {
+            return None;
+        }
+        let (prefix, key) = match &self.cfg.codec {
+            crate::encode::Codec::Keyed { prefix, key } => (prefix, key),
+            _ => return None,
+        };
+        let mut site = self.base.clone();
+        if let Some(innermost) = self.cfg.unwrap_engine_route(&site) {
+            if innermost.starts_with("http://") || innermost.starts_with("https://") {
+                site = innermost;
+            }
+        }
+        if !site.starts_with("http://") && !site.starts_with("https://") {
+            return None;
+        }
+        let scheme_end = site.find("://")? + 3;
+        let host_end = site[scheme_end..].find('/').map(|i| i + scheme_end)?;
+        let origin = &site[..host_end];
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(key, origin.as_bytes()));
+        if token.len() + site_base.len() > 2000 {
+            return None; // recoverPath cap is 2048; keep headroom
+        }
+        Some(format!(
+            "{}{}{}{}",
+            self.cfg.origin, prefix, token, site_base
+        ))
+    }
+
+    /// Route the root-relative chunk-base literal that follows the
+    /// turbopack identifier (the compiled ternary fallback, or a
+    /// relative assignment to the same global). The gap between the
+    /// identifier and the literal may hold only ternary, assignment
+    /// and operator bytes plus identifier runs and complete string
+    /// literals, so an unrelated string after a comma, semicolon or
+    /// call paren never rewrites. ponytail: byte scan, no AST - the
+    /// identifier is a global contract name that survives
+    /// minification; the ceiling is a comment or string that happens
+    /// to contain the identifier followed by a root-relative
+    /// literal, which rewrites harmless text.
+    fn turbopack_base_body(&self, js: &str) -> String {
+        const NEEDLE: &str = "TURBOPACK_CHUNK_BASE_PATH";
+        if !js.contains(NEEDLE) {
+            return js.to_string();
+        }
+        let b = js.as_bytes();
+        let word_edge = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+        let dq = 34u8;
+        let sq = 39u8;
+        let bs = 92u8;
+        let mut out = String::with_capacity(js.len() + 64);
+        let mut i = 0usize;
+        while let Some(rel) = js[i..].find(NEEDLE) {
+            let at = i + rel;
+            let end = at + NEEDLE.len();
+            if (at > 0 && word_edge(b[at - 1])) || (end < b.len() && word_edge(b[end])) {
+                // A longer identifier contains the needle: not the
+                // contract global. Resume after the first byte so a
+                // later occurrence still scans.
+                out.push_str(&js[i..at + 1]);
+                i = at + 1;
+                continue;
+            }
+            out.push_str(&js[i..end]);
+            i = end;
+            // Gap scan: find the first root-relative literal between
+            // the identifier and the base, skipping operator bytes,
+            // identifier runs and complete non-base literals.
+            let mut j = i;
+            let mut hit: Option<(usize, usize, u8, String)> = None;
+            while j < b.len() && j - i < 256 {
+                let c = b[j];
+                if c == dq || c == sq {
+                    let mut k = j + 1;
+                    let mut closed = false;
+                    while k < b.len() && k - j <= 512 {
+                        let d = b[k];
+                        if d == bs {
+                            break;
+                        }
+                        if d == c {
+                            closed = true;
+                            break;
+                        }
+                        k += 1;
+                    }
+                    if !closed {
+                        break;
+                    }
+                    let content = &js[j + 1..k];
+                    let routable = content.len() >= 2
+                        && content.starts_with('/')
+                        && content.is_ascii()
+                        && !content.bytes().any(|x| x.is_ascii_whitespace());
+                    if routable {
+                        if let Some(r) = self.enc_turbopack_base(content) {
+                            hit = Some((j, k, c, r));
+                            break;
+                        }
+                    }
+                    // Not the base literal: skip over it and keep
+                    // scanning the gap.
+                    j = k + 1;
+                    continue;
+                }
+                let ok = c.is_ascii_whitespace()
+                    || matches!(c, b'?' | b':' | b'=' | b'|' | b'!')
+                    || word_edge(c);
+                if !ok {
+                    break;
+                }
+                j += 1;
+            }
+            if let Some((ls, le, q, routed)) = hit {
+                out.push_str(&js[i..ls]);
+                out.push(q as char);
+                out.push_str(&routed);
+                out.push(q as char);
+                i = le + 1;
+            }
+        }
+        out.push_str(&js[i..]);
+        out
+    }
+
     /// One-shot external-script body pass (#46): URL-literal rewriting
     /// plus frame-buster neutralization — the same pipeline inline
     /// <script> bodies get from the Raw state. External script bodies
@@ -781,6 +919,14 @@ impl Rewriter {
             /* #618: relaxed instance - the literal pass runs even on
             a pinned body. */
             crate::js::rewrite_script_forced(js, &|u| self.enc_literal(u))
+        };
+        /* #253 (Xylene): route the turbopack chunk-base fallback so
+        the runtime raw-src key comparison holds through the engine.
+        A pinned body keeps every literal verbatim (#449). */
+        let rewritten = if self.origin_pinning_skip && crate::js::has_origin_pinning_regex(js) {
+            rewritten
+        } else {
+            self.turbopack_base_body(&rewritten)
         };
         let neutral = crate::js::antiframe(&rewritten);
         // #525: import.meta.url reads see the module's virtual URL.
@@ -1177,6 +1323,16 @@ impl Rewriter {
                                     self.trace_rec("js-literal", "unchanged");
                                 }
                             }
+                            /* #253 (Xylene): same turbopack chunk-base
+                            routing for inline bodies; a pinned body
+                            keeps its literals verbatim (#449). */
+                            let rewritten = if self.origin_pinning_skip
+                                && crate::js::has_origin_pinning_regex(&raw)
+                            {
+                                rewritten
+                            } else {
+                                self.turbopack_base_body(&rewritten)
+                            };
                             let neutral = crate::js::antiframe(&rewritten);
                             if self.tracing() && neutral != rewritten {
                                 self.trace_rec("antiframe", "neutralized");
@@ -1467,8 +1623,24 @@ impl Rewriter {
                                 if !engine_local {
                                     let dest = self.cfg.unwrap_engine_route(&abs).unwrap_or(abs);
                                     if let Some(seg) = last_path_segment(&dest) {
-                                        e.push('#');
-                                        e.push_str(seg);
+                                        /* #253 (Xylene): the split script
+                                        route carries the real path
+                                        verbatim, so the filename is
+                                        already visible in the route and
+                                        the fragment is redundant. Worse:
+                                        page runtimes that compare the
+                                        raw src attribute against a
+                                        base+path key (Next.js turbopack
+                                        chunk registration) fail the
+                                        equality on the appended
+                                        fragment and the app never
+                                        hydrates. Append only when the
+                                        segment is not already visible
+                                        in the routed src. */
+                                        if !e.contains(seg) {
+                                            e.push('#');
+                                            e.push_str(seg);
+                                        }
                                     }
                                 }
                             }
@@ -4347,6 +4519,102 @@ document.write('<script src=x></script>');
             out.contains(&expected),
             "origin-only token + visible path/query: {}",
             out
+        );
+    }
+
+    /// #253 (Xylene): a split script route carries the real path
+    /// verbatim, so the filename is already visible and the #161
+    /// fragment mint must not append it: page runtimes that key
+    /// chunk promises on the RAW src attribute (Next.js turbopack
+    /// registration) fail the equality on the appended fragment.
+    #[test]
+    fn keyed_split_script_src_gains_no_fragment() {
+        let c = keyed_cfg();
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://duckduckgo.com/");
+        let doc = r#"<script src="/static-pages/home-desktop/_next/static/chunks/x.js"></script>"#;
+        let out = format!("{}{}", r.process(doc), r.finish());
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(
+            &core::array::from_fn(|i| i as u8),
+            b"https://duckduckgo.com",
+        ));
+        let expected = format!(
+            "/zl/{}/static-pages/home-desktop/_next/static/chunks/x.js",
+            token
+        );
+        assert!(
+            out.contains(&expected),
+            "split route with visible path: {}",
+            out
+        );
+        assert!(
+            !out.contains("#x.js"),
+            "no fragment on a split route: {}",
+            out
+        );
+    }
+
+    /// #253 (Xylene): the turbopack runtime resolves its chunk
+    /// promises by comparing the RAW script src attribute against
+    /// the chunk base (the TURBOPACK_CHUNK_BASE_PATH global, or
+    /// this compiled fallback) plus the chunk relative path. The
+    /// fallback must route into the same split form the script src
+    /// mint uses, or the comparison never matches and the app never
+    /// hydrates.
+    #[test]
+    fn turbopack_fallback_base_routes_to_split_form() {
+        let c = keyed_cfg();
+        let mut r = Rewriter::new(c.clone());
+        r.set_base(
+            "https://duckduckgo.com/static-pages/home-desktop/_next/static/chunks/turbopack-26asm.js",
+        );
+        let runtime = r#"var w="string"==typeof TURBOPACK_CHUNK_BASE_PATH?TURBOPACK_CHUNK_BASE_PATH:"/static-pages/home-desktop/_next/";"#;
+        let out = r.rewrite_js_body(runtime);
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(
+            &core::array::from_fn(|i| i as u8),
+            b"https://duckduckgo.com",
+        ));
+        let expected = format!("/zl/{}/static-pages/home-desktop/_next/", token);
+        assert!(out.contains(&expected), "routed chunk base: {}", out);
+        assert!(
+            !out.contains(r#""/static-pages/home-desktop/_next/""#),
+            "no verbatim fallback: {}",
+            out
+        );
+    }
+
+    /// #253 (Xylene): the money test - the protocol key equality.
+    /// Route the document leg (the chunk script tag) and the runtime
+    /// leg (the compiled fallback base) through the same rewriter
+    /// config and assert the turbopack resolution key holds
+    /// byte-exact: raw src attribute === base + the chunk relative
+    /// path. This is the equality whose breakage kept duckduckgo.com
+    /// from ever hydrating through the engine.
+    #[test]
+    fn turbopack_chunk_key_protocol_holds_through_engine() {
+        let c = keyed_cfg();
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://duckduckgo.com/");
+        let doc = r#"<script src="/static-pages/home-desktop/_next/static/chunks/x.js"></script>"#;
+        let out = format!("{}{}", r.process(doc), r.finish());
+        let src_attr = out
+            .split("src=")
+            .nth(1)
+            .and_then(|s| s.split('"').nth(1))
+            .unwrap_or_default();
+        let mut r2 = Rewriter::new(c.clone());
+        r2.set_base(
+            "https://duckduckgo.com/static-pages/home-desktop/_next/static/chunks/turbopack-26asm.js",
+        );
+        let runtime = r#"var w="string"==typeof TURBOPACK_CHUNK_BASE_PATH?TURBOPACK_CHUNK_BASE_PATH:"/static-pages/home-desktop/_next/";"#;
+        let w = r2.rewrite_js_body(runtime);
+        let base_val = w.rsplit('"').nth(1).unwrap_or_default();
+        assert_eq!(
+            format!("{}{}", base_val, "static/chunks/x.js"),
+            src_attr,
+            "raw src key equality: base={} src={}",
+            base_val,
+            src_attr
         );
     }
 
