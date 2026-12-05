@@ -21,6 +21,12 @@
 //!   fold has no runtime parts and no side effects. A computed
 //!   key with any runtime value (window[x]) is unknowable at
 //!   rewrite time and stays native
+//! - any OTHER .location read - an alias identifier (w.location,
+//!   #726) or a non-identifier receiver such as a call result
+//!   ((0,l.A)().location, #744 poki) - re-targets the bootstrap's
+//!   Object.prototype dispatch key (Symbol.for("__zlLocation"));
+//!   locmap.ts resolves it at runtime: this realm's window/document
+//!   report __zl, every other receiver keeps its own native location
 //! - document.URL / document.documentURI reads (receiver
 //!   'document' only; window.URL is the URL constructor) ->
 //!   __zl.href (#238): SvelteKit's start() compares document.URL
@@ -507,6 +513,24 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         self.edits
                             .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
                     }
+                } else if !m.optional && !self.native_targets.contains(&m.span) {
+                    /* #744 (poki.com/en/g/chess-pro): a NON-IDENTIFIER
+                    receiver - a call result like (0,l.A)().location, a
+                    member chain, any other expression - is just as
+                    unknowable at rewrite time as an alias identifier,
+                    so it re-targets the same dispatch key: the object
+                    expression stays untouched (side effects still run)
+                    and locmap.ts owns the receiver check at runtime
+                    (this realm's window/document report __zl, anything
+                    else keeps its own native location). Without this
+                    arm the read stays fully native and the page sees
+                    the engine-origin href even with the #725 virtual
+                    origin lane armed. Same guards as the alias arm:
+                    writes/deletes/update targets and optional chains
+                    stay native. */
+                    let oe = m.object.span();
+                    self.edits
+                        .push((oe.end as usize, m.span.end as usize, ZLPL_BRACKET));
                 }
             }
             // #708/#714 sentinel mode: window/self/globalThis.top and
@@ -662,6 +686,17 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         ZLPL_KEY,
                                     ));
                                 }
+                            } else if !m.optional && !self.native_targets.contains(&m.span) {
+                                /* #744: the bracket form on a
+                                NON-IDENTIFIER receiver (a call result
+                                like (0,l.A)()['location']) re-targets the
+                                same dispatch key, same as the static
+                                arm above. */
+                                self.edits.push((
+                                    m.expression.span().start as usize,
+                                    m.expression.span().end as usize,
+                                    ZLPL_KEY,
+                                ));
                             }
                         }
                         "URL" | "documentURI" => {
@@ -1393,6 +1428,64 @@ var o = window.location.origin;",
     }
 
     #[test]
+    fn non_identifier_receiver_location_reads_dispatch() {
+        // #744 (poki.com/en/g/chess-pro): poki's chunks read
+        // (0,l.A)().location.href / .pathname through a helper that
+        // returns window. A call-result receiver is not an identifier,
+        // so the #726 alias arm never fired and the read stayed fully
+        // native - the page saw the engine-origin href even with the
+        // #725 virtual origin lane armed. Re-target the same dispatch
+        // key; the receiver expression keeps its side effects.
+        assert_eq!(
+            rw("var h = (0,l.A)().location.href;"),
+            "var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        assert_eq!(
+            rw("var p = (0,l.A)().location.pathname;"),
+            "var p = (0,l.A)()[Symbol.for(\"__zlLocation\")].pathname;"
+        );
+        // member-chain and parenthesized receivers, same arm.
+        assert_eq!(
+            rw("var h = getWin().location.href;"),
+            "var h = getWin()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        assert_eq!(
+            rw("var h = (getWin()).location.href;"),
+            "var h = (getWin())[Symbol.for(\"__zlLocation\")].href;"
+        );
+        // the folded-key bracket form on a call receiver too.
+        assert_eq!(
+            rw("var p = location.href; var h = (0,l.A)()['loc'+'ation'].href;"),
+            "var p = __zl.href; var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        // guards parity with the alias arm: writes, deletes, update
+        // targets and optional chains stay native.
+        assert_eq!(
+            rw("(0,l.A)().location = '/x';"),
+            "(0,l.A)().location = '/x';"
+        );
+        assert_eq!(
+            rw("delete (0,l.A)().location;"),
+            "delete (0,l.A)().location;"
+        );
+        assert_eq!(rw("(0,l.A)().location++;"), "(0,l.A)().location++;");
+        // an optional CALL receiver is fine (the member itself is not
+        // optional: undefined[Symbol] throws exactly like
+        // undefined.location); an optional MEMBER stays native.
+        assert_eq!(
+            rw("var p = (0,l.A)?.().location;"),
+            "var p = (0,l.A)?.()[Symbol.for(\"__zlLocation\")];"
+        );
+        assert_eq!(rw("var p = f()?.location;"), "var p = f()?.location;");
+        // frame mode: the arm is not a top/parent receiver, so it
+        // rewrites identically there.
+        assert_eq!(
+            rewrite_globals_frame("var h = (0,l.A)().location.href;"),
+            "var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
+        );
+    }
+
+    #[test]
     fn alias_receiver_targets_and_chains_stay_native() {
         // writes, deletes and update targets keep the native receiver
         // (navigation semantics); an optional chain stays null-safe;
@@ -1458,9 +1551,14 @@ var o = window.location.origin;",
             rws("if (parent.location === location) {}"),
             "if (__zlAnc.location === __zl) {}"
         );
+        // #744: the outer .location on window.top is a non-identifier
+        // receiver, so it re-targets the dispatch key too; at runtime
+        // the key's getter sees the __zlAnc stand-in (not this realm's
+        // window/document) and falls through to the stand-in's OWN
+        // native location, so the identity answer is unchanged.
         assert_eq!(
             rws("if (window.top.location === self.location) {}"),
-            "if (__zlAnc.location === __zl) {}"
+            "if (__zlAnc[Symbol.for(\"__zlLocation\")] === __zl) {}"
         );
     }
 

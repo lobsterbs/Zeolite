@@ -117,3 +117,15 @@ site "creepjs.org" {
   // stay, so literals still route through the engine at runtime.
   literal-rewrite "off"
 }
+
+// #744 (poki.com/en/g/chess-pro): the client chunks compute
+// window.context.page.type by regex-testing a location-derived URL
+// against the FULL href, and the read rides a non-identifier receiver
+// ((0,l.A)().location.href) that the #235 renamer now re-targets to
+// the locmap dispatch key. The #725 virtual-origin lane must be armed
+// for this origin too, so the dispatched read sees
+// https://poki.com/en/g/chess-pro and page.type resolves "game"
+// (poki-sdk.js loads) instead of "category".
+site "poki.com" {
+  location-origin "virtual"
+}
