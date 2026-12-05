@@ -130,8 +130,13 @@ fn rewrite_literals(
             // probed bytes were only looked at, nothing pushed yet;
             // fall through and treat this '/' as division.
         }
-        let is_quote = c == b'"' || c == b'\'' || (allow_template && c == 96u8);
-        if is_quote {
+        let qi = match c {
+            b'\'' => 0,
+            b'"' => 1,
+            96u8 if allow_template => 2,
+            _ => 3,
+        };
+        if qi < 3 && !dead[qi] {
             let q = c as char;
             // #176: a template literal is ONE token, substitutions
             // included: its text is never code, so a '//' or quote in
@@ -143,6 +148,7 @@ fn rewrite_literals(
             } else {
                 find_literal_end(&js[i + 1..], q)
             };
+            dead[qi] = close.is_none();
             if let Some(close) = close {
                 let inner = &js[i + 1..i + 1 + close];
                 // #75: JSON-embedded URLs spell the slashes escaped
@@ -609,6 +615,17 @@ fn find_literal_end(s: &str, q: char) -> Option<usize> {
 /// substitution, which is code and is scanned for braces, strings
 /// and nested templates. None when unterminated.
 fn find_template_end(s: &str) -> Option<usize> {
+    template_end(s, 0)
+}
+
+/// Nesting cap: hostile `${`${`${ chains would otherwise recurse
+/// once per level and blow the (1 MB in wasm) stack.
+const MAX_TEMPLATE_DEPTH: usize = 32;
+
+fn template_end(s: &str, depth: usize) -> Option<usize> {
+    if depth > MAX_TEMPLATE_DEPTH {
+        return None;
+    }
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -616,7 +633,7 @@ fn find_template_end(s: &str) -> Option<usize> {
             b'\\' => i += 2,
             b'`' => return Some(i),
             b'$' if i + 1 < b.len() && b[i + 1] == b'{' => {
-                i = find_substitution_end(s, i + 2)?;
+                i = find_substitution_end(s, i + 2, depth)?;
             }
             _ => i += 1,
         }
@@ -627,7 +644,7 @@ fn find_template_end(s: &str) -> Option<usize> {
 /// Offset just past the '}' that closes a '${' substitution opened
 /// before s[start..]. Brace depth, string literals and nested
 /// templates are all tracked; None when unterminated.
-fn find_substitution_end(s: &str, start: usize) -> Option<usize> {
+fn find_substitution_end(s: &str, start: usize, nest: usize) -> Option<usize> {
     let b = s.as_bytes();
     let mut i = start;
     let mut depth = 1usize;
@@ -660,7 +677,7 @@ fn find_substitution_end(s: &str, start: usize) -> Option<usize> {
                 }
             }
             b'`' => {
-                i += find_template_end(&s[i + 1..])? + 2;
+                i += template_end(&s[i + 1..], nest + 1)? + 2;
             }
             _ => i += 1,
         }
@@ -823,6 +840,43 @@ mod tests {
         let js = "a = (/x/.test(s)); b = typeof /y/;";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
+    }
+
+    #[test]
+    fn regex_after_await_keeps_its_quotes() {
+        // A quoted URL inside a regex after `await` was rewritten as a
+        // string, which breaks the pattern.
+        let js = "x = async () => await /'http:\\/\\/a.com'/.test(a);";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert_eq!(out, js);
+    }
+
+    #[test]
+    fn regex_after_control_statement_header_keeps_its_quotes() {
+        // `if (a) /re/` is a regex: a statement starts after the
+        // header's ')'. Read as division, the quote inside the
+        // pattern opened a string and its URL was rewritten.
+        let js = "if (a) /\"https:\\/\\/q.com\"/.test(b); while (c) /\"https:\\/\\/q.com\"/.test(d); for (;;) /\"https:\\/\\/q.com\"/.test(e); with (o) /\"https:\\/\\/q.com\"/.test(f);";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert_eq!(out, js);
+    }
+
+    #[test]
+    fn paren_division_and_member_keywords_stay_division() {
+        // Only an if/while/for/with header flips the next '/'; a call,
+        // a grouping, a nested paren and a property named `if` do not.
+        let js = "x = (a + b) / 2; y = f(g) / 2; z = a.if(c) / 2; w = h((k) / 3) / 4; u = \"https://cdn.x.com/a.js\";";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert!(out.contains("[https://cdn.x.com/a.js]"), "{}", out);
+        assert!(
+            out.contains("(a + b) / 2") && out.contains("f(g) / 2") && out.contains("a.if(c) / 2"),
+            "{}",
+            out
+        );
+        // a header paren nested in a call closes the right frame
+        let js2 = "f(function () { if (a) { b = (c) / 2; } }) / 2; u = \"https://cdn.y.com/b.js\";";
+        let out2 = rewrite_script(js2, &|u| format!("[{}]", u));
+        assert!(out2.contains("[https://cdn.y.com/b.js]"), "{}", out2);
     }
 
     #[test]
@@ -1118,5 +1172,30 @@ mod tests {
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""[https://t.example/x]""#), "{}", out);
         assert!(out.contains("a++ / b"), "{}", out);
+    }
+
+    #[test]
+    fn hostile_unterminated_literals_stay_linear() {
+        let enc = |u: &str| format!("/r/{u}");
+        let n = 100_000;
+        for src in ["`${".repeat(n), "`${{".repeat(n), "'\\".repeat(n)] {
+            let t = std::time::Instant::now();
+            let out = rewrite_script_forced(&src, &enc);
+            assert_eq!(out, src);
+            assert!(t.elapsed().as_secs() < 2, "quadratic scan: {}", &src[..6]);
+        }
+    }
+
+    #[test]
+    fn nested_templates_and_big_regexes_still_scan() {
+        let enc = |u: &str| format!("[{u}]");
+        let src = "a = `${`${`${`${`x`}`}`}`}`; b = \"https://cdn.x.com/a.js\";";
+        let out = rewrite_script_forced(src, &enc);
+        assert!(out.contains("[https://cdn.x.com/a.js]"), "{out}");
+        let re = format!(
+            "/{}/.test(x); c = \"https://cdn.y.com/b.js\";",
+            "a".repeat(3000)
+        );
+        assert!(rewrite_script_forced(&re, &enc).contains("[https://cdn.y.com/b.js]"));
     }
 }

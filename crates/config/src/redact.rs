@@ -17,7 +17,7 @@
 //!  2. query secrets: [?&#]key=... for the oauth/captcha key set
 //!  3. authorization + bearer/basic + token -> [redacted]
 //!  4. authorization + any word -> [redacted]
-//!  5. cookie + value -> [redacted]
+//!  5. cookie + value (+ further name=value pairs) -> [redacted]
 //!  6. bare bearer/basic + token -> [redacted]
 //!  7. token/password/secret/api[_-]?key + value -> [redacted]
 
@@ -189,7 +189,24 @@ fn redact_query_secrets(s: &str) -> String {
     out
 }
 
-/// Pass 3: (authorization[sep]+)(bearer|basic)\s+\S+ -> $1[redacted]
+/// Authorization schemes whose credential follows after whitespace. A
+/// scheme outside this set used to redact only the scheme word and
+/// leave the credential ("Token abc123" -> "[redacted] abc123").
+const AUTH_SCHEMES: [&str; 11] = [
+    "bearer",
+    "basic",
+    "digest",
+    "token",
+    "negotiate",
+    "ntlm",
+    "apikey",
+    "api-key",
+    "aws4-hmac-sha256",
+    "dpop",
+    "vapid",
+];
+
+/// Pass 3: (authorization[sep]+)(scheme)\s+\S+ -> $1[redacted]
 /// (the whole authorization value: redacting only the scheme word
 /// would leave the credential in diagnostic text).
 fn redact_authorization(s: &str) -> String {
@@ -209,13 +226,10 @@ fn redact_authorization(s: &str) -> String {
                 j += l;
             }
             if j > i + 13 {
-                let scheme_len = if lbytes[j..].starts_with(b"bearer") {
-                    Some(6)
-                } else if lbytes[j..].starts_with(b"basic") {
-                    Some(5)
-                } else {
-                    None
-                };
+                let scheme_len = AUTH_SCHEMES
+                    .iter()
+                    .find(|sc| lbytes[j..].starts_with(sc.as_bytes()))
+                    .map(|sc| sc.len());
                 if let Some(sl) = scheme_len {
                     let mut k = j + sl;
                     while k < bytes.len() {
