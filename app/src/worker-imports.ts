@@ -163,7 +163,14 @@ function findStringEnd(src: string, from: number, quote: number): number {
     engine route and MIME-failed. Substitutions now scan as
     expressions so nested quotes and templates keep the parity
     honest; the pass still never rewrites inside a substitution. */
-function findTemplateEnd(src: string, from: number): number {
+/* Template-in-substitution nesting cap: every level recurses, so a
+   hostile "`${`${..." chain would overflow the stack and fail the
+   whole worker load. Past the cap the template reads as unterminated
+   (the rest of the body ships verbatim). Same cap as the Rust lexer. */
+const MAX_TEMPLATE_NEST = 32;
+
+function findTemplateEnd(src: string, from: number, nest = 0): number {
+  if (nest > MAX_TEMPLATE_NEST) return -1;
   const n = src.length;
   let i = from;
   while (i < n) {
@@ -174,7 +181,7 @@ function findTemplateEnd(src: string, from: number): number {
     }
     if (c === 96 /* ` */) return i;
     if (c === 36 /* $ */ && i + 1 < n && src.charCodeAt(i + 1) === 123 /* { */) {
-      const j = findTemplateExprEnd(src, i + 2);
+      const j = findTemplateExprEnd(src, i + 2, nest);
       if (j === -1) return -1;
       i = j + 1;
       continue;
@@ -190,7 +197,7 @@ function findTemplateEnd(src: string, from: number): number {
     a regex literal inside a substitution is not discriminated, so
     braces or quotes inside one can mis-scan - a missed rewrite at
     worst, never corruption. */
-function findTemplateExprEnd(src: string, from: number): number {
+function findTemplateExprEnd(src: string, from: number, nest: number): number {
   const n = src.length;
   let depth = 1;
   let i = from;
@@ -207,7 +214,7 @@ function findTemplateExprEnd(src: string, from: number): number {
       continue;
     }
     if (c === 96 /* ` */) {
-      const e = findTemplateEnd(src, i + 1);
+      const e = findTemplateEnd(src, i + 1, nest + 1);
       if (e === -1) return -1;
       i = e + 1;
       continue;
