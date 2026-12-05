@@ -89,7 +89,7 @@ import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcapt
 import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
-import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
+import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
 import { adaptiveEvidenceReset, adaptiveEvidenceSnapshot } from "./adaptive-evidence";
 import { locationTargetSnapshot, recordSpa404Report } from "./location-targeting";
 import { setTracing, tracingSnapshot } from "./tracing";
@@ -1544,7 +1544,14 @@ case "zl:tracing":
           /* fail closed: url stays null */
         }
       }
-      reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
+      /* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276):
+         answer from the durable, seeded truth (swstate) first. The
+         /build split-shell seed and zl:learnEmbedder both register via
+         setEmbedderOrigin there, but this module-local copy only moves
+         on a direct zl:embedderOrigin post - so a fresh origin whose
+         registration post was lost answered null forever and the root
+         bounce page never folded back to the shell. */
+      reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
     case "zl:learnEmbedder": {
