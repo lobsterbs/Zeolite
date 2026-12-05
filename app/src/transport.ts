@@ -50,7 +50,7 @@ export interface Transport {
      fails it without the shared reset+retry and without storm
      accounting, so a dead or slow list origin cannot poison page
      traffic riding the same client. */
-  fetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean }): Promise<Response>;
+  fetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean; priority?: "high" | "normal" }): Promise<Response>;
   /* #226: traceId is diagnostic correlation for cooldown relay
      failures; absent means unattributed, never a crash. */
   /** Initialize the client (idempotent); rejects on init failure and
@@ -312,6 +312,17 @@ function stallClear(): void {
 let WISP_DISPATCH_WAIT_BUDGET_MS = 10_000;
 const WISP_DISPATCH_CONCURRENCY = 128;
 let dispatchInFlight = 0;
+
+/* #730 perf pass: two-tier waiter queues. A critical request (document,
+   script, style - the bytes the page cannot paint without) wakes ahead
+   of a normal one (telemetry, beacons, late images) when a slot frees,
+   so the critical path is not stuck behind a burst's worth of analytics
+   during a first load. FIFO within each tier; the fail-open wait budget
+   still bounds every waiter, so a sustained critical burst cannot
+   starve normal traffic past the budget. */
+type DispatchPriority = "high" | "normal";
+
+const dispatchWaitersHigh: Array<() => void> = [];
 const dispatchWaiters: Array<() => void> = [];
 
 /* Slot accounting: the immediate branch below owns the ONLY
@@ -332,15 +343,16 @@ const dispatchWaiters: Array<() => void> = [];
 interface DispatchTicket {
   held: boolean;
 }
-function acquireDispatchSlot(dest: string, traceId?: string): Promise<DispatchTicket> {
+function acquireDispatchSlot(dest: string, traceId?: string, priority: DispatchPriority = "normal"): Promise<DispatchTicket> {
   if (dispatchInFlight < WISP_DISPATCH_CONCURRENCY) {
     dispatchInFlight++;
     return Promise.resolve({ held: true });
   }
+  const queue = priority === "high" ? dispatchWaitersHigh : dispatchWaiters;
   return new Promise<DispatchTicket>((resolve) => {
     const timer = setTimeout(() => {
-      const i = dispatchWaiters.indexOf(wake);
-      if (i >= 0) dispatchWaiters.splice(i, 1);
+      const i = queue.indexOf(wake);
+      if (i >= 0) queue.splice(i, 1);
       DIAG.emit({
         category: "TRANSPORT",
         severity: "warning",
@@ -355,13 +367,14 @@ function acquireDispatchSlot(dest: string, traceId?: string): Promise<DispatchTi
       clearTimeout(timer);
       resolve({ held: true });
     };
-    dispatchWaiters.push(wake);
+    queue.push(wake);
   });
 }
 
 function releaseDispatchSlot(ticket: DispatchTicket): void {
   if (!ticket.held) return; /* a fail-open request holds no slot */
-  const next = dispatchWaiters.shift();
+  /* critical tier first; the wait budget fail-open bounds any starvation */
+  const next = dispatchWaitersHigh.shift() ?? dispatchWaiters.shift();
   if (next) {
     next(); /* the slot transfers to the woken waiter */
     return;
@@ -378,6 +391,7 @@ export function transportResetForTests(deadlineMs: number, dispatchWaitBudgetMs?
   cooldownUntil = 0;
   dispatchInFlight = 0;
   dispatchWaiters.length = 0;
+  dispatchWaitersHigh.length = 0;
   /* #415: zero the reset generations and any pending shared reset */
   curlGeneration = 0;
   curlResetInflight = null;
@@ -572,7 +586,7 @@ async function cooldownRelayFetch(
     init?.signal?.removeEventListener("abort", forward);
   }
 }
-async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean }): Promise<Response> {
+async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean; priority?: DispatchPriority }): Promise<Response> {
   /* Loading-indicator accounting (zl:loadState): the transport seam
      is the one place every upstream request passes through, so the
      in-flight counter rides it; the finally covers every settle
@@ -618,7 +632,7 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
        so the retry adds no await hop to the recovery chain (the #415
        tests drain a fixed microtask budget) and the reset window
        never holds two slots. */
-    const ticket = await acquireDispatchSlot(dest, traceId);
+    const ticket = await acquireDispatchSlot(dest, traceId, opts?.priority ?? "normal");
     /* #730/#733 residual (live probe 2026-12-02: discord.com/login
        form at ~111s on 3.4.33 + the leak fix): a sustained first-load
        burst still re-wedged the wisp - every queued waiter failed

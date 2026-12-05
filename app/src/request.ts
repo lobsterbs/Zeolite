@@ -1479,6 +1479,121 @@ export async function replayableInit(
    own bounded copy. The measured ceiling (8 MiB rides, 16 MiB kills
    the renderer) lives with the copy that enforces it. */
 
+/* #730 perf pass: single-flight coalescing at the upstreamFetch choke
+   point. During a first-load burst the same URL is sometimes dispatched
+   twice within the same tick (preload scanner racing the parser, module
+   graph fan-out, a retry racing a still-live original); each duplicate
+   pays its own round trip through the one wisp socket. Only idempotent
+   bodyless GET/HEAD requests with identical wire-relevant headers join
+   one in-flight upstream fetch; every waiter gets its own teed body
+   stream. The entry dies with the fetch, so nothing is ever SERVED from
+   the coalescing map - this is not a cache, and isolated (#577) list
+   loads never join. */
+export function singleFlightKey(
+  method: string,
+  dest: string,
+  headers: Headers,
+  body: unknown,
+): string | null {
+  const m = method.toUpperCase();
+  if (m !== "GET" && m !== "HEAD") return null;
+  if (body != null) return null;
+  return JSON.stringify([
+    m,
+    dest,
+    headers.get("cookie") ?? "",
+    headers.get("authorization") ?? "",
+    headers.get("accept") ?? "",
+    headers.get("range") ?? "",
+  ]);
+}
+
+/** Pure and parameterizable so tests drive it without a network (the
+    #730 gate-test pattern). One shared run per key; waiter i receives
+    branch i of the teed body. */
+export function makeSingleFlight() {
+  interface Entry {
+    done: Promise<Response[]>;
+    count: number;
+    aborted: number;
+    ctl: AbortController;
+  }
+  const inflight = new Map<string, Entry>();
+  return async function coalesce(
+    key: string | null,
+    signal: AbortSignal | undefined,
+    run: (sig: AbortSignal) => Promise<Response>,
+  ): Promise<Response> {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException("request aborted", "AbortError");
+    }
+    if (key === null) return run(signal ?? new AbortController().signal);
+    let entry = inflight.get(key);
+    if (!entry) {
+      const ctl = new AbortController();
+      const created: Entry = { done: null as unknown as Promise<Response[]>, count: 0, aborted: 0, ctl };
+      created.done = run(ctl.signal).then((resp) => {
+        /* Build one Response per waiter before anyone can read: chain
+           tee() so waiter i gets branch i and the last keeps the tail.
+           A null body (HEAD/204/304) rebuilds per waiter. */
+        const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
+        const mk = (body: ReadableStream<Uint8Array> | null): Response => {
+          const out = new Response(body, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+          if (Array.isArray(raw)) (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = raw;
+          return out;
+        };
+        const n = created.count;
+        const out: Response[] = [];
+        let master = resp.body;
+        for (let i = 0; i < n; i++) {
+          if (!master) {
+            out.push(mk(null));
+          } else if (i === n - 1) {
+            out.push(mk(master));
+          } else {
+            const [mine, rest] = master.tee();
+            out.push(mk(mine));
+            master = rest;
+          }
+        }
+        return out;
+      });
+      entry = created;
+      inflight.set(key, entry);
+      /* the entry dies with the fetch: this map never serves a settled answer */
+      void entry.done.then(
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+      );
+    }
+    const e = entry;
+    const myIndex = e.count++;
+    /* the shared fetch aborts only when EVERY waiter aborted; one
+       waiter's cancel never cancels the others' shared upstream call */
+    const onAbort = () => {
+      e.aborted++;
+      if (e.aborted >= e.count) e.ctl.abort();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const cleanup = (): void => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+    return e.done.then(
+      (resps) => {
+        cleanup();
+        if (signal?.aborted) throw signal.reason ?? new DOMException("request aborted", "AbortError");
+        return resps[myIndex];
+      },
+      (err) => {
+        cleanup();
+        throw err;
+      },
+    );
+  };
+}
+
+const upstreamSingleFlight = makeSingleFlight();
+
 async function upstreamFetch(
   dest: string,
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -1487,6 +1602,31 @@ async function upstreamFetch(
   traceId: string,
   /* #577: isolated = fail without touching the shared client (the
      ghostery list load). */
+  isolated = false,
+): Promise<Response> {
+  if (init.signal?.aborted) {
+    throw init.signal.reason ?? new DOMException("request aborted", "AbortError");
+  }
+  /* #730 perf pass: coalesce identical in-flight idempotent fetches into
+     one upstream dispatch; isolated list loads and non-idempotent or
+     body-carrying requests pass through uncoalesced. */
+  if (!isolated) {
+    const sfKey = singleFlightKey(init.method, dest, init.headers, init.body);
+    if (sfKey !== null) {
+      return upstreamSingleFlight(sfKey, init.signal, (sig) =>
+        upstreamFetchDirect(dest, { ...init, signal: sig }, policy, rtype, traceId, isolated),
+      );
+    }
+  }
+  return upstreamFetchDirect(dest, init, policy, rtype, traceId, isolated);
+}
+
+async function upstreamFetchDirect(
+  dest: string,
+  init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
+  policy: CompiledPolicy,
+  rtype: ResourceType,
+  traceId: string,
   isolated = false,
 ): Promise<Response> {
   if (init.signal?.aborted) {
@@ -1607,8 +1747,12 @@ async function upstreamFetch(
       }
     }
     /* #226: thread the trace id so cooldown relay failures are
-       attributed in the diagnostics ring. */
-    return wispTransport.fetch(dest, init, traceId, { isolated });
+       attributed in the diagnostics ring. #730 perf pass: documents,
+       scripts and styles ride the dispatch gate's critical tier so the
+       paint-critical path is not queued behind telemetry during a burst. */
+    const priority: "high" | "normal" =
+      rtype === "document" || rtype === "script" || rtype === "style" ? "high" : "normal";
+    return wispTransport.fetch(dest, init, traceId, { isolated, priority });
   } finally {
     if (reqSpool) void reqSpool.release().catch(() => {});
   }
