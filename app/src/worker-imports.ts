@@ -292,6 +292,10 @@ export function rewriteModuleWorkerImports(
   let i = 0;
   let lastSig = 59; /* ';' - a regex may open a script */
   let lastWord = "";
+  let wMember = false;
+  /* One flag per open paren: true for the head of if/while/for/with,
+     whose ')' ends a statement header, so a '/' after it is a regex. */
+  const parens: boolean[] = [];
   while (i < n) {
     const c = src.charCodeAt(i);
     if (c === 47 /* / */) {
@@ -389,6 +393,7 @@ export function rewriteModuleWorkerImports(
         }
       }
       out += run;
+      wMember = lastSig === 46;
       lastSig = 120; /* an identifier is a value */
       lastWord = run.length <= 12 ? run : "";
       i = j;
@@ -397,8 +402,12 @@ export function rewriteModuleWorkerImports(
     out += src[i];
     i++;
     if (!WS.has(src[i - 1])) {
-      lastSig = c;
+      if (c === 40 /* ( */) {
+        parens.push(!wMember && ["if", "while", "for", "with"].includes(lastWord));
+      }
+      lastSig = c === 41 /* ) */ && parens.pop() ? 59 : c;
       lastWord = "";
+      wMember = false;
     }
   }
   return out;
