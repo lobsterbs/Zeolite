@@ -92,6 +92,39 @@ describe("page WebSocket shim abnormal close (#61)", () => {
   });
 });
 
+describe("page WebSocket shim control-reply failure (#755 residual)", () => {
+  it("fails the socket error+1006 when the port answers a non-ev control reply", async () => {
+    const Real = globalThis.WebSocket;
+    if (!Real) return; /* no WebSocket global in this realm */
+    vi.stubGlobal("CloseEvent", FakeCloseEvent);
+    let port2: MessagePort | null = null;
+    ctlState.ctl = {
+      postMessage(_msg: unknown, transfer?: unknown[]) {
+        port2 = (transfer?.[0] as MessagePort) ?? null;
+      },
+    };
+    const w: Record<string, unknown> = { WebSocket: Real };
+    applyWs(w);
+    const WS = w.WebSocket as new (u: string) => WebSocket;
+    const es = new WS("wss://relay.example/ws");
+    const order: string[] = [];
+    let seen: { code: number; wasClean: boolean } | null = null;
+    es.onerror = () => order.push("error");
+    es.onclose = (ev: CloseEvent) => {
+      order.push("close");
+      seen = { code: ev.code, wasClean: ev.wasClean };
+    };
+    const port = port2 as MessagePort | null;
+    /* the control plane's top-level catch answers an unexpected
+       zl:wsOpen handler throw with {ok:false} on the bridge port */
+    port?.postMessage({ ok: false, error: "control handler failed" });
+    await settle(() => es.readyState === 3);
+    await tick();
+    expect(order).toEqual(["error", "close"]);
+    expect(seen).toEqual({ code: 1006, wasClean: false });
+  });
+});
+
 describe("page WebSocket shim send and close states (#460/#461)", () => {
   it("throws when connecting, sends when open, and discards sends after close", async () => {
     const Real = globalThis.WebSocket;
