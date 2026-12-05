@@ -338,6 +338,39 @@ describe("query-shape re-emissions decode; the token never enters the view (#728
     /* The re-anchor keeps exactly one token on the committed URL. */
     expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
   });
+
+  it("a hash-carrying re-emission keeps the token out of the view and the stream", () => {
+    const { w, state } = makeWin(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123");
+    applyVloc(w, "/ServiceLogin?hl=en");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
+    h.pushState({}, "", "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
+    const zl = w.__zl as { href: string; search: string; hash: string };
+    expect(zl.search).toBe("?hl=en");
+    expect(zl.hash).toBe("#step2");
+    expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en#step2");
+    expect(seen).toEqual(["/ServiceLogin?hl=en#step2"]);
+    expect(seen.every((v) => !v.includes("zlNavh"))).toBe(true);
+    /* The wire re-anchor still carries exactly one live token (#558). */
+    expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
+    expect(state.href.match(/zlNavh/g)?.length).toBe(1);
+  });
+
+  it("a token-only query re-emitted with a hash decodes to the bare path plus hash", () => {
+    const { w, state } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
+    applyVloc(w, "/");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { replaceState(s: unknown, t: string, u?: string | null): void };
+    h.replaceState({}, "", "/?zlNavh=TOKEN123#frag");
+    const zl = w.__zl as { href: string; search: string; hash: string };
+    expect(zl.search).toBe("");
+    expect(zl.hash).toBe("#frag");
+    expect(zl.href).toBe(ENGINE + "/#frag");
+    expect(seen).toEqual(["/#frag"]);
+    expect(state.href).toBe(ENGINE + "/?zlNavh=TOKEN123#frag");
+  });
 });
 
 describe("backslash-form absolute URLs are cross-origin (#373)", () => {
