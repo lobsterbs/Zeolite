@@ -870,12 +870,29 @@ export function applyNavGuard(
   /* #32/#35: document.referrer of the proxied frame is the embedder
      URL (the browser stamps it from the embed navigation), so it
      carries the plaintext ?url= destination onto a page surface - the
-     browser E2E caught it. Override the DOM surface to the empty
-     string; the wire Referer for subresources is re-stamped by the
-     engine from the real destination, so referrer-based fallbacks
-     upstream keep working. A sealed document stays native (safe). */
+     browser E2E caught it. Override the DOM surface; the wire Referer
+     for subresources is re-stamped by the engine from the real
+     destination, so referrer-based fallbacks upstream keep working.
+     #714 B3: an embedded virtual frame still reports the embedder's
+     VIRTUAL origin (origin-only form, as a real browser stamps under
+     the default strict-origin-when-cross-origin policy) instead of "";
+     a top virtual frame keeps "" like a direct navigation. The value
+     comes from the parent realm's worker-recovered __zlVO marker -
+     never from the engine URL, so no ?url= plaintext can leak.
+     A sealed document stays native (safe). */
   const D = w.document as Document | undefined;
-  if (D) safe(() => Object.defineProperty(D, "referrer", { get: () => "", configurable: true }));
+  if (D) safe(() => Object.defineProperty(D, "referrer", {
+    configurable: true,
+    get: () => {
+      try {
+        if (w.parent !== w) {
+          const pvo = (w.parent as unknown as AnyRecord).__zlVO;
+          if (typeof pvo === "string" && pvo) return pvo + "/";
+        }
+      } catch { /* cross-realm parent: fall through to empty */ }
+      return "";
+    },
+  }));
   /* Parser-inserted iframe/frame src (innerHTML, document.write):
      neither hook above ran, so a src naming a real origin would load
      the child frame DIRECTLY - outside the engine, invisible to the
