@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 const seam = vi.hoisted(() => ({ queue: [] as Response[], rewrites: 0, fetches: 0, inits: [] as Array<Headers | undefined> }));
 vi.mock("../transport", () => ({
@@ -97,6 +98,10 @@ describe("HTML-typed API payloads (#414)", () => {
 
   it("retains document rewriting for all document-loading destinations", async () => {
     for (const destination of DOC_DESTS) {
+      /* #745 pin 284: every destination repeats the same target here, so
+         reset the navloop ring per iteration to keep the breaker out of
+         this classification test. */
+      navLoopResetForTests();
       seam.queue.push(new Response("<html><a href='/'>home</a></html>", {
         headers: { "content-type": "text/html" },
       }));
@@ -138,4 +143,11 @@ describe("query-shape initiator decode (the claude.ai Referer class, #414 reopen
     expect(seam.fetches).toBe(1);
     expect(seam.inits[0]!.get("referer")).toBe("https://page.example/");
   });
+});
+
+/* #745 pin 284: the navloop ring is module-global; reset it like the
+   other worker-global rings so repeated same-dest navigations in these
+   tests do not trip the reload-loop breaker. */
+beforeEach(() => {
+  navLoopResetForTests();
 });

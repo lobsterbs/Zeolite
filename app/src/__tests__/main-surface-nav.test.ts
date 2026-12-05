@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
 
 /* #611 (Google sign-in 401): accounts.google.com/ServiceLogin answers a
    navigation stamped Sec-Fetch-Dest: iframe with a hard 401, and every
@@ -210,4 +211,11 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     expect(served.status).toBe(200);
     expect(destOf(0)).toBe("iframe");
   });
+});
+
+/* #745 pin 284: the navloop ring is module-global; reset it like the
+   other worker-global rings so repeated same-dest navigations in these
+   tests do not trip the reload-loop breaker. */
+beforeEach(() => {
+  navLoopResetForTests();
 });
