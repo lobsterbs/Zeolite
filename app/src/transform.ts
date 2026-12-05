@@ -8,14 +8,15 @@
    getters are lazy and resolved at request time, never at module
    eval, so the call may precede the declarations it closes over. */
 import { siteRules, ruleFor, type SiteRule, type LocationPolicy } from "./siteconfig";
+import { queryRoutesEnabled } from "./swstate";
 import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-targeting";
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
 import { docKind, jsBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
-import { initScript, initSplicePoint, vPath } from "./pageload";
-import { buildQueryHandleUrl, currentPrefix, NAVH_TTL_MS } from "./codec";
+import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
+import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
 import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 import { sriScanner } from "./sri";
 import { importmapScanner } from "./importmaps";
@@ -105,6 +106,19 @@ interface JsRewriter {
   /* #618: opt out of the #449 origin-pinning literal skip for this
      instance (owner-page decision; see originPinningRelaxed). */
   set_origin_pinning_skip?(on: boolean): void;
+  /* #714: per-site escape-aware literal pass (siteconfig
+     js-literal-unescape): JSON-style \uXXXX URL literals unescape
+     before the URL probe. Optional: older wasm keeps the verbatim
+     bail. */
+  set_literal_unescape?(on: boolean): void;
+  /* #726/#708: per-site direct-eval call-site wrap (siteconfig
+     eval-rewrite): bare eval(a, ...rest) rewrites to
+     eval(__zlRG(a), ...rest). Optional: older wasm keeps the
+     sites native. */
+  set_eval_rewrite?(on: boolean): void;
+  /** #745: false keeps JS URL literals whole-token, string-identical
+      with the html attribute routes. */
+  set_literal_split?(on: boolean): void;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -124,6 +138,20 @@ interface RewriterMod {
      builds); the caller uses this to record the skip. Optional:
      older dist wasm exports nothing. */
   hasOriginPinningRegex?(js: string): boolean;
+  /* #wave2 row 10: per-site destination-origin override for the
+     import.meta.url literal (siteconfig import-meta-origin
+     "virtual"): armed synchronously around one rewriter call, so the
+     meta pass emits the destination origin over the real path instead
+     of the engine host. Optional: older wasm keeps the engine-origin
+     literal. */
+  setImportMetaDest?(dest: string | null): void;
+  /* #wave2 row 2: the sentinel-realm globals variant (the same export
+     the page-side eval shim uses), applied to SERVE-time script bodies
+     owned by the /_/bscframe sentinel document so bare top/parent
+     reads rename to the bootstrap's __zlAnc stand-in instead of
+     throwing SecurityError on the cross-origin shell. Optional:
+     older wasm keeps the bodies frame-mode. */
+  rewriteGlobalsSentinel?(js: string): string;
   /* #235: cumulative globals-pass counters ("parsed,failed,renamed").
      Optional: older dist wasm exports nothing. */
   globalsStats?(): string;
@@ -132,6 +160,31 @@ interface RewriterMod {
      JsRewriter call dies on an unbound wasm table. */
   default(path?: unknown): Promise<unknown>;
 }
+/** Origin of a destination URL for the import.meta override; null for
+    unparseable or non-http(s) input (fail-closed to the default). */
+function destOriginOf(u: string): string | null {
+  try {
+    const x = new URL(u);
+    return x.protocol === "https:" || x.protocol === "http:" ? x.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Arm/clear the import.meta destination-origin override on the wasm
+    module. False when the loaded wasm predates the export (or the
+    property read itself throws): the caller then runs the rewriter
+    call unguarded, which keeps the engine-origin default. */
+function callSetImportMetaDest(mod: RewriterMod, dest: string | null): boolean {
+  try {
+    if (typeof mod.setImportMetaDest !== "function") return false;
+    mod.setImportMetaDest(dest);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let rewriterMod: Promise<RewriterMod> | null = null;
 export function rewriter(): Promise<RewriterMod> {
   if (!rewriterMod) {
@@ -318,7 +371,20 @@ export function rewriteStream(
            emits <script src> tags (crates/rewriter html::emit_injections),
            so a style element goes through this splice instead - the
            smallest seam that keeps the rewriter untouched. */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base))) + cosmeticStyle : "";
+        /* #708 run 23: the eval Proxy arms only the bscframe sentinel
+           document on an eval-shim site; every other document keeps
+           native eval. */
+        /* #708 run 28: the eval Proxy arms when EITHER the legacy
+           page-wide eval-shim key or the split eval-shim-proxy key
+           reads "on" - and still only on the bscframe sentinel
+           document, so it can never install in a page realm. The
+           renamer arm key rides as its own mode string.
+           #726/#708: the eval-rewrite lane rides its own arm key
+           plus the same bscframe sentinel mark for the bootstrap's
+           __zlAnc stand-in (the AST wrap itself arms every realm
+           of the site; the sentinel mark only picks the renamer
+           variant). */
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off") + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
@@ -338,9 +404,37 @@ export function rewriteStream(
         const mod = await modP;
         const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
         configureLocation(rw, resolveLocationPolicy(base, rule));
+        /* #wave2 row 10: the import.meta destination-origin override rides
+           every synchronous rewriter call of this document (siteconfig
+           import-meta-origin "virtual"). Set/cleared inside the same
+           synchronous block as the call - no await between - so another
+           request's rewrite can never observe a stale value. */
+        const metaDest = rule.importMetaOrigin === "virtual" ? destOriginOf(base) : null;
+        const proc = (s: string): string => {
+          const armed = callSetImportMetaDest(mod, metaDest);
+          try { return rw.process(s); } finally { if (armed) callSetImportMetaDest(mod, null); }
+        };
+        const fin = (): string => {
+          const armed = callSetImportMetaDest(mod, metaDest);
+          try { return rw.finish(); } finally { if (armed) callSetImportMetaDest(mod, null); }
+        };
         /* #618: the document's own host relaxes the #449 literal
            skip for this rewriter instance (inline scripts included). */
         if (originPinningRelaxed(base)) rw.set_origin_pinning_skip?.(false);
+        /* #714: the site rule arms the escape-aware literal pass
+           (the ds:5 CheckConnection handshake literal). Older wasm
+           without the setter keeps the verbatim bail: fail-safe. */
+        if (rule.literalUnescape === "on") rw.set_literal_unescape?.(true);
+        /* #726/#708: the site rule arms the direct-eval call-site
+           wrap (ScramJet wrap parity); older wasm without the
+           setter keeps the sites native: fail-safe. */
+        if (rule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
+        /* #745: the site rule can opt out of the keyed literal split
+           forms so JS URL literals stay string-identical with the
+           html attribute routes (x.com's boot loader compares them
+           before injecting its entry bundle); older wasm without the
+           setter keeps the splits: fail-safe. */
+        if (rule.literalSplit === "off") rw.set_literal_split?.(false);
         /* #529: opt-in token-level decision tracing; off by default
            the wasm instance records and allocates nothing. */
         if (tracingEnabled()) rw.set_trace?.(true);
@@ -376,7 +470,13 @@ export function rewriteStream(
         const emitOut = (out: string): string => {
           const fresh = drainBase();
           if (fresh !== null) {
-            const handle = buildQueryHandleUrl(fresh, BASE_HANDLE_TTL_MS);
+            /* Stored-handle transport: with queryRoutes on, the emitted base
+               tag is the CLEAN path (no token) - runtime relative resolutions
+               produce clean engine paths the escaped-fetch arm resolves via
+               the client context. Without queryRoutes the query-shape mint
+               stays, as before. */
+            const clean = queryRoutesEnabled() ? cleanCommitTail(fresh) : null;
+            const handle = clean ?? buildQueryHandleUrl(fresh, BASE_HANDLE_TTL_MS);
             if (handle !== null) pendingBaseHandle = handle;
           }
           if (pendingBaseHandle === null) return out;
@@ -416,9 +516,9 @@ export function rewriteStream(
            fetch events dispatch mid-storm. */
         const pumpYield = makePumpYield();
         const splice = (at: number) => {
-          emit(emitOut(rw.process(head.slice(0, at))));
+          emit(emitOut(proc(head.slice(0, at))));
           controller.enqueue(encoder.encode(init));
-          emit(emitOut(rw.process(head.slice(at))));
+          emit(emitOut(proc(head.slice(at))));
           head = "";
           injected = true;
         };
@@ -446,8 +546,8 @@ export function rewriteStream(
               }
               splice(initSplicePoint(head, true) ?? 0);
             }
-            if (rest) emit(emitOut(rw.process(rest)));
-            const tail = emitOut(rw.finish());
+            if (rest) emit(emitOut(proc(rest)));
+            const tail = emitOut(fin());
             reportLocation(rw, base);
             drainBase();
             /* #529: drain the aggregated rewriter decisions into the
@@ -475,7 +575,7 @@ export function rewriteStream(
           if (injected) {
             const t = decoder!.decode(value, { stream: true });
             sriScan?.feed(t); mapScan?.feed(t);
-            emit(emitOut(rw.process(t)));
+            emit(emitOut(proc(t)));
             reportLocation(rw, base);
             drainBase();
             continue;
@@ -735,7 +835,22 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
   const mod = await rewriter();
   // The owner page chooses policy; a third-party CDN's hostname must not.
   // #456 gate 4: the learned mark rides the same owner-page rule.
-  const policy = resolveLocationPolicy(pageBase, pageBase ? ruleFor(await siteRules(), pageBase) : {});
+  const ownerRule = pageBase ? ruleFor(await siteRules(), pageBase) : {};
+  const policy = resolveLocationPolicy(pageBase, ownerRule);
+  /* #wave2 row 2: serve-time sentinel mode arms for the /_/bscframe
+     sentinel document's OWN scripts (owner page is the bscframe doc) on
+     an eval-rewrite site - the same condition under which the bootstrap
+     installs the __zlAnc stand-in (evalSentinel), so the renamed bare
+     top/parent reads always have a stand-in to bind to. Older wasm
+     without the export keeps the body frame-mode (fail-closed). */
+  const sentinel = ownerRule.evalRewrite === "on" && !!pageBase && bscframeDoc(pageBase);
+  /* #wave2 row 10: same import.meta destination-origin override as the
+     document stream, armed synchronously around each wasm call. */
+  const metaDest = ownerRule.importMetaOrigin === "virtual" ? destOriginOf(pageBase ?? base) : null;
+  const withMetaDest = <T>(fn: () => T): T => {
+    const armed = callSetImportMetaDest(mod, metaDest);
+    try { return fn(); } finally { if (armed) callSetImportMetaDest(mod, null); }
+  };
   const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined);
   /* #618: the owner page's host relaxes the #449 literal skip for
      this one-shot pass. #451: the caller may pass the same relaxation
@@ -743,17 +858,39 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
      script URL, not the resolution base). Older WASM without the
      setter keeps the skip: fail-safe to the current behavior. */
   if (originPinningRelaxed(pageBase) || relaxPinnedLiteral) rw.set_origin_pinning_skip?.(false);
+  /* #714: the same owner-page rule arms the escape-aware literal
+     pass here too (Google's module chunks carry escaped URL
+     literals); older wasm keeps the verbatim bail. */
+  if (ownerRule.literalUnescape === "on") rw.set_literal_unescape?.(true);
+  /* #726/#708: the same owner-page rule arms the direct-eval
+     call-site wrap here too (the botguard chunks are cross-host
+     scripts owned by the page); older wasm keeps them native. */
+  if (ownerRule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
+  /* #745: the same owner-page rule opts this one-shot pass out of
+     the literal split forms; older wasm keeps the splits. */
+  if (ownerRule.literalSplit === "off") rw.set_literal_split?.(false);
   try {
-    if (configureLocation(rw, policy) && rw.rewrite_script) {
-      const out = rw.rewrite_script(js);
+    const rs = rw.rewrite_script;
+    let out: string;
+    if (configureLocation(rw, policy) && rs) {
+      out = withMetaDest(() => rs.call(rw, js));
       reportLocation(rw, pageBase);
-      return out;
+    } else if (policy.mode !== "legacy") {
+      // Older WASM cannot honor off/hybrid. Preserve source instead of applying
+      // a policy the host explicitly disabled. Modern bundles keep other passes.
+      out = js;
+    } else {
+      out = withMetaDest(() => mod.rewriteJsBody(js, self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined));
+      reportGlobals(mod);
     }
-    // Older WASM cannot honor off/hybrid. Preserve source instead of applying
-    // a policy the host explicitly disabled. Modern bundles keep other passes.
-    if (policy.mode !== "legacy") return js;
-    const out = mod.rewriteJsBody(js, self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined);
-    reportGlobals(mod);
+    /* #wave2 row 2: after the normal pipeline (the realm's own location
+       reads already renamed to __zl), the sentinel variant renames the
+       remaining bare top/parent reads to __zlAnc, so served bscframe
+       code's top.location reads the virtual origin instead of throwing
+       SecurityError on the cross-origin shell. Fail-closed on a throw. */
+    if (sentinel && typeof mod.rewriteGlobalsSentinel === "function") {
+      try { out = mod.rewriteGlobalsSentinel(out); } catch { /* frame-mode body serves */ }
+    }
     return out;
   } finally { rw.free?.(); }
 }

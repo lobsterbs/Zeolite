@@ -69,8 +69,13 @@ pub fn redact_secrets(input: &str) -> String {
     let s = redact_url_userinfo(input);
     let s = redact_query_secrets(&s);
     let s = redact_authorization(&s);
-    let s = keyword_value_pass(&s, &["authorization"], |ch| !js_ws(ch));
-    let s = redact_cookie(&s);
+    // #722: any Authorization scheme loses its credential too, not
+    // just bearer/basic ("Mac abc123" included).
+    let s = redact_authorization_any_scheme(&s);
+    // #722: the cookie value runs to the end of the line - every
+    // "name=value" pair after a ';' is redacted too, not just the
+    // first.
+    let s = keyword_value_pass(&s, &["cookie"], |ch| ch != '\n' && ch != '\r');
     let s = redact_bearer_token(&s);
     keyword_value_pass(
         &s,
@@ -260,82 +265,18 @@ fn redact_authorization(s: &str) -> String {
     out
 }
 
-/// Set-Cookie attribute names: a `; name=value` that starts with one
-/// of these ends the cookie pairs (the attribute is not a secret).
-const COOKIE_ATTRS: [&str; 9] = [
-    "path",
-    "domain",
-    "expires",
-    "max-age",
-    "samesite",
-    "secure",
-    "httponly",
-    "partitioned",
-    "priority",
-];
-
-/// Byte offset past `; name=value` pairs starting at `j`, stopping at
-/// a Set-Cookie attribute or a segment with no `=`. Mirrors
-/// (?:;\s*(?!attr\b)[^;\s=]+=[^;\s]*)*.
-fn skip_cookie_pairs(s: &str, lower: &str, mut j: usize) -> usize {
-    let bytes = s.as_bytes();
-    loop {
-        if bytes.get(j) != Some(&b';') {
-            return j;
-        }
-        let mut k = j + 1;
-        while k < bytes.len() {
-            let (ch, l) = char_at(s, k);
-            if !js_ws(ch) {
-                break;
-            }
-            k += l;
-        }
-        let is_attr = COOKIE_ATTRS.iter().any(|a| {
-            lower[k..].starts_with(a)
-                && !lower
-                    .as_bytes()
-                    .get(k + a.len())
-                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
-        });
-        if is_attr {
-            return j;
-        }
-        let name_start = k;
-        while k < bytes.len() {
-            let (ch, l) = char_at(s, k);
-            if ch == ';' || ch == '=' || js_ws(ch) {
-                break;
-            }
-            k += l;
-        }
-        if k == name_start || bytes.get(k) != Some(&b'=') {
-            return j;
-        }
-        k += 1;
-        while k < bytes.len() {
-            let (ch, l) = char_at(s, k);
-            if ch == ';' || js_ws(ch) {
-                break;
-            }
-            k += l;
-        }
-        j = k;
-    }
-}
-
-/// Pass 5: (cookie[sep]+)[^;\s]+ then any further `; name=value`
-/// pairs -> $1[redacted]. A Cookie request header carries many pairs;
-/// redacting only the first leaked the rest.
-fn redact_cookie(s: &str) -> String {
+/// Pass 4 (#722): authorization + ANY scheme + credential. After the
+/// keyword and its separators, consume one word (the scheme), then an
+/// optional whitespace run plus one more word (the credential).
+fn redact_authorization_any_scheme(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     let lbytes = lower.as_bytes();
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len() + 16);
     let mut i = 0;
     while i < bytes.len() {
-        if lbytes[i..].starts_with(b"cookie") {
-            let mut j = i + 6;
+        if lbytes[i..].starts_with(b"authorization") {
+            let mut j = i + 13;
             while j < bytes.len() {
                 let (ch, l) = char_at(s, j);
                 if !is_sep(ch) {
@@ -343,21 +284,40 @@ fn redact_cookie(s: &str) -> String {
                 }
                 j += l;
             }
-            if j > i + 6 {
-                let vstart = j;
-                while j < bytes.len() {
-                    let (ch, l) = char_at(s, j);
-                    if ch == ';' || js_ws(ch) {
+            if j > i + 13 {
+                let mut k = j;
+                while k < bytes.len() {
+                    let (ch, l) = char_at(s, k);
+                    if js_ws(ch) {
                         break;
                     }
-                    j += l;
+                    k += l;
                 }
-                if j > vstart {
-                    let end = skip_cookie_pairs(s, &lower, j);
-                    out.push_str(&s[i..vstart]);
-                    out.push_str("[redacted]");
-                    i = end;
-                    continue;
+                let scheme_end = k;
+                if k > j {
+                    let mut m = k;
+                    while m < bytes.len() {
+                        let (ch, l) = char_at(s, m);
+                        if !js_ws(ch) {
+                            break;
+                        }
+                        m += l;
+                    }
+                    if m > k {
+                        while m < bytes.len() {
+                            let (ch, l) = char_at(s, m);
+                            if js_ws(ch) {
+                                break;
+                            }
+                            m += l;
+                        }
+                    }
+                    if m > scheme_end {
+                        out.push_str(&s[i..j]);
+                        out.push_str("[redacted]");
+                        i = m;
+                        continue;
+                    }
                 }
             }
         }
@@ -368,7 +328,7 @@ fn redact_cookie(s: &str) -> String {
     out
 }
 
-/// Passes 4 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
+/// Passes 5 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
 /// One shared scanner: keyword, one-or-more separator chars, then
 /// one-or-more value chars; on any failure the JS regex advances a
 /// single position, which copying one char reproduces.

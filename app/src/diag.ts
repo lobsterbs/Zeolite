@@ -89,7 +89,11 @@ export type DiagStage =
   /* #694: the verbatim challenge serve spliced the storage-firewall
      prelude (engine-own zl- and zeolite- prefixed names denied in the
      doc realm). Informational, never a failure point. */
-  | "CHALLENGE_FIREWALL";
+  | "CHALLENGE_FIREWALL"
+  /* #724: a siteconfig literal-rewrite "off" rule skipped the JS
+     URL-literal pass on this serve (integrity-checked DATA
+     literals). Informational, never a failure point. */
+  | "SITE_LITERAL_OFF";
 
 export type DiagDeliveryState =
   | "definitely-not-delivered"
@@ -172,11 +176,12 @@ export function redactSecrets(s: string): string {
     .replace(/([?&#](?:code|state|nonce|code_verifier|id_token|access_token|refresh_token|session_token|credential|g-recaptcha-response|h-captcha-response|cf-turnstile-response)=)[^&#\s]*/gi, "$1[redacted]")
     // Match the whole authorization value: redacting only the word
     // "Bearer" would leave its actual credential in diagnostic text.
-    .replace(/(authorization["'\s:=]+)(?:bearer|basic|digest|token|negotiate|ntlm|apikey|api-key|aws4-hmac-sha256|dpop|vapid)\s+\S+/gi, "$1[redacted]")
-    .replace(/(authorization["'\s:=]+)(\S+)/gi, "$1[redacted]")
-    /* A Cookie request header carries many pairs: redact every name=value
-       after the first too, and stop at a Set-Cookie attribute (Path=...). */
-    .replace(/(cookie["'\s:=]+)[^;\s]+(?:;\s*(?!(?:path|domain|expires|max-age|samesite|secure|httponly|partitioned|priority)\b)[^;\s=]+=[^;\s]*)*/gi, "$1[redacted]")
+    .replace(/(authorization["'\s:=]+)(?:bearer|basic)\s+\S+/gi, "$1[redacted]")
+    // #722: any scheme loses its credential too, not just bearer/basic
+    .replace(/(authorization["'\s:=]+)\S+(?:\s+\S+)?/gi, "$1[redacted]")
+    // #722: every Cookie pair is redacted, not just the first - the
+    // value runs to the end of the line (pairs after a ';' included).
+    .replace(/(cookie["'\s:=]+)[^\r\n]*/gi, "$1[redacted]")
     .replace(/((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
     .replace(/((?:token|password|secret|api[_-]?key)["'\s:=]+)([^&\s;]+)/gi, "$1[redacted]");
 }
@@ -301,6 +306,45 @@ export async function captureErrorBodyPrefix(
   for (const c of chunks) text += dec.decode(c, { stream: true });
   text += dec.decode();
   return text.slice(0, limit);
+}
+
+/** #734: record one upstream response status as a user-facing
+    diagnostic. A browser-level resource failure never fires for a
+    proxied response (the worker answered the fetch), so without this
+    an upstream 4xx/5xx cluster is invisible in the exported ring. 5xx
+    is an error, 4xx a warning; below 400 is a no-op. The event ring
+    bound (512) keeps a burst from flooding an export. */
+export function recordUpstreamStatus(traceId: string, status: number, url?: string): void {
+  if (!Number.isInteger(status) || status < 400) return;
+  DIAG.emit({
+    traceId,
+    requestId: traceId,
+    category: "UPSTREAM",
+    cause: "upstream",
+    severity: status >= 500 ? "error" : "warning",
+    stage: "UPSTREAM_RESPONSE",
+    message: "upstream status " + status + " served to the page (#734)",
+    url,
+  });
+}
+
+/** #742: an upstream 202 (Accepted) answered with an empty body is the
+    relay-egress wedge signature (deepseek.com/en/ boots white against
+    empty CSS/JS). A browser-level resource failure never fires for a
+    proxied response (the worker answered the fetch), so without this
+    the wedge is invisible in the exported ring. Warning cluster, same
+    shape as the #734 ring. */
+export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void {
+  DIAG.emit({
+    traceId,
+    requestId: traceId,
+    category: "UPSTREAM",
+    cause: "upstream",
+    severity: "warning",
+    stage: "UPSTREAM_RESPONSE",
+    message: "upstream status 202 with an empty body served to the page (#742)",
+    url,
+  });
 }
 
 export const DIAG = new Diag();

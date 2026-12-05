@@ -55,7 +55,7 @@ import { activeStreams } from "../streams-alive";
 import type { TransformDeps } from "../transform";
 import { initScript, vPath } from "../pageload";
 import { setTracing, tracingSnapshot, tracingResetForTests } from "../tracing";
-import { b64uEncode, decodeQueryHandle, setRouteKeys } from "../codec";
+import { b64uEncode, setRouteKeys, setScheme } from "../codec";
 
 const BASE = "https://target.example/page";
 const enc = new TextEncoder();
@@ -136,7 +136,7 @@ describe("content classification (#86)", () => {
 
 describe("rewriteStream (#86)", () => {
   const DOC = '<!DOCTYPE html><html><head><title>t</title></head><body>hi</body></html>';
-  const SPLICED = "<!DOCTYPE html>" + initScript(BASE, null) + "<html><head><title>t</title></head><body>hi</body></html>";
+  const SPLICED = "<!DOCTYPE html>" + initScript(BASE, null, "native", "off", "off", true) + "<html><head><title>t</title></head><body>hi</body></html>";
 
   it("splices the init script after the doctype on a streamed (multi-chunk) response", async () => {
     const out = await readAll(rewriteStream(streamOf([DOC.slice(0, 20), DOC.slice(20, 30), DOC.slice(30)]), BASE, {}, [], "text/html"));
@@ -185,7 +185,7 @@ describe("rewriteStream (#86)", () => {
 
   it("injects at stream start when no doctype ever arrives", async () => {
     const out = await readAll(rewriteStream(streamOf(["<html>plain</html>"]), BASE, {}, [], "text/html"));
-    expect(out.startsWith(initScript(BASE, null))).toBe(true);
+    expect(out.startsWith(initScript(BASE, null, "native", "off", "off", true))).toBe(true);
     expect(out.endsWith("<html>plain</html>")).toBe(true);
   });
 
@@ -494,14 +494,15 @@ describe("cosmetic style splice (#551)", () => {
 });
 
 
-describe("#705: the emitted base re-anchors on the query-shape route", () => {
+describe("#705: the emitted base re-anchors on the clean path (stored-handle transport)", () => {
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 3 + 1));
 
   const TAG705 = "<style data-zl-cosmetic>705</style>";
 
   afterEach(() => {
-    /* Route keys are module state; never leak into other suites. */
+    /* Route keys and scheme are module state; never leak into other suites. */
     setRouteKeys([]);
+    setScheme("/j/");
   });
 
   it("mints the folded base into the emitted base tag", async () => {
@@ -515,19 +516,21 @@ describe("#705: the emitted base re-anchors on the query-shape route", () => {
     );
     const m705 = out.match(/<base href="([^"]*)"/);
     if (m705 === null) throw new Error("#705: no base tag emitted");
-    /* The serve chain must decode the emitted handle back to the
-       exact folded base: the real acceptance contract. */
-    expect(decodeQueryHandle(new URL(m705[1], "https://engine.example")))
-      .toEqual({ destination: "https://cdn.example/assets/dir/" });
+    /* Stored-handle transport: the emitted base is the CLEAN real path,
+       no token - runtime relative resolutions produce clean engine paths
+       the escaped-fetch arm resolves via the client context. */
+    expect(m705[1]).toBe("/assets/dir/");
+    expect(m705[1]).not.toContain("zlNavh=");
     /* #532 contract kept: the runtime virtual base still posts. */
     expect(onVbase).toHaveBeenCalledWith("/assets/dir/");
     /* Only the first base rides the handle; the rewriter folds once. */
     expect(out).toContain('<base href="y">');
   });
 
-  it("falls back to the opaque route when the mint refuses", async () => {
+  it("falls back to the untouched tag when the clean tail refuses (engine-shaped base)", async () => {
     setRouteKeys([]);
-    mockState.base = "https://cdn.example/assets/dir/";
+    setScheme("/j/");
+    mockState.base = "https://cdn.example/j/assets/";
     const doc705 = "<!doctype html><html><head><base href=\"x\"></head><body></body></html>";
     const out = await readAll(
       rewriteStream(streamOf([doc705]), BASE, {}, [], "text/html",

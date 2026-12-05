@@ -29,6 +29,9 @@ import {
 import { ruleFor, ruleProfile, siteRules } from "./siteconfig";
 import { httpsUpgraded } from "./config";
 import { currentEngine } from "./transport";
+import { loadEmbedderOrigin, saveEmbedderOrigin } from "./embedderstore";
+
+declare const self: ServiceWorkerGlobalScope;
 
 /* #617: name the RUNNING build at bundle build time. CI stamps
    VITE_ZEOLITE_BUILD_ID (the workflow run id, the same id the dist
@@ -43,7 +46,8 @@ export function withBuildId(base: string, buildId: string | null | undefined): s
 }
 export const ZEOLITE_BUILD_ID =
   ((import.meta.env.VITE_ZEOLITE_BUILD_ID as string | undefined) || "").trim();
-export const ZEOLITE_VERSION = withBuildId("3.4.7 Ferrierite", ZEOLITE_BUILD_ID);
+export const ZEOLITE_BASE_VERSION = "3.4.33 Thomsonite";
+export const ZEOLITE_VERSION = withBuildId(ZEOLITE_BASE_VERSION, ZEOLITE_BUILD_ID);
 
 /* ---- Per-client virtual contexts (issue #33) ------------------------ */
 
@@ -95,6 +99,150 @@ export function getRouteKey(): string | null {
 
 export function setRouteKey(key: string | null): void {
   routeKeyB64 = key;
+}
+
+/* #107 phase 2: the embedder (shell) origin the boot page registered
+   via zl:embedderOrigin. The stray top-level fold (Xylene #299) uses
+   it so a recaptured window folds to the SHELL origin, never rests on
+   the engine origin. Xylene #299 follow-up (2026-12-02 live escape):
+   the record is mirrored to durable storage (embedderstore) and
+   restored at module init, so a restarted worker keeps the stray
+   top-level gate from its first fetch instead of running unregistered
+   until the boot page's zl:relayLost heal re-posts it. */
+let embedderOriginState = "";
+let embedderRestorePending = true;
+/* 2026-12-03 fifth stray-escape follow-up (Xylene #299): a re-armable
+   first-registration signal for the fold. The gate can still be
+   unarmed on a fresh origin while the boot page's registration is in
+   flight, and a clientless recapture in that window must not fold the
+   top onto this engine origin's root (the operator rule is absolute),
+   so the fold waits bounded on this signal and re-reads the origin.
+   Settled by the durable restore finding a stored origin and by every
+   setEmbedderOrigin call; a waiter registered after the origin is
+   known resolves immediately. */
+let embedderWaiters = new Set<() => void>();
+const settleEmbedderWaiters = (): void => {
+  const w = embedderWaiters;
+  embedderWaiters = new Set();
+  for (const resolve of w) resolve();
+};
+
+/** Awaitable handle on an embedder origin becoming known: resolves
+    immediately when one is already registered, else when the durable
+    restore or the next zl:embedderOrigin lands one. The stray
+    top-level fold awaits this, bounded, when a clientless recapture
+    fires before any embedder is known (Xylene #299, 2026-12-03 fifth
+    live escape: the unarmed fold rested the user on the content
+    origin root). */
+export function embedderRegistered(): Promise<void> {
+  if (embedderOriginState !== "") return Promise.resolve();
+  return new Promise((resolve) => {
+    embedderWaiters.add(resolve);
+  });
+}
+
+const embedderRestore = loadEmbedderOrigin()
+  .then((o) => {
+    if (o && !embedderOriginState) {
+      embedderOriginState = o;
+      settleEmbedderWaiters();
+    }
+  })
+  .catch(() => {
+    /* storage unavailable: memory-only, the previous behavior */
+  })
+  .finally(() => {
+    embedderRestorePending = false;
+  });
+void embedderRestore;
+
+/** Awaitable handle on the module-init durable restore. The stray
+    top-level recapture awaits it before choosing a fold target, so a
+    cold-started worker does not fold a stray to its own root while
+    the embedder record is still in flight (Xylene #299 follow-up,
+    2026-12-02 split-origin root escape). */
+export function embedderRestoreDone(): Promise<void> {
+  return embedderRestore;
+}
+
+export function getEmbedderOrigin(): string {
+  return embedderOriginState;
+}
+
+/** True when the stray top-level gate must recapture EVERY bare-path
+    top-level load: an embedder is registered, or the durable restore
+    is still pending at cold start (fail closed - a cold-started
+    worker must not serve a stray load before it knows whether it is
+    embedded). */
+export function embedderGateActive(): boolean {
+  return embedderOriginState !== "" || embedderRestorePending;
+}
+
+export function setEmbedderOrigin(o: string): void {
+  embedderOriginState = o;
+  settleEmbedderWaiters();
+  void saveEmbedderOrigin(o);
+}
+
+/* Fourteenth live escape (Xylene #299, 2026-12-04, live pin 266): the
+   gate's embedder truth moves from transient CLIENT evidence
+   (registration posts, boot-page liveness) to the origin server's
+   DEPLOYMENT CONFIG. Every prior escape corner funneled into one
+   dependency: once a breakout commits, the shell tab and its boot
+   page can die, so bootPageClientLive() answers false forever and
+   the escaped window's reloads were re-served (the unhealable
+   loop), and any first-serve inside a boot-page-dead or racing
+   window passed. /build now carries splitShellOrigin (the
+   operator-set ZL_SPLIT_SHELL_ORIGIN); seeding it here arms the
+   gate durably from SERVER truth, which no client death can erase.
+   Single-flight and bounded; a failure or a standalone answer (no
+   field, or the shell is this origin) keeps the gate's current
+   truth and the next stray load retries (no negative cache - call
+   sites are rare). Never throws. */
+let splitConfigSeed: Promise<void> | null = null;
+const SPLIT_CONFIG_BUDGET_MS = 3_000;
+
+/** Seed the embedder gate from the origin server's deployment config
+    (/build splitShellOrigin) when no embedder is registered yet.
+    Arms the gate durably (setEmbedderOrigin mirrors to the
+    embedderstore) in split mode; a no-op in standalone mode. */
+export function ensureSplitConfigSeeded(): Promise<void> {
+  if (embedderOriginState !== "") return Promise.resolve();
+  if (splitConfigSeed) return splitConfigSeed;
+  splitConfigSeed = (async () => {
+    try {
+      const fetched = fetch("/build", { cache: "no-store" }).then(
+        (r) => r,
+        () => null as Response | null,
+      );
+      const resp = await Promise.race([
+        fetched,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), SPLIT_CONFIG_BUDGET_MS)),
+      ]);
+      if (!resp || !resp.ok) return;
+      const cfg = (await resp.json()) as { splitShellOrigin?: unknown };
+      const o = typeof cfg?.splitShellOrigin === "string" ? cfg.splitShellOrigin : "";
+      /* cross-origin https origin only: a same-origin answer is
+         standalone (the shell IS this origin - folding to it would
+         loop), and anything else is not a shell */
+      if (!/^https:\/\/[^/]+$/.test(o)) return;
+      if (o === self.location.origin) return;
+      setEmbedderOrigin(o);
+    } catch {
+      /* offline or standalone: keep the current truth */
+    } finally {
+      splitConfigSeed = null;
+    }
+  })();
+  return splitConfigSeed;
+}
+
+/** Test seam for the fail-closed cold-start window (2026-12-03 second
+    stray recurrence): arm or clear the pending flag the module-init
+    restore clears for real, so the stray-top-level gate can be
+    probed mid-restore. */
+export function embedderRestorePendingForTests(pending: boolean): void {
+  embedderRestorePending = pending;
 }
 
 export function isHttpsUpgrade(): boolean {
@@ -229,12 +377,14 @@ export function setQueryRoutes(on: boolean): void {
    needs the engine's own frame documents to carry COEP as well, or
    proxied pages never join the isolated cluster and the
    SharedArrayBuffer class stays unavailable under the engine. When
-   armed, withCorp stamps COEP: credentialless alongside the CORP
-   stamp. Off by default; a host zl:config push arms it. Ephemeral
-   like navHandles: a worker restart reverts it, the host re-sends
-   its choice on boot. COOP is deliberately NOT stamped here: a
-   non-top-level document ignores it, and the top document's COOP
-   must come from its origin server. */
+   armed, withCorp stamps the full isolation set (COOP: same-origin,
+   COEP: credentialless) alongside the CORP stamp: an isolated
+   embedder rejects CORP-only frame documents with
+   ERR_BLOCKED_BY_RESPONSE (#749). Off by default; a host zl:config
+   push arms it. Persists with the route shape (route-config coi,
+   #749): an idle-killed worker restores it on restart instead of
+   silently disarming isolation under pages that expect it; the
+   host can still disarm by pushing coi: false (write-through). */
 let coiArmed = false;
 
 export function coiEnabled(): boolean {
@@ -243,6 +393,24 @@ export function coiEnabled(): boolean {
 
 export function setCoi(on: boolean): void {
   coiArmed = on;
+}
+
+/* Debugger wave, slice 3 (#717 discriminator): opt-in upstream
+   request-body prefix capture. Off by default; a host zl:config push
+   arms it. Ephemeral like navHandles: a worker restart reverts it, the
+   host re-sends its choice on boot. When armed, request.ts records the
+   first 16KB of the outgoing body (post-surgery, the bytes actually
+   sent upstream) onto the netlog row, redacted at netLogPush time by
+   redactSecrets. One-shot ReadableStream bodies are skipped: reading
+   them would consume the stream. */
+let bodyCaptureArmed = false;
+
+export function bodyCaptureEnabled(): boolean {
+  return bodyCaptureArmed;
+}
+
+export function setBodyCapture(on: boolean): void {
+  bodyCaptureArmed = on;
 }
 
 /* #609: strict opaque custody. Off (the default): a keyless worker
@@ -499,4 +667,46 @@ export function registerDocCookiePort(clientId: string, port: MessagePort, page:
     }
   }
   list.push({ port, page });
+}
+
+/* #725: nav-realm-resolved destinations, keyed by the resulting
+   client id. An adopted same-origin subframe (the /_/bscframe
+   realm) has a committed URL no codec decodes, so the virtual
+   origin reply fails closed for it; the #708 seam that resolved
+   its true destination records it here. Worker memory only: a
+   restart wipes it and such realms keep the native view. */
+const REALM_ORIGIN_CAP = 256;
+const realmOrigin = new Map<string, string>();
+
+export function recordRealmOrigin(clientId: string, dest: string): void {
+  let origin = "";
+  try {
+    const u = new URL(dest);
+    if (u.protocol === "https:" || u.protocol === "http:") origin = u.origin;
+  } catch {
+    return;
+  }
+  if (!clientId || !origin) return;
+  realmOrigin.delete(clientId);
+  realmOrigin.set(clientId, origin);
+  if (realmOrigin.size > REALM_ORIGIN_CAP) {
+    const oldest = realmOrigin.keys().next().value;
+    if (oldest !== undefined) realmOrigin.delete(oldest);
+  }
+}
+
+/** The recorded realm origin for a client, or null. LRU touch on
+    read; bounded and fail-closed. */
+export function realmOriginFor(clientId: string | null | undefined): string | null {
+  if (!clientId) return null;
+  const v = realmOrigin.get(clientId);
+  if (v === undefined) return null;
+  realmOrigin.delete(clientId);
+  realmOrigin.set(clientId, v);
+  return v;
+}
+
+/** Tests and the kill switch reset. */
+export function realmOriginReset(): void {
+  realmOrigin.clear();
 }
