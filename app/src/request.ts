@@ -3955,7 +3955,14 @@ export function handleFetch(e: FetchEvent): void {
           navpBase = refTok ? decodeNavHandle(refTok) : null;
           if (!navpBase) {
             const ctx = contextOf(VCTX, e.clientId);
-            navpBase = ctx && /^https?:/i.test(ctx.targetOrigin) ? ctx.targetOrigin : null;
+            /* the committed context URL carries the full path; the bare origin
+               would root-anchor a relative prel body into an upstream 404 */
+            navpBase =
+              ctx && /^https?:/i.test(ctx.currentUrl)
+                ? ctx.currentUrl
+                : ctx && /^https?:/i.test(ctx.targetOrigin)
+                  ? ctx.targetOrigin
+                  : null;
           }
         }
         /* #708 sentinel class: the prel parent can be a CLEAN
@@ -3989,7 +3996,13 @@ export function handleFetch(e: FetchEvent): void {
             for (const cand of pu) {
               try {
                 const rec = await navGet(e.clientId || e.resultingClientId || "", cand);
-                const dest = rec ? decodeNavHandle(rec.token) : null;
+                /* Speedometer-class: the token names the origin only; the record's
+                   own committed URL carries the real directory - decode the
+                   full destination (MAC-verified, fail-closed) so a relative
+                   prel body joins there, never at the origin root (404). */
+                const dest = rec
+                  ? (decodeCommittedHandle(cand, rec.token)?.destination ?? decodeNavHandle(rec.token))
+                  : null;
                 if (dest && /^https?:/i.test(dest)) {
                   navpBase = dest;
                   break;
@@ -4005,7 +4018,9 @@ export function handleFetch(e: FetchEvent): void {
             if (!navpBase) {
               try {
                 const prec = await navGetPath(new URL(parentPath, self.location.origin));
-                const pdest = prec ? decodeNavHandle(prec.token) : null;
+                const pdest = prec
+                  ? (decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token)?.destination ?? decodeNavHandle(prec.token))
+                  : null;
                 if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
               } catch {
                 /* no pathname record: the 404 stands */
