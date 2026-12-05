@@ -346,12 +346,30 @@ __zlAnc present: the sentinel variant), with TrustedScript input
 stringified then rewritten (ScramJet parity: native eval unwraps
 TrustedScript). The /_/bscframe sentinel document gets the __zlAnc
 stand-in through the same mark machinery, so the renames never
-point at nothing; `eval-shim-proxy` reads "off" - the Proxy lane
-is DISARMED, replaced by this lane. Both siteconfig parsers know
+point at nothing. Both siteconfig parsers know
 the key (the wasm seam parser carries evalRewrite; the pin-244
 precedent is pinned by its own test). This supersedes the
-"newly accepted" residual above: the bg VM's direct evals keep
-their scope. Honest residuals: a TrustedScript-required document
+"newly accepted" residual above for bare direct eval call sites:
+the bg VM's direct evals keep their scope through the AST wrap.
+Issue #726 arm (the #725 residual): the AST wrap alone leaves
+member callees (window.eval), sequence callees ((0, eval)),
+shadowed bindings and optional calls native, and the BotGuard VM
+program arrives as a string eval'd through exactly those paths in
+the adopted /_/bscframe realm - Run-13 stayed refused because the
+eval'd string never passed the rewriter. `eval-shim-proxy` now
+reads "on" for accounts.google.com: the Proxy over the realm's
+eval binding runs every string source through rewriteGlobals
+(via __zlRG) before native eval. It is scoped by construction to
+the /_/bscframe sentinel document (transform hard-ANDs
+bscframeDoc), so no page realm ever wraps eval and the pin-230
+page-UI break cannot recur through this lane; non-gated sites and
+the key reading "off" keep eval fully native (fail-closed, covered
+by the evalshim acceptance tests). Honest residuals with the
+Proxy armed: inside the sentinel realm a syntactically direct
+eval under the Proxy runs in global scope (spec-guaranteed
+indirect eval - the VM's string programs are eval'd indirectly
+anyway, but any direct eval needing local bindings in that realm
+would lose them); a TrustedScript-required document
 would reject the renamed plain string at eval (accepted, ScramJet
 parity); event-attribute bodies are not wrapped (the
 location-event pass owns that lane); a spread first argument and
