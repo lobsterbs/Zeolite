@@ -12,6 +12,7 @@ import {
   looksKeyedToken,
   recoverJoinedPath,
   recoverPath,
+  recoverSchemeGlued,
   referrerDest,
   setRouteKey,
   setRouteKeys,
@@ -493,5 +494,56 @@ describe("recoverJoinedPath (origin-joined routes, #751)", () => {
     expect(recoverJoinedPath("/assets/app.js")).toBeNull();
     expect(recoverJoinedPath("/https:/not-a-join")).toBeNull();
     expect(recoverJoinedPath("/")).toBeNull();
+  });
+});
+
+describe("recoverSchemeGlued (scheme-glued origin-joins, #755)", () => {
+  /* Page JS wrote "https://" + location.origin + <rewritten route
+     path> (Discord's /api/v9/experiments class): the URL parser
+     splits that as host "https" and pathname "//<engine>/<route>/<tail>".
+     Only a MAC-verified embedded route recovers; everything else
+     stays null (fail closed, the caller keeps native behavior). */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 11 + 5));
+  const R = "/zl/";
+
+  it("recovers a scheme-glued engine route with the verbatim tail", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const glued = new URL("https://https//engine.dev" + R + token + "/api/v9/experiments");
+    expect(recoverSchemeGlued(glued)).toBe("https://discord.com/api/v9/experiments");
+    const gluedHttp = new URL("https://http//engine.dev" + R + token + "/api/v9/auth/location-metadata");
+    expect(recoverSchemeGlued(gluedHttp)).toBe("https://discord.com/api/v9/auth/location-metadata");
+  });
+
+  it("recovers a double-glued join head", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const glued = new URL("https://https//engine.dev/https://engine.dev" + R + token + "/api/v9/science");
+    expect(recoverSchemeGlued(glued)).toBe("https://discord.com/api/v9/science");
+  });
+
+  it("returns null when the glued tail has no decodable route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverSchemeGlued(new URL("https://https//engine.dev/api/v9/science"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("https://http//engine.dev"))).toBeNull();
+  });
+
+  it("returns null when the minting key left the decode history", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(4))]);
+    expect(recoverSchemeGlued(new URL("https://https//engine.dev" + R + token + "/api/v9/x"))).toBeNull();
+  });
+
+  it("returns null for honest URLs: real hosts, non-glued paths", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverSchemeGlued(new URL("https://discord.com/api/v9/experiments"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("https://https.example.com/"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("http://http/"))).toBeNull();
   });
 });

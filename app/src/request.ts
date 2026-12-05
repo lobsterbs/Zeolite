@@ -7876,7 +7876,25 @@ export function derefSelfRoute(target: string, engineOrigin: string): string {
     return target;
   }
   if (!/^https?:$/.test(u.protocol)) return target;
-  if (u.origin === engineOrigin) return target;
+  /* #755: scheme-glued join - page JS wrote "https://" +
+     location.origin + <rewritten route path>, which parses as host
+     "https"/"http" and pathname "//<engine authority>/<route>/<tail>",
+     and the rewriter minted the whole garbage string as a route
+     destination. Unwrap the glued layer once, then decode the embedded
+     engine route below exactly like any other foreign URL carrying
+     one. The token MAC is the only gate; the glued authority is
+     never trusted. */
+  let glued = false;
+  if ((u.host === "http" || u.host === "https") && u.pathname.startsWith("//")) {
+    try {
+      u = new URL(u.host + ":" + u.pathname + u.search);
+      glued = true;
+    } catch {
+      return target;
+    }
+    if (!/^https?:$/.test(u.protocol)) return target;
+  }
+  if (!glued && u.origin === engineOrigin) return target;
   const p = currentPrefix();
   if (
     !u.pathname.startsWith(NAVH + "/") &&

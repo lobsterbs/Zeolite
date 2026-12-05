@@ -2,7 +2,7 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, recoverSchemeGlued, setScheme, validSchemePrefix, routeCodec } from "./codec";
 import { navGet, navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
@@ -85,7 +85,7 @@ import { domInspectAuthorize, domInspectRevoke, domInspectRequest } from "./dom-
 import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
 import { beginRecording, finishRecording } from "./recording";
-import { ghosteryListFetch, pageCacheClear, virtualHcaptchaFrameFragment } from "./request";
+import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcaptchaFrameFragment } from "./request";
 import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
@@ -454,6 +454,51 @@ function wsProtocolsValid(protocols: unknown): boolean {
     seen.add(p);
   }
   return true;
+}
+
+/* #755: a zl:wsOpen that fails BEFORE the bridge opens (bad message,
+   transport unavailable, unknown ws context) used to answer the page
+   port with error+close but emit no DIAG row at all - the bridge's
+   bounded WS_OPEN/WS_CLOSE/WS_ERROR events (#664) only exist once
+   WsBridge.open runs, so a socket that died at this seam was invisible
+   in the diagnostics ring ("no WS_OPEN/WS_CLOSE/WS_ERROR" while the QR
+   card spun). This helper keeps the port semantics and adds the same
+   bounded events the bridge would have emitted: one WS_ERROR, then one
+   abnormal WS_CLOSE. The bridge never sees these connections, so no
+   double-emission. */
+function wsPreBridgeFail(
+  port: MessagePort | null | undefined,
+  url: string,
+  reason: string,
+): void {
+  const traceId = DIAG.trace();
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_ERROR",
+    message: "websocket open failed before the bridge",
+    technicalReason: reason,
+    url,
+  });
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_CLOSE",
+    message: "websocket closed abnormally",
+    technicalReason: "close code 1006: " + reason,
+    url,
+  });
+  try {
+    port?.postMessage({ ev: "error", error: reason });
+    port?.postMessage({ ev: "close", code: 1006, clean: false });
+    port?.close();
+  } catch {
+    /* a dead port needs no event */
+  }
 }
 
 /* #35 (browser E2E): docCookie port registry. The page's synchronous
@@ -1173,9 +1218,7 @@ case "zl:tracing":
         !/^wss?:/i.test(msg.url) ||
         !wsProtocolsValid(msg.protocols)
       ) {
-        port?.postMessage({ ev: "error", error: "bad zl:wsOpen" });
-        port?.postMessage({ ev: "close", code: 1006, clean: false });
-        port?.close();
+        wsPreBridgeFail(port, typeof msg.url === "string" ? msg.url : "", "bad zl:wsOpen");
         break;
       }
       /* #511: a registered relay channel carries page WebSockets on
@@ -1195,9 +1238,7 @@ case "zl:tracing":
         try {
           await wispTransport.ready();
         } catch {
-          port.postMessage({ ev: "error", error: "transport unavailable" });
-          port.postMessage({ ev: "close", code: 1006, clean: false });
-          port.close();
+          wsPreBridgeFail(port, msg.url, "transport unavailable");
           break;
         }
       }
@@ -1229,21 +1270,43 @@ case "zl:tracing":
       let wsUrl = msg.url;
       try {
         const u = new URL(msg.url);
+        /* #755: the scheme-glued twin at the ws seam - page JS wrote
+           "wss://" + location.origin + <rewritten route path>, which
+           parses as host "wss"/"ws"/"https" with pathname
+           "//<engine authority>/<route>/<tail>". Recover the embedded
+           engine route (MAC-verified, same trust as the fetch seam)
+           and keep the page's ws scheme on the recovered host; a null
+           decode keeps the ordinary resolution below. */
+        if (u.host !== self.location.host && /^(wss?|https?)$/.test(u.host.toLowerCase()) && u.pathname.startsWith("//")) {
+          const glued = recoverSchemeGlued(new URL(u.host.toLowerCase().replace(/^wss?$/, "https") + ":" + u.pathname + u.search));
+          if (glued !== null) {
+            const g = new URL(glued);
+            g.protocol = u.protocol;
+            wsUrl = g.href;
+          }
+        }
         /* #279: engine-local ws URLs arrive with the ws/wss scheme
            and u.origin carries it, so it can never equal the
            worker https origin - the engine-local test is host
            equality. */
         if (u.host === self.location.host) {
-          let home = contextOf(VCTX, (e.source as { id?: string } | null)?.id)?.targetOrigin ?? null;
+          const srcId = (e.source as { id?: string } | null)?.id;
+          let home = contextOf(VCTX, srcId)?.targetOrigin ?? null;
+          /* #755: a clean-URL pane after a worker restart carries no
+             decodable client URL, so the context map is empty for it
+             and the old code failed closed to "unknown ws context" -
+             silently killing the socket (the QR spin) with no DIAG
+             row. Rehydrate from the browser-committed client URL and
+             the nav-store record first, the same recovery the fetch
+             escape seam runs. */
+          if (!home && srcId) home = (await rehydrateClientContext(srcId))?.targetOrigin ?? null;
           if (!home) {
             const client = e.source;
             const cu = client && "url" in client ? decodeClientUrl(new URL((client as { url: string }).url, self.location.origin)) : null;
             home = cu ? new URL(cu).origin : null;
           }
           if (!home) {
-            port.postMessage({ ev: "error", error: "unknown ws context" });
-            port.postMessage({ ev: "close", code: 1006, clean: false });
-            port.close();
+            wsPreBridgeFail(port, msg.url, "unknown ws context");
             break;
           }
           /* #279: a handle (NAVH) ws route carries the real path

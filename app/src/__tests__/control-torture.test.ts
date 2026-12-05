@@ -919,6 +919,35 @@ describe("D11. zl:wsOpen dark branches", () => {
     expect(ev.portState.closed).toBe(true);
   });
 
+  /* #755: a zl:wsOpen that fails before WsBridge.open used to emit no
+     WS_* DIAG stage events at all (the bridge emits them only once it
+     runs), so a socket dying at the control seam was invisible in the
+     diagnostics ring. Every pre-bridge failure must surface one
+     WS_ERROR plus one abnormal WS_CLOSE, while keeping the port
+     semantics. */
+  it.each([
+    ["bad message", () => hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: ["bad\r\ntoken"] }), "bad zl:wsOpen"],
+    ["transport unavailable", () => {
+      transportState.readyImpl = async () => { throw new Error("no wisp"); };
+      return hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: [] });
+    }, "transport unavailable"],
+    ["unknown ws context", () => mkEvent(null, { type: "zl:wsOpen", url: "wss://w.example.org/j/xyz", protocols: [] }), "unknown ws context"],
+  ])("pre-bridge failure (%s) still emits bounded WS_ERROR + WS_CLOSE DIAG events", async (_n, mk, reason) => {
+    const before = DIAG.eventsSince(0).length;
+    try {
+      const ev = mk();
+      await handleControlEvent(ev.ev, mkDeps());
+      const rows = DIAG.eventsSince(0).slice(before);
+      const stages = rows.filter((d) => d.category === "WEBSOCKET").map((d) => d.stage);
+      expect(stages).toContain("WS_ERROR");
+      expect(stages).toContain("WS_CLOSE");
+      const errRow = rows.find((d) => d.stage === "WS_ERROR");
+      expect(String(errRow?.technicalReason)).toContain(reason);
+    } finally {
+      transportState.readyImpl = async () => {};
+    }
+  });
+
   it("an engine-local ws URL retargets to the sender's own virtual origin", async () => {
     wsState.opens.length = 0;
     wsState.relayOpens.length = 0;

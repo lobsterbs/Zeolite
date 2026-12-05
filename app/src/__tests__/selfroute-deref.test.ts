@@ -58,4 +58,31 @@ describe("derefSelfRoute (#112 follow-up)", () => {
     expect(derefSelfRoute("ftp://x/j/a", ENGINE)).toBe("ftp://x/j/a");
     expect(derefSelfRoute("not a url", ENGINE)).toBe("not a url");
   });
+
+  /* #755: page JS wrote "https://" + location.origin + <rewritten
+     route path> (Discord's /api/v9/experiments class); the rewriter
+     minted the whole scheme-glued string as a route destination, so the
+     target parses as host "https" and pathname "//<engine>/<route>/<tail>". */
+  it("unwraps a scheme-glued join and dereferences the embedded route", () => {
+    setRouteKey(KEY);
+    const route = encodeDest("https://discord.com");
+    const glued = "https://https//" + "proxy.example" + route + "/api/v9/experiments?with_guild_experiments=true";
+    expect(derefSelfRoute(glued, ENGINE)).toBe("https://discord.com/api/v9/experiments?with_guild_experiments=true");
+    const gluedHttp = "https://http//proxy.example" + route + "/api/v9/auth/location-metadata";
+    expect(derefSelfRoute(gluedHttp, ENGINE)).toBe("https://discord.com/api/v9/auth/location-metadata");
+  });
+
+  it("leaves a scheme-glued URL without a decodable route alone (fail closed)", () => {
+    setRouteKey(KEY);
+    const t = "https://https//proxy.example/api/v9/experiments?x=1";
+    expect(derefSelfRoute(t, ENGINE)).toBe(t);
+  });
+
+  it("leaves a scheme-glued URL minted under a foreign key alone (fail closed)", () => {
+    setRouteKey(KEY);
+    const route = encodeDest("https://discord.com");
+    setRouteKey(b64uEncode(new Uint8Array(16).fill(9)));
+    const t = "https://https//proxy.example" + route + "/api/v9/x";
+    expect(derefSelfRoute(t, ENGINE)).toBe(t);
+  });
 });

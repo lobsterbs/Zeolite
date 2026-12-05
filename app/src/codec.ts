@@ -1332,6 +1332,36 @@ export function recoverJoinedPath(path: string): string | null {
   return recoverPath(path);
 }
 
+/** #755: recover a SCHEME-glued origin-join. Page JS that builds
+    "https://" + location.origin + <rewritten route path> (Discord's
+    /api/v9/experiments class) makes the URL parser split the request
+    as host "https" (or "http") and pathname "//<engine authority>/...",
+    so the request arrives at the foreign arm looking like a foreign
+    URL whose host is a scheme name, and the plain foreign fallback
+    ships the garbage to the transport (SSL error 35 against host
+    "http"). The inner URL is host + ":" + pathname; only an
+    engine-shaped inner path with a MAC-verified route decodes, the
+    same trust model as recoverJoinedPath (the glued authority is
+    never trusted, the token MAC is the only gate). Fail closed on
+    every other shape. */
+export function recoverSchemeGlued(u: URL): string | null {
+  const h = u.host.toLowerCase();
+  if (h !== "http" && h !== "https") return null;
+  const pn = u.pathname;
+  if (!pn.startsWith("//")) return null;
+  let inner: URL;
+  try {
+    inner = new URL(h + ":" + pn);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(inner.protocol)) return null;
+  const p = inner.pathname;
+  if (isEnginePath(p)) return decodePath(p) ?? recoverPath(p);
+  if (/^\/https?:\/\/[^\/]/.test(p)) return recoverPath(p);
+  return null;
+}
+
 /** #113: a legacy route minted under a prefix this worker has not
     configured yet (a cold start, before the boot config lands) is
     invisible to decodePath, which knows only the configured prefix,
