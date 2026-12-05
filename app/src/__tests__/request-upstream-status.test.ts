@@ -119,3 +119,87 @@ describe("upstream 4xx/5xx surfaces in the diagnostics ring through handleFetch 
     expect(DIAG.eventsSince(before).filter((e) => e.message.includes("#734"))).toHaveLength(0);
   });
 });
+
+describe("upstream 202 with an empty body surfaces distinctly (#742)", () => {
+  const ORIGIN = "https://w.example.org";
+
+  const mkEvent = (routeUrl: string, clientId: string, destination: string, mode = "cors") => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: routeUrl,
+        method: "GET",
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    transportMock.urls = [];
+    transportMock.queue = [];
+    setScheme("/j/");
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", { open: async () => { throw new Error("no cache storage"); } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a proxied 202 with content-length 0 serves the honest 202 AND emits a warning UPSTREAM ring event", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 202, headers: { "content-length": "0", "content-type": "text/css" } }),
+    ];
+    const before = DIAG.snapshot(0).lastSeq;
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/empty.css"), "e202-1", "style");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(202);
+    const evs = DIAG.eventsSince(before).filter((e) => e.message.includes("#742"));
+    expect(evs).toHaveLength(1);
+    expect(evs[0].category).toBe("UPSTREAM");
+    expect(evs[0].severity).toBe("warning");
+    expect(evs[0].stage).toBe("UPSTREAM_RESPONSE");
+    expect(evs[0].message).toContain("202");
+    expect(evs[0].url).toBe("https://site.example/empty.css");
+  });
+
+  it("a proxied 202 with a real body emits no #742 ring event", async () => {
+    transportMock.queue = [
+      new Response("body", { status: 202, headers: { "content-type": "text/plain" } }),
+    ];
+    const before = DIAG.snapshot(0).lastSeq;
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/accepted.txt"), "e202-2", "fetch");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(202);
+    expect(DIAG.eventsSince(before).filter((e) => e.message.includes("#742"))).toHaveLength(0);
+  });
+
+  it("a navigation answered 202 with an empty body gets the honest error page, not a white commit", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 202, headers: { "content-length": "0", "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/en/"), "e202-3", "document", "navigate");
+    handleFetch(ev);
+    expect(armed.length).toBe(1);
+    const served = await armed[0]!;
+    expect(served.status).toBe(502);
+    const text = await served.text();
+    expect(text).toContain("202");
+  });
+});
