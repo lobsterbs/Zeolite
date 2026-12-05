@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyNavGuard, makeRel, navEncode, NAV, NAVP } from "../bootstrap/navguard";
+import { applyNavGuard, makeRel, navEncode, navExcluded, NAV, NAVP } from "../bootstrap/navguard";
 import { b64uDecode } from "../codec";
 
 const LOC = "https://engine.host/j/abc";
@@ -1197,3 +1197,39 @@ describe("child realm page-surface isolation (#108)", () => {
     expect(child.backing.get("k")).toBe("v"); /* no prefix: native */
   });
 });
+
+/* Pin-230 live conviction (run 22): the #726 renamer assets must
+   never be re-emitted by the relRoute arm. The evalrw glue fetches
+   rewriter_wasm_bg.wasm through the page realm's patched fetch; a
+   re-emit turned the engine-absolute URL into a page-route prel
+   tail, the SW decoded the tail against the virtual origin and the
+   real site answered 404, so __zlRG never published. */
+describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", () => {
+  it("excludes the renamer asset paths from the nav vocabulary", () => {
+    expect(navExcluded("/evalrw.js")).toBe(true);
+    expect(navExcluded("/rewriter_wasm.js")).toBe(true);
+    expect(navExcluded("/rewriter_wasm_bg.wasm")).toBe(true);
+    /* a real site path is still re-emit vocabulary */
+    expect(navExcluded("/signin/script.js")).toBe(false);
+  });
+
+  it("keeps the glue's wasm fetch engine-origin on a committed route (prefix arm)", () => {
+    const rel = makeRel("/zl/abcdefghij1234", ENGINE);
+    expect(rel("https://engine.host/rewriter_wasm_bg.wasm")).toBe(null);
+    expect(rel("https://engine.host/evalrw.js")).toBe(null);
+    expect(rel("https://engine.host/rewriter_wasm.js")).toBe(null);
+    /* the same arm still re-emits a real site path */
+    expect(rel("https://engine.host/site/script.js")).toBe(
+      "/zl/abcdefghij1234" + NAVP + "/%2Fsite%2Fscript.js",
+    );
+  });
+
+  it("keeps the glue's wasm fetch engine-origin on a query-shape route (token arm)", () => {
+    const rel = makeRel("/signin/page", ENGINE, "navhtoken");
+    expect(rel("https://engine.host/rewriter_wasm_bg.wasm")).toBe(null);
+    expect(rel("https://engine.host/site/script.js")).toBe(
+      "/signin/page" + NAVP + "/%2Fsite%2Fscript.js?zlNavh=navhtoken",
+    );
+  });
+});
+

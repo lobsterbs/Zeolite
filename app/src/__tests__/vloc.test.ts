@@ -254,6 +254,23 @@ describe("applyVloc (#236)", () => {
     applyVloc(w, "/two");
     expect(zl(w).pathname).toBe("/one");
   });
+
+  it("reports a plausible empty ancestorOrigins on the view (bscframe row 8)", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/real/page");
+    const l = zl(w) as unknown as {
+      ancestorOrigins: {
+        length: number;
+        item(i: number): string | null;
+        contains(s: string): boolean;
+      };
+    };
+    expect(l.ancestorOrigins.length).toBe(0);
+    expect(l.ancestorOrigins.item(0)).toBe(null);
+    expect(l.ancestorOrigins.contains(ENGINE)).toBe(false);
+    // the native accessor returns the same object on every read.
+    expect(l.ancestorOrigins).toBe(l.ancestorOrigins);
+  });
 });
 
 describe("route-shaped inputs decode, never stack (prel-of-prel mint)", () => {
@@ -290,6 +307,69 @@ describe("carried tokens strip on re-anchor, never stack (#558 residual)", () =>
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
     h.pushState({}, "", "/%2Fp?q=1&zlNavh=TOKEN123&x=2&zlNavh=TOKEN123");
     expect(state.href).toBe(ENGINE + "/%2Fp?q=1&x=2&zlNavh=TOKEN123");
+  });
+});
+
+describe("query-shape re-emissions decode; the token never enters the view (#728)", () => {
+  it("pushState of the page's own committed URL keeps the token out of the view", () => {
+    /* The live capture shape: a bare native read hands the page the
+       committed query URL with the token, the page stamps its own
+       cache-buster on it and pushes it back. */
+    const { w } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
+    applyVloc(w, "/");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
+    h.pushState({}, "", "/?zlNavh=TOKEN123&zx=1796060862759");
+    const zl = w.__zl as { href: string };
+    expect(zl.href).toBe(ENGINE + "/?zx=1796060862759");
+    expect(seen).toEqual(["/?zx=1796060862759"]);
+  });
+
+  it("a full ServiceLogin-shaped re-emission keeps the real params and drops the token", () => {
+    const { w, state } = makeWin(
+      ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123",
+    );
+    applyVloc(w, "/ServiceLogin?hl=en&passive=true");
+    const h = w.history as { replaceState(s: unknown, t: string, u?: string | null): void };
+    h.replaceState({}, "", "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
+    const zl = w.__zl as { href: string };
+    expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true");
+    /* The re-anchor keeps exactly one token on the committed URL. */
+    expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
+  });
+
+  it("a hash-carrying re-emission keeps the token out of the view and the stream", () => {
+    const { w, state } = makeWin(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123");
+    applyVloc(w, "/ServiceLogin?hl=en");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
+    h.pushState({}, "", "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
+    const zl = w.__zl as { href: string; search: string; hash: string };
+    expect(zl.search).toBe("?hl=en");
+    expect(zl.hash).toBe("#step2");
+    expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en#step2");
+    expect(seen).toEqual(["/ServiceLogin?hl=en#step2"]);
+    expect(seen.every((v) => !v.includes("zlNavh"))).toBe(true);
+    /* The wire re-anchor still carries exactly one live token (#558). */
+    expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
+    expect(state.href.match(/zlNavh/g)?.length).toBe(1);
+  });
+
+  it("a token-only query re-emitted with a hash decodes to the bare path plus hash", () => {
+    const { w, state } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
+    applyVloc(w, "/");
+    const seen: string[] = [];
+    onVlocChange((v) => seen.push(v));
+    const h = w.history as { replaceState(s: unknown, t: string, u?: string | null): void };
+    h.replaceState({}, "", "/?zlNavh=TOKEN123#frag");
+    const zl = w.__zl as { href: string; search: string; hash: string };
+    expect(zl.search).toBe("");
+    expect(zl.hash).toBe("#frag");
+    expect(zl.href).toBe(ENGINE + "/#frag");
+    expect(seen).toEqual(["/#frag"]);
+    expect(state.href).toBe(ENGINE + "/?zlNavh=TOKEN123#frag");
   });
 });
 
@@ -462,5 +542,96 @@ describe("about: nested documents (#532)", () => {
     const l = w.__zl as { href: string; baseURI: string };
     expect(l.href).toBe("about:blank");
     expect(l.baseURI).toBe("about:blank");
+  });
+});
+
+
+describe("origin reporting (#725)", () => {
+  it("reports the marker origin on a gated realm", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin?x=1");
+    w.__zlVO = "https://accounts.google.com";
+    applyVloc(w, "/signin?x=1", "virtual");
+    const l = w.__zl as Record<string, unknown>;
+    expect(l.origin).toBe("https://accounts.google.com");
+    expect(l.href).toBe("https://accounts.google.com/signin?x=1");
+    expect(l.host).toBe("accounts.google.com");
+    expect(l.hostname).toBe("accounts.google.com");
+    expect(l.protocol).toBe("https:");
+    expect(l.port).toBe("");
+    expect(l.pathname).toBe("/signin");
+  });
+
+  it("picks the marker up late (lazy read)", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin");
+    applyVloc(w, "/signin", "virtual");
+    const l = w.__zl as { origin: string };
+    expect(l.origin).toBe(ENGINE);
+    w.__zlVO = "https://accounts.google.com";
+    expect(l.origin).toBe("https://accounts.google.com");
+  });
+
+  it("fails closed without a marker", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin");
+    applyVloc(w, "/signin", "virtual");
+    const l = w.__zl as { origin: string; href: string };
+    expect(l.origin).toBe(ENGINE);
+    expect(l.href).toBe(ENGINE + "/signin");
+  });
+
+  it("ignores a garbage marker", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin");
+    applyVloc(w, "/signin", "virtual");
+    w.__zlVO = "not a url";
+    const l = w.__zl as { origin: string };
+    expect(l.origin).toBe(ENGINE);
+  });
+
+  it("keeps the native view without the site gate", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin");
+    w.__zlVO = "https://accounts.google.com";
+    applyVloc(w, "/signin");
+    const l = w.__zl as Record<string, unknown>;
+    expect(l.origin).toBe(ENGINE);
+    expect(l.href).toBe(ENGINE + "/signin");
+  });
+
+  it("serves baseURI from the marker origin", () => {
+    const { w } = makeWin(ENGINE + ENTRY + "/signin");
+    applyVloc(w, "/signin", "virtual");
+    w.__zlVO = "https://accounts.google.com";
+    const l = w.__zl as { baseURI: string };
+    expect(l.baseURI).toBe("https://accounts.google.com/signin");
+  });
+
+  it("re-anchors navigations on the native origin, never the marker", () => {
+    const { w, state } = makeWin(ENGINE + ENTRY + "/signin");
+    applyVloc(w, "/signin", "virtual");
+    w.__zlVO = "https://accounts.google.com";
+    const l = w.__zl as { assign(u: string): void };
+    l.assign("/next");
+    /* the committed URL stays an engine-local re-anchor: the #157
+       re-anchor class never reads the virtual origin members */
+    expect(state.href.startsWith(ENGINE + "/")).toBe(true);
+    expect(state.href).not.toContain("accounts.google.com");
+  });
+});
+
+describe("virtual location identity (#726 residual wave)", () => {
+  it("passes instanceof Location when the realm defines one", () => {
+    const m = makeWin(ENGINE + ENTRY);
+    const Fake = class Location {};
+    (m.w as Record<string, unknown>).Location = Fake;
+    applyVloc(m.w as Record<string, unknown>, "/real/page");
+    const zl = (m.w as Record<string, unknown>).__zl as object;
+    expect(zl).toBeTruthy();
+    expect(zl instanceof Fake).toBe(true);
+    expect((zl as { constructor: unknown }).constructor).toBe(Fake);
+  });
+
+  it("keeps the plain shape without a realm Location", () => {
+    const m = makeWin(ENGINE + ENTRY);
+    applyVloc(m.w as Record<string, unknown>, "/real/page");
+    const zl = (m.w as Record<string, unknown>).__zl as { constructor: unknown };
+    expect(zl.constructor).toBe(Object);
   });
 });

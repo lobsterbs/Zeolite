@@ -50,7 +50,7 @@ export interface Transport {
      fails it without the shared reset+retry and without storm
      accounting, so a dead or slow list origin cannot poison page
      traffic riding the same client. */
-  fetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean }): Promise<Response>;
+  fetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean; priority?: "high" | "normal" }): Promise<Response>;
   /* #226: traceId is diagnostic correlation for cooldown relay
      failures; absent means unattributed, never a crash. */
   /** Initialize the client (idempotent); rejects on init failure and
@@ -297,13 +297,101 @@ function stallClear(): void {
   stallTimes.length = 0;
   cooldownUntil = 0;
 }
+/* #733 (Discord login diag 2026-12-01): a first-load subresource
+   burst - the Discord login page dispatches ~1000 wisp CONNECTs at
+   once - wedges the public relay: the excess streams are silently
+   never served, every one eats the full TTFB deadline, and the
+   honest 502s kill page chunks the site loader never retries, so
+   the app never boots. #730 gates large buffered READS; nothing
+   bounds the dispatch itself. Gate it the same way: a bounded
+   number of wisp dispatches ride at a time, waiters queue FIFO,
+   and a waiter past its budget fails open - the gate can slow a
+   burst, never deadlock one. The TTFB deadline starts after the
+   slot is acquired, so queue wait never eats the upstream
+   budget. */
+let WISP_DISPATCH_WAIT_BUDGET_MS = 10_000;
+const WISP_DISPATCH_CONCURRENCY = 128;
+let dispatchInFlight = 0;
+
+/* #730 perf pass: two-tier waiter queues. A critical request (document,
+   script, style - the bytes the page cannot paint without) wakes ahead
+   of a normal one (telemetry, beacons, late images) when a slot frees,
+   so the critical path is not stuck behind a burst's worth of analytics
+   during a first load. FIFO within each tier; the fail-open wait budget
+   still bounds every waiter, so a sustained critical burst cannot
+   starve normal traffic past the budget. */
+type DispatchPriority = "high" | "normal";
+
+const dispatchWaitersHigh: Array<() => void> = [];
+const dispatchWaiters: Array<() => void> = [];
+
+/* Slot accounting: the immediate branch below owns the ONLY
+   increment. A queued waiter must NOT increment on resolve: when
+   releaseDispatchSlot wakes it, the slot has already been transferred
+   (no decrement happened), and when its budget expires it failed open
+   and holds no slot at all. Incrementing on either path permanently
+   inflated dispatchInFlight past the cap after ~128 handoffs or
+   fail-opens, wedging the gate for the rest of the worker's life - every
+   later request paid the full wait budget (live symptom 2026-12-02:
+   google.com first load and the sign-in navigation stalled on engine
+   3.4.33). */
+/* #730/#733 residual: the ticket records whether the request left
+   the gate holding a slot. A fail-open waiter holds none, so its
+   release must be a no-op - releasing unconditionally handed the
+   next waiter a phantom slot (over-admitting past the cap) or
+   decremented the counter while the real holders still ran. */
+interface DispatchTicket {
+  held: boolean;
+}
+function acquireDispatchSlot(dest: string, traceId?: string, priority: DispatchPriority = "normal"): Promise<DispatchTicket> {
+  if (dispatchInFlight < WISP_DISPATCH_CONCURRENCY) {
+    dispatchInFlight++;
+    return Promise.resolve({ held: true });
+  }
+  const queue = priority === "high" ? dispatchWaitersHigh : dispatchWaiters;
+  return new Promise<DispatchTicket>((resolve) => {
+    const timer = setTimeout(() => {
+      const i = queue.indexOf(wake);
+      if (i >= 0) queue.splice(i, 1);
+      DIAG.emit({
+        category: "TRANSPORT",
+        severity: "warning",
+        message: "dispatch gate wait budget exceeded; failing open",
+        url: dest,
+        traceId,
+        requestId: traceId,
+      });
+      resolve({ held: false });
+    }, WISP_DISPATCH_WAIT_BUDGET_MS);
+    const wake = () => {
+      clearTimeout(timer);
+      resolve({ held: true });
+    };
+    queue.push(wake);
+  });
+}
+
+function releaseDispatchSlot(ticket: DispatchTicket): void {
+  if (!ticket.held) return; /* a fail-open request holds no slot */
+  /* critical tier first; the wait budget fail-open bounds any starvation */
+  const next = dispatchWaitersHigh.shift() ?? dispatchWaiters.shift();
+  if (next) {
+    next(); /* the slot transfers to the woken waiter */
+    return;
+  }
+  dispatchInFlight = Math.max(0, dispatchInFlight - 1);
+}
 
 /* Test hooks: the deadline is the production value, tests shrink it
    and reset the storm state between cases. */
-export function transportResetForTests(deadlineMs: number): void {
+export function transportResetForTests(deadlineMs: number, dispatchWaitBudgetMs?: number): void {
   WISP_TTFB_DEADLINE_MS = deadlineMs;
+  if (dispatchWaitBudgetMs !== undefined) WISP_DISPATCH_WAIT_BUDGET_MS = dispatchWaitBudgetMs;
   stallTimes.length = 0;
   cooldownUntil = 0;
+  dispatchInFlight = 0;
+  dispatchWaiters.length = 0;
+  dispatchWaitersHigh.length = 0;
   /* #415: zero the reset generations and any pending shared reset */
   curlGeneration = 0;
   curlResetInflight = null;
@@ -446,7 +534,59 @@ function finishWispMetric(started: number, succeeded: boolean): void {
   }
 }
 
-async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean }): Promise<Response> {
+/* #733: the cooldown relay arm, shared by the head of wispFetch and
+   the post-reset retry (which used to call the wisp fetcher
+   directly, riding the wedged socket the storm detector had just
+   flagged). Returns the served response, or null when the relay
+   cannot carry the request (the caller falls through to wisp
+   honestly). A relay stall, abort, or unknown-delivery throws with
+   the contract the head of wispFetch always had. */
+async function cooldownRelayFetch(
+  dest: string,
+  init: RequestInit | undefined,
+  traceId?: string,
+): Promise<Response | null> {
+  /* #261: relayFetch deliberately has no clock of its own, so
+     the first-byte deadline is applied HERE: an embedder that
+     never answers must not hang the request, and the abort
+     cancels the embedder upstream fetch (zl:relayCancel)
+     instead of streaming an answer nobody waits for. A
+     caller abort stays an honest AbortError; only the
+     deadline surfaces as a stall. */
+  const ctl = new AbortController();
+  const relayHeaders = init?.headers instanceof Headers ? init.headers : new Headers(init?.headers);
+  const bodyDeadline = relayHeaderDeadlineMs({ headers: relayHeaders, body: init?.body });
+  const relayDeadline = bodyDeadline > 60_000 ? bodyDeadline : WISP_TTFB_DEADLINE_MS;
+  const relayTimer = setTimeout(() => ctl.abort(), relayDeadline);
+  const forward = () => ctl.abort();
+  init?.signal?.addEventListener("abort", forward, { once: true });
+  if (init?.signal?.aborted) ctl.abort();
+  const relayInit = {
+    method: init?.method ?? "GET",
+    headers: relayHeaders,
+    body: init?.body as string | ArrayBuffer | null | undefined,
+    signal: ctl.signal,
+  };
+  try {
+    return await relayFetch(dest, relayInit, traceId ?? "");
+  } catch (err) {
+    if (init?.signal?.aborted || err instanceof RelayDeliveryUnknownError) throw err;
+    /* #400: a stall on the relay arm counts for the storm detector
+       too. Without this, stalls seen while the cooldown was active
+       never refreshed the window, so a wedged relay looked
+       healthy the moment the cooldown expired. */
+    recordStall();
+    if (!IDEMPOTENT_METHODS.has((init?.method ?? "GET").toUpperCase()))
+      throw new RelayDeliveryUnknownError("relay delivery outcome unknown; request not retried: header deadline exceeded");
+    throw new WispStallError(
+      "relay transport stall: no first byte within " + relayDeadline + "ms",
+    );
+  } finally {
+    clearTimeout(relayTimer);
+    init?.signal?.removeEventListener("abort", forward);
+  }
+}
+async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opts?: { isolated?: boolean; priority?: DispatchPriority }): Promise<Response> {
   /* Loading-indicator accounting (zl:loadState): the transport seam
      is the one place every upstream request passes through, so the
      in-flight counter rides it; the finally covers every settle
@@ -457,54 +597,14 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
        socket is known to wedge; without a channel (or for a body the
        relay cannot carry) fall through to the wisp path honestly. */
     if (transportCooling() && relayAvailable()) {
-      /* #261: relayFetch deliberately has no clock of its own, so
-         the first-byte deadline is applied HERE: an embedder that
-         never answers must not hang the request, and the abort
-         cancels the embedder's upstream fetch (zl:relayCancel)
-         instead of streaming an answer nobody waits for. A
-         caller abort stays an honest AbortError; only the
-         deadline surfaces as a stall. */
-      const ctl = new AbortController();
-      const relayHeaders = init?.headers instanceof Headers ? init.headers : new Headers(init?.headers);
-      const bodyDeadline = relayHeaderDeadlineMs({ headers: relayHeaders, body: init?.body });
-      const relayDeadline = bodyDeadline > 60_000 ? bodyDeadline : WISP_TTFB_DEADLINE_MS;
-      const relayTimer = setTimeout(() => ctl.abort(), relayDeadline);
-      const forward = () => ctl.abort();
-      init?.signal?.addEventListener("abort", forward, { once: true });
-      if (init?.signal?.aborted) ctl.abort();
-      const relayInit = {
-        method: init?.method ?? "GET",
-        headers: relayHeaders,
-        body: init?.body as string | ArrayBuffer | null | undefined,
-        signal: ctl.signal,
-      };
-      try {
-        const rr = await relayFetch(dest, relayInit, traceId ?? "");
-        if (rr) return rr;
-        DIAG.emit({
-          category: "TRANSPORT",
-          severity: "info",
-          message: "cooldown relay could not carry this request; trying wisp",
-          url: dest,
-        });
-      } catch (err) {
-        if (init?.signal?.aborted || err instanceof RelayDeliveryUnknownError) throw err;
-        /* #400: a stall on the relay arm counts for the storm detector
-           too. Without this, stalls seen while the cooldown was active
-           never refreshed the window, so a wedged relay looked
-           healthy the moment the cooldown expired. */
-        recordStall();
-        if (!IDEMPOTENT_METHODS.has((init?.method ?? "GET").toUpperCase()))
-          throw new RelayDeliveryUnknownError("relay delivery outcome unknown; request not retried: header deadline exceeded");
-        throw new WispStallError(
-          "relay transport stall: no first byte within " +
-            relayDeadline +
-            "ms",
-        );
-      } finally {
-        clearTimeout(relayTimer);
-        init?.signal?.removeEventListener("abort", forward);
-      }
+      const rr = await cooldownRelayFetch(dest, init, traceId);
+      if (rr) return rr;
+      DIAG.emit({
+        category: "TRANSPORT",
+        severity: "info",
+        message: "cooldown relay could not carry this request; trying wisp",
+        url: dest,
+      });
     }
     /* #119: the lifecycle machine (not the dead-but-present client)
        owns the answer to whether the transport is alive. A request
@@ -528,6 +628,43 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
     }
     /* #415: remember which client generation serves this request */
     const curlGen = curlGeneration;
+    /* #733: one dispatch slot spans the attempt and its reset+retry,
+       so the retry adds no await hop to the recovery chain (the #415
+       tests drain a fixed microtask budget) and the reset window
+       never holds two slots. */
+    const ticket = await acquireDispatchSlot(dest, traceId, opts?.priority ?? "normal");
+    /* #730/#733 residual (live probe 2026-12-02: discord.com/login
+       form at ~111s on 3.4.33 + the leak fix): a sustained first-load
+       burst still re-wedged the wisp - every queued waiter failed
+       open after the budget and piled onto the socket at once, the
+       pre-gate wedge shape delayed by the wait. A fail-open waiter
+       now rides the embedder relay when one is registered (the
+       relay lane measured ~260 req/s sustained against the wedged
+       wisp's ~10-25); without a channel it still fails open to the
+       wisp honestly, so standalone embeds keep the old behavior.
+       This sits before the attempt try on purpose: a relay error
+       must propagate honestly, not trigger the shared wisp
+       reset+retry. */
+    if (!ticket.held && relayAvailable()) {
+      const rr = await cooldownRelayFetch(dest, init, traceId);
+      if (rr) {
+        DIAG.emit({
+          category: "TRANSPORT",
+          severity: "info",
+          message: "dispatch gate overflow rode the relay",
+          url: dest,
+          traceId,
+          requestId: traceId,
+        });
+        return rr;
+      }
+      DIAG.emit({
+        category: "TRANSPORT",
+        severity: "info",
+        message: "dispatch gate overflow: relay could not carry this request; trying wisp",
+        url: dest,
+      });
+    }
     try {
       const started = startWispMetric();
       let succeeded = false;
@@ -581,6 +718,22 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
       });
       /* #415: one shared reset per generation, not one per failure */
       await sharedCurlReset(curlGen);
+      /* #733: the retry honors the cooldown it probably just
+         armed: relay-first while the storm detector holds and a
+         channel is registered, exactly like the head of
+         wispFetch. Calling the wisp fetcher directly here sent
+         the whole retry band back onto the socket the storm
+         had just flagged. */
+      if (transportCooling() && relayAvailable()) {
+        const rr = await cooldownRelayFetch(dest, init, traceId);
+        if (rr) return rr;
+        DIAG.emit({
+          category: "TRANSPORT",
+          severity: "info",
+          message: "cooldown relay could not carry the retry; trying wisp",
+          url: dest,
+        });
+      }
       try {
         const retryStarted = startWispMetric();
         let retrySucceeded = false;
@@ -598,6 +751,8 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         if (deliveryCause(err2) instanceof WispStallError) recordStall();
         throw err2;
       }
+    } finally {
+      releaseDispatchSlot(ticket);
     }
   } finally {
     loadLeave(dest);

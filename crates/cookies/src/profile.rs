@@ -430,27 +430,41 @@ impl Profile {
         (jars, cookies)
     }
 
-    /// Session-import merge: bucket-local identity conflicts resolve
-    /// by the rule; returns (jars touched, cookies added,
-    /// conflicts seen).
+    /// Session-import merge: identity conflicts resolve by the rule.
+    /// Identity is name+domain+host_only+path and spans buckets (the
+    /// same rule admission uses, #337), so a conflict is detected
+    /// wherever the existing copy lives and a merge can never create
+    /// a duplicate identity that would attach twice. Returns
+    /// (jars touched, cookies added, conflicts seen).
     pub fn merge(
         &mut self,
         entries: &[(String, Vec<Cookie>)],
         rule: MergeRule,
     ) -> (usize, usize, usize) {
-        let mut jars = 0usize;
         let mut cookies = 0usize;
         let mut conflicts = 0usize;
+        let mut touched: Vec<String> = Vec::new();
         for (key, list) in entries {
             if list.is_empty() {
                 continue;
             }
-            let jar = self.buckets.entry(key.clone()).or_default();
-            let mut touched = false;
             for c in list {
-                match jar.iter().position(|x| same_identity(x, c)) {
-                    Some(idx) => {
+                let mut hit: Option<(String, usize)> = None;
+                for (k, jar) in &self.buckets {
+                    for (i, x) in jar.iter().enumerate() {
+                        if same_identity(x, c)
+                            && !hit
+                                .as_ref()
+                                .is_some_and(|(hk, hi)| self.buckets[hk][*hi].created <= x.created)
+                        {
+                            hit = Some((k.clone(), i));
+                        }
+                    }
+                }
+                match hit {
+                    Some((k, idx)) => {
                         conflicts += 1;
+                        let jar = self.buckets.get_mut(&k).unwrap();
                         match rule {
                             MergeRule::ImportWins => jar[idx] = c.clone(),
                             MergeRule::KeepNewest => {
@@ -460,18 +474,20 @@ impl Profile {
                             }
                             MergeRule::KeepExisting => {}
                         }
+                        if !touched.contains(&k) {
+                            touched.push(k);
+                        }
                     }
                     None => {
-                        jar.push(c.clone());
+                        self.buckets.entry(key.clone()).or_default().push(c.clone());
                         cookies += 1;
+                        if !touched.contains(key) {
+                            touched.push(key.clone());
+                        }
                     }
                 }
-                touched = true;
-            }
-            if touched {
-                jars += 1;
             }
         }
-        (jars, cookies, conflicts)
+        (touched.len(), cookies, conflicts)
     }
 }

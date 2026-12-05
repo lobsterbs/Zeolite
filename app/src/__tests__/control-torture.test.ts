@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { getEmbedderOrigin, setEmbedderOrigin } from "../swstate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* Control-plane torture suite (bug-scout round, coverage-guided).
@@ -113,6 +114,8 @@ import { senderIsHostPage } from "../cpgate";
 import { DIAG } from "../diag";
 import { setTracing, tracingSnapshot } from "../tracing";
 import { encryptSession } from "../session";
+import { establishContext } from "../vctx";
+import { VCTX, recordRealmOrigin } from "../swstate";
 
 const ORIGIN = "https://w.example.org";
 
@@ -477,6 +480,20 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
     expect(reply.origin).toBe("https://app.example");
     expect(reply.url).toBe("https://frame.example/");
     expect(typeof reply.clientId).toBe("string");
+  });
+
+  it("getEmbedder answers the durably seeded/learned origin even when the registration post was lost (fifteenth live escape, 2026-12-05, live pin 276)", async () => {
+    const prev = getEmbedderOrigin();
+    setEmbedderOrigin("https://seeded.example");
+    try {
+      const ev = pageEvent("https://frame.example", { type: "zl:getEmbedder" });
+      await handleControlEvent(ev.ev, mkDeps());
+      const reply = ev.posted[0] as { ok: boolean; origin: string | null };
+      expect(reply.ok).toBe(true);
+      expect(reply.origin).toBe("https://seeded.example");
+    } finally {
+      setEmbedderOrigin(prev);
+    }
   });
 });
 
@@ -917,6 +934,35 @@ describe("D11. zl:wsOpen dark branches", () => {
     expect(ev.portState.closed).toBe(true);
   });
 
+  /* #755: a zl:wsOpen that fails before WsBridge.open used to emit no
+     WS_* DIAG stage events at all (the bridge emits them only once it
+     runs), so a socket dying at the control seam was invisible in the
+     diagnostics ring. Every pre-bridge failure must surface one
+     WS_ERROR plus one abnormal WS_CLOSE, while keeping the port
+     semantics. */
+  it.each([
+    ["bad message", () => hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: ["bad\r\ntoken"] }), "bad zl:wsOpen"],
+    ["transport unavailable", () => {
+      transportState.readyImpl = async () => { throw new Error("no wisp"); };
+      return hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: [] });
+    }, "transport unavailable"],
+    ["unknown ws context", () => mkEvent(null, { type: "zl:wsOpen", url: "wss://w.example.org/j/xyz", protocols: [] }), "unknown ws context"],
+  ])("pre-bridge failure (%s) still emits bounded WS_ERROR + WS_CLOSE DIAG events", async (_n, mk, reason) => {
+    const before = DIAG.eventsSince(0).length;
+    try {
+      const ev = mk();
+      await handleControlEvent(ev.ev, mkDeps());
+      const rows = DIAG.eventsSince(0).slice(before);
+      const stages = rows.filter((d) => d.category === "WEBSOCKET").map((d) => d.stage);
+      expect(stages).toContain("WS_ERROR");
+      expect(stages).toContain("WS_CLOSE");
+      const errRow = rows.find((d) => d.stage === "WS_ERROR");
+      expect(String(errRow?.technicalReason)).toContain(reason);
+    } finally {
+      transportState.readyImpl = async () => {};
+    }
+  });
+
   it("an engine-local ws URL retargets to the sender's own virtual origin", async () => {
     wsState.opens.length = 0;
     wsState.relayOpens.length = 0;
@@ -1321,5 +1367,69 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
       expect(isEnginePath("/devtools.html")).toBe(false);
       expect(senderIsHostPage("/devtools.html", ORIGIN)).toBe(true);
     }
+  });
+});
+
+/* ---- #745: guest seams vs the clean virtual-path client ------------
+   A navset-committed page carries the clean virtual path in its own
+   client URL, which no codec arm decodes alone. The guest seams'
+   decodeClientUrl-only derivation nulled such pages, so
+   zl:guestRegister answered "needs a verified page" for a page the
+   engine had just served - x.com's onboarding boot treats that
+   refusal as a fatal SW failure and reload-loops on a blank form. */
+describe("#745 guest seams derive the page from serve-time truth", () => {
+  it("zl:guestRegister passes page verification for a clean-path client via its VCTX context", async () => {
+    const sid = "c745-vctx";
+    establishContext(VCTX, sid, "https://x.com/i/jf/onboarding/web?mode=login", "window", true);
+    const ev = mkEvent(ORIGIN + "/i/jf/onboarding/web?mode=login", {
+      type: "zl:guestRegister",
+      scriptURL: "https://x.com/sw.js",
+      scope: "https://x.com/",
+    }, { sourceId: sid });
+    await handleControlEvent(ev.ev, mkDeps());
+    const reply = ev.posted[0] as { ok: boolean; error?: string };
+    /* the default 404 script fetch is the NEXT refusal stage: reaching
+       it proves the page was verified and the registration canoncial. */
+    expect(reply.ok).toBe(false);
+    expect(reply.error).not.toMatch(/verified page/);
+    expect(reply.error).toMatch(/script fetch failed/);
+  });
+
+  it("zl:guestRegister falls back to the #725 realm-origin record with no context", async () => {
+    recordRealmOrigin("c745-realm", "https://x.com/i/jf/onboarding/web");
+    const ev = mkEvent(ORIGIN + "/i/jf/onboarding/web", {
+      type: "zl:guestRegister",
+      scriptURL: "https://x.com/sw.js",
+    }, { sourceId: "c745-realm" });
+    await handleControlEvent(ev.ev, mkDeps());
+    const reply = ev.posted[0] as { ok: boolean; error?: string };
+    expect(reply.error).not.toMatch(/verified page/);
+    expect(reply.error).toMatch(/script fetch failed/);
+  });
+
+  it("zl:guestUnregister passes page verification the same way", async () => {
+    const sid = "c745-unreg";
+    establishContext(VCTX, sid, "https://x.com/i/jf/onboarding/web", "window", true);
+    const ev = mkEvent(ORIGIN + "/i/jf/onboarding/web", {
+      type: "zl:guestUnregister",
+      scriptURL: "https://x.com/sw.js",
+      scope: "https://x.com/",
+    }, { sourceId: sid });
+    await handleControlEvent(ev.ev, mkDeps());
+    const reply = ev.posted[0] as { ok: boolean; error?: string };
+    /* the kernel answers with its own not-registered shape (no error
+       field); the oracle is only that page verification passed. */
+    expect(reply.error ?? "").not.toMatch(/verified page/);
+  });
+
+  it("a clean-path client with no serve-time records still fails closed", async () => {
+    const ev = mkEvent(ORIGIN + "/i/jf/onboarding/web", {
+      type: "zl:guestRegister",
+      scriptURL: "https://x.com/sw.js",
+    }, { sourceId: "c745-cold" });
+    await handleControlEvent(ev.ev, mkDeps());
+    const reply = ev.posted[0] as { ok: boolean; error?: string };
+    expect(reply.ok).toBe(false);
+    expect(reply.error).toMatch(/verified page and a script URL/);
   });
 });

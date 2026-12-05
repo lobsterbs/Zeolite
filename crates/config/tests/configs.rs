@@ -7,7 +7,10 @@
 use zeolite_config::kdl::parse_kdl;
 use zeolite_config::rules::location_policy;
 use zeolite_config::rules::KdlData::{List, Map, Str};
-use zeolite_config::{parse_rules, rules_from_nodes, LocationMode, LocationPolicy, SiteRule};
+use zeolite_config::{
+    parse_rules, rules_from_nodes, EvalShimMode, LocationMode, LocationOriginMode, LocationPolicy,
+    SiteRule,
+};
 
 /// The shipped /rules.kdl fixture (app/public/rules.kdl).
 const RULES_KDL: &str = r#"// Default interception rules (Phase 1). The ad + tracker host lists
@@ -64,6 +67,17 @@ const SITECONFIG_KDL: &str = r#"// Per-site compatibility rules (grammar: app/sr
 // rule is pending; remove or extend per that evidence.
 site "play2048.co" {
   location-rewrite "hybrid"
+}
+
+// #725: Google sign-in binds the page origin into its BotGuard
+// attestation and batchexecute RPC bodies; the engine-origin
+// location view is the convicted MI613e(13) lane (evidence:
+// #714). Virtual-origin location reporting for this origin only:
+// the __zl origin members report accounts.google.com
+// (worker-delivered, fail-closed), every other origin keeps the
+// native view.
+site "accounts.google.com" {
+  location-origin "virtual"
 }
 "#;
 
@@ -206,7 +220,8 @@ fn rejects_invalid_modes_and_caps() {
 fn ships_hybrid_for_the_play2048_class_only() {
     let rules = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
     let keys: Vec<&str> = rules.keys().map(|k| k.as_str()).collect();
-    assert_eq!(keys, ["play2048.co"]);
+    /* SiteRules is a BTreeMap: keys surface sorted, not in file order. */
+    assert_eq!(keys, ["accounts.google.com", "play2048.co"]);
     assert_eq!(
         location_policy(&rules["play2048.co"]),
         LocationPolicy {
@@ -214,6 +229,70 @@ fn ships_hybrid_for_the_play2048_class_only() {
             max_bytes: 4 * 1024 * 1024,
         }
     );
+}
+
+#[test]
+fn parses_virtual_origin_and_rejects_bad_modes() {
+    let kdl = "site \"a.com\" { location-origin \"virtual\" }
+site \"b.org\" { location-origin \"native\" }
+site \"c.io\" { location-origin \"bogus\" }";
+    let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
+    assert_eq!(
+        rules["a.com"].location_origin,
+        Some(LocationOriginMode::Virtual)
+    );
+    assert_eq!(
+        rules["b.org"].location_origin,
+        Some(LocationOriginMode::Native)
+    );
+    // A bad mode skips the child, never a silently enabled one.
+    assert_eq!(rules["c.io"].location_origin, None);
+}
+
+#[test]
+fn ships_virtual_origin_for_the_google_signin_origin_only() {
+    let rules = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
+    assert_eq!(
+        rules["accounts.google.com"].location_origin,
+        Some(LocationOriginMode::Virtual)
+    );
+    assert_eq!(rules["play2048.co"].location_origin, None);
+}
+
+#[test]
+fn parses_js_literal_unescape_like_the_eval_shim_family() {
+    // #714 pin-244 miss: the wasm seam parser is the worker's
+    // preferred siteconfig path, so this mirror must know every key
+    // the TS grammar ships. on/off parse; a bad mode skips the child
+    // (never silently enabled); the shipped fixture's Google rule
+    // carries the key.
+    let kdl = "site \"a.com\" { js-literal-unescape \"on\" }\nsite \"b.org\" { js-literal-unescape \"off\" }\nsite \"c.io\" { js-literal-unescape \"sometimes\" }\nsite \"d.io\" { js-literal-unescape }";
+    let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
+    assert_eq!(rules["a.com"].literal_unescape, Some(EvalShimMode::On));
+    assert_eq!(rules["b.org"].literal_unescape, Some(EvalShimMode::Off));
+    assert_eq!(rules["c.io"].literal_unescape, None);
+    assert_eq!(rules["d.io"].literal_unescape, None);
+    let shipped = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
+    // the fixture in this test predates the key on purpose (byte-frozen
+    // corpus); the key must simply be absent, not an error
+    assert_eq!(shipped["accounts.google.com"].literal_unescape, None);
+}
+
+#[test]
+fn parses_eval_rewrite_like_the_eval_shim_family() {
+    // #726/#708: the wasm seam parser is the worker's preferred
+    // siteconfig path, so this mirror must know every key the TS
+    // grammar ships. on/off parse; a bad mode skips the child
+    // (never silently enabled); the byte-frozen shipped fixture
+    // predates the key: absent, not an error.
+    let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";
+    let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
+    assert_eq!(rules["a.com"].eval_rewrite, Some(EvalShimMode::On));
+    assert_eq!(rules["b.org"].eval_rewrite, Some(EvalShimMode::Off));
+    assert_eq!(rules["c.io"].eval_rewrite, None);
+    assert_eq!(rules["d.io"].eval_rewrite, None);
+    let shipped = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
+    assert_eq!(shipped["accounts.google.com"].eval_rewrite, None);
 }
 
 #[test]

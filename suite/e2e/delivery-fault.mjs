@@ -185,7 +185,7 @@ async function startEngine() {
 function send(pg, msg, timeoutMs = 20000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: "no controller" });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage(m, [ch.port2]);
@@ -200,7 +200,7 @@ async function controlledHost(ctx) {
     navigator.serviceWorker.register("/sw.js", { scope: "/", type: "module" }).catch(() => null),
   );
   for (let i = 0; i < 80; i++) {
-    if (await pg.evaluate(() => !!navigator.serviceWorker.controller).catch(() => false)) return pg;
+    if (await pg.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)).catch(() => false)) return pg;
     await sleep(500);
   }
   throw new Error("the service worker never controlled the host page");

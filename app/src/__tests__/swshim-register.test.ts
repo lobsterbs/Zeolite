@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { swShimApply, type SwShimDeps } from "../swshim";
+import type { VirtualRegistration, VirtualWorker } from "../swshim";
 
 /* #576: registration is truthful end to end in the page realm.
    Rewriter-minted engine token arguments decode through the bounded
@@ -158,5 +159,88 @@ describe("swshim truthful registration (#576)", () => {
     expect(reg && reg.scope).toBe("https://web.example/dir/scope/");
     /* A scope that does not match the record resolves undefined. */
     expect(await (c.getRegistration as (s?: string) => Promise<unknown>)("/")).toBeUndefined();
+  });
+
+  it("recovers the virtual base by decoding the client's own route (#738)", async () => {
+    const store = mkStore();
+    const c: Record<string, unknown> = {};
+    const payloads: Record<string, unknown>[] = [];
+    const deps: SwShimDeps = {
+      engineOrigin: ENG,
+      baseWaitMs: 60,
+      decodeRoutes: (routes) =>
+        Promise.resolve(routes.map((r) => (r === ENG + "/dir/page.html" ? PAGE : null))),
+      forwardRegister: async (p) => {
+        payloads.push(p);
+        return { ok: true };
+      },
+    };
+    /* The virtual-origin marker never lands; the kernel decodes the
+       client's own engine route instead. */
+    swShimApply(c, store, () => ENG + "/dir/page.html", deps);
+    const reg = await (c.register as (u: string) => Promise<{ scope: string }>)("sw.js");
+    expect(payloads[0]).toEqual({
+      type: "zl:guestRegister",
+      scriptURL: "https://web.example/dir/sw.js",
+      scope: "https://web.example/dir/",
+    });
+    expect(reg.scope).toBe("https://web.example/dir/");
+    expect(store.get()).toContain("https://web.example/dir/sw.js");
+  });
+
+  it("ready stays pending until a registration is stored (#738)", async () => {
+    const store = mkStore();
+    const c: Record<string, unknown> = {};
+    const deps: SwShimDeps = {
+      engineOrigin: ENG,
+      decodeRoutes: decodeStub(),
+      forwardRegister: async () => ({ ok: true }),
+    };
+    swShimApply(c, store, () => PAGE, deps);
+    let settled: { scope: string } | undefined;
+    let done = false;
+    void ((c.ready as unknown) as Promise<{ scope: string }>).then((r) => {
+      settled = r;
+      done = true;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    /* Native shape: no registration exists yet, so ready has not
+       settled (the old shape resolved undefined here). */
+    expect(done).toBe(false);
+    await (c.register as (u: string) => Promise<unknown>)("sw.js");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(done).toBe(true);
+    expect(settled && settled.scope).toBe("https://web.example/dir/");
+  });
+});
+
+
+/* ---- #745: a real ServiceWorkerRegistration and ServiceWorker are
+   EventTargets; x.com's boot calls removeEventListener on the
+   registration and the old plain object threw, sinking the boot
+   after a successful register(). */
+describe("swshim registration surface (#745)", () => {
+  it("registration and worker are EventTargets, waiting is null, statechange fires", async () => {
+    const store = mkStore();
+    const c: Record<string, unknown> = {};
+    const deps: SwShimDeps = {
+      engineOrigin: ENG,
+      decodeRoutes: decodeStub(),
+      forwardRegister: async () => ({ ok: true }),
+    };
+    swShimApply(c, store, () => PAGE, deps);
+    const reg = (await (c.register as (u: string) => Promise<VirtualRegistration>)("sw.js"));
+    expect(typeof reg.addEventListener).toBe("function");
+    expect(typeof reg.removeEventListener).toBe("function");
+    expect(typeof reg.dispatchEvent).toBe("function");
+    expect(reg.waiting).toBeNull();
+    const worker = reg.installing as (VirtualWorker & EventTarget) | null;
+    expect(worker).not.toBeNull();
+    const seen: string[] = [];
+    worker!.addEventListener("statechange", () => seen.push(worker!.state));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual(["activated"]);
+    expect(reg.active).toBe(worker);
+    expect(reg.installing).toBeNull();
   });
 });

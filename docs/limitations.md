@@ -266,6 +266,263 @@ not claim to force a particular shutdown event; an explicit engine teardown,
 service-worker restart, and hostile same-engine-page token guessing remain
 outside this verification. The virtual sites remain browser-same-origin.
 
+## Origin reporting on gated sites (#725)
+
+On a site gated by siteconfig `location-origin "virtual"` (today
+only accounts.google.com), the renamed location reads report the
+page's true upstream origin through the #130 marker
+(worker-recovered, fail-closed). Runtime eval (#726) is DISARMED for accounts.google.com again as
+of 3.4.31 (run 24). The eval-shim siteconfig key
+(default "off") must read "on" before any runtime seam installs,
+on top of the #725 location-origin "virtual" opt-in; no other
+site sets it. The scope-safe seams - the renamer warmup (the
+evalrw.js sibling chain, its wasm preload against the mint race),
+the TrustedScript mint rename (run 19), the window.Function
+shadow (run 20), and the script-text rename - arm page-wide on a
+gated site. The one scope-breaking seam, the eval Proxy, arms
+ONLY the /_/bscframe sentinel document (the SW marks it at the
+rewrite seam): a syntactically direct eval under the wrapper runs
+in global scope (node-proven, spec-guaranteed while
+intercepting), which at pin 230 broke the identifier page's UI
+wiring silently (label overlap on blur, dead submit, zero console
+errors), so no page realm wraps eval. The 3.4.28 fetch-seam fix
+(navExcluded covers the renamer assets) is what makes the warmup
+loadable; until 3.4.27 the wasm seam parser silently dropped the
+unknown eval-shim child, so live runs never saw the key read
+"on" and none of these lanes armed (the TS fallback parser knows
+the key, which is why vitest stayed green; the #708 bscframe
+probe capture showed es=none in every probed realm).
+Run-24 verdict (3.4.31): the run-23 scoped re-arm still broke
+the operator's identifier page UI - full paint, floating-label
+overlap over typed input, dead submit, zero console rows, the
+ring stalled before any botguard row - so the lane is disarmed
+again. The arm/disarm correlation on the only live environment
+is 2-for-2 in both directions (pin 230 armed-broken, 231
+disarmed-fine, 233 scoped-armed-broken). The local exoneration
+chain could not reproduce the death: fresh-load and warm-profile
+lanes under the exact shipped seam set wire the UI and process
+the submit, a forced page-wide eval Proxy with broken
+direct-eval scope still leaves the wiring alive, and the
+operator's exact boq-identity bundle plus all identifier inline
+scripts parse clean through the live renamer (only the intended
+location virtualization differs; the __zl reads answer
+identically in-realm). The scope-safe seams all arm under the
+one key, so no per-seam attribution exists yet; the required
+discriminator is a key split with one seam armed at a time, each
+gated by an operator rerun. The bscframe sentinel scoping
+machinery stays in the code, inert while the key reads "off".
+Honest residual, newly accepted: the bg VM runs inside the marked
+frame realm, and its own syntactically direct evals lose scope
+under the wrapper like any other realm's would.
+Run-28 bisect (3.4.33+): the key is split. `eval-shim-renamer "on"`
+arms only the renamer warmup (__zlRG publish, behaviorally inert
+alone); `eval-shim-proxy "on"` arms the eval Proxy but transform
+still hard-ANDs the /_/bscframe sentinel document mark, so the
+Proxy can never install in a page realm. The legacy `eval-shim`
+key keeps its page-wide meaning (TrustedScript, Function,
+script-text) and stays "off" for accounts.google.com. Live run-28
+evidence (pin 238): with all keys off the bscframe realm showed
+es=none/rg=undefined and every native+eval location read answering
+the engine origin, while ScramJet (full per-realm rewrite, single
+origin) passes sign-in on the same IP.
+Run-29 AST lane (the scope fix at the call site, not the
+binding): the rewriter gains rewrite_eval_calls, gated by the new
+`eval-rewrite "on"` siteconfig key (accounts.google.com only): a
+bare direct eval(a, ...rest) rewrites to eval(__zlRG(a), ...rest).
+The callee STAYS the bare eval identifier, so the call keeps
+direct-eval local scope (the botguard VM requirement - this is
+ScramJet's own approach: they rewrite direct eval at compile time
+the same way); only the first argument is wrapped, the rest pass
+through. Member callees (window.eval), sequence callees
+((0, eval)), optional calls, shadowed eval bindings, zero-arg
+calls and a spread first argument stay native; parse failures and
+oversized bodies return the input unchanged; the key off keeps
+every body byte-identical. The bootstrap publishes a synchronous
+fail-closed __zlRG identity stub BEFORE any page script (every
+input passes through unchanged, never throwing), the evalrw warmup
+replaces it with the wasm renamer, and __zlRG computes the realm
+flags at call time (subframe: top/parent.location reads native;
+__zlAnc present: the sentinel variant), with TrustedScript input
+stringified then rewritten (ScramJet parity: native eval unwraps
+TrustedScript). The /_/bscframe sentinel document gets the __zlAnc
+stand-in through the same mark machinery, so the renames never
+point at nothing. Both siteconfig parsers know
+the key (the wasm seam parser carries evalRewrite; the pin-244
+precedent is pinned by its own test). This supersedes the
+"newly accepted" residual above for bare direct eval call sites:
+the bg VM's direct evals keep their scope through the AST wrap.
+Issue #726 arm (the #725 residual): the AST wrap alone leaves
+member callees (window.eval), sequence callees ((0, eval)),
+shadowed bindings and optional calls native, and the BotGuard VM
+program arrives as a string eval'd through exactly those paths in
+the adopted /_/bscframe realm - Run-13 stayed refused because the
+eval'd string never passed the rewriter. `eval-shim-proxy` now
+reads "on" for accounts.google.com: the Proxy over the realm's
+eval binding runs every string source through rewriteGlobals
+(via __zlRG) before native eval. It is scoped by construction to
+the /_/bscframe sentinel document (transform hard-ANDs
+bscframeDoc), so no page realm ever wraps eval and the pin-230
+page-UI break cannot recur through this lane; non-gated sites and
+the key reading "off" keep eval fully native (fail-closed, covered
+by the evalshim acceptance tests). Honest residuals with the
+Proxy armed: inside the sentinel realm a syntactically direct
+eval under the Proxy runs in global scope (spec-guaranteed
+indirect eval - the VM's string programs are eval'd indirectly
+anyway, but any direct eval needing local bindings in that realm
+would lose them); a TrustedScript-required document
+would reject the renamed plain string at eval (accepted, ScramJet
+parity); event-attribute bodies are not wrapped (the
+location-event pass owns that lane); a spread first argument and
+sealed-realm defineProperty failures stay native; Worker code
+stays native; and no binding is replaced, so eval still
+stringifies native (the Proxy lane's toString ceiling does not
+apply).
+Run-17 semantics, kept: a subframe realm's renamer call keeps
+top/parent.location reads native (those name the embedder's
+location, not the frame's own; renaming them flipped
+frame-detection checks a real browser answers false), the
+fail-closed fallback is parse-only (a runtime throw propagates
+instead of re-running the original bytes and double-executing
+side effects), and the shim's marks (__zlEvalShim, __zlRG)
+install non-enumerable. Residuals when armed: Worker code stays
+native and non-gated sites stay fully native. window.Function is
+shadowed (run 20) by a Proxy over the native intrinsic that
+renames the BODY argument through the same renamer - a call
+whose parameter arguments name a receiver or a location member
+skips native, because the renamer sees the body in isolation and
+a shadowing parameter binding must keep its native read - but
+Function.prototype.constructor still names the NATIVE intrinsic,
+so code reaching the constructor through a prototype executes
+unrenamed. The eval and Function Proxies stringify as
+"function () { [native code] }" while the natives read
+"function eval() { [native code] }" and "function Function()
+{ [native code] }" - a toString probe can tell the
+substitution, a structural ceiling of any binding-level
+interception (only native functions stringify with their name).
+The renamer race (run 20): the shim starts its import chain
+eagerly at install and preloads the wasm bytes in parallel (a
+rel=preload link beside the module chain), but a mint that still
+beats the wasm init fail-closes to native PERMANENTLY - the
+minted object never passes the seam again.
+
+#714 frame-ancestor view: the split-origin deployment (shell on
+the embedder origin, pane on the engine origin) leaves one
+page-visible topology difference against ScramJet's accepted
+realm (issuecomment-7348809838): inside the adopted /_/bscframe
+sentinel a native `top.location` read THROWS SecurityError (top
+is the cross-origin shell) and `parent.location` reads the bare
+engine root. window.top/parent are [LegacyUnforgeable] own
+accessors - defineProperty on them THROWS in real Chromium
+(verified live; the first window-surface attempt was dead on
+arrival, its jsdom tests passing only because jsdom allows the
+redefine) - so the fix lives in the CODE: the sentinel-mode
+renamer pass (rewrite_globals_sentinel, wasm) renames bare
+top/parent reads and window/self/globalThis.top/parent member
+reads to the bootstrap's __zlAnc stand-in, defined only in the
+marked sentinel realm; the stand-in's location is a SEPARATE
+object from the realm's own virtual view, so
+top.location === location stays false (the run-16 frame lie does
+not return), and its origin members report the realm's virtual
+origin (__zlVO) over the native parent path once the marker
+lands - the native parent values before that, never a fabricated
+origin. Fail-closed: without a readable parent location the
+stand-in is not defined and the eval Proxy keeps the sentinel
+flag off (frame-mode bytes). Scoped by construction to the
+bscframe sentinel mark on a location-origin "virtual" site;
+page realms and non-gated sites keep native top/parent and no
+__zlAnc. Honest residuals: __zlAnc is a page-visible non-
+enumerable global (getOwnPropertyNames still lists it, the same
+class as every other shim mark); a sentinel document's STATIC
+scripts still rename in top mode (the static pass never gained
+frame awareness - the VM's eval lane is the fixed surface);
+native (unrenamed) location reads in the sentinel realm still
+see the engine origin (#418 LegacyUnforgeable class); and a mint
+that reads top/parent before __zlVO lands sees the native parent
+values, not the virtual origin.
+
+#714 bluetooth lane: the armed gated realms delete
+Navigator.prototype.bluetooth (the ScramJet del parity; NC builder
+meta[7]=0). The denial itself is embedder-side: the pane iframe
+carries no allow="bluetooth" and Web Bluetooth's default allowlist
+is 'self', so the cross-origin frame is policy-denied by
+construction - Chromium keeps the member visible in a denied
+document (measured on Chromium 158: typeof "object", descriptor on
+Navigator.prototype, getAvailability() resolving false with the
+"Permissions policy violation" console error), so the deletion is a
+deliberate divergence from stock Chromium in this realm, chosen for
+the proven-passing shape. No getAvailability stub exists: the
+engine never fakes a resolved value. Residual: page code calling
+navigator.bluetooth.getAvailability() after the deletion throws a
+TypeError where stock Chromium resolves false; ungated sites and
+unarmed realms keep the API byte-identical.
+
+Live-source survey notes, run-19 revision: on Chromium the
+sign-in loader probes Trusted Types (t.eval(K.createScript(V))
+=== 1), and Chromium's eval unwraps TrustedScript arguments
+(verified in-browser), so the loader's realm-eval programs
+arrive as TrustedScript objects, not strings. The run-18
+conclusion - the shim passes them through native, so the
+renamer never acted on them - was the surviving conviction:
+the mint program was never renamed on any run. The 3.4.18 seam
+closes the lane at the source: trustedTypes stays visible
+(unlike ScramJet, which deletes the API so the loader falls
+back to plain strings), and the wrapped createPolicy returns a
+policy whose createScript pipes string sources through __zlRG
+before the native mint; every wrapper is a Proxy over the
+native callee (native-code toString) and the factory shadow
+installs as a non-enumerable own property. Honest residuals of
+the seam: the rename covers identifier reads AND member reads on
+the six receivers (window, self, globalThis, document, top,
+parent), so the run-19 revision's claim that member access stays
+native was wrong; what stayed native was reads on OTHER
+receivers (contentWindow.location, a captured reference); the
+#726 residual wave re-targets alias-receiver reads to the
+bootstrap's Object.prototype dispatch key (locmap.ts), so a
+captured alias of this realm's window or document reports the
+virtual view while every other receiver keeps its own native
+semantics - the remaining native classes are receivers of OTHER
+realms (an iframe's contentWindow.location), optional chains,
+destructuring from a receiver, and, deliberately, top/parent in a
+subframe realm. The createPolicy
+substitution is a tamper surface a comparing loader could
+detect (today's does not compare). The surveyed program uses no
+Function/Worker constructors and no enumeration probes; the
+run-20 Function seam closes the lane anyway, body-only, with
+the same fail-closed shape, and the run-20 preload exists
+because the surveyed loader mints early in the page's own
+realm: the renamer must be ready before the first mint.
+A page error collector that appends message and stack into its
+token records the engine bundle's frames (the Proxy apply trap
+and bundle-origin URLs) where a real browser records only page
+frames; scrubbing that would need Error.prototype or
+prepareStackTrace surgery, a larger tell than the leak, so it
+stays.
+
+Runtime script-text virtualization (the #708 lane, 3.4.25): on
+the same gated pair, a program arriving as the TEXT of a
+page-created script element (s = createElement("script");
+s.textContent = payload; appendChild) no longer executes with
+native location reads - the textContent and text accessors of
+script elements pipe string sources through __zlRG (the same
+renamer, the same frame flag) before the native accessor stores
+them, and the getters return the ORIGINAL bytes, so a read-back
+probe sees the text it wrote. Chromium carries the accessor on
+HTMLScriptElement.prototype (a Node.prototype-only trap is
+shadowed), and a build without the own descriptor falls back to
+the Node.prototype trap, narrowed by the instanceof gate; the
+element type gate renames only executable JavaScript types
+(ScriptJet-fixed class: ScramJet's 79b4e449, the commit that let
+them delete their hardcoded botguard hacks). Honest residuals:
+scripts inserted through innerHTML never execute, so that lane
+needs no trap; a payload appended as a child NODE (s.append("..."),
+appendChild(textNode)) bypasses the seam (ScramJet's passing state
+does not trap that either); a text set before __zlRG publishes
+fail-closes to the native bytes permanently for that element (the
+eval lane's own mint race); the wrapped accessors are Proxies over
+the native callee, with the same no-name toString ceiling as the
+eval and Function seams; cross-realm script elements (an iframe's,
+inserted into this document) stay native.
+
 ## window.location is not virtualized
 
 `window.location` is LegacyUnforgeable: pathname, search, origin and
@@ -276,7 +533,20 @@ path and query ride after the opaque token
 `location.pathname` and pages that build URLs relative to their location
 work without any location virtualization. The destination HOST stays
 opaque - only the token can name it. Routers that string-match the exact
-bare token still cannot work client-side. The forgeable document
+bare token still cannot work client-side. #728: on query-shape routes the
+committed URL carries the live zlNavh token in the search, and a bare
+native location read (this section's class) still sees it. The page's own
+re-emission of that URL decodes back to the clean virtual state (toVirtual
+routes the query shape through fromNative), so the token no longer
+propagates into the virtual view, the embedder-reported URL, or the
+shell's tab surfaces. Stored-handle transport (engine 3.4.32) moves the handle
+off the query entirely: the committed URL is the clean real path+query
+and the token lives in the SW nav store (in-memory + IndexedDB) the page
+realm (and same-origin child realms such as /_/bscframe reading
+parent.location.href) cannot read, so the committed token is no longer
+native-readable. The engine
+HOST in bare reads stays native-visible (the split-origin design), the
+remaining honest ceiling. The forgeable document
 surfaces ARE virtualized (#238, #532): `document.URL` and
 `documentURI` reads rename to the virtual location view
 (`__zl.href`) and `document.baseURI` reads to `__zl.baseURI`
@@ -347,6 +617,23 @@ the wire fingerprint is that of the vendored stack, not a real browser
 stack. Per-site FingerprintProfile data (siteconfig) aligns the
 document surface (UA, languages, headers) with the wire surface where
 possible, but JA3/H2 coherence is bounded by the transport stack.
+
+## Google session-token mss script routes refuse the engine egress (#710)
+
+Google AI Mode's loader fetches late modules from a session-token
+prefixed route (www.google.com/<token>/_/mss/<app>/_/js/k=...). That
+service validates session context and answers the engine egress 404
+regardless of the composed request (the #710 wire differential proved
+the engine path byte-exact), so the first such fetch always fails and
+the flag-surgery token pool stays cold. The gstatic bridge (the #710
+lane in assetbases.ts) recovers these misses against the context-free
+gstatic mss spine of the same app that the page itself loaded
+(identical k= version key), which serves from any egress. Residual:
+the token-form 404s themselves remain upstream behavior, only
+script-destination misses with a module-shaped tail are bridged, and
+the bridge needs the page to have successfully loaded at least one
+gstatic mss script of the same app first (a cold page before its
+first gstatic load still misses honestly).
 
 ## Compat-probe single-row connect timeouts
 

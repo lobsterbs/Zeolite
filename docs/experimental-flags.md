@@ -1,6 +1,6 @@
 # Experimental flags (host configuration)
 
-Zeolite accepts the four experimental selections below through the
+Zeolite accepts the experimental selections below through the
 **existing host-only** `zl:config` request. They are **off by default**,
 are stored in the current Service Worker lifetime. Only the optional
 narrow **CSP deny-only** subset changes response headers today;
@@ -9,9 +9,8 @@ Adaptive NativeTransit runs shadow diagnostics without changing routing.
 | Key | Issue | Current execution support |
 | --- | --- | --- |
 | `adaptiveTransit` | #487 | **Shadow-only** on live/cache paths; emits fixed-vocabulary tracing records even with verbose tracing off, without changing routing |
-| `hybridLocation` | #456 | **Not wired**; existing per-site KDL hybrid location policy remains separate |
+| `hybridLocation` | #456 | **Enabled** (operator flip 2026-11-01) for otherwise-legacy origins; per-site KDL hybrid location policy still wins |
 | `cspTranslation` | #452 | **Deny-only subset** for HTML documents: object-src/base-uri/form-action 'none'; arbitrary policies remain stripped |
-| `virtualSW` | #477 | **Not implemented**; registration groundwork is not guest execution |
 
 ## Protocol
 
@@ -23,7 +22,6 @@ const message = {
     adaptiveTransit: true,
     hybridLocation: false,
     cspTranslation: true,
-    virtualSW: false,
   },
 };
 ```
@@ -36,20 +34,17 @@ The acknowledgement (and `zl:ping`) includes:
     "requested": {
       "adaptiveTransit": true,
       "hybridLocation": false,
-      "cspTranslation": true,
-      "virtualSW": false
+      "cspTranslation": true
     },
     "effective": {
       "adaptiveTransit": false,
       "hybridLocation": false,
-      "cspTranslation": true,
-      "virtualSW": false
+      "cspTranslation": true
     },
     "status": {
       "adaptiveTransit": "shadow-only",
-      "hybridLocation": "not-wired",
-      "cspTranslation": "deny-only",
-      "virtualSW": "not-implemented"
+      "hybridLocation": "disabled",
+      "cspTranslation": "deny-only"
     }
   }
 }

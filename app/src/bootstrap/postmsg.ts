@@ -1,45 +1,33 @@
-/* Same-site frame messaging repair (#128, #130, #131, #132).
-
-
-   Every engine-routed document is served from one real origin, so
-   cross-frame calls name their target by VIRTUAL origin: the
-   reCAPTCHA anchor calls parent.postMessage(msg, pageVO), the page
-   answers through anchor.contentWindow.postMessage(msg, vo).
-   Unproxied those origins match; proxied the browser drops every
-   one of them. Provider-direct frames would restore the match but
-   leak the user's IP to the upstream site (#32 class, ruled out),
-   so frames stay engine-routed and the repair is sender-side:
-
-   - own slot: a foreign targetOrigin is rewritten to the real
-     engine origin and delivered natively, in the standard order
-     for every call shape; every other shape replays the exact
-     argument list so native overload resolution keeps its own
-     semantics (a bare legacy port call drops its ports on
-     self-delivery and preserves them cross-frame, exactly what
-     the unproxied browser does - measured 2026-10-10).
-   - parent half (#131): a child whose parent carries the stashed
-     native (__zlNativePM) shadows window.parent with a Proxy whose
-     postMessage executes the parent's native from the CHILD realm,
-     so the browser stamps the genuine caller as ev.source.
-   - child half (#132): contentWindow on the iframe/frame
-     prototypes returns a cached Proxy whose postMessage executes
-     the CHILD stashed native from THIS realm, so parent->child
-     calls land with ev.source = the parent, not the child itself.
-     The cache is module scope, mintable on demand
-     (mintChildProxy) and scanned per frame element
-     (childProxyByFrame), so vorigin relabel presents the SAME
-     identity to a strict listener even when the event beats the
-     realm first post-bootstrap contentWindow read.
-   - parity drop (#132): a parseable targetOrigin the recipient's
-     __zlVO does not match is DROPPED, exactly what the unproxied
-     browser does (self-echo phantoms die here). Marker pending or
-     absent: deliver, never break messaging on the race.
-
-   Recipient-side, vorigin.ts re-labels ev.origin with ev.source's
-   virtual origin and ev.source with the shared child proxy.
-   Residuals: window.top and window.frames[i] are LegacyUnforgeable
-   and keep receiver-side behavior (a top-path cross-realm call
-   still delivers with the top realm's source). */
+/* Same-site frame messaging repair (#128, #130, #131, #132). Every
+   engine-routed document shares one real origin, so cross-frame calls name
+   their target by VIRTUAL origin: the reCAPTCHA anchor calls
+   parent.postMessage(msg, pageVO); the page answers via
+   contentWindow.postMessage(msg, vo). Unproxied they match; proxied, the
+   browser drops them. Provider-direct frames would restore the match but leak
+   the user's IP (#32 class, ruled out), so frames stay engine-routed and the
+   repair is sender-side:
+   - own slot: a foreign targetOrigin is rewritten to the real engine origin,
+     delivered natively in the standard order for every shape; other shapes
+     replay the exact argument list, keeping native overload resolution (a bare
+     legacy port call drops its ports on self-delivery, preserves them
+     cross-frame, matching the unproxied browser; measured 2026-10-10).
+   - parent half (#131): a child whose parent carries the stashed native
+     (__zlNativePM) shadows window.parent with a Proxy whose postMessage
+     executes the parent's native from the CHILD realm, so the browser stamps
+     the genuine caller as ev.source.
+   - child half (#132): contentWindow on the iframe/frame prototypes returns a
+     cached Proxy whose postMessage executes the CHILD stashed native here, so
+     parent->child calls land with ev.source = the parent. The cache is module
+     scope (mintChildProxy, childProxyByFrame), so vorigin relabel gives a
+     strict listener the SAME identity even when the event beats the first
+     post-bootstrap read; parity drop: a parseable targetOrigin the recipient's
+     __zlVO does not match is DROPPED (self-echo phantoms die here); marker
+     pending or absent: deliver, never break on the race.
+   Recipient-side, vorigin.ts re-labels ev.origin from ev.source's virtual
+   origin, ev.source with the shared child proxy. Residual: window.top and
+   window.frames[i] are LegacyUnforgeable; a top-path cross-realm call delivers
+   with the top realm's source.
+ */
 import { NativeURL } from "./anchorshim";
 type AnyRecord = Record<string, any>;
 
@@ -118,9 +106,23 @@ export function mintChildProxy(
   }
   const cached = m ? (m.get(real) as AnyRecord | undefined) : childProxies.get(c);
   if (cached) return cached;
+  /* #451: proxies minted for stashless verbatim children are remembered
+     per realm origin, so the recipient relabel can present the same proxy
+     as ev.source for that child's self-stamped events (see vorigin). */
+  const stashless = typeof c.__zlNativePM !== "function" && typeof c.__zlVO !== "string";
   let np: ((...a: unknown[]) => void) | undefined;
   try {
     np = c.__zlNativePM;
+    /* #451: a verbatim child realm (challenge frames serve with no
+       bootstrap) has neither stash nor marker; its own current postMessage
+       is native, and running it from this realm delivers with this realm
+       as ev.source - the correct parent->child shape. Proxy it like a
+       stashed child so page->frame calls rewrite a virtual targetOrigin
+       instead of throwing on the raw window. A child carrying a marker
+       but no stash stays raw (bootstrapped-shape identity, #132). */
+    if (typeof np !== "function" && typeof c.__zlVO !== "string") {
+      np = c.postMessage as ((...a: unknown[]) => void) | undefined;
+    }
   } catch {
     return undefined; /* cross-origin child: raw identity */
   }
@@ -128,7 +130,22 @@ export function mintChildProxy(
   const px = proxyOf(c, senderPm(c, np, real));
   if (m) m.set(real, px);
   else childProxies.set(c, px);
+  if (stashless) {
+    if (stashlessMinted.size >= 8) stashlessMinted.clear();
+    stashlessMinted.set(real, px);
+  }
   return px;
+}
+
+/* #451: the proxies minted for stashless verbatim children (challenge
+   frames), per realm origin. The recipient relabel presents the sole one
+   as ev.source for that child's self-stamped message events. */
+const stashlessMinted = new Map<string, AnyRecord>();
+
+/** The single minted stashless-child proxy for this realm origin, or
+    undefined when zero or several exist (ambiguous: raw source stays). */
+export function onlyStashlessProxy(real: string): AnyRecord | undefined {
+  return stashlessMinted.size === 1 ? stashlessMinted.get(real) : undefined;
 }
 
 /* The shared proxy for a delivered event sender, only when the
@@ -142,8 +159,37 @@ export function childProxyByFrame(w: AnyRecord, real: string, src: unknown): Any
   const hit = childProxyOf(src, real);
   if (hit) return hit;
   try {
-    const els = (w.document as Document | undefined)?.querySelectorAll("iframe,frame");
-    if (!els) return undefined;
+    /* #451: challenge widgets (Turnstile) mount their frame inside a
+       shadow root, so a flat querySelectorAll never sees it. Collect
+       frames from the document and every open shadow root below it. */
+    const seen = new Set<object>();
+    const els: AnyRecord[] = [];
+    const collect = (root: AnyRecord): void => {
+      let frames: ArrayLike<AnyRecord>;
+      let all: ArrayLike<AnyRecord>;
+      try {
+        frames = root.querySelectorAll("iframe,frame");
+        all = root.querySelectorAll("*");
+      } catch {
+        return;
+      }
+      for (let i = 0; i < frames.length; i++) els.push(frames[i]);
+      for (let i = 0; i < all.length; i++) {
+        let sr: unknown;
+        try {
+          sr = all[i].shadowRoot;
+        } catch {
+          continue;
+        }
+        if (sr && typeof sr === "object" && !seen.has(sr)) {
+          seen.add(sr);
+          collect(sr as AnyRecord);
+        }
+      }
+    };
+    const doc = w.document as Document | undefined;
+    if (!doc) return undefined;
+    collect(doc as unknown as AnyRecord);
     for (const el of els) {
       try {
         /* A pre-bootstrap child reads raw here, and mint then
@@ -234,6 +280,49 @@ function proxyOf(
   });
 }
 
+/* #451: a child realm served verbatim (challenge frames carry no
+   bootstrap) has no stash, so mintChildProxy keeps it raw - and a raw
+   window's native postMessage throws on a foreign (virtual) targetOrigin.
+   Patch the raw child's own postMessage slot (same real origin, so the
+   defineProperty is legal) to rewrite a foreign targetOrigin to the real
+   engine origin; identity stays raw. */
+const pmPatched = new WeakSet<object>();
+
+/* Exported for vorigin: a relabeled event's raw source window also needs
+   its postMessage slot patched, because page code commonly answers an
+   incoming message by calling ev.source.postMessage (the raw window). */
+export function patchRawChildPm(c: AnyRecord, real: string): void {
+  if (pmPatched.has(c)) return;
+  const native = c.postMessage as ((...a: unknown[]) => void) | undefined;
+  if (typeof native !== "function") return;
+  const wrapped = function (...args: unknown[]): void {
+    const a2 = args[1];
+    const a3 = args[2];
+    const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;
+    if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
+      let want = "";
+      try {
+        want = new NativeURL(origin).origin;
+      } catch {
+        want = ""; /* malformed: the native keeps its SyntaxError */
+      }
+      if (want && want !== real) {
+        const ports = typeof a2 === "string" ? a3 : a2;
+        if (Array.isArray(ports)) native.call(c, args[0], real, ports);
+        else native.call(c, args[0], real);
+        return;
+      }
+    }
+    native.apply(c, args);
+  };
+  try {
+    Object.defineProperty(c, "postMessage", { value: wrapped, configurable: true });
+    pmPatched.add(c);
+  } catch {
+    /* sealed child: native messaging stays (documented gap) */
+  }
+}
+
 /* #132 child half: shadow contentWindow on the iframe/frame
    prototypes so a parent messaging its child delivers from the
    PARENT realm (the unproxied shape). Cached per child window so
@@ -243,7 +332,10 @@ function applyChildWindowShim(w: AnyRecord, real: string): void {
   const wrap = (child: unknown): unknown => {
     const c = child as AnyRecord | null;
     if (!c || typeof c !== "object") return child;
-    return mintChildProxy(real, c) ?? child;
+    const px = mintChildProxy(real, c);
+    if (px) return px;
+    patchRawChildPm(c, real);
+    return child;
   };
   const shadow = (ctorName: string): void => {
     const proto = (w[ctorName] as AnyRecord | undefined)?.prototype as AnyRecord | undefined;

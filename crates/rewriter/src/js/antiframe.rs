@@ -484,6 +484,17 @@ mod tests {
     use super::antiframe;
     use std::time::Instant;
 
+    /// A private name `#parent` is a class member, never the global
+    /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
+    /// `this.#self !== self` made the whole module a SyntaxError.
+    #[test]
+    fn private_names_are_never_folded() {
+        let src = "class D { #parent; #top; f(parent) { if (this.#parent !== parent) {} return this.#top == top || this.#parent.parent.location; } }";
+        assert_eq!(antiframe(src), src);
+        let real = antiframe("if (parent !== top) {}");
+        assert_eq!(real, "if (self !== self) {}");
+    }
+
     #[test]
     fn private_names_are_not_folded() {
         // #722: '#parent' is a private field name, not the global;

@@ -64,7 +64,7 @@ export const SPA404_WATCHER =
   "(function(){function q(){try{var m=/\\b404\\b|\\bnot found\\b/i;" +
   'var t=document.title||"";var h=document.querySelector("h1,h2");' +
   'if(m.test(t)||(h&&m.test(h.textContent||"")))' +
-  'navigator.serviceWorker.controller.postMessage({type:"zl:spa404"})}catch(e){}}' +
+  '(globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({type:"zl:spa404"})}catch(e){}}' +
   "function s(){setTimeout(q,800);setTimeout(q,2500)}" +
   'if(document.readyState==="complete")s();else addEventListener("load",s)})();';
 
@@ -104,17 +104,34 @@ export const ANCHOR_DL_WATCHER =
   'var d=t.getAttribute("download");if(d===null)return;' +
   'var u=new URL(t.getAttribute("href")||"",document.baseURI);' +
   'if(u.origin!==location.origin)return;' +
-  'navigator.serviceWorker.controller.postMessage({type:"zl:dlIntent",url:u.href,filename:String(d).slice(0,512)})' +
+  '(globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({type:"zl:dlIntent",url:u.href,filename:String(d).slice(0,512)})' +
   '}catch(e){}}' +
   'document.addEventListener("click",h,true)})();';
+
+/** #708 run 23: the bscframe sentinel predicate. The eval Proxy
+    (the one scope-breaking runtime seam) arms ONLY for the
+    document the SW rewrites from this upstream path - the adopted
+    realm the attestation evals into. Pure, fail-closed on any
+    unparseable destination. */
+export function bscframeDoc(dest: string): boolean {
+  try {
+    return new URL(dest).pathname === "/_/bscframe";
+  } catch {
+    return false;
+  }
+}
 
 /** The inline init script spliced into the rewritten stream head
     AFTER the doctype (quirks fix; it used to ride the very first
     chunk, before the doctype, which forced quirks mode on every
     proxied document). An active fingerprint profile rides the same
     splice (1.8). #236 adds the hostless vpath the virtual location
-    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. */
-export function initScript(dest: string, fpScript: string | null): string {
+    seeds from. #456 gate 4 adds the own-404 watcher. #643 adds the deliberate-block console marker watcher. #541 adds the a[download] anchor intent watcher. #725 adds the location-origin mode flag for gated sites; #726 run 18 adds the eval-shim arm key (default off, the runtime eval
+    wrapper disarmed); #708 run 23 adds the eval-proxy doc scope (the
+    bscframe sentinel document only); #726/#708 add the eval-rewrite
+    arm key and its bscframe sentinel mark (the AST direct-eval
+    call-site wrap lane). */
+export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off", queryRoutesOn = false, evalShimRenamer: "on" | "off" = "off", evalRewrite: "on" | "off" = "off", evalSentinel: "on" | "off" = "off", perfStack: "on" | "off" = "off"): string {
   const virtualPath = vPath(dest);
   let hash = "";
   try {
@@ -130,8 +147,46 @@ export function initScript(dest: string, fpScript: string | null): string {
   const fragmentFix = hash
     ? `<script>(function(h){try{if(location.hash!==h){history.replaceState(history.state,"",location.pathname+location.search+h);var scroll=function(){var id=h.slice(1);try{id=decodeURIComponent(id)}catch(e){}var target=document.getElementById(id);if(!target){var named=document.getElementsByName(id);target=named&&named[0]}if(target&&typeof target.scrollIntoView==="function")target.scrollIntoView()};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scroll,{once:true});else scroll()}}catch(e){}})(${JSON.stringify(hash)});</script>`
     : "";
+  /* #725: the origin-reporting mode rides the init only when the
+     site opted in; a mode string carries no destination data, so
+     the #32 leak property is unchanged. */
+  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; perfStack?: "on" } = {
+    site: siteToken(dest),
+    vpath: virtualPath,
+  };
+  /* Stored-handle transport: with queryRoutes on the committed URL is
+     the clean path (no token), so the bootstrap anchors history writes
+     on the clean path and reports them to the SW nav store. A mode
+     string carries no destination data. */
+  if (queryRoutesOn) init.queryRoutes = "on";
+  if (locationOrigin === "virtual") init.locationOrigin = "virtual";
+  /* #726: the eval-shim arm key rides only on explicit opt-in
+     (the runtime eval wrapper is off by default, armed per
+     siteconfig - run 20: accounts.google.com); a mode string
+     carries no destination data, so the #32 leak property is
+     unchanged. */
+  if (evalShim === "on") init.evalShim = "on";
+  /* #708 run 23: the eval-Proxy doc scope - a mode string, no
+     destination data, riding only the sentinel document. */
+  if (evalProxy === "on") init.evalProxy = "on";
+
+  /* #708 run 28: the per-seam renamer arm key - a mode string, no
+     destination data. Arms the __zlRG warmup without the page-wide
+     TrustedScript/Function lanes (those stay behind eval-shim). */
+  if (evalShimRenamer === "on") init.evalShimRenamer = "on";
+  /* #726/#708: the eval-rewrite arm key (the AST direct-eval
+     call-site wrap) and its bscframe sentinel mark (the bootstrap's
+     __zlAnc stand-in for the renamer's sentinel variant) - mode
+     strings, no destination data. */
+  if (evalRewrite === "on") init.evalRewrite = "on";
+  if (evalSentinel === "on") init.evalSentinel = "on";
+
+  /* #wave2 rows 11/12: the perf/stack seam arm key - a mode string,
+     no destination data, read by the bootstrap's eval shim which
+     installs the relabeling seam page-wide for this site. */
+  if (perfStack === "on") init.perfStack = "on";
   return (
-    `<script>window.__ZL=${JSON.stringify({ site: siteToken(dest), vpath: virtualPath })};</script>` +
+    `<script>window.__ZL=${JSON.stringify(init)};</script>` +
     fragmentFix +
     `<script>${SPA404_WATCHER}</script>` +
     `<script>${BLOCKED_NOTICE_WATCHER}</script>` +

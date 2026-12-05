@@ -1,37 +1,32 @@
-/* #180 (Injector phase 1): anchor read virtualization. The static
-   rewriter mints anchor hrefs as engine routes, and the nav guard
-   keeps page-written hrefs page-truthful, but a PARSER-INSERTED
-   anchor (rewriter-minted markup) reads back as the engine route
-   URL through the property getter and getAttribute - and pages
-   derive visible surfaces from those reads (Startpage builds its
-   SERP breadcrumb from the anchor href at runtime), so the opaque
-   route URL leaked onto the page surface. Keyed route tokens are
-   undecodable in the page realm (the key never leaves the worker),
-   so this module asks the worker over the control plane
-   (zl:decodeRoutes) to decode routes the page's own markup already
-   carries, memoizes route -> virtual destination, and serves the
-   read seams: the nav guard's swap-row property getter (A and
-   AREA href), Element.getAttribute, the component getters and
-   stringifier (#490), the SVG anchor's animated href object
-   (#388), and the URL parse seam: a page that PARSES a
-   route-shaped string (Brave's infobox website row renders
-   new URL(website_url).hostname, #510) reads the decoded virtual
-   destination once the memo holds it.
-
-   Honest limits: the first read before the decode reply lands
-   returns the native route value (a race, not a hang); detached
-   anchors never join a scan; a page without a controller keeps the
-   native degrade; non-anchor hrefs (link) stay native; the SVG
-   virtual view is a plain object, not an SVGAnimatedString
-   instance. Large documents converge across scans (#387): the
-   collection spends its bounded window only on undecoded routes,
-   and a reply that leaves undecoded routes behind schedules the
-   next window, so anchors deep in the document virtualize without
-   waiting for a mutation or a read miss. #488: scan progress is
-   tracked per element (elMemo), not per route string, so the
-   memo's LRU window can no longer restart collection from the
-   document prefix; a route evicted from the string memo refreshes
-   through the read that missed it, never through a document rescan. */
+/* #180 (Injector phase 1): anchor read virtualization. The static rewriter
+   mints anchor hrefs as engine routes and the nav guard keeps page-written
+   hrefs page-truthful, but a PARSER-INSERTED anchor (rewriter-minted markup)
+   reads back as the engine route URL through the property getter and
+   getAttribute, and pages derive visible surfaces from those reads (Startpage
+   builds its SERP breadcrumb from the anchor href at runtime), so the opaque
+   route URL leaked onto the page surface. Keyed route tokens are undecodable
+   in the page realm (the key never leaves the worker), so this module asks
+   the worker over the control plane (zl:decodeRoutes) to decode routes the
+   page's own markup already carries, memoizes route -> virtual destination,
+   and serves the read seams: the nav guard's swap-row property getter (A and
+   AREA href), Element.getAttribute, the component getters and stringifier
+   (#490), the SVG anchor's animated href object (#388), and the URL parse
+   seam (a page that PARSES a route-shaped string, Brave's infobox website row
+   new URL(website_url).hostname #510, reads the decoded virtual destination
+   once the memo holds it).
+   Honest limits: the first read before the decode reply lands returns the
+   native route value (a race, not a hang); detached anchors never join a
+   scan; a page without a controller keeps the native degrade; non-anchor
+   hrefs (link) stay native; the SVG virtual view is a plain object, not an
+   SVGAnimatedString instance. Large documents converge across scans (#387):
+   the collection spends its bounded window only on undecoded routes, and a
+   reply that leaves undecoded routes behind schedules the next window, so
+   anchors deep in the document virtualize without waiting for a mutation or a
+   read miss. #488: scan progress is tracked per element (elMemo), not per
+   route string, so the memo's LRU window can no longer restart collection
+   from the document prefix; a route evicted from the string memo refreshes
+   through the read that missed it, never through a document rescan.
+ */
 
 import { controlQuery } from "./controlquery";
 

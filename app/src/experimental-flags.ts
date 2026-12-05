@@ -5,7 +5,7 @@
    independent security and Chromium gates are complete.
    Memory-only: a host re-pushes selected choices after SW restarts. */
 export const EXPERIMENTAL_FLAGS = [
-  "adaptiveTransit", "hybridLocation", "cspTranslation", "virtualSW",
+  "adaptiveTransit", "hybridLocation", "cspTranslation",
 ] as const;
 export type ExperimentalFlag = typeof EXPERIMENTAL_FLAGS[number];
 export type ExperimentalChoices = Record<ExperimentalFlag, boolean>;
@@ -14,7 +14,6 @@ const defaults = (): ExperimentalChoices => ({
   adaptiveTransit: false,
   hybridLocation: true,
   cspTranslation: false,
-  virtualSW: false,
 });
 let requested = defaults();
 
@@ -38,13 +37,11 @@ export function experimentalSnapshot() {
       adaptiveTransit: false,
       hybridLocation: requested.hybridLocation,
       cspTranslation: requested.cspTranslation,
-      virtualSW: false,
     },
     status: {
       adaptiveTransit: requested.adaptiveTransit ? "shadow-only" : "disabled",
       hybridLocation: requested.hybridLocation ? "enabled" : "disabled",
       cspTranslation: requested.cspTranslation ? "deny-only+engine-source-lists" : "disabled",
-      virtualSW: "not-implemented",
     } as const,
   };
 }

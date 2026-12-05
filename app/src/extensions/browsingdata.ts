@@ -1,67 +1,32 @@
-/* Zeolite extension subsystem: browsingData (#520 slice, #593).
-
-   Firefox's browser.browsingData removes the BROWSER's stored site
-   data. This engine owns five such stores service-worker side, and
-   they all get real, permission-gated clears:
-
-   - the HTTP/page CacheStorage (removeCache),
-   - the virtual cookie jar (removeCookies),
-   - the attachment download ring plus the extension handoff
-     registry's terminal records (removeDownloads, #593),
-   - the virtual-site IndexedDB partition: every `zl:<token>:`
-     database on the engine origin (removeIndexedDB, #593),
-   - the running guest service-worker realms (removeServiceWorkers,
-     #593).
-
-   The download ring and the guest kernel live outside the extensions
-   leaf (the request pipeline and the kernel), so their clears mount
-   through host-wired hooks - the cacheDropper pattern; the control
-   plane wires them at boot. Unwired, those two removers reject
-   honestly instead of pretending.
-
-   The remaining Firefox data types (form data, history, localStorage,
-   passwords, plugin data) live in stores this engine does not reach
-   from the worker - page realms own the engine origin's localStorage
-   (a service worker has no localStorage), and the host browser owns
-   history, passwords, form data and plugins - so those removers mount
-   and REJECT honestly instead of resolving as if they had cleared
-   something.
-
-   Shape notes:
-   - settings() reports the engine's real capability booleans; the
-     types it cannot remove answer false, per Firefox's contract that
-     dataTypes tells the caller what remove* will act on.
-   - removeCookies honors Firefox's origins filter through the jar's
-     scoped clear (one origin at a time, default profile namespace);
-     no origins means the whole active profile's jar, exactly like
-     Firefox's unfiltered clear. `since` is accepted: the jar keeps no
-     per-entry timestamps to filter by, so the clear is whole-store –
-     the same documented coarsening the storage quotas carry. A jar
-     clear also drops the page cache afterwards, the same safety the
-     zl:clearJar control op applies (#179: a cleared jar means cached
-     pages may be another session's).
-   - removeCache purges every CacheStorage bucket the worker can see
-     (the page cache, the profile cache, any future bucket): Firefox's
-     removeCache has no origin filter either, and the engine's caches
-     all serve proxied content.
-   - removeIndexedDB (#593) clears the `zl:<token>:` partition (the
-     colon in the prefix is the safety line: engine-own databases like
-     `zl-extensions` never match it) and honors the origins filter by
-     mapping each origin through the same siteToken() the pages'
-     storage scoping uses, in this same worker realm. `since` is
-     accepted whole-store, the jar's documented coarsening.
-   - removeDownloads (#593) drops terminal ring entries (and the
-     handoff registry's terminal records); active streams stay
-     tracked, exactly like Firefox keeping an in-progress download.
-     The origins and since filters are honored against each entry's
-     source origin and end time.
-   - removeServiceWorkers (#593) terminates every running guest realm
-     (their kernel-side caches die with them). Page-realm
-     registration shims are per-page state and are not proactively
-     invalidated - the kernel teardown is the truth.
-   - The "browsingData" permission gates the whole namespace; without
-     it the namespace does not mount, so feature detection answers
-     honestly (the notifications/cookies mounting pattern). */
+/* browsingData (#520 slice, #593). Firefox's browsingData removes the BROWSER's
+   site data; this engine owns five such stores worker-side: CacheStorage
+   (removeCache), the cookie jar (removeCookies), the download ring plus handoff
+   registry's terminal records (removeDownloads #593), the virtual-site
+   IndexedDB partition, every zl:<token>: database on the engine origin
+   (removeIndexedDB #593), and guest service-worker realms (removeServiceWorkers
+   #593); all clears are permission-gated.
+   The download ring and guest kernel live outside this leaf; their clears mount
+   through host-wired hooks (cacheDropper, wired at boot); unwired, they reject
+   honestly. The remaining Firefox types (form data, history, localStorage,
+   passwords, plugins) live in stores the worker cannot reach; those removers
+   mount and REJECT honestly. settings() reports real capabilities;
+   non-removable types answer false (dataTypes contract).
+   removeCookies honors Firefox's origins filter via the jar's scoped clear; no
+   origins means the whole active profile's jar. `since` is accepted whole-store
+   (no per-entry timestamps). A jar clear drops the page cache afterwards (#179:
+   cached pages may be another session's).
+   removeCache purges every CacheStorage bucket the worker can see (Firefox's
+   removeCache has no origin filter; engine caches all serve proxied content).
+   removeIndexedDB (#593) clears the zl:<token>: partition (the colon is the
+   safety line: engine-own databases never match), mapping each origins-filtered
+   origin through the pages' siteToken().
+   removeDownloads (#593) drops terminal ring entries; active streams stay
+   tracked; origins/since filter on each entry's source origin and end time.
+   removeServiceWorkers (#593) terminates every running guest realm; page-realm
+   shims are per-page state, not invalidated; the kernel teardown is the truth.
+   The "browsingData" permission gates the namespace; without it nothing mounts,
+   so feature detection answers honestly.
+ */
 
 import { jarClear, jarClearScope } from "../cookies";
 import { siteToken } from "../pageload";

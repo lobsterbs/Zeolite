@@ -88,6 +88,11 @@ fn rewrite_literals(
     // regex start (`if (x) /re/.test(y)`), not division.
     let mut paren_hdr: Vec<bool> = Vec::new();
     let mut last_paren_hdr = false;
+    // shortcut: once a quote kind (' " `) fails to terminate, it is
+    // never scanned again, or each stray one rescans to EOF and the
+    // whole file goes quadratic. Later literals of that kind in an
+    // already-broken script stay unrewritten; upgrade if it bites.
+    let mut dead = [false; 3];
     while i < b.len() {
         let c = b[i];
         // Comments: skip verbatim (never rewrite inside comments).

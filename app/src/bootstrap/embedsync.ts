@@ -162,6 +162,70 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
     try { (parent as { postMessage(m: unknown, o: string): void }).postMessage(m, origin); }
     catch { /* embedder gone */ }
   };
+  /* The embedder's view switch pauses the hidden pane's own players:
+     pause() fires the element's own pause event, so the site player
+     (TikTok's overlay included) stays in sync. Only elements this
+     handler paused are resumed, so nothing the user or the site
+     paused separately starts playing. ponytail: top document
+     only; same-origin nested frames and WebAudio graphs stay out
+     of reach, add a tree walk if a real site needs it. */
+  let mediaPausedByUs: HTMLMediaElement[] = [];
+  const setMediaPaused = (paused: boolean): void => {
+    const doc = w.document as Document | undefined;
+    if (!doc || typeof doc.querySelectorAll !== "function") return;
+    if (paused) {
+      mediaPausedByUs = [];
+      for (const el of doc.querySelectorAll("video, audio")) {
+        const m = el as HTMLMediaElement;
+        if (m.paused || m.ended) continue;
+        try { m.pause(); } catch { /* realm policy */ }
+        mediaPausedByUs.push(m);
+      }
+      return;
+    }
+    for (const m of mediaPausedByUs.splice(0)) {
+      if (m.ended || !m.paused) continue;
+      try { void Promise.resolve(m.play()).catch(() => { /* autoplay refused */ }); }
+      catch { /* play blocked */ }
+    }
+  };
+  /* Favicon bytes ride the nav message (duckduckgo.com shell icon): the
+     host-side route fetch through the boot page never lands, so the pane
+     fetches the already engine-routed icon href itself, bounded, and
+     re-emits nav with faviconMime/faviconBytes once the bytes arrive. The
+     host prefers these bytes over its zl:fetchIcon fallback. */
+  const iconCache = new Map<string, { mime: string; bytes: ArrayBuffer } | null>();
+  const iconInflight = new Set<string>();
+  const iconQueue: string[] = [];
+  let iconBusy = false;
+  const pumpIcons = (): void => {
+    if (iconBusy) return;
+    const href = iconQueue.shift();
+    if (!href) return;
+    iconBusy = true;
+    iconInflight.add(href);
+    void (async () => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
+      try {
+        const res = await fetch(href, { credentials: "omit", cache: "no-store", signal: ac.signal });
+        if (!res.ok) throw new Error("icon http " + res.status);
+        const mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (!mime.startsWith("image/")) throw new Error("icon mime " + mime);
+        const bytes = await res.arrayBuffer();
+        if (bytes.byteLength === 0 || bytes.byteLength > 400000) throw new Error("icon size");
+        iconCache.set(href, { mime, bytes });
+      } catch {
+        iconCache.set(href, null);
+      } finally {
+        clearTimeout(timer);
+        iconBusy = false;
+        iconInflight.delete(href);
+        pumpIcons();
+      }
+      emit();
+    })();
+  };
   const emit = (): void => {
     if (!origin || !cur) return;
     const doc = w.document as Document | undefined;
@@ -171,7 +235,12 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       title = doc ? doc.title : "";
       favicon = String((doc?.querySelector('link[rel~="icon"]') as HTMLLinkElement | null)?.href ?? "").slice(0, 2048);
     } catch { /* no readable metadata */ }
-    post({ lb: "nav", data: { url: cur, title, clientId, favicon } });
+    if (favicon && !iconCache.has(favicon) && !iconInflight.has(favicon)) {
+      iconQueue.push(favicon);
+      pumpIcons();
+    }
+    const icon = favicon ? iconCache.get(favicon) : undefined;
+    post({ lb: "nav", data: { url: cur, title, clientId, favicon, ...(icon ? { faviconMime: icon.mime, faviconBytes: icon.bytes } : {}) } });
   };
   const startHandshake = (): void => {
     if (settled) return;
@@ -236,8 +305,13 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
           "message",
           ((ev: MessageEvent) => {
             if (ev.origin !== origin || ev.source !== parent) return;
-            const d = ev.data as { lb?: string; data?: { pid?: unknown; closed?: unknown } } | null;
-            if (!d || d.lb !== "popupState" || typeof d.data?.pid !== "string") return;
+            const d = ev.data as { lb?: string; data?: { pid?: unknown; closed?: unknown; paused?: unknown } } | null;
+            if (!d || typeof d.lb !== "string") return;
+            if (d.lb === "mediaState" && typeof d.data?.paused === "boolean") {
+              setMediaPaused(d.data.paused);
+              return;
+            }
+            if (d.lb !== "popupState" || typeof d.data?.pid !== "string") return;
             const f = byPid.get(d.data.pid);
             if (f && d.data.closed === true) shut.add(f);
           }) as EventListener,

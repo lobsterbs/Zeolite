@@ -48,7 +48,14 @@ describe("swshim lazy virtual page base (#538)", () => {
     expect(posted).toEqual([]);
     expect(await (c.getRegistration as () => Promise<unknown>)()).toBeUndefined();
     expect(await (c.getRegistrations as () => Promise<unknown>)()).toEqual([]);
-    expect(await ((c as { ready: { then?: unknown } }).ready as Promise<unknown>)).toBeUndefined();
+    /* #738: native shape - ready never resolves undefined; with no
+       registration it stays pending (bounded by the realm). */
+    let readySettled = false;
+    void ((c.ready as unknown) as Promise<unknown>).then(() => {
+      readySettled = true;
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(readySettled).toBe(false);
   });
 
   it("getRegistration validates the stored record against the live base", async () => {

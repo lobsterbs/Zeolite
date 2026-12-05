@@ -1,0 +1,32 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_jscssrewriter_free: (a: number, b: number) => void;
+export const __wbg_jsrewriter_free: (a: number, b: number) => void;
+export const globalsStats: () => [number, number];
+export const hasOriginPinningRegex: (a: number, b: number) => number;
+export const jscssrewriter_finish: (a: number) => [number, number];
+export const jscssrewriter_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
+export const jscssrewriter_process: (a: number, b: number, c: number) => [number, number];
+export const jsrewriter_add_injection: (a: number, b: number, c: number) => void;
+export const jsrewriter_finish: (a: number) => [number, number];
+export const jsrewriter_new: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
+export const jsrewriter_process: (a: number, b: number, c: number) => [number, number];
+export const jsrewriter_rewrite_script: (a: number, b: number, c: number) => [number, number];
+export const jsrewriter_set_blocked_hosts: (a: number, b: number, c: number) => void;
+export const jsrewriter_set_lazy_images: (a: number) => void;
+export const jsrewriter_set_location_policy: (a: number, b: number, c: number, d: number) => void;
+export const jsrewriter_set_origin_pinning_skip: (a: number, b: number) => void;
+export const jsrewriter_set_trace: (a: number, b: number) => void;
+export const jsrewriter_take_base: (a: number) => [number, number];
+export const jsrewriter_take_location_events: (a: number) => [number, number];
+export const jsrewriter_take_trace: (a: number) => [number, number];
+export const rewriteCss: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];
+export const rewriteJsBody: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number];
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __externref_table_alloc: () => number;
+export const __externref_drop_slice: (a: number, b: number) => void;
+export const __wbindgen_start: () => void;

@@ -55,6 +55,11 @@ import { DIAG } from "../diag";
 import { netLogPush } from "../netlog";
 import { parseKdl } from "../kdl";
 import { experimentalSnapshot, resetExperimentalForTests } from "../experimental-flags";
+import { recordRealmOrigin, realmOriginFor, realmOriginReset, VCTX } from "../swstate";
+import { establishContext } from "../vctx";
+import { b64uEncode, encodeNavHandle, NAVH_TTL_MS, setRouteKey } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { routeReady } from "../request";
 
 /* Derives the case labels from the dispatcher's own source, the way the
    wiring sees it after vitest's transform (unminified). */
@@ -114,7 +119,7 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
     resetExperimentalForTests();
     const selected = {
       adaptiveTransit: true, hybridLocation: true,
-      cspTranslation: true, virtualSW: true,
+      cspTranslation: true,
     };
     const { ev, posted } = mkEvent("https://w.example.org/", {
       type: "zl:config", prefix: "/j/", experimental: selected,
@@ -124,16 +129,16 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
     expect(posted[0]).toMatchObject({
       ok: true, experimental: { requested: selected,
         effective: { adaptiveTransit: false, hybridLocation: true,
-          cspTranslation: true, virtualSW: false } },
+          cspTranslation: true } },
     });
     const ping = mkEvent("https://w.example.org/j/token", { type: "zl:ping" });
     await handleControlEvent(ping.ev, deps);
     expect(ping.posted[0]).toMatchObject({
       ok: true, experimental: { requested: selected,
-        effective: { cspTranslation: true, virtualSW: false } },
+        effective: { cspTranslation: true } },
     });
     const bad = mkEvent("https://w.example.org/", {
-      type: "zl:config", prefix: "/j/", experimental: { virtualSW: "true" },
+      type: "zl:config", prefix: "/j/", experimental: { cspTranslation: "true" },
     });
     await handleControlEvent(bad.ev, deps);
     expect(bad.posted[0]).toMatchObject({ ok: false, error: "unknown or non-boolean experimental flag" });
@@ -144,11 +149,11 @@ describe("sender gate preserved by the extraction (#41/#48)", () => {
   it("refuses proxied attempts to enable an experimental feature", async () => {
     resetExperimentalForTests();
     const { ev, posted } = mkEvent("https://w.example.org/j/abc", {
-      type: "zl:config", experimental: { virtualSW: true },
+      type: "zl:config", experimental: { cspTranslation: true },
     });
     await handleControlEvent(ev, deps);
     expect(posted).toEqual([{ ok: false, error: "host-only control message" }]);
-    expect(experimentalSnapshot().requested.virtualSW).toBe(false);
+    expect(experimentalSnapshot().requested.cspTranslation).toBe(false);
   });
 
   it("rejects zl:doctor from proxied pages before examining boot state", async () => {
@@ -432,6 +437,47 @@ describe("zl:getVirtualOrigin (#130)", () => {
     await handleControlEvent(ev, deps);
     expect(posted).toEqual([{ ok: true, vo: null }]);
   });
+
+  it("falls back to the nav-realm record for an adopted subframe (#725)", async () => {
+    realmOriginReset();
+    recordRealmOrigin("c1", "https://accounts.google.com/_/bscframe");
+    const { ev, posted } = mkEvent(
+      "https://w.example.org/_/bscframe",
+      { type: "zl:getVirtualOrigin" },
+    );
+    await handleControlEvent(ev, deps);
+    expect(posted).toEqual([{ ok: true, vo: "https://accounts.google.com" }]);
+    realmOriginReset();
+  });
+
+  it("fails closed for an unrecorded bare-path sender (#725)", async () => {
+    realmOriginReset();
+    const { ev, posted } = mkEvent("https://w.example.org/_/bscframe", {
+      type: "zl:getVirtualOrigin",
+    });
+    await handleControlEvent(ev, deps);
+    expect(posted).toEqual([{ ok: true, vo: null }]);
+    realmOriginReset();
+  });
+});
+
+describe("realm-origin registry (#725)", () => {
+  it("records, bounds and fails closed", () => {
+    realmOriginReset();
+    expect(realmOriginFor(null)).toBe(null);
+    expect(realmOriginFor("nope")).toBe(null);
+    recordRealmOrigin("", "https://a.example/");
+    recordRealmOrigin("c1", "not a url");
+    expect(realmOriginFor("c1")).toBe(null);
+    recordRealmOrigin("c1", "https://accounts.google.com/_/bscframe");
+    expect(realmOriginFor("c1")).toBe("https://accounts.google.com");
+    /* bounded: the oldest entry evicts once past the cap */
+    for (let i = 0; i < 300; i++) recordRealmOrigin("k" + i, "https://b.example/x");
+    expect(realmOriginFor("c1")).toBe(null);
+    expect(realmOriginFor("k299")).toBe("https://b.example");
+    realmOriginReset();
+    expect(realmOriginFor("k299")).toBe(null);
+  });
 });
 
 describe("zl:config imageLazy toggle (lazy images host push)", () => {
@@ -620,5 +666,76 @@ describe("zl:wsOpen engine-local retarget (#279)", () => {
     });
     await handleControlEvent(ev, deps);
     expect(wsOpenUrls).toEqual(["wss://other.example/chat"]);
+  });
+});
+
+describe("zl:getEmbedder clean-URL fallback (#739)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("self", { location: { origin: "https://w.example.org" } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    VCTX.clear();
+  });
+
+  it("answers the serve-time vctx URL when the client sits at a clean URL no route decodes", async () => {
+    /* #731 commits panes at clean URLs; decodeClientUrl returns null
+       there, so the embedsync handshake fail-closed and the shell
+       lost title, favicon and URL sync on every proxied page. The
+       reply must fall back to the navigate seam's own record. */
+    establishContext(VCTX, "c1", "https://discord.com/login");
+    const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({
+      ok: true, url: "https://discord.com/login", clientId: "c1",
+    });
+  });
+
+  it("stays fail-closed when neither a decodable route nor a context exists", async () => {
+    const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({ ok: true, url: null, clientId: "c1" });
+  });
+
+  it("answers the nav-store record after a worker replacement wiped the context (clean URL, #313)", async () => {
+    /* post-restart: VCTX is empty and the client sits at a clean URL no
+       codec route decodes; the durable client-scoped nav record composes
+       the virtual URL through the MAC-verified committed handle, so the
+       handshake re-armed by controllerchange succeeds and the shell can
+       attribute the pane's post-restart events */
+    await routeReady;
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
+    navStoreReset();
+    const token = encodeNavHandle("https://discord.com", NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("c1", new URL("https://w.example.org/login"), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: "https://discord.com",
+      at: Date.now(),
+    });
+    const { ev, posted } = mkEvent("https://w.example.org/login", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({
+      ok: true, url: "https://discord.com/login", clientId: "c1",
+    });
+  });
+
+  it("stays fail-closed post-restart when the stored token verifies under no held key", async () => {
+    await routeReady;
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
+    navStoreReset();
+    const token = encodeNavHandle("https://discord.com", NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("c1", new URL("https://w.example.org/login"), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: "https://discord.com",
+      at: Date.now(),
+    });
+    setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i + 40)));
+    const { ev, posted } = mkEvent("https://w.example.org/login", { type: "zl:getEmbedder" });
+    await handleControlEvent(ev, deps);
+    expect(posted[0]).toMatchObject({ ok: true, url: null, clientId: "c1" });
   });
 });

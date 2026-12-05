@@ -75,10 +75,11 @@ describe("applyVirtualOrigin (#130)", () => {
     expect("__zlVO" in w).toBe(false);
   });
 
-  it("keeps a marked sender's engine-origin event for addEventListener (#132 follow-up)", () => {
+  it("keeps a same-virtual-site marked sender's engine-origin event for addEventListener (#132 follow-up)", () => {
     const { w, listeners } = fakeWindow();
     stubController();
     applyVirtualOrigin(w);
+    Object.defineProperty(w, "__zlVO", { value: "https://site.example", configurable: true });
     const l = vi.fn();
     (w.addEventListener as unknown as (t: string, f: Listener) => void)("message", l);
     const fwd = listeners.get("message")?.[0];
@@ -153,10 +154,11 @@ describe("applyVirtualOrigin (#130)", () => {
     expect(listeners.get("click")?.[0]).toBe(l);
   });
 
-  it("re-labels source for window.onmessage assignments, origin stays native", () => {
+  it("re-labels source for window.onmessage assignments, same-VO origin stays native", () => {
     const { w } = fakeWindow();
     stubController();
     applyVirtualOrigin(w);
+    Object.defineProperty(w, "__zlVO", { value: "https://site.example", configurable: true });
     const l = vi.fn();
     w.onmessage = l;
     const fwd = w.onmessage as Listener;
@@ -318,5 +320,93 @@ describe("window message wrapper identity and capture-aware removal (#472)", () 
     expect(arr()).toEqual([fC]); /* the old single-key map removed fC here */
     rem("message", l, true);
     expect(arr()).toEqual([]);
+  });
+});
+
+/* #451: a cross-virtual-site child frame's messages arrive with the engine
+   origin natively; challenge widgets keep a provider-direct script src, so
+   they expect the sender's VIRTUAL origin. Same-virtual-site senders keep
+   the engine origin (#132 follow-up). */
+describe("applyVirtualOrigin (#451 ev.origin relabel for cross-virtual-site frames)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const setupFrame = (senderVo: string | null) => {
+    const { w, listeners } = fakeWindow();
+    stubController();
+    const child: Record<string, unknown> = { window: null };
+    child.window = child;
+    Object.defineProperty(child, "__zlNativePM", { value: () => {}, configurable: true });
+    if (senderVo !== null) Object.defineProperty(child, "__zlVO", { value: senderVo, configurable: true });
+    const proto: Record<string, unknown> = {};
+    Object.defineProperty(proto, "contentWindow", { get: () => child, configurable: true });
+    w.HTMLIFrameElement = { prototype: proto };
+    const frameEl = Object.create(proto) as Record<string, unknown>;
+    w.document = {
+      querySelectorAll: (sel: string) => (sel === "iframe,frame" ? [frameEl] : []),
+    };
+    w.postMessage = () => {};
+    applyPostMessage(w);
+    applyVirtualOrigin(w);
+    Object.defineProperty(w, "__zlVO", { value: "https://site.example", configurable: true });
+    return { w, listeners, child };
+  };
+
+  it("relabels ev.origin to the sender's virtual origin for a cross-virtual-site child frame", () => {
+    const { w, listeners, child } = setupFrame("https://challenges.cloudflare.com");
+    const seen: unknown[] = [];
+    (w.addEventListener as unknown as (t: unknown, l: (ev: unknown) => void) => void)(
+      "message",
+      (ev) => seen.push(ev),
+    );
+    const ev = { origin: "https://engine.example", source: child, data: "x" };
+    for (const l of listeners.get("message") ?? []) l(ev);
+    expect((seen[0] as { origin: unknown }).origin).toBe("https://challenges.cloudflare.com");
+  });
+
+  it("keeps the engine origin for a same-virtual-site child frame (#132)", () => {
+    const { w, listeners, child } = setupFrame("https://site.example");
+    const seen: unknown[] = [];
+    (w.addEventListener as unknown as (t: unknown, l: (ev: unknown) => void) => void)(
+      "message",
+      (ev) => seen.push(ev),
+    );
+    const ev = { origin: "https://engine.example", source: child, data: "x" };
+    for (const l of listeners.get("message") ?? []) l(ev);
+    expect((seen[0] as { origin: unknown }).origin).toBe("https://engine.example");
+  });
+
+  it("keeps the engine origin for a child frame without a marker", () => {
+    const { w, listeners, child } = setupFrame(null);
+    const seen: unknown[] = [];
+    (w.addEventListener as unknown as (t: unknown, l: (ev: unknown) => void) => void)(
+      "message",
+      (ev) => seen.push(ev),
+    );
+    const ev = { origin: "https://engine.example", source: child, data: "x" };
+    for (const l of listeners.get("message") ?? []) l(ev);
+    expect((seen[0] as { origin: unknown }).origin).toBe("https://engine.example");
+  });
+});
+
+describe("applyVirtualOrigin (#451 origin relabel does not need the frame in the DOM)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("relabels a cross-virtual-site sender's origin even when the sender is not a DOM frame (closed shadow root)", () => {
+    const { w, listeners } = fakeWindow();
+    stubController();
+    applyVirtualOrigin(w);
+    Object.defineProperty(w, "__zlVO", { value: "https://site.example", configurable: true });
+    const seen: unknown[] = [];
+    (w.addEventListener as unknown as (t: unknown, l: (ev: unknown) => void) => void)(
+      "message",
+      (ev) => seen.push(ev),
+    );
+    const ev = { origin: "https://engine.example", source: mkSender("https://challenges.cloudflare.com"), data: "x" };
+    for (const l of listeners.get("message") ?? []) l(ev);
+    expect((seen[0] as { origin: unknown }).origin).toBe("https://challenges.cloudflare.com");
   });
 });

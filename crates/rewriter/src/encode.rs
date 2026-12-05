@@ -431,9 +431,9 @@ fn resolve_parts(url: &str, base: &str) -> String {
                 // same way a relative one does - dot segments
                 // (including %2e spellings) are removed.
                 let tail = if tail.starts_with('/') {
-                    remove_dot_segments(tail)
+                    remove_dot_segments(&tail)
                 } else {
-                    tail.to_string()
+                    tail
                 };
                 return format!(
                     "{}://{}{}{}",

@@ -1,51 +1,32 @@
-/* Ghostery cosmetic CSS selector injection (#551, first slice).
-
-   Scope of this slice: the `styles` arm of the engine's
-   getCosmeticsFilters for the DOCUMENT URL only, computed in the
-   service worker at document-rewrite time and spliced into the
-   rewritten stream head as a single <style data-zl-cosmetic> element
-   (the same after-doctype splice the bootstrap init script rides).
-
-   Second slice (#551): the page runtime (cosmetic-page.ts, compiled
-   to cosmetics-runtime.js) rides inline right after the style tag
-   with one __zlCosmeticRun(payload) call, so:
-   - scriptlets: the four allowlisted names (set-constant,
-     abort-on-property-read, abort-on-property-write, noop) run in
-     the page, bounded (16 per document, 4 args of 256 chars,
-     4-part property chains); every other scriptlet stays counted
-     and refused. The wasm arm refuses ALL scriptlets
-     (docs/filter-compat.md);
-   - extended/HTML filters (:has()-style AST arms, :-abp-contains,
-     element removal): still counted, refused;
-   - class/id-anchored generic hides: the runtime collects DOM tokens
-     and asks the worker (zl:cosmeticTokens, cosmetic-tokens.ts),
-     which re-applies every gate and answers from the same engine
-     instance; the worker derives the document URL from the sender
-     route, never a page claim;
-   - re-injection on dynamic DOM mutations: the runtime's bounded
-     MutationObserver loop (24 queries per document, 750 ms debounce);
-   - frame-ancestor-constrained rules: the frame chain is not tracked
-     SW-side, so ancestors stays empty.
-
-   The gate mirrors network blocking exactly (rules.ts applyRules):
-   the zl:adblock toggle, the per-site zl:rules adblock override, and
-   the shipped captcha/anti-bot allowlist (challenge-provider
-   allowlists take precedence over cosmetics - the same single
-   compiled allow list the block evaluation consults, never a copy).
-
-   #613 wasm arm: when the Rust/WASM adblock engine installed, the
-   decision comes from its cosmetic(url) JSON (page-specific hide
-   selectors, generichide, scriptlet refusal counts). Generic
-   class/id hides (the crate hidden_css) stay dormant in this
-   slice: the SW has no DOM tokens at head-splice time, the same
-   honest limit as the TS arm DOM-anchored rules, and the TS
-   fallback keeps its precompiled generic base stylesheet.
-
-   Diagnostics: at most ONE bounded REWRITE event per document per
-   arm (the static row at rewrite time, the dynamic row at the page
-   runtime's done report) with aggregate counts only - no selectors,
-   no page content; anything URL-shaped passes through redactSecrets
-   on emit. */
+/* Ghostery cosmetic CSS injection (#551): the `styles` arm of
+   getCosmeticsFilters, DOCUMENT URL only, computed at document-rewrite time
+   and spliced into the rewritten head as one <style data-zl-cosmetic> (same
+   after-doctype splice as the bootstrap init). The page runtime
+   (cosmetic-page.ts -> cosmetics-runtime.js) rides inline after the style tag
+   as one __zlCosmeticRun(payload):
+   - scriptlets: set-constant and the abort-on-property-read/write/noop family
+     run in the page, bounded (16/doc, 4 args of 256 chars, 4-part chains);
+     other scriptlets stay counted and refused; the wasm arm refuses ALL
+     scriptlets (docs/filter-compat.md);
+   - extended/HTML filters (:has()-style AST arms, :-abp-contains, removal):
+     still counted, refused;
+   - class/id-anchored generic hides: the runtime collects DOM tokens and asks
+     the worker (zl:cosmeticTokens, cosmetic-tokens.ts), which re-applies
+     every gate from the same engine instance; the document URL derives from
+     the sender route, never a page claim; ancestors stay empty (frame chain
+     untracked SW-side);
+   - re-injection on DOM mutations: bounded MutationObserver loop (24
+     queries/doc, 750 ms debounce).
+   The gate mirrors network blocking exactly (rules.ts applyRules): the
+   zl:adblock toggle, the per-site override, and the shipped captcha/anti-bot
+   allowlist (challenge-provider allowlists win; one shared compiled list,
+   never a copy). #613 wasm arm: the decision comes from its cosmetic(url)
+   JSON (page-specific hides, generichide, scriptlet refusal counts); generic
+   class/id hides stay dormant (no DOM tokens at head-splice time); the TS
+   fallback keeps its precompiled base stylesheet. Diagnostics: ONE bounded
+   REWRITE event per document per arm, aggregate counts only; URL text passes
+   redactSecrets.
+ */
 
 import { getDomain } from "tldts";
 import type { FiltersEngine } from "@ghostery/adblocker";

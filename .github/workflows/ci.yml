@@ -362,6 +362,14 @@ jobs:
         # the old gate), ~200 bytes golfed (navqToken regex form,
         # merged prel return, subsumed navArm clause) - estimate
         # 51320, to be corrected to the measured value CI prints.
+        # Raised 51600 -> 52224 for the #725 origin-reporting wave:
+        # the gated-site virtual origin rides bootstrap.js via
+        # vloc.ts (the marker resolver voUrl/vOrigin plus the origin
+        # members turning from plain properties into getters, so
+        # href/toString/baseURI and origin/protocol/host/hostname/
+        # port report the #130 marker's true upstream origin while
+        # the #157 re-anchor class keeps the native engine origin).
+        # Measured 51698 local esbuild, baseline 51347.
         # Raised 51200 for #553 slice 2 (kept above): the popup pid
         # correlation protocol rides bootstrap.js - lb:navigate
         # carries pid+name, the lb:popupClose/lb:popupFocus/
@@ -376,7 +384,42 @@ jobs:
         run: |
           SIZE=$(wc -c < app/dist/bootstrap.js)
           echo "bootstrap.js: $SIZE bytes"
-          if [ "$SIZE" -ge 51600 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 51600)"; exit 1; fi
+          # Raised 52224 -> 53248 for the #726 runtime eval shim:
+          # bootstrap/evalshim.ts + bootstrap.ts wiring ride bootstrap.js.
+          # Raised 53248 -> 54272 for the #726 run 19 TrustedScript
+          # seam (the createPolicy wrap rides bootstrap.js too);
+          # measured 53292 on the seam build.
+          # Raised 54272 -> 55296 for the #726 run 20 Function seam
+          # and renamer preload (both ride bootstrap.js);
+          # measured 54564 on the seam build.
+          # Raised 55296 -> 56320 for the #726 residual wave
+          # (bootstrap/locmap.ts alias dispatch + the vloc Location
+          # identity ride bootstrap.js); measured 55756.
+          # Raised 56320 -> 58368 for the #708 script-text seam:
+          # bootstrap/sctextshim.ts + the bootstrap.ts wiring ride
+          # bootstrap.js (the ScramJet-proven textContent/text trap
+          # for gated sites, WeakMap read-back, fail-closed);
+          # measured 57111, baseline 55756.
+          # Raised 58368 -> 59392 for the #714 ancestor-view + bluetooth
+          # lanes (both ride bootstrap/evalshim.ts); measured 58944.
+          # Raised 59392 -> 60416 for the #726/#708 eval-rewrite lane:
+          # the synchronous fail-closed __zlRG identity stub plus the
+          # bootstrap.ts init wiring ride bootstrap.js; measured
+          # 59572, baseline 58944.
+          # Raised 60416 -> 61440 for the #745 x.com login boot lane:
+          # the EventTarget registration surface and the guest
+          # script-fetch header surgery ride bootstrap.js;
+          # measured 60453.
+          # Raised 61440 -> 66560 for the #714 sign-in realm-leak wave:
+          # bootstrap/perfstack.ts (performance-entry + Error stack
+          # relabeling) plus the locmap/vloc reflection-filter updates
+          # ride bootstrap.js; measured 64998 on the merge ref.
+          # Raised 66560 -> 68608: bootstrap.js grew past the old budget
+          # on main (measured 68055 on c662a5a0, CI run 47529173055); the
+          # growth rides the post-#714 commits (#745 navloop detector,
+          # #299 fifteenth-escape stray-gate wave).
+          # Baseline 66560.
+          if [ "$SIZE" -ge 68608 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 68608)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

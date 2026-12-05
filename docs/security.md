@@ -140,8 +140,13 @@ app/src/__tests__/leak.test.ts):
   list is compared lowercase.
 
   Query-route referrers remove only the verified engine `zlNavh`
-  component and preserve real query components. A request with no
-  referrer continues to send no `Referer`. Scoped widget origin
+  component and preserve real query components; with stored-handle
+  transport (3.4.32) the handle lives in the SW nav store (keyed by
+  client + committed path) and is MAC-verified the same way; nothing
+  token-shaped rides a committed URL, and no cookie is involved (the
+  Cookie header is in the forwardedHeaders drop list, the jar
+  supplies the outbound Cookie). A request with no referrer continues
+  to send no `Referer`. Scoped widget origin
   parameters can use the browser-observed client's virtual context;
   unknown embedding identity leaves the parameter unchanged instead
   of substituting the provider's origin.

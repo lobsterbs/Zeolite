@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* URL fidelity for prel navigations (the Google sei reload class):
    a GET navigation that arrives on a __zl_prel__ tail under a NAVH
@@ -34,8 +34,9 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, navhCleanFromPrel, routeReady } from "../request";
-import { b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, setRouteKey, setScheme } from "../codec";
-import { setQueryRoutes } from "../swstate";
+import { b64uDecode, b64uEncode, buildNavHandleUrl, decodeClientUrl, encodeDestLegacy, encodeNavHandle, setRouteKey, setScheme } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { realmOriginFor, realmOriginReset, setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -223,7 +224,7 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     setQueryRoutes(false);
   });
 
-  it("mints the query shape when queryRoutes is on", () => {
+  it("mints the navset route when queryRoutes is on (stored-handle transport)", () => {
     setQueryRoutes(true);
     const base = buildNavHandleUrl(DEST)!;
     const parent = new URL(base, ORIGIN).pathname;
@@ -232,9 +233,14 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
       SEI_DEST,
     );
     expect(clean).not.toBeNull();
-    expect(clean!.startsWith("/search?q=what+is+a+hurricane&sei=SEI1&zlNavh=")).toBe(true);
+    expect(clean!.startsWith("/zlsw/navset?h=")).toBe(true);
+    expect(clean!.includes("zlNavh=")).toBe(false);
     expect(clean!.includes("/__zl_navh__/")).toBe(false);
-    expect(decodeClientUrl(new URL(clean!, ORIGIN))).toBe(SEI_DEST);
+    /* the navset tail carries the clean committed path inside u */
+    const ns = new URL(clean!, ORIGIN);
+    const tailBytes = b64uDecode(ns.searchParams.get("u") || "");
+    const tail = tailBytes ? new TextDecoder().decode(tailBytes) : null;
+    expect(tail).toBe("/search?q=what+is+a+hurricane&sei=SEI1");
   });
 
   it("falls back to the NAVH path form on an engine-internal collision", () => {
@@ -262,5 +268,290 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     expect(clean).not.toBeNull();
     expect(clean!.startsWith("/__zl_navh__/")).toBe(true);
     expect(clean!.includes("zlNavh=")).toBe(false);
+  });
+});
+
+/* #708 sentinel class: the runtime iframe-src guard re-emits a
+   root-relative input as <pane path>/__zl_prel__/<encoded>. When the
+   pane committed on the stored-handle CLEAN form (queryRoutes), the
+   parent path carries no token in its search, the requesting frame is
+   a brand-new client with no virtual context, and the prel used to
+   die at "zeolite: bad route" - the live run-19-32 strand
+   /v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe that left the
+   /_/bscframe BotGuard sentinel unserved. The nav store holds the
+   parent's MAC-verified handle; the decode recovers the origin and
+   the tail resolves against it. */
+describe("stored-handle bare-path commit records the realm origin (#708 vo lane)", () => {
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+    realmOriginReset();
+  });
+  afterEach(() => {
+    realmOriginReset();
+  });
+
+  it("records the origin for the committed client when the seam serves a bare path (pin-247 sentinel shape)", async () => {
+    /* the navset 302 chain wrote the records for both clients */
+    const token = encodeNavHandle("https://accounts.google.com")!;
+    for (const cid of ["frame-1", "frame-1-new"]) {
+      navPut(cid, new URL(ORIGIN + "/_/bscframe"), {
+        token,
+        exp: Date.now() + 60_000,
+        origin: "https://accounts.google.com",
+        at: Date.now(),
+      });
+    }
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + "/_/bscframe",
+        method: "GET",
+        mode: "navigate",
+        destination: "iframe",
+        credentials: "same-origin",
+        referrer: ORIGIN + "/v3/signin/identifier?continue=x",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    /* the vo reply lane: senderOrigin fails on the clean path, the
+       realm record answers accounts.google.com */
+    expect(realmOriginFor("frame-1-new")).toBe("https://accounts.google.com");
+  });
+
+  it("does not record for a decodable commit (senderOrigin already answers)", async () => {
+    setQueryRoutes(false);
+    const base = buildNavHandleUrl(DEST)!;
+    const parent = new URL(base, ORIGIN).pathname;
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + parent,
+        method: "GET",
+        mode: "navigate",
+        destination: "iframe",
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-2",
+      resultingClientId: "frame-2-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(realmOriginFor("frame-2-new")).toBe(null);
+  });
+});
+
+describe("prel under a clean stored-handle parent (nav-store fallback, #708)", () => {
+  const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";
+  const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F";
+  const TAIL = encodeURIComponent("/_/bscframe");
+
+  const mkNavEvent = (url: string, mode: string, destination: string, referrer: string, method = "GET") => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url,
+        method,
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer,
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+  });
+
+  it("resolves a bscframe-shaped prel against the pane's stored handle (was: 404 bad route)", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    expect(token).not.toBeNull();
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    /* the frame's client id is NOT the minting client: the global
+       path key (with the referrer's own search) serves it */
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    /* queryRoutes on: the visible form is the navset route; its u
+       param carries the b64u clean committed path */
+    const lu = new URL(loc, ORIGIN);
+    expect(lu.pathname).toBe("/zlsw/navset");
+    const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
+    expect(tail).toBe("/_/bscframe");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("keeps the prel decode for non-navigation fetches through the store", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "cors",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe("https://accounts.google.com/_/bscframe");
+  });
+
+  it("fails closed on a tampered store token (MAC does not verify)", async () => {
+    const token = encodeNavHandle(PARENT_DEST)!;
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token: token.slice(0, -1) + (token.endsWith("A") ? "B" : "A"),
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("keeps the 404 when no store record exists (no widening)", async () => {
+    const { ev, armed } = mkNavEvent(
+      ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
+      "navigate",
+      "iframe",
+      ORIGIN + PARENT_CLEAN,
+    );
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+});
+
+/* The live run-21-39 shape (pin 246): the pane's record is keyed with
+   its full committed search (?continue=...&dsh=...&hl=en), but the
+   strand's parent is the BARE pathname (the iframe-src guard emits no
+   search) and the sentinel frame sends no referrer - both exact keys
+   missed and the nav-store fallback returned null. The pathname scope
+   (written alongside every commit) recovers the record. */
+describe("prel pathname scope (search-less parent, #708 run 21-39)", () => {
+  const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";
+  const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";
+  const STRAND = "/v3/signin/identifier/__zl_prel__/" + encodeURIComponent("/_/bscframe");
+
+  const putParent = (token: string) =>
+    navPut("pane-1", new URL(ORIGIN + PARENT_CLEAN), {
+      token,
+      exp: Date.now() + 60_000,
+      origin: "https://accounts.google.com",
+      at: Date.now(),
+    });
+
+  const mkStrand = (mode: string, destination: string, referrer = "") => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + STRAND,
+        method: "GET",
+        mode,
+        destination,
+        credentials: "same-origin",
+        referrer,
+        body: null,
+        headers: new Headers(),
+      },
+      clientId: "frame-1",
+      resultingClientId: "frame-1-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+
+  beforeEach(() => {
+    setQueryRoutes(true);
+    navStoreReset();
+  });
+
+  it("recovers a search-keyed parent record through the pathname scope (no referrer, live shape)", async () => {
+    putParent(encodeNavHandle(PARENT_DEST)!);
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    const lu = new URL(served.headers.get("location")!, ORIGIN);
+    expect(lu.pathname).toBe("/zlsw/navset");
+    const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
+    expect(tail).toBe("/_/bscframe");
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("marks the pathname scope ambiguous across origins and fails closed", async () => {
+    putParent(encodeNavHandle(PARENT_DEST)!);
+    navPut("pane-2", new URL(ORIGIN + "/v3/signin/identifier?other=1"), {
+      token: encodeNavHandle("https://mail.example.com/v3/signin/identifier?other=1")!,
+      exp: Date.now() + 60_000,
+      origin: "https://mail.example.com",
+      at: Date.now(),
+    });
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
+  });
+
+  it("fails closed on a tampered pathname-scope token", async () => {
+    const tok = encodeNavHandle(PARENT_DEST)!;
+    putParent(tok.slice(0, -1) + (tok.endsWith("A") ? "B" : "A"));
+    const { ev, armed } = mkStrand("navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(404);
+    expect(transportMock.calls).toBe(0);
   });
 });

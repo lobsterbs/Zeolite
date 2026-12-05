@@ -1,35 +1,28 @@
-/* Zeolite service worker: fetch interception, header surgery,
-   streaming rewriter, wisp transport, SiteConfig rules, plugin
-   hooks, netLog. Engine-local routes under a rotatable prefix
-   (default /j/, zl:config since #17; scheme fixed "b64u" since
-   #32). Engine assets (sw.js, bootstrap.js, devtools, ...) and the
-   wisp endpoint pass through untouched; prefix/scheme decisions go
-   through ./codec (was hardcoded here).
-
-   Control plane (postMessage, replies on the given port):
-     zl:config prefix | zl:mint dest | zl:navHandle dest
-     zl:rules ua rules | zl:jarProfile profile | zl:siteRoute
-     site enabled | zl:teardown | zl:getNetLog since cursor
-     zl:tracing enabled | zl:wsOpen url protocols
-     zl:docCookie set | zl:fingerprint profile
-     zl:recordStart recId | zl:recordStop
-     zl:find dest cmd pattern options | zl:ping (replies
-     { ok, version, degraded, prefix, scheme })
-     zl:spa404 (page own-404 watcher report, #456 gate 4)
-     zl:sameSite policy | zl:importSession mode rule
-     zl:getJars | zl:clearJar profile origin
-     zl:downloadState id status | zl:listMenus extId
-     zl:loadState host (loading indicator poll)
-     zl:relayRegister port (embedder fetch relay, #137); #354: zl:relayLost broadcast asks the embedder to re-register after an idle restart
-     zl:wispRegister url (public wisp endpoint for route "wisp", #168)
-
-   Host-only gate (#41): proxied pages are SW clients too, so
-   control messages are host-only; a proxied document may send only
-   its own page-facing messages (zl:docCookie, zl:wsOpen, zl:ext,
-   zl:ping).
-
-   The rewriter wasm (wasm-bindgen output of crates/rewriter) is
-   emitted by the build pipeline to src/rewriter_wasm/. */
+/* Zeolite service worker: fetch interception, header surgery, streaming
+   rewriter, wisp transport, SiteConfig rules, plugin hooks, netLog.
+   Engine-local routes under a rotatable prefix (default /j/, zl:config since
+   #17; scheme fixed "b64u" since #32). Engine assets (sw.js, bootstrap.js,
+   devtools, ...) and the wisp endpoint pass through untouched; prefix/scheme
+   decisions go through ./codec (was hardcoded here).
+   Control plane (postMessage, replies on the given port): zl:config prefix |
+   zl:mint dest | zl:navHandle dest | zl:rules ua rules | zl:jarProfile
+   profile | zl:siteRoute site enabled | zl:teardown | zl:getNetLog since
+   cursor | zl:tracing enabled | zl:wsOpen url protocols | zl:docCookie set |
+   zl:fingerprint profile | zl:recordStart recId | zl:recordStop | zl:find
+   dest cmd pattern options | zl:ping (replies { ok, version, degraded,
+   prefix, scheme }) | zl:spa404 (page own-404 watcher report, #456 gate 4) |
+   zl:sameSite policy | zl:importSession mode rule | zl:getJars | zl:clearJar
+   profile origin | zl:downloadState id status | zl:listMenus extId |
+   zl:loadState host (loading indicator poll) | zl:relayRegister port
+   (embedder fetch relay, #137); #354: zl:relayLost broadcast asks the
+   embedder to re-register after an idle restart | zl:wispRegister url (public
+   wisp endpoint for route "wisp", #168).
+   Host-only gate (#41): proxied pages are SW clients too, so control messages
+   are host-only; a proxied document may send only its own page-facing
+   messages (zl:docCookie, zl:wsOpen, zl:ext, zl:ping).
+   The rewriter wasm (wasm-bindgen output of crates/rewriter) is emitted by
+   the build pipeline to src/rewriter_wasm/.
+ */
 
 /// <reference lib="webworker" />
 import { initCookiesWasm, jarLoad } from "./cookies";
@@ -54,7 +47,7 @@ import { bindInstalledModules } from "./modules/bind";
 /* The shared service-worker runtime state (degraded flag, route
    key, fingerprint scripts, per-site profile cache) lives in
    ./swstate. */
-import { getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
+import { ensureSplitConfigSeeded, getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
 import { ALARMS, MGMT, TABS, SCRIPTING, DOWNLOADS, NOTIFY, ACTION, DEVTOOLS, PERMS, bootEnabled, extensions, wakeExtension } from "./extensions";
 
 import { messageListener } from "./control";
@@ -69,7 +62,9 @@ import { startLoopLag } from "./looplag";
    header surgery, rewrite branches, navigation strands) lives in
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
-import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady } from "./request";
+import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
+import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
+import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
    engine-served response into cross-origin embedding at the
    respondWith seam, so a split-origin host that runs COOP/COEP
@@ -276,6 +271,35 @@ self.addEventListener("activate", (e) => {
       } catch {
         /* transport-missing: the suite records it, as before */
       }
+      /* Re-hydrate the nav-handle store (#731): a worker restart must not
+         strand a clean committed URL. Best-effort like the steps above. */
+      try {
+        await navHydrate();
+      } catch {
+        /* navstore-missing: the next mint re-populates the map */
+      }
+      /* Wipe warm cache entries whose rewritten bytes predate the
+         current engine generation (best-effort like the steps
+         above; a first run also clears pre-marker entries). */
+      try {
+        await syncCacheGeneration();
+      } catch {
+        /* caches-missing: the next activation retries the wipe */
+      }
+      /* Fourteenth live escape (Xylene #299, 2026-12-04): arm the
+         embedder gate from the origin server's deployment config
+         (/build splitShellOrigin) at activation, so the gate is armed
+         by SERVER truth from the first fetch of this worker's life,
+         not by transient client evidence (registration posts,
+         boot-page liveness) that a committed breakout or a closed
+         shell tab erases. Best-effort like the steps above: a
+         standalone deployment answers no field and the gate keeps
+         its current truth. */
+      try {
+        await ensureSplitConfigSeeded();
+      } catch {
+        /* config-missing: the next stray load retries the seed */
+      }
     })(),
   );
 });
@@ -289,6 +313,86 @@ startUpdateChecks();
    funneled through withCorp without touching the engine's internal
    branches (redirects, rewrite streams, error pages, cache hits). */
 self.addEventListener("fetch", (e) => {
+  /* Xylene #299: a stray top-level load of a bare content path
+     (a noopener popup aimed at the engine origin carries no client
+     fields and no referrer, so no attribution arm can name a home)
+     would otherwise serve the host shell AT the content URL.
+     Recapture it as an in-app tab and fold the window to the shell
+     root; requests the engine can attribute keep handleFetch.
+     The gate is sync so respondWith is called in the listener. */
+  if (shouldRecaptureStrayTopLevel(e)) {
+    e.respondWith(recaptureStrayTopLevel(e));
+    return;
+  }
+
+  /* 2026-12-04 tenth live escape (Xylene #299): the sync gate's
+     nested-pane oracle reads the VCTX subframe stamp, but the frame
+     that drives the real MSAL breakout (the bare-path authorize page
+     the realm tier served inside the pane) never gets a stamp, so a
+     disarmed root load it initiated was served and the user rested
+     top-level on the content root. Eleventh live escape (same day,
+     live pin 263): the first deep oracle asked clients.get for the
+     initiator by client id, but on a navigation request the client id
+     names the NEW document (live netlog: the authorize pane is client
+     2bdd5578 while the pane-driven top load of "/" carries the id the
+     escaped page then reuses), so the oracle always answered
+     not-nested and failed open. Twelfth live escape (same day, live
+     pin 264): the referrer the prefilter required is
+     policy-dependent and the real MSAL breakout strips it, so the
+     prefilter now admits every disarmed same-origin root document
+     navigation and the async oracle alone confirms the fetch's
+     client id names one of this worker's own live window clients
+     (a same-window self-navigation keeps the serve; a popup carries
+     no client id and a pane-driven breakout carries the
+     not-yet-existing new document's id, so both answer null and
+     fall through to a boot-page evidence check that recaptures only
+     while the shell's boot page client is live - a standalone fresh
+     tab has none and keeps the serve, the location-targeting CI
+     shape, run 47355112719). Every other request keeps the synchronous path
+     untouched. */
+  if (mayRecaptureStrayTopLevelDeep(e)) {
+    e.respondWith(
+      new Promise<Response>((resolve) => {
+        void strayTopLevelLoadIsBreakout(e).then((breakout) => {
+          if (breakout) {
+            resolve(recaptureStrayTopLevel(e));
+            return;
+          }
+          handleFetch(
+            new Proxy(e, {
+              get(target, prop) {
+                if (prop === "respondWith") {
+                  return (r: Response | Promise<Response>) => {
+                    resolve(
+                      Promise.resolve(r).then(withCorp, (err: unknown) => {
+                        /* The engine contract is one Response per failure (error
+                           pages, 502 strands). A rejection escaping anyway is a
+                           contract violation: record it, then rethrow; the browser
+                           still sees the network error. */
+                        DIAG.emit({
+                          category: "RUNTIME",
+                          severity: "error",
+                          cause: "failure",
+                          message: "respondWith rejection escaped the request engine",
+                          technicalReason: String(err),
+                        });
+                        throw err;
+                      }),
+                    );
+                  };
+                }
+                const v = target[prop as keyof FetchEvent] as unknown;
+                return typeof v === "function"
+                  ? (v as (...args: unknown[]) => unknown).bind(target)
+                  : v;
+              },
+            }) as FetchEvent,
+          );
+        });
+      }),
+    );
+    return;
+  }
   handleFetch(
     new Proxy(e, {
       get(target, prop) {

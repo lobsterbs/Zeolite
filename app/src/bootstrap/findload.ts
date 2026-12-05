@@ -23,7 +23,9 @@ export function applyFindLoad(w: Record<string, unknown>): void {
       }
     | undefined;
   const sw = nav && nav.serviceWorker;
-  const ctl = sw && sw.controller;
+  /* #708: the sw shim shadows controller to null once the virtual
+     base resolves off the engine origin; the engine handle wins. */
+  const ctl = (w as unknown as { __zlSwCtl?: unknown }).__zlSwCtl || (sw && sw.controller);
   if (!sw || !ctl) return;
   sw.addEventListener("message", (ev: MessageEvent) => {
     if (ev.source !== ctl) return;

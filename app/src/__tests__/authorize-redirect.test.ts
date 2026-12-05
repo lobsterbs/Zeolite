@@ -52,6 +52,20 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
     expect(virtualAuthorizeRedirect(inUrl, ref, ENGINE)).toBe(inUrl);
   });
 
+  it("rewrites the legacy MSA oauth20_authorize.srf surface too (#634 ESTS hop)", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const legacy =
+      "https://login.live.com/oauth20_authorize.srf?client_id=9199bf20&redirect_uri=" +
+      encodeURIComponent(ENGINE + "/mail/") +
+      "&response_type=code";
+    expect(virtualAuthorizeRedirect(legacy, ref, ENGINE)).toBe(
+      "https://login.live.com/oauth20_authorize.srf?client_id=9199bf20&redirect_uri=" +
+        encodeURIComponent("https://outlook.office.com/mail/") +
+        "&response_type=code",
+    );
+  });
+
   it("leaves non-authorize paths and non-Microsoft hosts alone", () => {
     setRouteKey(KEY);
     const ref = ENGINE + encodeDest(PAGE);
@@ -129,6 +143,62 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
     const inUrl = auth(ENGINE + "/mail/");
     expect(virtualAuthorizeRedirect(inUrl, ENGINE + h, ENGINE)).toBe(inUrl);
   });
+  it("scrubs the engine origin out of the state tail, keeping the id segment and a real redirect_uri", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode(JSON.stringify({ id: "01a2337e", meta: { interactionType: "redirect" } })));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&redirect_uri=" +
+      encodeURIComponent("https://outlook.live.com/mail/") +
+      "&state=" + encodeURIComponent(idSeg + "|" + tail) +
+      "&response_type=code";
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE);
+    const expectTail = b64uEncode(ENC.encode("https://outlook.office.com/mail/"));
+    expect(out).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&redirect_uri=" +
+        encodeURIComponent("https://outlook.live.com/mail/") +
+        "&state=" + encodeURIComponent(idSeg + "|" + expectTail) +
+        "&response_type=code",
+    );
+  });
+
+  it("scrubs a leading-position state param too", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=" +
+      encodeURIComponent(idSeg + "|" + tail) +
+      "&client_id=9199bf20";
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE);
+    expect(out).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?state=" +
+        encodeURIComponent(idSeg + "|" + b64uEncode(ENC.encode("https://outlook.office.com/mail/"))) +
+        "&client_id=9199bf20",
+    );
+  });
+
+  it("leaves a state tail naming another origin, or not a URL, byte-unchanged", () => {
+    setRouteKey(KEY);
+    const ref = ENGINE + encodeDest(PAGE);
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const otherTail = b64uEncode(ENC.encode("https://outlook.live.com/mail/"));
+    const url1 = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + otherTail);
+    expect(virtualAuthorizeRedirect(url1, ref, ENGINE)).toBe(url1);
+    const notUrl = b64uEncode(ENC.encode("not a url"));
+    const url2 = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + notUrl);
+    expect(virtualAuthorizeRedirect(url2, ref, ENGINE)).toBe(url2);
+  });
+
+  it("fails closed on the state scrub when the referrer never decodes", () => {
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url = auth(ENGINE + "/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + tail);
+    expect(virtualAuthorizeRedirect(url, ENGINE + "/zl/garbage!!", ENGINE)).toBe(url);
+  });
+
 });
 
 /* #634: the token exchange presents the SAME redirect_uri the
@@ -306,6 +376,18 @@ describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
     expect(virtualAuthorizeTokenBody(inBody, ref, ENGINE, undefined, null)).toBe(inBody);
     expect(virtualAuthorizeTokenBody(inBody, ref, ENGINE, undefined, "https://login.live.com")).toBe(inBody);
   });
+  it("scrubs the state tail onto the root home when the parent is a login host", () => {
+    const ref = loginParentRef();
+    const idSeg = b64uEncode(ENC.encode("{\"id\":\"x\"}"));
+    const tail = b64uEncode(ENC.encode(ENGINE + "/mail/"));
+    const url = auth("https://outlook.live.com/mail/") + "&state=" + encodeURIComponent(idSeg + "|" + tail);
+    const out = virtualAuthorizeRedirect(url, ref, ENGINE, undefined, ROOT);
+    expect(out).toBe(
+      auth("https://outlook.live.com/mail/") + "&state=" +
+        encodeURIComponent(idSeg + "|" + b64uEncode(ENC.encode(ROOT + "/mail/"))),
+    );
+  });
+
 });
 
 /* #706 (AADSTS9000411): the ESTS sign-in document runs in-frame under
@@ -328,6 +410,41 @@ describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
     /* the surrounding params survive */
     expect(out.searchParams.get("client_id")).toBe("9199bf20-a13f-4107-85dc-02114787ef48");
     expect(out.searchParams.get("response_mode")).toBe("fragment");
+  });
+
+  it("dedupes the legacy oauth20_authorize.srf surface as well", () => {
+    const srf =
+      "https://login.live.com/oauth20_authorize.srf?iframe-request-id=a&client_id=1&iframe-request-id=b";
+    expect(dedupeMsAuthorizeIframeRequestId(srf)).toBe(
+      "https://login.live.com/oauth20_authorize.srf?client_id=1&iframe-request-id=b",
+    );
+  });
+
+  it("cuts only the duplicated ids and preserves every other byte (%20, bare tails, state)", () => {
+    /* A URLSearchParams round-trip would re-serialize the whole query
+       (form drift: %20 -> +, bare tail values gain "="); the splice
+       must leave every non-target byte untouched. */
+    const acc =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
+      "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +
+      "&state=%7B%22flow%22%3A%22a%20b%22%7D" +
+      "&sso_reload=true&7f3c-bare-uuid-tail" +
+      "&iframe-request-id=id-1&iframe-request-id=id-2&iframe-request-id=id-3";
+    expect(dedupeMsAuthorizeIframeRequestId(acc)).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
+        "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +
+        "&state=%7B%22flow%22%3A%22a%20b%22%7D" +
+        "&sso_reload=true&7f3c-bare-uuid-tail" +
+        "&iframe-request-id=id-3",
+    );
+  });
+
+  it("keeps a leading duplicated id without leaving a stray &", () => {
+    const acc =
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?iframe-request-id=a&client_id=1&iframe-request-id=b";
+    expect(dedupeMsAuthorizeIframeRequestId(acc)).toBe(
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=1&iframe-request-id=b",
+    );
   });
 
   it("passes a single-id url, a token path, another host and non-authorize paths byte-unchanged", () => {

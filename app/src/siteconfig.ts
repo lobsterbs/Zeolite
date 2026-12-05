@@ -8,6 +8,8 @@
        block "ad.doubleclick.net"
        plugins "strip-trackers"
        fingerprint "profile-data-or-node"
+       location-origin "virtual"
+       eval-shim "on"
      }
 
    Matching: longest host-suffix wins (youtube.com matches
@@ -26,6 +28,70 @@ export function locationPolicy(rule: SiteRule): LocationPolicy {
 
 export interface SiteRule {
   locationRewrite?: LocationPolicy;
+  /** #725: "virtual" makes the __zl origin members report the
+      realm's true upstream origin (the #130 marker, fail-closed);
+      "native" (the default) keeps today's engine-origin view. */
+  locationOrigin?: "native" | "virtual";
+  /** #726 run 20: "on" arms the runtime eval wrapper (the Proxy
+      over the realm's eval, plus the TrustedScript seam) for
+      this site; the default "off" keeps eval fully native.
+      Armed today only for accounts.google.com; the run-17 wasm
+      404 conviction is exonerated on the current pin (the renamer
+      assets live on the content origin), and the spec-guaranteed
+      direct-eval scope break stands as the accepted residual. */
+  evalShim?: "on" | "off";
+  /** #708 run 28 bisect: per-seam arm keys, all default "off". The
+      legacy evalShim "on" arms every seam page-wide; the split keys
+      arm one seam each so a page-UI-breaking seam can be left off
+      while the bscframe-sentinel eval Proxy is re-armed:
+      evalShimRenamer arms the renamer warmup (__zlRG publish),
+      evalShimProxy arms the eval Proxy but only on documents where
+      transform.ts derived the bscframe-sentinel mark (it hard-ANDs
+      bscframeDoc), so it can never install in a page realm. */
+  evalShimRenamer?: "on" | "off";
+  evalShimProxy?: "on" | "off";
+  /** #726/#708: "on" arms the AST direct-eval call-site wrap for
+      this site: at the serve seam eval(a, ...rest) rewrites to
+      eval(__zlRG(a), ...rest). The call stays a direct eval (local
+      scope kept - the botguard VM requirement); the page's
+      fail-closed __zlRG (the bootstrap stub, then the evalrw
+      renamer) renames the program's location reads at runtime. The
+      scope-breaking eval Proxy stays disarmed. Default "off" keeps
+      every body byte-identical. */
+  evalRewrite?: "on" | "off";
+  /** #wave2 row 10: "virtual" makes the rewriter's import.meta.url
+      literal carry the DESTINATION origin (same path/query/fragment)
+      instead of the engine-origin virtual URL, for gated sites only.
+      The default keeps the host-opaque #32/#144 engine-origin shape. */
+  importMetaOrigin?: "virtual" | "native";
+  /** #wave2 rows 11/12: "on" arms the page-side perf/stack seam
+      (app/src/bootstrap/perfstack.ts): performance entry names and
+      Error stack script URLs that carry engine routes are relabeled to
+      virtual URLs in this realm. Default "off" keeps every name and
+      frame native. */
+  perfStack?: "on" | "off";
+  /** #714 token-diff: "on" arms the escape-aware JS literal pass for
+      this site: URL literals carrying JSON-style \\uXXXX escapes (the
+      ds:5 CheckConnection handshake URL in Google's
+      AF_initDataCallback jsdata) unescape before the URL probe and
+      route like any literal. Default "off" keeps the escaped-verbatim
+      bail, byte-identical for every other origin. */
+  literalUnescape?: "on" | "off";
+  /** #745: "off" keeps JS URL literals in the whole-token route
+      form, string-identical with the html attribute route for the
+      same destination, so page loaders that compare
+      getAttribute('href') against a literal still match (x.com's
+      boot loader injects its entry bundle only on that match).
+      Default "on" keeps the #112/#732 split forms. */
+  literalSplit?: "on" | "off";
+  /** #724: "off" skips the JS URL-literal pass entirely for this
+      host's script bodies (both serve seams in request.ts): the
+      specifier, frame-buster/globals passes and every runtime seam
+      stay, but hardcoded DATA literals serve verbatim. Armed for
+      sites whose own client-side integrity validator host-checks
+      literal URLs (creepjs.org's partner dataset); the default "on"
+      keeps the literal pass for every other origin. */
+  literalRewrite?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -69,6 +135,19 @@ export function siteRules(): Promise<SiteRules> {
           const j = w.parseSiteconfigKdl(body);
           if (j === null) throw new Error("siteconfig kdl parse failed");
           result = JSON.parse(j) as SiteRules;
+          /* #wave2: keys the seam wasm's parser predates
+             (import-meta-origin, perf-stack) are merged in from the TS
+             parse, so a gated site's arm keys reach the SW serve path
+             even when the wasm JSON omits them. One-time per SW
+             lifetime; unknown-to-wasm keys only. */
+          const tsRules = rulesFromNodes(parseKdl(body));
+          for (const k of Object.keys(tsRules)) {
+            const t = tsRules[k];
+            const r = (result[k] ??= {});
+            if (r.importMetaOrigin === undefined && t.importMetaOrigin !== undefined) r.importMetaOrigin = t.importMetaOrigin;
+            if (r.perfStack === undefined && t.perfStack !== undefined) r.perfStack = t.perfStack;
+            if (r.literalRewrite === undefined && t.literalRewrite !== undefined) r.literalRewrite = t.literalRewrite;
+          }
         } else {
           result = rulesFromNodes(parseKdl(body));
         }
@@ -114,6 +193,48 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
         if ((mode === "legacy" || mode === "hybrid" || mode === "off") &&
             typeof maxBytes === "number" && Number.isInteger(maxBytes) && maxBytes > 0 && maxBytes <= 4 * 1024 * 1024)
           rule.locationRewrite = { mode, maxBytes };
+      }
+      else if (child.name === "location-origin") {
+        const mode = child.args[0];
+        if (mode === "native" || mode === "virtual") rule.locationOrigin = mode;
+      }
+      else if (child.name === "eval-shim") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShim = mode;
+      }
+      else if (child.name === "eval-shim-renamer") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShimRenamer = mode;
+      }
+      else if (child.name === "eval-shim-proxy") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalShimProxy = mode;
+      }
+      else if (child.name === "eval-rewrite") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.evalRewrite = mode;
+      }
+      else if (child.name === "import-meta-origin") {
+
+        const mode = child.args[0];
+        if (mode === "virtual" || mode === "native") rule.importMetaOrigin = mode;
+      }
+      else if (child.name === "perf-stack") {
+
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.perfStack = mode;
+      }
+      else if (child.name === "js-literal-unescape") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalUnescape = mode;
+      }
+      else if (child.name === "js-literal-split") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalSplit = mode;
+      }
+      else if (child.name === "literal-rewrite") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalRewrite = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

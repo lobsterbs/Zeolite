@@ -3,8 +3,14 @@
    fork's brave profile, Firefox UAs to the firefox profile, and
    everything else (including the empty un-armed default) to the native
    stock-rustls hello. */
-import { describe, expect, it } from "vitest";
-import { epoxyIdentityForUa, epoxyIdentityVoiceOf } from "../libcurl-transport-vendored";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  effectiveEpoxyIdentity,
+  epoxyIdentityForUa,
+  epoxyIdentityVoiceOf,
+  setEpoxyIdentityVoice,
+  setEpoxyUserAgent,
+} from "../libcurl-transport-vendored";
 
 const X11_CHROME =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36";
@@ -57,5 +63,30 @@ describe("epoxyIdentityVoiceOf (explicit TLS voice pin)", () => {
     for (const v of [undefined, null, "ua", "chrome", "Firefox", 1, "", {}]) {
       expect(epoxyIdentityVoiceOf(v)).toBeNull();
     }
+  });
+});
+
+describe("effectiveEpoxyIdentity (#719: unpinned default stays native)", () => {
+  afterEach(() => {
+    setEpoxyIdentityVoice(null);
+  });
+
+  it("an unpinned voice resolves to the native hello even under a Chrome UA", () => {
+    /* The shipped wasm ring build cannot reach real-browser parity (no
+       X25519MLKEM768 key share, 9 of 15 ciphers), so per #719's
+       acceptance the default voice stays native until the wasm wire is
+       byte-gated against the real-browser fixtures. */
+    setEpoxyUserAgent(CROS_CHROME_158);
+    setEpoxyIdentityVoice(null);
+    expect(effectiveEpoxyIdentity()).toBe(0);
+  });
+
+  it("an explicit pin still wins over the native default", () => {
+    setEpoxyIdentityVoice(epoxyIdentityVoiceOf("chromium"));
+    expect(effectiveEpoxyIdentity()).toBe(1);
+    setEpoxyIdentityVoice(epoxyIdentityVoiceOf("firefox"));
+    expect(effectiveEpoxyIdentity()).toBe(2);
+    setEpoxyIdentityVoice(epoxyIdentityVoiceOf("native"));
+    expect(effectiveEpoxyIdentity()).toBe(0);
   });
 });

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { initScript, siteToken, initSplicePoint, SPA404_WATCHER, BLOCKED_NOTICE_WATCHER, ANCHOR_DL_WATCHER } from "../pageload";
+import { bscframeDoc, initScript, siteToken, initSplicePoint, SPA404_WATCHER, BLOCKED_NOTICE_WATCHER, ANCHOR_DL_WATCHER } from "../pageload";
 import { b64uEncode, setRouteKey } from "../codec";
 
 const DEST = "https://real.site/deep/page?q=1";
 const DEST2 = "https://other.site/";
+
 
 describe("siteToken (issue #32)", () => {
   it("is stable per site across pages and reloads", () => {
@@ -31,7 +32,8 @@ describe("initScript (issue #32)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -50,7 +52,8 @@ describe("initScript (issue #32)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -99,7 +102,8 @@ describe("siteToken (keyed mode)", () => {
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
-        '","vpath":"/deep/page?q=1"};</script><script>' +
+        '","vpath":"/deep/page?q=1"};</script>' +
+        "<script>" +
         SPA404_WATCHER +
         "</script><script>" +
         BLOCKED_NOTICE_WATCHER +
@@ -128,7 +132,8 @@ describe("initScript fragment restore (#543)", () => {
   });
   it("does not add fragment work when the destination has no fragment", () => {
     const s = initScript(DEST, null);
-    expect(s).not.toContain("history.replaceState");
+    /* the real URL stays the opaque route; fragment restore must not appear. */
+    expect(s).not.toContain("location.search+h");
   });
 });
 
@@ -188,3 +193,49 @@ describe("initSplicePoint (quirks fix)", () => {
     expect(initSplicePoint("<!-- c --><div>")).toBe(0); /* comment then element, no doctype */
   });
 });
+
+
+describe("initScript location-origin flag (#725)", () => {
+  it("rides the init for gated sites only, without destination data", () => {
+    const s = initScript(DEST, null, "virtual");
+    expect(s).toContain('"locationOrigin":"virtual"');
+    /* the mode string carries no destination data (#32 property) */
+    expect(s).not.toContain(DEST);
+    expect(s).not.toContain("real.site");
+    const plain = initScript(DEST, null);
+    expect(plain).not.toContain("locationOrigin");
+    expect(initScript(DEST, null, "native")).not.toContain("locationOrigin");
+  });
+
+  it("rides the eval-shim arm key only on explicit opt-in (#726 run 18)", () => {
+    expect(initScript(DEST, null, "virtual", "on")).toContain('"evalShim":"on"');
+    /* default off: no evalShim key in the init state at all */
+    expect(initScript(DEST, null, "virtual")).not.toContain("evalShim");
+    expect(initScript(DEST, null, "virtual", "off")).not.toContain("evalShim");
+  });
+});
+
+describe("bscframe sentinel scope (#708 run 23)", () => {
+  it("matches only the bscframe sentinel path", () => {
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe")).toBe(true);
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe?x=1")).toBe(true);
+    expect(bscframeDoc("https://accounts.google.com/v3/signin/identifier")).toBe(false);
+    expect(bscframeDoc("https://accounts.google.com/_/bscframe/x")).toBe(false);
+    expect(bscframeDoc("https://engine.host/j/opaque")).toBe(false);
+    expect(bscframeDoc("not-a-url")).toBe(false);
+  });
+
+  it("emits the eval-proxy arm only when passed on", () => {
+    expect(initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on")).toContain('"evalProxy":"on"');
+    const page = initScript("https://accounts.google.com/v3/signin/identifier", null, "virtual", "on", "off");
+    expect(page).not.toContain("evalProxy");
+    expect(page).toContain('"evalShim":"on"');
+  });
+
+  it("emits the split renamer arm key only when passed on (#708 run 28)", () => {
+    expect(initScript(DEST, null, "virtual", "off", "off", false, "on")).toContain('"evalShimRenamer":"on"');
+    expect(initScript(DEST, null, "virtual")).not.toContain("evalShimRenamer");
+    expect(initScript(DEST, null, "virtual", "off", "off", false, "off")).not.toContain("evalShimRenamer");
+  });
+});
+

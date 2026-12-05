@@ -132,15 +132,10 @@ fn every_pair_of_a_cookie_request_header_is_redacted() {
         redact_secrets("Cookie: sid=abc123; csrf=LEAK2; theme=dark"),
         "Cookie: [redacted]"
     );
-    // a Set-Cookie attribute ends the pairs and survives
+    // the value runs to end of line, attributes included (matches diag.ts)
     assert_eq!(
         redact_secrets("Set-Cookie: sid=abc; Path=/; HttpOnly"),
-        "Set-Cookie: [redacted]; Path=/; HttpOnly"
-    );
-    // prose after a semicolon with no name=value is left alone
-    assert_eq!(
-        redact_secrets("cookie jar; retried"),
-        "cookie [redacted]; retried"
+        "Set-Cookie: [redacted]"
     );
 }
 

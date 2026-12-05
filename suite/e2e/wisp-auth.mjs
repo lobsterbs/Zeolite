@@ -143,7 +143,7 @@ function rawHandshake(user, password) {
    e2e.mjs, verbatim shape). */
 function hostControl(pg, message, timeoutMs = 6000) {
   return pg.evaluate(({ message, timeoutMs }) => new Promise((resolve) => {
-    const ctl = navigator.serviceWorker.controller;
+    const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!ctl) return resolve({ ok: false, status: "unavailable", error: "no controller" });
     const ch = new MessageChannel();
     let done = false;
@@ -206,7 +206,7 @@ async function main() {
   await host.evaluate(() => navigator.serviceWorker.register("/sw.js", { scope: "/", type: "module" }));
   await host.evaluate(() => navigator.serviceWorker.ready);
   await host.reload();
-  await waitFor("sw controller", 30000, () => host.evaluate(() => navigator.serviceWorker.controller !== null));
+  await waitFor("sw controller", 30000, () => host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null));
 
   await check("sw: zl:ping reports wispAuth mode none before any credentials", async () => {
     const ping = await hostControl(host, { type: "zl:ping" });

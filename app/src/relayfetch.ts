@@ -229,6 +229,13 @@ export function relayAvailable(): boolean {
   return hostPort !== null;
 }
 
+/* Test seam: drop the registered port so a test can exercise the
+   no-relay paths in isolation; production never calls this. */
+export function relayUnregisterForTests(): void {
+  hostPort = null;
+  hostCredits = false;
+}
+
 /** One relayed fetch, or null when the relay cannot carry it (no
     channel, untransportable body) so the caller falls back to wisp. */
 /** Longest wait for the embedder's first answer on a relayed fetch. */
@@ -314,6 +321,139 @@ export class RelayDeliveryUnknownError extends TransportDeliveryError {
   constructor(reason: string) { super("delivery-unknown", "relay", reason); }
 }
 
+/* #730 (2026-12-02 discriminator, samples 1 and 2): every subresource
+   of a relay-routed page rides the embedder relay as one POST, and a
+   browser-real page load (discord.com/login, live-measured: ~2,500
+   rides, 4,700 HTTP 429s, 86 503s, login form at 136-166 s) bursts
+   far past the relay endpoint's published bounds (48 concurrent
+   connects, 600 connects per 10 s per client IP). The endpoint
+   answered 429/503 and the embedder shell retried in a storm, so the
+   page spent its load window in rate-limit retry loops instead of
+   streaming assets. The engine now paces its own dispatches to sit
+   under those bounds with headroom for the ws-relay rides and the
+   shell's own retries: a FIFO queue bounds concurrent rides (server
+   permit semantics: a slot frees at the first frame, where the
+   endpoint's connect permit also frees) and a token bucket bounds
+   the dispatch rate. A queued ride that never dispatches is honest
+   pre-dispatch evidence: the caller falls back instead of parking,
+   and no request is duplicated. */
+export const RELAY_RIDE_MAX_CONCURRENT = 40;
+export const RELAY_RIDE_TOKENS = 480;
+const RELAY_RIDE_WINDOW_MS = 10_000;
+const RELAY_RIDE_TOKEN_MS = RELAY_RIDE_WINDOW_MS / RELAY_RIDE_TOKENS;
+/** Longest wait for a dispatch slot; a breach means the relay stayed
+    saturated past a full page load's worth of rides. */
+export const RELAY_QUEUE_DEADLINE_MS = 55_000;
+let rideInflight = 0;
+let rideTokens = RELAY_RIDE_TOKENS;
+let rideTokensAt = Date.now();
+let rideQueueTimer: ReturnType<typeof setTimeout> | undefined;
+const rideQueue: Array<{ proceed: () => void; drop: () => void }> = [];
+
+function rideRefill(now: number): void {
+  const add = Math.floor((now - rideTokensAt) / RELAY_RIDE_TOKEN_MS);
+  if (add > 0) {
+    rideTokens = Math.min(RELAY_RIDE_TOKENS, rideTokens + add);
+    rideTokensAt += add * RELAY_RIDE_TOKEN_MS;
+  }
+}
+
+function ridePump(): void {
+  while (rideQueue.length > 0 && rideInflight < RELAY_RIDE_MAX_CONCURRENT) {
+    rideRefill(Date.now());
+    if (rideTokens < 1) {
+      if (rideQueueTimer === undefined) {
+        const wait = Math.max(1, Math.ceil(RELAY_RIDE_TOKEN_MS - (Date.now() - rideTokensAt)));
+        rideQueueTimer = setTimeout(() => {
+          rideQueueTimer = undefined;
+          ridePump();
+        }, wait);
+      }
+      return;
+    }
+    rideTokens -= 1;
+    rideInflight += 1;
+    rideQueue.shift()!.proceed();
+  }
+}
+
+/** #730: synchronous fast path: take a slot now when the gate is
+    open, so the dispatch stays in the caller's turn and the request
+    frame posts before relayFetch returns control. */
+function rideTryAcquire(): boolean {
+  rideRefill(Date.now());
+  if (rideInflight < RELAY_RIDE_MAX_CONCURRENT && rideTokens >= 1) {
+    rideTokens -= 1;
+    rideInflight += 1;
+    return true;
+  }
+  return false;
+}
+
+/** #730: take a dispatch slot, FIFO under the concurrency and rate
+    bounds. False when the caller aborted or the queue deadline
+    expired before the ride ever dispatched: pre-dispatch evidence. */
+function rideAcquire(signal: AbortSignal | undefined, traceId: string, dest: string): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(ok);
+    };
+    const waiter = { proceed: () => finish(true), drop: () => finish(false) };
+    const drop = () => {
+      const i = rideQueue.indexOf(waiter);
+      if (i >= 0) rideQueue.splice(i, 1);
+      finish(false);
+    };
+    const onAbort = () => drop();
+    const timer = setTimeout(() => {
+      DIAG.emit({
+        traceId,
+        requestId: traceId,
+        category: "TRANSPORT",
+        cause: "proxy",
+        severity: "warning",
+        stage: "UPSTREAM_REQUEST",
+        message: "relay ride queue deadline exceeded: relay saturated, fetch falls back (never dispatched)",
+        url: dest,
+      });
+      drop();
+    }, RELAY_QUEUE_DEADLINE_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    rideQueue.push(waiter);
+    ridePump();
+  });
+}
+
+/** #730: free a dispatch slot at the ride's first frame (or its
+    terminal pre-frame outcome) and admit the next queued ride. */
+function rideRelease(): void {
+  rideInflight -= 1;
+  ridePump();
+}
+
+/** Test seam: the #730 pacing state. */
+export function relayRideStats(): { queued: number; inflight: number; tokens: number } {
+  rideRefill(Date.now());
+  return { queued: rideQueue.length, inflight: rideInflight, tokens: rideTokens };
+}
+
+/** Test seam: reset the #730 pacing state between cases. */
+export function relayRideResetForTests(): void {
+  rideInflight = 0;
+  rideTokens = RELAY_RIDE_TOKENS;
+  rideTokensAt = Date.now();
+  if (rideQueueTimer !== undefined) {
+    clearTimeout(rideQueueTimer);
+    rideQueueTimer = undefined;
+  }
+  rideQueue.length = 0;
+}
+
 async function relayFetchRaw(
   dest: string,
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -353,6 +493,14 @@ async function relayFetchRaw(
     return e;
   };
   if (signal?.aborted) throw abortErr();
+  /* #730: pace the dispatch under the relay endpoint's bounds; the
+     common case takes a slot synchronously so the request frame still
+     posts in the caller's turn, and a saturated gate queues FIFO. A
+     ride that never dispatches is honest pre-dispatch evidence. */
+  if (!rideTryAcquire() && !(await rideAcquire(signal, traceId, dest))) {
+    if (signal?.aborted) throw abortErr();
+    return null;
+  }
   const rid = ++ridSeq;
   const queue: RelayMsg[] = [];
   let queuedBytes = 0;
@@ -450,6 +598,7 @@ async function relayFetchRaw(
        receives these frames. */
     if (crediting) port.postMessage({ type: "zl:relayCredit", rid, bytes: RELAY_CREDIT_BYTES });
   } catch (error) {
+    rideRelease();
     cleanup();
     queue.length = 0;
     cancelUpstream();
@@ -514,6 +663,7 @@ async function relayFetchRaw(
     cleanup();
     throw err;
   } finally {
+    rideRelease();
     clearTimeout(deadline);
     clearTimeout(staleTimer);
   }

@@ -100,3 +100,17 @@ All long-lived buffers are fixed-size rings:
 These limits are bounded tuning choices, not proof that every workload
 is faster. Compare cold/warm direct-Chromium and Zeolite runs on identical
 networks and hardware before raising them.
+
+## Transport burst behavior (3.4.30 Natrolite)
+
+- A wisp upstream body can be cut mid-transfer while many large
+  subresource bodies ride the one transport socket (libcurl error 18,
+  CURLE_PARTIAL_FILE). Buffered rewrite reads retry the resolved
+  final hop once after a 0.5-1 s jittered backoff; a retry that
+  answers a different status is a verdict change, not a recovery, and
+  serves nothing.
+- Large buffered reads (a known content-length of at least 200 KiB)
+  share at most 2 concurrent read slots across the rewrite seams.
+  Smaller and unknown-length bodies pass ungated, and a waiter past
+  a 6 s budget proceeds ungated, so the gate can slow a burst, never
+  deadlock one.

@@ -22,6 +22,11 @@ import { CS_ROUTE, EXT_ROUTE } from "./extensions/serve";
     destination itself, so minting grants no new capability). */
 export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
   "zl:mint",
+  /* #731: a proxied page's history write commits the clean path and
+     reports it so the SW can record the handle for the sender's own
+     client + path. The origin is recovered worker-side, never read
+     from the page, so this grants no cross-site capability. */
+  "zl:navRecord",
   "zl:docCookie",
   "zl:wsOpen",
   "zl:ext",
@@ -146,4 +151,22 @@ export function senderIsHostPage(url: string, origin: string): boolean {
      powers. */
   if (queryHandleToken(u.search) !== null) return false;
   return HOST_PATHS.has(u.pathname);
+}
+
+/* Cookie-transport client registry (#714 run-25 conviction): with the nav
+   handle moved off the committed URL into an HttpOnly cookie, a proxied
+   page's committed URL is host-shaped, so URL presence checks alone can
+   no longer tell it from the shell (the query-param arm above was the
+   old signal). The SW marks every client it serves a proxied document
+   to; the gate consults the registry before the URL allowlist. Memory-
+   only: a worker restart drops it and the page's next document load
+   re-marks the client. */
+const proxiedClients = new Set<string>();
+
+export function markProxiedClient(id: string | undefined | null): void {
+  if (typeof id === "string" && id !== "") proxiedClients.add(id);
+}
+
+export function isProxiedClientId(id: string | undefined | null): boolean {
+  return typeof id === "string" && proxiedClients.has(id);
 }

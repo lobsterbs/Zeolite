@@ -190,7 +190,7 @@ async function evalIn(frame, label, js, timeoutMs = 15000) {
 
 async function hostControl(pg, message, timeoutMs = 6000) {
   return await pg.evaluate(({ message, timeoutMs }) => new Promise((resolve) => {
-    const ctl = navigator.serviceWorker.controller;
+    const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!ctl) return resolve({ ok: false, status: "unavailable", error: "no controller" });
     const ch = new MessageChannel();
     let done = false;
@@ -295,7 +295,7 @@ async function main() {
   await check("embed: the SW controls the engine page and the target renders proxied", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     eq(await frame.locator("#zl-marker").textContent(), "zl-fixture-page", "marker");
-    const controlled = await page.evaluate(() => navigator.serviceWorker.controller !== null);
+    const controlled = await page.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null);
     assert(controlled, "no SW controller on the engine page");
     assert(page.url().startsWith(ENGINE), "embed URL");
     return "frame " + frame.url().slice(0, 44);
@@ -366,7 +366,7 @@ async function main() {
 
   await check("doctor: proxied page cannot inspect host integration state (#495)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
-    const report = await evalIn(frame, "Doctor from proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = navigator.serviceWorker.controller; if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:doctor", format: "kdl" }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
+    const report = await evalIn(frame, "Doctor from proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller); if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:doctor", format: "kdl" }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
     eq(report?.ok, false, "proxied doctor call must fail");
     eq(report?.error, "host-only control message", "Doctor gate reason");
     assert(report.kdl === undefined, "refused proxied page received Doctor KDL");
@@ -378,7 +378,7 @@ async function main() {
     try {
       const pg = await isolated.newPage();
       await pg.goto(ENGINE + "/devtools.html");
-      eq(await pg.evaluate(() => navigator.serviceWorker.controller === null), true, "blocked context unexpectedly controlled");
+      eq(await pg.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) === null), true, "blocked context unexpectedly controlled");
       await pg.locator("#doctorInspect").click();
       const status = await pg.locator("#doctorStatus").textContent();
       assert(String(status).startsWith("Unavailable:"), "Doctor UI did not expose unavailable state: " + status);
@@ -468,14 +468,19 @@ async function main() {
     const tail = Buffer.from(ORIGIN_B + "/dir/landing.html", "utf8").toString("base64url");
     const resp = await pg.goto(ENGINE + "/__zl_nav__/" + tail);
     eq(await pg.locator("#zl-landing").textContent(), "zl-landing", "landing served through the handle route");
-    assert(pg.url().startsWith(ENGINE + "/dir/landing.html?zlNavh="), "navigation did not land on the visible handle form: " + pg.url());
+    /* stored-handle transport: the committed URL is the CLEAN real path, no token */
+    assert(pg.url().startsWith(ENGINE + "/dir/landing.html"), "navigation did not land on the clean form: " + pg.url());
+    assert(!pg.url().includes("zlNavh="), "nav token in the committed URL: " + pg.url());
     assert(!pg.url().includes("/__zl_nav__/"), "the marker route stayed in the committed URL: " + pg.url());
-    /* Exactly one redirect hop: the marker request answered a
-       redirect, the handle request answered the document. */
+    /* Stored-handle transport: two hops - marker -> navset mint route (SW
+       302 + nav-store record) -> clean committed tail. */
     const prev = resp?.request()?.redirectedFrom?.();
-    assert(prev, "the marker route served the document in place (no 302 to the handle form)");
-    assert(!prev.redirectedFrom(), "more than one redirect hop: " + prev.url());
-    assert(prev.url().startsWith(ENGINE + "/__zl_nav__/"), "redirect chain did not start at the marker route: " + prev.url());
+    assert(prev, "the marker route served the document in place (no 302)");
+    assert(prev.url().startsWith(ENGINE + "/zlsw/navset?h="), "hop 1 did not land on the navset route: " + prev.url());
+    const first = prev.redirectedFrom();
+    assert(first, "missing the marker hop");
+    assert(first.url().startsWith(ENGINE + "/__zl_nav__/"), "redirect chain did not start at the marker route: " + first.url());
+    assert(!first.redirectedFrom(), "more than two redirect hops: " + first.url());
     return "302 to " + pg.url().slice(0, 44) + "...";
   });
 
@@ -595,11 +600,13 @@ async function main() {
         zl: j.zl,
       };
     }`);
-    /* #236: the native URL re-anchors through the entry route (never
-       a bare engine-origin path again), the virtual location carries
-       exactly what the router pushed. */
+    /* #236 + stored-handle transport: the native URL re-commits the
+       CLEAN real path (never a token, never a prel park), the virtual
+       location carries exactly what the router pushed. */
     assert(out.href.startsWith(ENGINE), "SPA URL left the engine origin: " + out.href);
-    assert(out.href.includes("/__zl_prel__/"), "pushState did not re-anchor: " + out.href);
+    eq(new URL(out.href).pathname, "/spa-here", "pushState did not commit the clean path: " + out.href);
+    assert(!out.href.includes("zlNavh="), "pushState committed a token: " + out.href);
+    assert(!out.href.includes("/__zl_prel__/"), "pushState parked on the prel route: " + out.href);
     eq(out.virt, ENGINE + "/spa-here", "the virtual location the router reads");
     eq(out.zl, "api", "rerouted fetch body");
     return out.virt + " @ " + out.href.slice(0, 48);
@@ -629,7 +636,10 @@ async function main() {
     });
     const pushed = frame.url();
     assert(pushed.startsWith(ENGINE), "pushed URL left the engine origin: " + pushed);
-    assert(pushed.includes("/__zl_prel__/"), "pushed URL is not re-anchored: " + pushed);
+    /* stored-handle transport: the pushed URL is the clean virtual
+       path itself, no token, no prel park */
+    eq(new URL(pushed).pathname + new URL(pushed).search, "/spa/about?q=1", "pushed URL is not the clean path: " + pushed);
+    assert(!pushed.includes("zlNavh="), "pushed URL carries a token: " + pushed);
     assert(!pushed.includes("7101"), "pushed URL leaks the fixture origin: " + pushed);
     /* the deep link is the re-anchored engine route itself: a fresh
        top-level load of it must decode back to /spa/about?q=1 */
@@ -656,29 +666,31 @@ async function main() {
     /* A host page at the engine scope root asks the worker for a
        handle - the adoption path a host app takes instead of the
        plaintext ?url= embed. The Injector is always on, so the
-       reply is the query shape: the real path committed natively,
-       the opaque keyed token in ?zlNavh=, and the destination
-       host never decodable from the URL. */
+       reply is the navset mint route; the SW lands the clean real
+       path with no token anywhere page-visible. */
     await pg.goto(ENGINE + "/");
     const dest = ORIGIN_B + "/dir/landing.html";
     const handle = await pg.evaluate((d) => new Promise((res) => {
       const ch = new MessageChannel();
-      const ctl = navigator.serviceWorker.controller;
+      const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
       if (!ctl) return res({ ok: false, error: "no controller" });
       ctl.postMessage({ type: "zl:navHandle", dest: d }, [ch.port2]);
       ch.port1.onmessage = (e) => res(e.data);
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     }), dest);
     assert(handle.ok, "navHandle refused: " + JSON.stringify(handle));
-    assert(String(handle.url).startsWith("/dir/landing.html?zlNavh="), "handle route shape: " + handle.url);
-    /* #144 is native now: the real path IS the committed pathname;
-       the keyed token stays opaque behind ?zlNavh= */
+    /* stored-handle transport: the mint reply is the navset route; the committed
+       URL afterwards is the clean real path, the token lives in the nav store */
+    assert(String(handle.url).startsWith("/zlsw/navset?h="), "handle route shape: " + handle.url);
+    assert(!String(handle.url).includes("zlNavh="), "query token in the mint route: " + handle.url);
+    /* #144 is native now: the real path IS the committed pathname */
     assert(!JSON.stringify(handle).includes("7102"), "handle reply leaks the destination: " + JSON.stringify(handle));
     const pg2 = await context.newPage();
     attachRecorder(pg2);
     await pg2.goto(ENGINE + handle.url);
     eq(await pg2.locator("#zl-landing").textContent(), "zl-landing", "handle navigation served the target");
-    assert(pg2.url().startsWith(ENGINE + "/dir/landing.html?zlNavh="), "handle navigation left the route: " + pg2.url());
+    assert(pg2.url().startsWith(ENGINE + "/dir/landing.html"), "handle navigation did not land on the clean form: " + pg2.url());
+    assert(!pg2.url().includes("zlNavh="), "nav token page-visible in the committed URL: " + pg2.url());
     /* #144: the real path is visible in location.pathname, so a
        pathname-routing SPA sees a routable suffix, and a
        location-relative fetch resolves against the page's own
@@ -687,7 +699,7 @@ async function main() {
     assert(pn.includes("/dir/landing.html"), "#144 path suffix not visible in location.pathname: " + pn);
     const rel = await pg2.evaluate(() => fetch("img.png").then((r) => r.status).catch(() => "err"));
     eq(String(rel), "200", "relative fetch from the handle page: " + rel);
-    return "navigated via /<real path>?zlNavh=<keyed token>";
+    return "navigated via the clean committed URL, handle on the HttpOnly cookie";
   });
 
   await check("handle: a proxied page cannot mint navigation handles (#63/#41 gate)", async () => {
@@ -696,7 +708,7 @@ async function main() {
        generic host-only refusal, never a handle. */
     const r = await evalIn(frame, "navHandle from a proxied page", `() => new Promise((res) => {
       const ch = new MessageChannel();
-      navigator.serviceWorker.controller.postMessage({ type: "zl:navHandle", dest: ${JSON.stringify(ORIGIN_B + "/dir/landing.html")} }, [ch.port2]);
+      (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({ type: "zl:navHandle", dest: ${JSON.stringify(ORIGIN_B + "/dir/landing.html")} }, [ch.port2]);
       ch.port1.onmessage = (e) => res(e.data);
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     })`);
@@ -1305,9 +1317,9 @@ async function main() {
     }`);
     /* Trusted input: the navguard only routes user-driven clicks. */
     await frameX.locator("#zl-nav-go").click();
-    /* The navguard serves the trusted click at a navh handle route
-       (/nav-cookie.html?zlNavh=...), not an opaque /j/ route, so the
-       frame search matches the route by prefix, not via frameWith. */
+    /* The navguard serves the trusted click at the clean committed
+       path (/nav-cookie.html, no token), not an opaque /j/ route, so
+       the frame search matches by prefix, not via frameWith. */
     const navFrame = await waitFor("nav-cookie frame", 45000, async () => {
       for (const f of pageX.frames()) {
         try {
@@ -2369,7 +2381,7 @@ async function main() {
   await check("privacy: strict mode refuses diagnostics, keeps doctor, and a proxied page cannot flip it (#550)", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     const cid = await probeClientId(page, frame);
-    const flip = await evalIn(frame, "zl:privacy from a proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = navigator.serviceWorker.controller; if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:privacy", strict: true }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
+    const flip = await evalIn(frame, "zl:privacy from a proxied page", '() => new Promise((res) => { const ch = new MessageChannel(); const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller); if (!ctl) return res({ ok: false, error: "no controller" }); ctl.postMessage({ type: "zl:privacy", strict: true }, [ch.port2]); ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res({ ok: false, error: "timeout" }), 5000); })');
     eq(flip.error, "host-only control message", "a proxied page flipped the strict privacy mode: " + JSON.stringify(flip));
     const on = await hostControl(page, { type: "zl:privacy", strict: true });
     assert(on.ok === true && on.strict === true, "strict toggle failed: " + JSON.stringify(on));

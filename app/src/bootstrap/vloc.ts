@@ -1,48 +1,36 @@
-/* Virtual location (#236, paired with the #235 AST rename).
-
-   Pathname-routed SPAs (SvelteKit-class client routers) match
-   their route tables against location.pathname, which the
-   engine replaced with the opaque route; every in-app route
-   match failed and each navigation degraded to a full document
-   load (the wave-25 Brave Ask entry). window.location is
-   LegacyUnforgeable, so no runtime hook can change what the
-   native location reads return; #235 renames location reads in
-   page JS to __zl, and this module installs __zl as a
-   location-like view over the REAL path:
-
-   - pathname/search/hash come from virtual state seeded by the
-     injected __ZL.vpath (the destination path without any
-     host, the same #144 relaxation that makes NAVH handle URLs
-     carry the real path visibly: the host stays opaque), or
-     parsed back off the native NAVH/NAVP route URL.
-   - origin/protocol/host stay the native engine values, so
-     origin-derived re-emits keep the #157 own-origin anchor.
-   - history.pushState/replaceState re-anchor the virtual path
-     through the entry route as <entry>/__zl_prel__/<encoded
-     path>, the #101 parent-relative marker the SW decodes:
-     history entries stay engine-local and a reload of any of
-     them deep-links straight back to the same virtual path
-     (deep-link restore by construction, no extra state).
-   - popstate/hashchange re-parse the virtual path off the
-     native URL, registered before any page listener can be, so
-     page popstate handlers always read the updated view.
-   - assign/replace/reload (and href writes) drive the native
-     location with the re-anchored route; a cross-origin or
-     opaque value passes through natively and the navguard
-     navigate seam owns that class.
-   - hash/search/pathname member writes carry view setters
-     (#182): hash mirrors natively (a real history entry and
-     hashchange stay real), search/pathname re-anchor and
-     navigate like assign.
-
-   Honest limits: bare top/parent reads stay native (#235 keeps
-   frame-buster identity), so top.location still exposes the
-   opaque route to comparisons; writes to location itself stay
-   native for the same reason. Without an entry route (an
-   engine-origin root document) nothing installs. */
+/* Virtual location (#236, paired with the #235 AST rename). Pathname-routed
+   SPAs match route tables against location.pathname, which the engine replaced
+   with the opaque route; in-app matches failed and navigations degraded to full
+   document loads (wave-25 Brave Ask entry). window.location is
+   LegacyUnforgeable, so no hook can change native reads; #235 renames location
+   reads to __zl, and this module installs it as a location-like view over the
+   REAL path:
+   - pathname/search/hash come from virtual state seeded by the injected
+     __ZL.vpath (the destination path without any host, the #144 NAVH
+     relaxation; host opaque), or parsed off the native NAVH/NAVP route URL.
+   - origin/protocol/host stay the native engine values by default, keeping the
+     #157 own-origin anchor for origin-derived re-emits; a siteconfig-gated site
+     (#725) reports the true upstream origin via the #130 marker instead.
+   - history.pushState/replaceState re-anchor the virtual path through the entry
+     route as <entry>/__zl_prel__/<encoded path>, the #101 parent-relative
+     marker the SW decodes: history entries stay engine-local and reloads
+     deep-link back to the same path. popstate/hashchange re-parse the virtual
+     path off the native URL, registered before any page listener, so handlers
+     read the updated view.
+   - assign/replace/reload drive the native location with the re-anchored route;
+     cross-origin/opaque values pass natively (navguard navigate seam owns that
+     class). hash/search/pathname writes carry view setters (#182): hash mirrors
+     natively (real history entry, real hashchange), search/pathname re-anchor
+     like assign.
+   Honest limits: bare top/parent reads stay native (#235 keeps frame-buster
+   identity), so top.location exposes the opaque route to comparisons; location
+   writes stay native too. Without an entry route (an engine-origin root
+   document) nothing installs.
+ */
 
 import { NAVP } from "./navguard";
 import { NativeURL } from "./anchorshim";
+import { swc } from "./siteid";
 
 /* Local copy of the handle marker: the bootstrap bundle stays
    independent of codec.ts (size gate), same as navguard's NAV. */
@@ -77,6 +65,19 @@ function navqStrip(search: string): [string, string] | null {
   return null;
 }
 
+/* bscframe row 8: location.ancestorOrigins is an own,
+   non-configurable accessor on the native location instance, so no
+   object-level virtualization reaches a native read; renamed reads
+   land on the __zl view, which must answer with a plausible empty
+   DOMStringList-like instead of undefined (a shape mismatch is a
+   tamper signal). One shared frozen instance, like the native
+   accessor returning the same object on every read. */
+const EMPTY_ANCESTOR_ORIGINS = Object.freeze({
+  length: 0,
+  item: (_index: number): string | null => null,
+  contains: (_s: string): boolean => false,
+});
+
 /* #107 phase 2: consumers (embedsync) subscribe to virtual-path
    changes. Module-level so applyVloc can run before the consumer
    registers; the hook must never break the location view. */
@@ -107,7 +108,7 @@ type Hist = {
   replaceState(s: unknown, t: string, u?: string | null): void;
 };
 
-export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
+export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode?: "virtual", cleanRoutes?: boolean): void {
   const nat = w.location as NativeLoc | undefined;
   if (!nat || w.__zl) return;
   const hist = w.history as Hist | undefined;
@@ -174,6 +175,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
       host: natUrl.host,
       hostname: natUrl.hostname,
       port: natUrl.port,
+      ancestorOrigins: EMPTY_ANCESTOR_ORIGINS,
       assign(u: string): void {
         nat.assign(String(u));
       },
@@ -198,8 +200,33 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
   const navpCut = natUrl.pathname.indexOf(NAVP);
   const entry =
     navpCut > 0 ? natUrl.pathname.slice(0, navpCut) : natUrl.pathname;
-  if (entry.length < 2 && navq === null) return;
+  /* Stored-handle transport: a clean committed URL (no route prefix, no
+     token in the search) still anchors - history writes commit the clean
+     path and the SW nav store carries the handle. */
+  if (entry.length < 2 && navq === null && !cleanRoutes) return;
   const origin = natUrl.origin;
+
+  /* #725: origin-virtual reporting for a siteconfig-gated site.
+     The #130 marker carries this realm's true upstream origin
+     (worker-recovered, fail-closed); while it is present the view's
+     origin members report it, so origin-computing page code
+     (attestation envelopes, RPC bodies) stops naming the engine
+     origin. Lazy: the marker lands asynchronously, so reads before
+     it keep the native view. Honest limit: bare location reads in
+     runtime-eval'd strings (a VM inside an adopted frame) are not
+     renamed and keep the committed engine origin. */
+  const voUrl = (): URL | null => {
+    if (originMode !== "virtual") return null;
+    const m = w.__zlVO;
+    if (typeof m !== "string" || m === "") return null;
+    try {
+      const u = new NativeURL(m);
+      return /^https?:$/.test(u.protocol) ? u : null;
+    } catch {
+      return null;
+    }
+  };
+  const vOrigin = (): string => voUrl()?.origin ?? origin;
 
   /* Virtual path from the native URL: a NAVH handle carries the
      real path visibly after the token (#144), a NAVP re-anchor
@@ -324,8 +351,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
        virtual path. Wrapping it in a prel tail stacked routes on
        top of routes - the prel-of-prel mint whose reload served
        the engine markers upstream (the google.com/ai 404 class).
-       Decode it back to the virtual state it carries instead. */
-    if (u.pathname.startsWith(NAVH + "/") || u.pathname.indexOf(NAVP + "/") > 0) {
+       Decode it back to the virtual state it carries instead.
+       #728: the query-shape committed form is the same re-emission
+       class (a bare native read hands the page the real path plus
+       the live token in the search, the #418 LegacyUnforgeable
+       fact); passing it through planted the token in the virtual
+       view, and the embedder channel surfaced it in the shell's URL
+       surfaces. fromNative's query arm strips the token and returns
+       the real path and search. */
+    if (
+      u.pathname.startsWith(NAVH + "/") ||
+      u.pathname.indexOf(NAVP + "/") > 0 ||
+      navqStrip(u.search) !== null
+    ) {
       try {
         const dec = fromNative(new NativeURL("http://v" + u.pathname + u.search + u.hash));
         if (dec !== null) return dec;
@@ -342,7 +380,31 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
      decodes): history entries read the real pathname and a reload of
      any of them deep-links back to the same virtual path. */
   const anchor = (virt: string): string => {
-    if (navq === null) return entry + NAVP + "/" + encodeURIComponent(virt);
+    if (navq === null && !cleanRoutes) return entry + NAVP + "/" + encodeURIComponent(virt);
+    if (navq === null) {
+      /* Stored-handle transport: commit the CLEAN real path+query+hash
+         (no token anywhere in the URL) and tell the SW to record the
+         handle for this client + new committed path, so a later reload
+         or deep link of it resolves. Fire-and-forget: the record only
+         ever names the sender's own worker-recovered origin. */
+      const hashCut0 = virt.indexOf("#");
+      const base0 = hashCut0 >= 0 ? virt.slice(0, hashCut0) : virt;
+      const hash0 = hashCut0 >= 0 ? virt.slice(hashCut0) : "";
+      const qCut0 = base0.indexOf("?");
+      const path0 = qCut0 >= 0 ? base0.slice(0, qCut0) : base0;
+      let query0 = qCut0 >= 0 ? base0.slice(qCut0) : "";
+      for (let strip = navqStrip(query0); strip !== null; strip = navqStrip(query0)) {
+        query0 = strip[1];
+      }
+      const clean = escapeLeading(path0) + query0 + hash0;
+      try {
+        /* #708: the record rides the engine's held controller - the
+           page-facing getter is shadowed to null in virtualized
+           realms, so read it through swc(). */
+        swc()?.postMessage({ type: "zl:navRecord", url: clean });
+      } catch { /* the record is best-effort; the in-tab context still resolves */ }
+      return clean;
+    }
     const hashCut = virt.indexOf("#");
     const base = hashCut >= 0 ? virt.slice(0, hashCut) : virt;
     const hash = hashCut >= 0 ? virt.slice(hashCut) : "";
@@ -423,19 +485,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
   const vbaseOf = (): string => {
     try {
       const raw = firstBaseHref();
-      if (raw === null) return origin + cur;
+      if (raw === null) return vOrigin() + cur;
       if (servedVbase !== null) {
         if (servedHrefRaw === null) servedHrefRaw = raw;
-        if (raw === servedHrefRaw) return origin + servedVbase;
+        if (raw === servedHrefRaw) return vOrigin() + servedVbase;
       }
       const resolved = resolveBase(raw);
       /* a page-chosen cross-origin base is already a full URL: the
          page wrote it, it is page-visible data, and the native
          frozen base would be that exact URL too. */
       if (/^[a-z][a-z0-9+.-]*:/i.test(resolved)) return resolved;
-      return origin + resolved;
+      return vOrigin() + resolved;
     } catch {
-      return origin + cur;
+      return vOrigin() + cur;
     }
   };
   {
@@ -527,7 +589,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
   /* The location-like view the #235 renames read. */
   const zl = {
     get href(): string {
-      return origin + cur;
+      return vOrigin() + cur;
     },
     /* #532: document.baseURI renames read this view. Spec default
        (no base element) is the virtual document URL; the served
@@ -581,13 +643,30 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
         /* a sealed location keeps the native hash */
       }
     },
-    /* origin/protocol/host stay native: the #157 own-origin
-       re-anchor class depends on them. */
-    origin,
-    protocol: natUrl.protocol,
-    host: natUrl.host,
-    hostname: natUrl.hostname,
-    port: natUrl.port,
+    /* #725: a gated realm reports the marker's upstream origin;
+       otherwise the native engine values stand. The #157 own-origin
+       re-anchor class keeps using the captured native origin, never
+       these reads. */
+    get origin(): string {
+      return vOrigin();
+    },
+    get protocol(): string {
+      return voUrl()?.protocol ?? natUrl.protocol;
+    },
+    get host(): string {
+      return voUrl()?.host ?? natUrl.host;
+    },
+    get hostname(): string {
+      return voUrl()?.hostname ?? natUrl.hostname;
+    },
+    get port(): string {
+      return voUrl()?.port ?? natUrl.port;
+    },
+    /* bscframe row 8: renamed reads (__zl.ancestorOrigins) get a
+       plausible empty list, never undefined. */
+    get ancestorOrigins(): typeof EMPTY_ANCESTOR_ORIGINS {
+      return EMPTY_ANCESTOR_ORIGINS;
+    },
     assign(u: string): void {
       go(u, false);
     },
@@ -598,9 +677,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string): void {
       nat.reload();
     },
     toString(): string {
-      return origin + cur;
+      return vOrigin() + cur;
     },
   };
+  /* #726 residual wave: pass instanceof Location and constructor
+     checks (ScramJet's fakeLocation shape). Location members are
+     LegacyUnforgeable own properties of instances, so the prototype
+     contributes identity only. */
+  try {
+    const LP = (w as { Location?: { prototype?: object } }).Location?.prototype;
+    if (LP) Object.setPrototypeOf(zl, LP);
+  } catch {
+    /* a realm without Location keeps the plain object shape */
+  }
   try {
     Object.defineProperty(w, "__zl", { value: zl, configurable: true });
   } catch {

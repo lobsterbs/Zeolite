@@ -63,6 +63,31 @@ impl JsRewriter {
         self.inner.set_origin_pinning_skip(on);
     }
 
+    /// #714: per-site opt-in (siteconfig `js-literal-unescape`): URL
+    /// literals carrying JSON-style \uXXXX escapes unescape before the
+    /// URL probe (the ds:5 CheckConnection handshake literal on
+    /// accounts.google.com). Default off: escaped literals keep the
+    /// verbatim bail, byte-identical for every other origin.
+    #[wasm_bindgen(js_name = "set_literal_unescape")]
+    pub fn set_literal_unescape(&mut self, on: bool) {
+        self.inner.set_literal_unescape(on);
+    }
+
+    /// #726/#708: per-site eval-rewrite arm (siteconfig
+    /// 'eval-rewrite'): wrap bare direct eval call sites.
+    #[wasm_bindgen(js_name = "set_eval_rewrite")]
+    pub fn set_eval_rewrite(&mut self, on: bool) {
+        self.inner.set_eval_rewrite(on);
+    }
+
+    /// #745: per-site js-literal-split opt-out (siteconfig
+    /// js-literal-split "off"): keep JS URL literals whole-token,
+    /// string-identical with the html attribute routes.
+    #[wasm_bindgen(js_name = "set_literal_split")]
+    pub fn set_literal_split(&mut self, on: bool) {
+        self.inner.set_literal_split(on);
+    }
+
     pub fn rewrite_script(&self, source: String) -> String {
         self.inner.rewrite_js_body(&source)
     }
@@ -200,6 +225,40 @@ pub fn rewrite_js_body_export(
 #[wasm_bindgen(js_name = "hasOriginPinningRegex")]
 pub fn has_origin_pinning_regex(js: String) -> bool {
     crate::js::has_origin_pinning_regex(&js)
+}
+
+/// #726 (runtime eval virtualization): the location-read rename
+/// pass alone, exposed for the page-side eval shim. URL literals,
+/// frame-buster passes and every other seam stay untouched - the
+/// eval'd program keeps its exact network shape, only location /
+/// document.URL reads rename to the __zl view, exactly as a served
+/// script body gets them. Fail-closed by construction: the export
+/// carries no context to get wrong, and the shim only calls it on
+/// sites that opted into virtual origin reporting (#725).
+#[wasm_bindgen(js_name = "rewriteGlobals")]
+pub fn rewrite_globals_export(js: String) -> String {
+    crate::js::globals::rewrite_globals(&js)
+}
+
+/// #726 run 17: the frame-realm variant of the globals pass for the
+/// page-side eval shim: a subframe realm keeps top/parent.location
+/// reads native (frame-detection checks must answer like a real
+/// browser: the embedder's location is not this realm's own), while
+/// its own location reads rename to __zl exactly as in top mode.
+#[wasm_bindgen(js_name = "rewriteGlobalsFrame")]
+pub fn rewrite_globals_frame_export(js: String) -> String {
+    crate::js::globals::rewrite_globals_frame(&js)
+}
+
+/// #708/#714: the sentinel-realm variant for the page-side eval shim:
+/// bare top/parent reads rename to the bootstrap's __zlAnc stand-in
+/// (window.top/parent are [LegacyUnforgeable] - no defineProperty can
+/// shadow them), whose location reports the realm's virtual origin.
+/// top.location === location stays false: the stand-in's location is
+/// a separate object from __zl (the run-16 frame lie must not return).
+#[wasm_bindgen(js_name = "rewriteGlobalsSentinel")]
+pub fn rewrite_globals_sentinel_export(js: String) -> String {
+    crate::js::globals::rewrite_globals_sentinel(&js)
 }
 
 /// One-shot CSS pass for complete strings (style blocks). Standalone

@@ -53,6 +53,31 @@ describe("set-cookie admission", () => {
     expect(cookieHeaderFor("https://www.a.example/x")).toBe("sid=2");
   });
 
+  it("captures every Set-Cookie of a multi-cookie transport response (__Host-GAPS and __Secure-ENID together)", () => {
+    /* A response whose raw header pairs carry two set-cookie lines must
+       admit both; the old Headers.get fallback joined them into one
+       blob and dropped every cookie after the first. Simulate a
+       runtime without getSetCookie to pin the raw-list path. */
+    const fakeResp = {
+      headers: new Headers(),
+      rawHeaders: [
+        ["content-type", "text/html"],
+        ["set-cookie", "__Host-GAPS=abc:def; Path=/; Secure; HttpOnly"],
+        ["set-cookie", "__Secure-ENID=xyz; Domain=.google.com; Path=/; Secure; HttpOnly; SameSite=None"],
+      ],
+    } as unknown as Response;
+    const jh = jarHeaders(fakeResp);
+    (jh as unknown as { getSetCookie?: unknown }).getSetCookie = undefined;
+    const r = applySetCookie("https://accounts.google.com/", jh);
+    expect(r.map((x) => x.name).sort()).toEqual(["__Host-GAPS", "__Secure-ENID"]);
+    expect(r.every((x) => x.stored)).toBe(true);
+    const header = cookieHeaderFor("https://accounts.google.com/_/signin/v1/lookup");
+    expect(header).toContain("__Host-GAPS=abc:def");
+    expect(header).toContain("__Secure-ENID=xyz");
+    /* the .google.com domain cookie also attaches to sibling hosts */
+    expect(cookieHeaderFor("https://play.google.com/log")).toContain("__Secure-ENID=xyz");
+  });
+
   it("hard gate: rejects a Domain that does not scope the response host", () => {
     const r = applySetCookie("https://a.example/", resp(["sid=3; Domain=b.example"]));
     expect(r[0].rejected).toBe("domain");
@@ -326,6 +351,24 @@ describe("jar merge mode (2.2)", () => {
     expect(cookieHeaderFor("https://a.example/")).toBe("conf=v1");
     jarMerge([[aId, [ck("conf", "newer", Date.now() + 5000)]]], "keep-newest");
     expect(cookieHeaderFor("https://a.example/")).toBe("conf=newer");
+  });
+
+  it("detects identity conflicts across buckets, never duplicating an identity", () => {
+    /* A Domain cookie admitted via www.example.com lives in that
+       origin's bucket; merging the same identity under the apex
+       bucket must conflict, not add a second copy that would attach
+       twice in the Cookie header. */
+    applySetCookie("https://www.example.com/", resp(["k=v1; Domain=example.com"]));
+    const apexId = registerOrigin("https://example.com").id;
+    const imported: Array<[string, unknown[]]> = [
+      [apexId, [{ name: "k", value: "v2", domain: "example.com", hostOnly: false, path: "/", secure: false, httpOnly: false, sameSite: null, expires: 0, created: Date.now() }]],
+    ];
+    const r = jarMerge(imported, "import-wins");
+    expect(r.conflicts).toBe(1);
+    expect(r.cookies).toBe(0);
+    const h = cookieHeaderFor("https://example.com/");
+    expect(h).toBe("k=v2");
+    expect(h!.split("k=").length - 1).toBe(1);
   });
 
   it("drops malformed records without admitting them", () => {

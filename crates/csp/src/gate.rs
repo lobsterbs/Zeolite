@@ -57,6 +57,15 @@ pub fn gate_decision(plan: Option<&EnginePlan>, dest: &str, abs_url: &str) -> Ga
             directive: Some(directive.to_string()),
         };
     }
+    /* #414 parity with cspGate: a directive marked unsupported is
+    present but unverifiable at this seam, so the degrade is a false
+    allow; falling through to default-src was a false block. */
+    if plan.unsupported.iter().any(|d| d == directive) {
+        return GateDecision {
+            blocked: false,
+            directive: Some(directive.to_string()),
+        };
+    }
     if let Some(fallback) = &plan.default_src {
         if fallback.iter().any(|s| source_matches(s, &url, plan)) {
             return GateDecision {

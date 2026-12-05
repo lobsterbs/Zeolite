@@ -57,6 +57,12 @@ describe("cacheTtl / cacheStorable", () => {
     expect(cacheTtl(new Headers({ "cache-control": "max-age=999999" }))).toBe(24 * 60 * 60 * 1000);
   });
 
+  it("caps freshness at a caller-supplied asset cap (#730 lane)", () => {
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(cacheTtl(new Headers({ "cache-control": "max-age=999999" }), week)).toBe(week);
+    expect(cacheTtl(new Headers({ "cache-control": "max-age=60" }), week)).toBe(60_000);
+  });
+
   it("falls back to the default TTL without cache-control", () => {
     expect(cacheTtl(new Headers())).toBeGreaterThan(0);
   });

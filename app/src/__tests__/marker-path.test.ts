@@ -34,7 +34,7 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, markerPathDest, routeReady } from "../request";
-import { b64uEncode, decodeClientUrl, encodeDest, setRouteKey, setScheme } from "../codec";
+import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDest, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes } from "../swstate";
 
 const ORIGIN = "https://engine.example";
@@ -143,8 +143,11 @@ describe("marker-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith("/ServiceLogin?hl=en&zlNavh=")).toBe(true);
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(DEST);
+    /* cookie transport: 302 to the navset mint route (server then lands
+       the clean tail + HttpOnly cookie), no token in a committed URL */
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe(new URL(DEST).origin);
     expect(transportMock.calls).toBe(0);
   });
 

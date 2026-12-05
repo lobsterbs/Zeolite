@@ -6,7 +6,7 @@
 //! registry ships, including the sibling-duplicate collapse the
 //! TS seams perform over pre-fix admissions and imports.
 
-use zeolite_cookies::jar::{Cookie, Reject, StoreOutcome};
+use zeolite_cookies::jar::{Cookie, Reject, StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL};
 use zeolite_cookies::profile::{CookieIdentity, MergeRule, Profile};
 use zeolite_cookies::url::parse_http_url;
 
@@ -256,10 +256,11 @@ fn sweep_counts_per_domain_across_buckets() {
     let mut p = Profile::new();
     let a = origin("https://a.example.com/");
     let b = origin("https://b.example.com/");
-    /* 50 live Domain=example cookies across two buckets. */
-    /* 50 distinct identities spread across two buckets: the same
+    /* COOKIE_MAX_PER_DOMAIN live Domain=example cookies across two
+    buckets. */
+    /* Distinct identities spread across two buckets: the same
     name stored twice would replace and collapse, not duplicate. */
-    for i in 0..50 {
+    for i in 0..COOKIE_MAX_PER_DOMAIN {
         let h = format!("k{}=v; Domain=example.com; Path=/", i);
         if i % 2 == 0 {
             assert!(found(&p.store("A", &a, &h, false, NOW, never_psl)));
@@ -267,7 +268,7 @@ fn sweep_counts_per_domain_across_buckets() {
             assert!(found(&p.store("B", &b, &h, false, NOW, never_psl)));
         }
     }
-    /* The 51st, expiring soonest, must be evicted cross-bucket. */
+    /* The cap+1-th, expiring soonest, must be evicted cross-bucket. */
     assert!(found(&p.store(
         "B",
         &b,
@@ -283,7 +284,7 @@ fn sweep_counts_per_domain_across_buckets() {
     for (_, list) in p.buckets() {
         left += list.len();
     }
-    assert_eq!(left, 50);
+    assert_eq!(left, COOKIE_MAX_PER_DOMAIN);
 }
 
 #[test]
@@ -308,9 +309,10 @@ fn sweep_protects_the_fresh_identity() {
     let mut p = Profile::new();
     let a = origin("https://a.example.com/");
     let b = origin("https://b.example.com/");
-    /* 50 distinct identities spread across two buckets: the same
-    name stored twice would replace and collapse, not duplicate. */
-    for i in 0..50 {
+    /* COOKIE_MAX_PER_DOMAIN distinct identities spread across two
+    buckets: the same name stored twice would replace and collapse,
+    not duplicate. */
+    for i in 0..COOKIE_MAX_PER_DOMAIN {
         let h = format!("k{}=v; Domain=example.com; Path=/", i);
         if i % 2 == 0 {
             assert!(found(&p.store("A", &a, &h, false, NOW, never_psl)));
@@ -341,11 +343,18 @@ fn sweep_protects_the_fresh_identity() {
 #[test]
 fn total_cap_counts_across_buckets() {
     let mut p = Profile::new();
-    /* 61 buckets x 50 distinct-domain cookies = 3050 live, past
-    the 3000 total cap with no per-domain excess. */
-    for i in 0..61 {
+    /* Enough buckets of per-domain-sized distinct-domain cookies to
+    land at COOKIE_MAX_TOTAL + 50 live, past the total cap with no
+    per-domain excess. */
+    let excess = 50usize;
+    let total = COOKIE_MAX_TOTAL + excess;
+    let buckets = total / COOKIE_MAX_PER_DOMAIN + 1;
+    let mut made = 0usize;
+    for i in 0..buckets {
+        let n = COOKIE_MAX_PER_DOMAIN.min(total - made);
+        made += n;
         let mut cookies: Vec<Cookie> = Vec::new();
-        for j in 0..50 {
+        for j in 0..n {
             cookies.push(Cookie {
                 name: format!("k{}", j),
                 value: "v".to_string(),
@@ -361,16 +370,17 @@ fn total_cap_counts_across_buckets() {
         }
         p.set_bucket(&format!("B{}", i), cookies);
     }
+    assert_eq!(made, total);
     let removed = p.sweep(None, LATER);
     /* Eviction is by expiry then creation: the earliest-created
     bucket, B0, pays the whole excess. */
-    assert_eq!(removed.len(), 50);
+    assert_eq!(removed.len(), excess);
     assert!(removed.iter().all(|c| c.domain == "d0.example"));
     let mut left = 0;
     for (_, list) in p.buckets() {
         left += list.len();
     }
-    assert_eq!(left, 3000);
+    assert_eq!(left, COOKIE_MAX_TOTAL);
 }
 
 #[test]

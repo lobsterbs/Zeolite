@@ -39,7 +39,8 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady } from "../request";
-import { b64uEncode, decodeClientUrl, setRouteKey, setScheme } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { b64uEncode, buildNavSetUrl, decodeNavHandle, encodeNavHandle, NAVH_TTL_MS, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
 
@@ -82,6 +83,7 @@ beforeEach(async () => {
   transportMock.inits = [];
   transportMock.queue = [];
   establishContext(VCTX, "doc-1", HOME + "/");
+  navStoreReset();
   vi.stubGlobal("self", {
     location: { origin: ORIGIN },
     registration: { scope: ORIGIN + "/" },
@@ -101,9 +103,11 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    expect(loc.startsWith(PATH + "?zlNavh=")).toBe(true);
-    /* the clean form decodes back to the context destination */
-    expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(HOME + PATH);
+    /* stored-handle transport: the 302 lands on the navset mint route; the
+       SW then 302s to the clean tail + nav-store record */
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const h = new URL(loc, ORIGIN).searchParams.get("h")!;
+    expect(decodeNavHandle(h)).toBe(HOME);
     /* nothing went upstream on the bare-path request itself */
     expect(transportMock.calls).toBe(0);
   });
@@ -142,18 +146,48 @@ describe("bare-path context navigation redirects to the visible query-shape form
     expect(transportMock.urls).toEqual([HOME + PATH]);
   });
 
-  it("serves the committed query form through the handle branch on the next hop", async () => {
-    /* the redirect target itself decodes and serves: the qHandle
-       branch owns the tokened URL, so the 302 loop closes in one hop */
-    const { ev, armed } = mkEvent(ORIGIN + PATH, "navigate", "document");
-    handleFetch(ev);
-    const served = await armed[0]!;
-    const loc = served.headers.get("location")!;
-    const second = mkEvent(new URL(loc, ORIGIN).href, "navigate", "document");
+  it("serves the committed clean form through the nav-store branch on the next hop", async () => {
+    /* hop 1: bare path 302s to the navset route; the SW then 302s to the
+       clean tail and records the handle in the nav store. Drive both hops:
+       the navset arm stores the record under the client, the clean-tail
+       request is owned by the stored-handle branch, so the loop closes */
+    const ns = buildNavSetUrl(HOME + PATH)!;
+    const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
+    handleFetch(first.ev);
+    const redir = await first.armed[0]!;
+    expect(redir.status).toBe(302);
+    expect(redir.headers.get("location")).toBe(PATH);
+    const second = mkEvent(ORIGIN + PATH, "navigate", "document");
     handleFetch(second.ev);
     const doc = await second.armed[0]!;
     expect(doc.status).toBe(200);
     expect(transportMock.urls).toEqual([HOME + PATH]);
+  });
+
+  it("rehydrates a clean-URL pane's context from the nav-store record after a worker restart (#313)", async () => {
+    /* the fresh worker has no context for the client and no codec route
+       decodes the clean committed URL; the client-scoped nav record
+       restores the context so the pane's relative fetch resolves
+       instead of stranding and its events keep their tab attribution */
+    VCTX.clear();
+    const token = encodeNavHandle(HOME, NAVH_TTL_MS, undefined);
+    expect(token).toBeTruthy();
+    navPut("doc-1", new URL(ORIGIN + PATH), {
+      token: token!,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: HOME,
+      at: Date.now(),
+    });
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async (id: string) => (id === "doc-1" ? { url: ORIGIN + PATH } : null) },
+    });
+    const { ev, armed } = mkEvent(ORIGIN + "/api/thing", "cors", "script");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls[0]).toBe(HOME + "/api/thing");
   });
 });
 

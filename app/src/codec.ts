@@ -124,6 +124,13 @@ export function b64uDecode(s: string): Uint8Array | null {
   if (bits > 0 && (buf & ((1 << bits) - 1)) !== 0) return null;
   return new Uint8Array(out);
 }
+/** b64u -> strict UTF-8 text, or null on bad input. Decodes the navset
+   route's u= clean-tail parameter. */
+export function b64uDecodeText(t: string): string | null {
+  const b = b64uDecode(t);
+  if (!b) return null;
+  try { return DEC_STRICT.decode(b); } catch { return null; }
+}
 
 /** #423 follow-up: recoverPath alone consumes concatenated tails
     (<token><plaintext rest>), whose trailing chars are arbitrary
@@ -685,6 +692,15 @@ function decodeClientUrlNoHash(u: URL): string | null {
   }
   const d = decodePath(u.pathname);
   if (d !== null) return d + u.search;
+  /* #732: a keyed JS literal with a file-shaped path mints the
+     path-preserving split route (origin token + verbatim path);
+     strict decodePath refuses the tail, but the fetch seam already
+     recovers it via recoverPath. The page/anchor oracle must fall
+     back the same way or zl:decodeRoutes nulls routes the SW can
+     actually fetch, and consumers such as the guest swshim scope
+     check fail closed with a misleading "Origin" error. */
+  const rec = recoverPath(u.pathname);
+  if (rec !== null) return rec + u.search;
   /* #107 phase 2: the content-origin SW keeps the default "/j/"
      prefix (only the UI origin receives zl:config), while the LB
      split-origin navigation embeds legacy "/zl/<b64u>" routes on the
@@ -1035,6 +1051,110 @@ export function buildQueryHandleUrl(
   return escapeLeadingSlashes(u.pathname) + search + u.hash;
 }
 
+/*/* ---- stored nav handle (#714 run-25 conviction, #728 residual) ----
+   The committed URL stays the CLEAN real path+query; the origin-only MAC
+   handle lives in the SW's nav store (navstore.ts) instead of the
+   page-visible query string, so native location reads (LegacyUnforgeable,
+   #418) and same-origin child realms (the /_/bscframe BotGuard frame
+   reading parent.location.href) never observe the token. */
+
+/** Engine-owned mint route: /zlsw/navset?h=<token>&u=<b64u clean tail>.
+   Shell/page navigations land here; the SW answers one same-origin 302
+   to the clean tail and records the handle token in its nav store
+   (navstore.ts) keyed by client + committed path/search. Never a
+   committed URL, so it is exempt from the queryHandlePathShaped mint
+   refusal. */
+export const NAVSET_PATH = "/zlsw/navset";
+
+/** Raw search -> one param's raw value, or null. Raw on purpose (no
+    URLSearchParams re-encode), same contract as queryHandleToken. */
+export function rawQueryParam(search: string, name: string): string | null {
+  const raw = search.startsWith("?") ? search.slice(1) : search;
+  if (raw === "") return null;
+  const head = name + "=";
+  for (const part of raw.split("&")) {
+    if (part.startsWith(head)) {
+      const v = part.slice(head.length);
+      return v === "" ? null : v;
+    }
+  }
+  return null;
+}
+
+/** Raw search with every engine token stripped: live AND expired
+   origin-only MAC-verifying zlNavh params leave (the #558/#633 contract);
+   page-authored impostors fail the MAC and keep riding. */
+function stripEngineNavq(rawSearch: string): string[] {
+  if (rawSearch === "") return [];
+  const head = NAVQ_PARAM + "=";
+  const kept: string[] = [];
+  for (const part of rawSearch.split("&")) {
+    if (!part.startsWith(head)) { kept.push(part); continue; }
+    if (navqEngineOrigin(part.slice(head.length)) === null) kept.push(part);
+  }
+  return kept;
+}
+
+/** The clean committed tail of a destination: real path + real query
+   (engine tokens stripped) + hash, NO handle param. This is what the
+   browser commits under stored-handle transport, so location.pathname/search
+   read natively and no token is page-visible. Same mint refusal as
+   buildQueryHandleUrl. */
+export function cleanCommitTail(dest: string): string | null {
+  let u: URL;
+  try { u = new URL(dest); } catch { return null; }
+  if (queryHandlePathShaped(u.pathname)) return null;
+  const kept = stripEngineNavq(u.search.startsWith("?") ? u.search.slice(1) : u.search);
+  const search = kept.length === 0 ? "" : "?" + kept.join("&");
+  return escapeLeadingSlashes(u.pathname) + search + u.hash;
+}
+
+/** Mint the navset route for a destination: { url, token }. The shell or
+   page navigates to url; the SW 302s to the clean tail and records the
+   token in its nav store. Null = no route key or a non-mintable
+   destination (same contract as buildQueryHandleUrl). */
+export function buildNavSetUrl(
+  dest: string,
+  ttlMs: number = NAVH_TTL_MS,
+  rootClientId?: string,
+): { url: string; token: string } | null {
+  const token = encodeNavHandle(dest, ttlMs, rootClientId);
+  const tail = token === null ? null : cleanCommitTail(dest);
+  if (!token || !tail) return null;
+  return {
+    url: NAVSET_PATH + "?h=" + token + "&u=" + b64uEncode(ENC.encode(tail)),
+    token,
+  };
+}
+
+/*/** A stored-handle decode for a clean committed URL: the token comes
+   from the SW's nav store (navstore.ts; Chromium never exposes the
+   Cookie header to a SW fetch handler, so a cookie transport is
+   unreadable there), the destination is the token's origin + the
+   committed path + the cleaned search. Same fail-closed rules as
+   decodeQueryHandle (route-shaped pathnames refuse, impostors never
+   verify). opts.expired recovers derived context (#633 trust); the
+   committed decode stays live-only. */
+
+export function decodeCommittedHandle(
+  u: URL,
+  token: string,
+  opts?: { expired?: boolean },
+): { destination: string; rootClientId?: string } | null {
+  if (queryHandlePathShaped(u.pathname)) return null;
+  const o = decodeNavHandle(token, opts);
+  if (typeof o !== "string") return null;
+  let originOnly = false;
+  try { originOnly = new URL(o).origin === o; } catch { originOnly = false; }
+  if (!originOnly) return null;
+  const kept = stripEngineNavq(u.search.startsWith("?") ? u.search.slice(1) : u.search);
+  const cleaned = kept.length > 0 ? "?" + kept.join("&") : "";
+  return {
+    destination: o + restoreLeadingSlashes(u.pathname) + cleaned,
+    rootClientId: decodeNavHandleRoot(token) ?? undefined,
+  };
+}
+
 /** Keyed per-origin site identity (#32 hardening on #55's key): a
     SipHash MAC of the origin under the route key, domain 4 (disjoint
     from the route-token domains 1-3), so the page-held storage id is
@@ -1191,6 +1311,57 @@ function recoverPathFrom(path: string, i: number, seg: string): string | null {
   return null;
 }
 
+/** #751: recover a runtime origin-join of the engine's own absolute
+    route URL. The rewriter emits keyed split routes for URL-valued
+    string literals as ABSOLUTE engine URLs (origin + prefix + token +
+    verbatim tail), and page JS that reads such a literal at runtime
+    (Discord's window.GLOBAL_ENV.API_ENDPOINT) joins it with its own
+    location.origin plus a slash, so the request path carries
+    "/https://<authority>/zl/<token>/<tail>". Two shapes recover: the
+    join head (no honest site path starts with a scheme) with the
+    route embedded after the glued authority, and a bare engine route
+    (the absolute literal fetched verbatim through a foreign origin).
+    Both decode through the ordinary MAC-verified decodePath/recoverPath:
+    a tail no held key verifies returns null and the caller keeps its
+    native behavior - fail closed. The glued authority is never
+    trusted: the MAC on the token is the only gate. Pure: callers own
+    the request policy around it. */
+export function recoverJoinedPath(path: string): string | null {
+  if (isEnginePath(path)) return decodePath(path) ?? recoverPath(path);
+  if (!/^\/https?:\/\/[^\/]/.test(path)) return null;
+  return recoverPath(path);
+}
+
+/** #755: recover a SCHEME-glued origin-join. Page JS that builds
+    "https://" + location.origin + <rewritten route path> (Discord's
+    /api/v9/experiments class) makes the URL parser split the request
+    as host "https" (or "http") and pathname "//<engine authority>/...",
+    so the request arrives at the foreign arm looking like a foreign
+    URL whose host is a scheme name, and the plain foreign fallback
+    ships the garbage to the transport (SSL error 35 against host
+    "http"). The inner URL is host + ":" + pathname; only an
+    engine-shaped inner path with a MAC-verified route decodes, the
+    same trust model as recoverJoinedPath (the glued authority is
+    never trusted, the token MAC is the only gate). Fail closed on
+    every other shape. */
+export function recoverSchemeGlued(u: URL): string | null {
+  const h = u.host.toLowerCase();
+  if (h !== "http" && h !== "https") return null;
+  const pn = u.pathname;
+  if (!pn.startsWith("//")) return null;
+  let inner: URL;
+  try {
+    inner = new URL(h + ":" + pn);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(inner.protocol)) return null;
+  const p = inner.pathname;
+  if (isEnginePath(p)) return decodePath(p) ?? recoverPath(p);
+  if (/^\/https?:\/\/[^\/]/.test(p)) return recoverPath(p);
+  return null;
+}
+
 /** #113: a legacy route minted under a prefix this worker has not
     configured yet (a cold start, before the boot config lands) is
     invisible to decodePath, which knows only the configured prefix,
@@ -1268,9 +1439,19 @@ export function isWorkerDestination(d: string): boolean {
     reroute (finding 3: the referrer fallback must not capture them).
     Mirrors the dist path gate in app/scripts/check-dist-paths.mjs. */
 export function isEngineAsset(path: string): boolean {
+  /* #740/#299 regression guard: the engine bundle mount lives under
+     /zlsw/ on the split-origin deployment ("/devtools.html" is a 404
+     there; the live paths are /zlsw/devtools.html, /zlsw/sw.js, ...).
+     Without this arm a fresh top-level load of any /zlsw/* page fell
+     through the root-level asset list, got classified as a bare
+     content URL by the #299 stray recapture / the request passthrough
+     gate, and the host-only control plane (zl:config et al.) fail-closed
+     for that tab. */
+  if (path === "/zlsw" || path.startsWith("/zlsw/")) return true;
   switch (path) {
     case "/sw.js":
     case "/bootstrap.js":
+    case "/evalrw.js":
     case "/prelude.js":
     case "/worker-prelude.js":
     case "/devtools.html":
@@ -1287,6 +1468,30 @@ export function isEngineAsset(path: string): boolean {
     default:
       return false;
   }
+}
+
+/** True when the path belongs to an engine-owned surface that must
+    never be rerouted or recaptured: engine assets (above), the
+    nav-guard markers (/__zl_* covers NAV /__zl_nav__, NAVH
+    /__zl_navh__, NAVP /__zl_prel__ and every other marker), the /zlsw
+    mount (navset, register, devtools), the /zl-* extension and
+    content-script routes, the libcurl asset mount, the active route
+    prefix with ANY tail (a malformed route tail like /j/@@ must reach
+    the fail-closed route handler, not a recapture guard), and the
+    reserved legacy "zl" segment. This lives in codec (chunked out of
+    the sw.js bundle) on purpose: the CI SUBPATH gate greps dist/sw.js
+    for quoted origin-root asset literals, and this module's literals
+    are safe in the codec.js chunk. Mirrors navExcluded's path rules
+    minus its page-realm-only scheme/protocol-relative arms. */
+export function engineOwnedPath(path: string): boolean {
+  if (isEngineAsset(path)) return true;
+  if (path.startsWith("/__zl_")) return true;
+  if (path.startsWith("/zlsw")) return true;
+  if (path.startsWith("/zl-")) return true;
+  if (path.startsWith("/libcurl")) return true;
+  if (prefix !== "/" && path.startsWith(prefix)) return true;
+  if ((path.split("/")[1] ?? "") === "zl") return true;
+  return false;
 }
 
 /** Peel nested engine routes: older dists rewrapped bound routes on
@@ -1345,6 +1550,23 @@ export function referrerDest(referrer: string, path: string): string | null {
         /* not UTF-8: not a marker payload */
       }
     }
+  }
+  /* #708 reopened (the bare-src bscframe class, live on pin 211): a
+     query-shape committed page (real path + zlNavh in the search)
+     names its home here too. A subframe navigation whose src escaped
+     unrewritten (Google's botguard <iframe src="/_/bscframe">) arrives
+     context-less: parser-initiated navigations carry no context-bearing
+     client id, and the referrer's pathname is the bare committed path,
+     not an engine route - the only engine fact left is the referrer
+     itself, the parent's committed query handle. decodeQueryHandle is
+     MAC-verified and live-token-only, refuses engine-shaped pathnames
+     (the path arms above own those), peels any prel tail on the
+     referrer's own path, and strips the token from the resolved home;
+     impostors and wrong-key tokens decode to nothing, so the arm
+     grants no reach the marker arm does not (#425 trust). */
+  if (!pageDest) {
+    const q = decodeQueryHandle(ref);
+    if (q !== null) pageDest = q.destination;
   }
   if (!pageDest) return null;
   let home: URL;

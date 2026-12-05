@@ -349,6 +349,15 @@ export class GuestKernel {
     this.clientsProvider = p;
   }
 
+  /** #745 second cause: true when at least one guest host page holds a
+      live control port in THIS worker instance. An idle restart
+      empties the registry; the control plane asks the page to
+      reconnect (requestGuestHost below) instead of rejecting every
+      register forever. */
+  hasHost(): boolean {
+    return this.hosts.length > 0;
+  }
+
   /** A guest host page announced itself with a control port. */
   registerHost(port: GuestPortLike): void {
     port.onmessage = (ev) => this.hostMessage(ev.data, port);
@@ -1226,8 +1235,106 @@ export class GuestKernel {
    through guestWireFetch. */
 const kernel = new GuestKernel(() => Date.now());
 
+/* #745 second cause: the host registry is worker memory, and a plain
+   idle restart re-evaluates this module without install or activate,
+   so hosts[] is empty afterwards while the guest host page never
+   learns - controllerchange does not fire for an idle restart (the
+   same truth the #354 relay heal records for its port). A register
+   that finds no host now asks every guest-host page to reconnect
+   (zl:guestHostLost broadcast) and waits once, bounded; the honest
+   rejection still lands when no page answers, and a 30s backoff
+   covers a page that is present but wedged. When no guest-host page
+   exists at all the answer is a fast false with no wait and no
+   backoff, so a page opened later is never blinded. */
+let hostWaiters: Array<() => void> = [];
+let hostBackoffUntil = 0;
+
+export const GUEST_HOST_RECONNECT_MS = 3000;
+
+/** True when at least one guest host page holds a live control port in
+    this worker instance. */
+export function guestHostConnected(): boolean {
+  return kernel.hasHost();
+}
+
+/** Broadcast zl:guestHostLost to guest-host pages only. False when no
+    clients API exists in this realm or no guest-host page answered. */
+async function broadcastGuestHostLost(): Promise<boolean> {
+  try {
+    const scope: {
+      clients?: { matchAll(o: { type: string }): Promise<Array<{ url?: string; postMessage(m: unknown): void }>> };
+    } = typeof self !== "undefined" ? (self as unknown as typeof scope) : (globalThis as unknown as typeof scope);
+    const cs = (await scope.clients?.matchAll({ type: "window" })) ?? [];
+    let reached = false;
+    for (const c of cs) {
+      try {
+        if (new URL(c.url ?? "").pathname === "/guest-host.html") {
+          c.postMessage({ type: "zl:guestHostLost" });
+          reached = true;
+        }
+      } catch {
+        /* unparseable client URL: not a guest host page */
+      }
+    }
+    return reached;
+  } catch {
+    return false;
+  }
+}
+
+/** Ask a guest host page to reconnect, then wait once, bounded. True
+    when a host registers (possibly by a concurrent wait), false when
+    no page exists to ask, on the deadline, or during the backoff
+    window. */
+export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT_MS): Promise<boolean> {
+  if (kernel.hasHost()) return true;
+  if (Date.now() < hostBackoffUntil) return false;
+  DIAG.emit({
+    category: "SERVICE_WORKER",
+    severity: "warning",
+    cause: "unknown",
+    message: "guest host lost (worker restart?): asking the guest host page to reconnect",
+  });
+  if (!(await broadcastGuestHostLost())) return false;
+  /* The page may reconnect during the broadcast itself, before the
+     waiter below is armed; do not make it wait for its own answer. */
+  if (kernel.hasHost()) return true;
+  const got = await new Promise<boolean>((resolve) => {
+    /* The deadline removes its own waiter - an expired reconnect
+       request must not linger in worker memory for the worker
+       lifetime (#463 pattern). */
+    const waiter = () => {
+      if (t !== undefined) clearTimeout(t);
+      resolve(true);
+    };
+    let t: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+      const i = hostWaiters.indexOf(waiter);
+      if (i >= 0) hostWaiters.splice(i, 1);
+      resolve(kernel.hasHost());
+    }, deadlineMs);
+    hostWaiters.push(waiter);
+  });
+  if (!got) hostBackoffUntil = Date.now() + 30_000;
+  return got;
+}
+
+/* #391 mirror: fires on every worker instance start (module eval),
+   including the post-idle-restart wake, so a restarted worker asks
+   its guest host pages to reconnect before the first register. The
+   clients dance is inert in test realms without a clients API.
+   Harmless at first install - zero clients match. */
+export async function guestHostColdWake(): Promise<void> {
+  await broadcastGuestHostLost();
+}
+if (typeof self !== "undefined") void guestHostColdWake();
+
 export function guestRegisterHost(port: GuestPortLike): void {
   kernel.registerHost(port);
+  /* #745: a pending register may be waiting for exactly this
+     reconnection; wake it (the bounded wait resolves true). */
+  const ws = hostWaiters;
+  hostWaiters = [];
+  for (const w of ws) w();
 }
 
 export function guestSpawn(msg: GuestSpawnMessage, reply: GuestReplyFn): void {

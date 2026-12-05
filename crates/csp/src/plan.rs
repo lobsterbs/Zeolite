@@ -165,7 +165,14 @@ fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
 /* CSP3 host-source matching against the decoded upstream URL. */
 pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> bool {
     match s {
-        SourceExpression::SelfKeyword => url.origin() == plan.self_origin,
+        /* An http document's 'self' also admits its own https upgrade. */
+        SourceExpression::SelfKeyword => {
+            url.origin() == plan.self_origin
+                || plan
+                    .self_origin
+                    .strip_prefix("http://")
+                    .is_some_and(|rest| url.origin() == format!("https://{rest}"))
+        }
         SourceExpression::Any => url.is_network(),
         SourceExpression::Scheme { scheme } => scheme_source_matches(scheme, &url.scheme),
         SourceExpression::Host {

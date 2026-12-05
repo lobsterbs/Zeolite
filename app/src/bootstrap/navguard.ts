@@ -84,6 +84,16 @@ export const navExcluded = (v: string, engPrefix?: string): boolean =>
   v.startsWith("//") ||
   v.startsWith("/__zl_") ||
   v === "/bootstrap.js" ||
+  /* pin-230 live conviction: the #726 renamer assets are fetched
+     by the page realm's patched fetch (evalrw.js's glue fetches
+     rewriter_wasm_bg.wasm through window.fetch); without these
+     entries the makeRel re-emit turns the engine-absolute URL
+     into a page-route prel tail, the SW decodes it against the
+     virtual origin and the real site answers 404, so __zlRG
+     never publishes. */
+  v === "/evalrw.js" ||
+  v === "/rewriter_wasm.js" ||
+  v === "/rewriter_wasm_bg.wasm" ||
   v.startsWith("/zlsw") ||
   v.startsWith("/libcurl") ||
   v.startsWith("/zl-") ||
@@ -535,6 +545,21 @@ export function applyNavGuard(
     safe(() => {
       w.open = function (this: AnyRecord, u?: string | URL, t?: string, f?: string) {
         const s = u == null ? undefined : typeof u === "string" ? u : u.href;
+        /* A _top/_parent open navigates the embedder's own window.
+           The anchor path hands that to the embedder (#558); this
+           one used to drive it natively, so a proxied page calling
+           window.open(url, "_top") replaced the whole shell with a
+           content-origin URL. With a live embedder the destination
+           rides the same handoff; without one the native drive
+           stays. The return is the window the page named. */
+        if (s != null && /^_(top|parent)$/i.test(t ?? "")) {
+          const d = destAbs(s);
+          if (d !== null && embedPopup(w, d, () => {
+            try { (OW as AnyRecord).call(this, navEncode(d), t, f); } catch { /* refused */ }
+          }, true)) {
+            return ((/^_top$/i.test(t ?? "") ? w.top : w.parent) as unknown) ?? null;
+          }
+        }
         if (!/^_(self|top|parent)$/i.test(t ?? "") &&
             embedPopup(w, s ?? "", () => (OW as AnyRecord).call(this, s == null ? u : rewire(s), t, f), false,
               t == null || t[0] === "_" ? "" : t))

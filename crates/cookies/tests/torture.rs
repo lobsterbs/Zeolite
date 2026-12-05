@@ -577,12 +577,19 @@ fn fresh_cookie_survives_its_own_admission() {
 #[test]
 fn total_cap_evicts_earliest_created_overall() {
     let mut jar = Jar::new();
-    /* 60 domains x 50 cookies = exactly the cap */
-    for d in 0..60 {
+    /* Fill the jar to exactly COOKIE_MAX_TOTAL across as many domains
+    as the per-domain cap allows, so no sweep fires during the fill. */
+    let full = COOKIE_MAX_TOTAL / COOKIE_MAX_PER_DOMAIN;
+    let rem = COOKIE_MAX_TOTAL % COOKIE_MAX_PER_DOMAIN;
+    for d in 0..full {
         let host = format!("d{}.example", d);
         store_n(&mut jar, &host, COOKIE_MAX_PER_DOMAIN, |i| {
             format!("c{}=1", i)
         });
+    }
+    if rem > 0 {
+        let host = format!("d{}.example", full);
+        store_n(&mut jar, &host, rem, |i| format!("c{}=1", i));
     }
     assert_eq!(jar.cookies().len(), COOKIE_MAX_TOTAL);
     /* one more store anywhere overflows the total; the earliest

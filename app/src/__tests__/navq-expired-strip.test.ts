@@ -118,3 +118,33 @@ describe("expired origin recovery for derived context (#633)", () => {
     expect(decodeQueryHandle(u, { expired: true })?.destination).toBe("https://x.example/p?a=1");
   });
 });
+
+describe("#708 ghost NAVP tail under a committed query handle", () => {
+  const acctTok = () =>
+    queryHandleToken(new URL(buildQueryHandleUrl("https://accounts.google.com/", 60_000)!, ENGINE).search)!;
+
+  it("the prel tail is peeled and resolved, never composed verbatim upstream", () => {
+    /* the live 21-39 strand: the follow-up navigation to
+       /_/bscframe/__zl_prel__/%2Fguest-host.html?zlNavh=<MAC> must not
+       reach upstream with the ghost segment inside the path. */
+    const u = new URL("/_/bscframe/__zl_prel__/%2Fguest-host.html?zlNavh=" + acctTok(), ENGINE);
+    const d = decodeQueryHandle(u);
+    expect(d).not.toBeNull();
+    expect(d!.destination).toBe("https://accounts.google.com/guest-host.html");
+    expect(d!.destination).not.toContain("__zl_prel__");
+  });
+
+  it("a root-relative prel tail anchors at the token-named origin", () => {
+    const u = new URL("/v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe?zlNavh=" + acctTok(), ENGINE);
+    const d = decodeQueryHandle(u);
+    expect(d!.destination).toBe("https://accounts.google.com/_/bscframe");
+  });
+
+  it("an absolute impostor tail fails closed", () => {
+    const u = new URL(
+      "/p/__zl_prel__/%2F%2Fevil.example%2Fx?zlNavh=" + acctTok(),
+      ENGINE,
+    );
+    expect(decodeQueryHandle(u)).toBeNull();
+  });
+});

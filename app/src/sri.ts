@@ -1,38 +1,30 @@
 /* #531: engine-side Subresource Integrity verification.
-
-   Issue #77 stripped integrity attributes so rewritten subresources
-   load at all: the browser hashes the bytes it receives, the engine
-   serves transformed bytes, so the upstream hash can never match and
-   the load dies silently. That preserved compatibility but discarded
-   the site's integrity guarantee entirely.
-
-   This module restores the guarantee at the engine boundary instead
-   of the browser boundary. The document scan below collects the
-   integrity metadata the HTML rewriter drops (script src and
-   stylesheet href), the fetch handler verifies the RAW UPSTREAM
-   bytes against that metadata before any transformed version is
-   served, and a mismatch is refused the same way the direct browser
-   refuses it. The browser-facing attribute stays dropped: the served
-   bytes are transformed, so the upstream hash must never be
-   re-attached to them, and a hash of the transformed body cannot
-   ride an HTML document that was already served. The decision is
-   visible on the served response as x-zl-sri: verified | blocked |
-   skipped:<reason>.
-
-   Scope choices, honestly:
-   - Verification is engine-side only; Chromium still cannot verify
-     transformed bytes, and the direct browser oracle keeps enforcing
-     its own native SRI on unproxied loads.
-   - The registry is memory-only and per-client (the SW client id of
-     the owning document), like the #33 virtual contexts: a worker
-     restart loses the expectations and later loads fall back to the
-     unverified compatibility serve. No hashes are persisted.
-   - Unsupported algorithms (sha1, md5, whatever lands later) and
-     malformed metadata fall back to the compatibility serve with a
-     bounded diagnostic reason; only supported candidates gate.
-   - The scan reads the first SRI_SCAN_TEXT_MAX of decoded upstream
-   - document text and keeps at most SRI_ENTRIES_CAP entries per
-     client, so a hostile document cannot grow the registry. */
+   Issue #77 stripped integrity attributes so rewritten subresources load at
+   all: the browser hashes the bytes it receives, the engine serves
+   transformed bytes, so the upstream hash can never match and the load dies
+   silently. That preserved compatibility but discarded the site's integrity
+   guarantee entirely.
+   This module restores the guarantee at the engine boundary instead of the
+   browser boundary. The document scan below collects the integrity metadata
+   the HTML rewriter drops (script src and stylesheet href), the fetch handler
+   verifies the RAW UPSTREAM bytes against that metadata before any
+   transformed version is served, and a mismatch is refused the same way the
+   direct browser refuses it. The browser-facing attribute stays dropped: the
+   served bytes are transformed, so the upstream hash must never be
+   re-attached to them, and a hash of the transformed body cannot ride an HTML
+   document that was already served. The decision is visible on the served
+   response as x-zl-sri: verified | blocked | skipped:<reason>.
+   Scope, honestly: verification is engine-side only (Chromium still cannot
+   verify transformed bytes; the direct browser oracle keeps enforcing its own
+   native SRI on unproxied loads); the registry is memory-only and per-client
+   (a restart loses the expectations and later loads fall back to the
+   unverified compatibility serve, no hashes persisted); unsupported
+   algorithms (sha1, md5) and malformed metadata fall back to the
+   compatibility serve with a bounded diagnostic reason; the scan reads the
+   first SRI_SCAN_TEXT_MAX of decoded upstream text and keeps at most
+   SRI_ENTRIES_CAP entries per client, so a hostile document cannot grow the
+   registry.
+ */
 
 /* The hash algorithms the engine can verify with WebCrypto, mapped
    to their SubtleCrypto names. Anything else in the metadata is an

@@ -2,15 +2,16 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildQueryHandleUrl, currentPrefix, decodeClientUrl, encodeDest, mintableDest, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, recoverSchemeGlued, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { navGet, navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
-import { PAGE_MESSAGES, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
+import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
-import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, type GuestPortLike } from "./kernel/guests/executor";
+import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, requestGuestHost, type GuestPortLike } from "./kernel/guests/executor";
 /* #477: canonical registration identity; inputs from untrusted pages
    pass the verified-client gates first (dispatch, below). */
 import { canonicalGuestRegistration } from "./kernel/guests/registration";
@@ -84,10 +85,11 @@ import { domInspectAuthorize, domInspectRevoke, domInspectRequest } from "./dom-
 import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
 import { beginRecording, finishRecording } from "./recording";
-import { ghosteryListFetch, pageCacheClear, virtualHcaptchaFrameFragment } from "./request";
+import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcaptchaFrameFragment } from "./request";
+import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
-import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, registerDocCookiePort, setAdaptiveTransit, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
+import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
 import { adaptiveEvidenceReset, adaptiveEvidenceSnapshot } from "./adaptive-evidence";
 import { locationTargetSnapshot, recordSpa404Report } from "./location-targeting";
 import { setTracing, tracingSnapshot } from "./tracing";
@@ -97,6 +99,7 @@ import { altConfigured, altRegister, currentEngine, engineReady, setPrimaryWisp,
 import { loadInflight } from "./loadstate";
 import { activeStreams } from "./streams-alive";
 import { contextOf } from "./vctx";
+import { learnEmbedderFromBootPage } from "./stray-toplevel";
 import { wsBridge, wsRelayBridge } from "./ws-runtime";
 import type { PortLike } from "./wsbridge";
 import { wsIdentityHeaders } from "./wsidentity";
@@ -121,6 +124,7 @@ export interface ControlMessage {
     | "zl:mint"
     | "zl:decodeRoutes"
     | "zl:navHandle"
+    | "zl:navRecord"
     | "zl:rules"
     | "zl:jarProfile"
     | "zl:siteRoute"
@@ -152,10 +156,13 @@ export interface ControlMessage {
     | "zl:docCookie"
     | "zl:cosmeticTokens"
     | "zl:spa404"
+    | "zl:navRecord"
     | "zl:dlIntent"
     | "zl:getVirtualOrigin"
     | "zl:embedderOrigin"
     | "zl:getEmbedder"
+    | "zl:downloads"    | "zl:getEmbedder"
+    | "zl:learnEmbedder"
     | "zl:downloads"
     | "zl:cancelDownload"
     | "zl:pauseDownload"
@@ -246,6 +253,15 @@ export interface ControlMessage {
       navHandles: a worker restart reverts it, the host re-pushes on
       boot. */
   coi?: boolean;
+  /** zl:config: opt-in upstream request-body prefix capture
+      (debugger wave slice 3, the #717 discriminator). On: the netlog
+      row for each intercepted request records the first 16KB of the
+      outgoing upstream body, post-surgery, redacted by redactSecrets
+      at netLogPush time. Ephemeral like coi: a worker restart reverts
+      it, the host re-pushes on boot. Default off; the request body
+      may carry credentials, so a host arms this only for an
+      investigation. */
+  bodyCapture?: boolean;
   /** zl:config: opt-in strict opaque custody (#609). On: a keyless
       worker refuses zl:mint with a named reason instead of
       answering a browser-decodable legacy route, and every
@@ -371,6 +387,53 @@ function senderOrigin(e: ExtendableMessageEvent): string | null {
   return null;
 }
 
+/* #745: a navset-committed client carries the clean virtual path in
+   its own URL, which no codec arm can decode alone, so the guest
+   seams' decodeClientUrl-only derivation nulled every such page and
+   zl:guestRegister answered "needs a verified page" for a page the
+   engine had just served. x.com's onboarding boot treats the failed
+   registration as fatal (Sentry envelope + location.reload loop,
+   blank login form). Fall back to the serve-time truths the rest of
+   the control plane already trusts - the client's VCTX context (the
+   full upstream URL), then the #725 realm-origin record - still
+   worker-recovered truth, never a page-supplied claim, fail closed. */
+function verifiedPageUrl(e: ExtendableMessageEvent): string | null {
+  const src = e.source as (Client & { id?: string }) | null;
+  if (src && src.url) {
+    try {
+      const d = decodeClientUrl(new URL(src.url, self.location.origin));
+      if (d !== null) return d;
+    } catch {
+      /* fall through to the serve-time records */
+    }
+  }
+  const sid = src && "id" in src ? src.id : undefined;
+  return contextOf(VCTX, sid)?.currentUrl ?? realmOriginFor(sid);
+}
+
+/* #745: the guest script fetch must carry the browser-shaped headers
+   every engine subresource carries. A bare wisp request (no user-agent,
+   no sec-fetch trio) is bot-scored by x.com's edge (403, empty body),
+   the registration rejects, and the onboarding boot treats the failed
+   register() as fatal: reload loop on a blank form. The virtual page
+   registers a same-origin script, so the sec-fetch facts are honest;
+   the persona UA and languages win when a profile is active, the
+   physical worker UA otherwise. */
+export function guestScriptFetchHeaders(): Headers {
+  const h = new Headers();
+  const profile = getFpProfile();
+  h.set(
+    "user-agent",
+    profile && profile.matchUserAgent !== false ? profile.userAgent : navigator.userAgent,
+  );
+  h.set("accept", "*/*");
+  h.set("accept-language", profile ? acceptLanguageValue(profile.languages) : "en-US,en;q=0.9");
+  h.set("sec-fetch-dest", "script");
+  h.set("sec-fetch-mode", "same-origin");
+  h.set("sec-fetch-site", "same-origin");
+  return h;
+}
+
 /* Control-plane torture fix: zl:wsOpen forwarded msg.protocols to the
    transport handshake verbatim. The elements are page-controlled,
    and a CRLF-bearing or otherwise non-token string is
@@ -393,6 +456,51 @@ function wsProtocolsValid(protocols: unknown): boolean {
   return true;
 }
 
+/* #755: a zl:wsOpen that fails BEFORE the bridge opens (bad message,
+   transport unavailable, unknown ws context) used to answer the page
+   port with error+close but emit no DIAG row at all - the bridge's
+   bounded WS_OPEN/WS_CLOSE/WS_ERROR events (#664) only exist once
+   WsBridge.open runs, so a socket that died at this seam was invisible
+   in the diagnostics ring ("no WS_OPEN/WS_CLOSE/WS_ERROR" while the QR
+   card spun). This helper keeps the port semantics and adds the same
+   bounded events the bridge would have emitted: one WS_ERROR, then one
+   abnormal WS_CLOSE. The bridge never sees these connections, so no
+   double-emission. */
+function wsPreBridgeFail(
+  port: MessagePort | null | undefined,
+  url: string,
+  reason: string,
+): void {
+  const traceId = DIAG.trace();
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_ERROR",
+    message: "websocket open failed before the bridge",
+    technicalReason: reason,
+    url,
+  });
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_CLOSE",
+    message: "websocket closed abnormally",
+    technicalReason: "close code 1006: " + reason,
+    url,
+  });
+  try {
+    port?.postMessage({ ev: "error", error: reason });
+    port?.postMessage({ ev: "close", code: 1006, clean: false });
+    port?.close();
+  } catch {
+    /* a dead port needs no event */
+  }
+}
+
 /* #35 (browser E2E): docCookie port registry. The page's synchronous
    document.cookie getter serves an optimistic copy refreshed over the
    zl:docCookie port; a Set-Cookie admitted on a proxied fetch/XHR
@@ -413,6 +521,10 @@ function senderIsProxiedPage(e: ExtendableMessageEvent): boolean {
      page, so it gets the proxied-page refusal. */
   const src = e.source as Client | null;
   if (!src || !src.url) return true;
+  /* Stored-handle transport: a proxied page's committed URL is host-shaped
+     (the nav handle lives in the SW nav store now), so the URL alone
+     cannot classify it - the SW-side client registry can. */
+  if (isProxiedClientId(src.id)) return true;
   return !senderIsHostPage(src.url, self.location.origin);
 }
 
@@ -530,10 +642,33 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          script travels the normal policy/transport path and is bounded
          like a host spawn; the realm itself stays network-blind. */
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
+      /* #745: a register outcome belongs to the requesting document.
+         Mint a sender trace and attach it to every register DIAG row,
+         so the document's scoped ring (and a "this document" export)
+         names the exact step that failed; worker-global rows stay
+         global, this row is the document's own registration. */
+      const grSrc = e.source as (Client & { id?: string }) | null;
+      const grTrace =
+        grSrc && typeof grSrc.id === "string" && grSrc.id ? DIAG.trace(grSrc.id) : undefined;
+      /* #745 pin 277: a receipt row, so a register that hangs between
+         receipt and accept/reject still leaves a scoped trace in the
+         requesting document's own export. */
+      if (grTrace) {
+        DIAG.emit({
+          traceId: grTrace,
+          category: "SERVICE_WORKER",
+          severity: "info",
+          cause: "unknown",
+          message: "guest register received",
+          technicalReason:
+            typeof gr.scriptURL === "string" && gr.scriptURL ? gr.scriptURL.slice(0, 120) : "no script URL",
+        });
+      }
       /* #576: every rejection is also a bounded diagnostic, so a
          failed virtual registration is observable in the panel. */
       const grReject = (error: string, technical: string): void => {
         DIAG.emit({
+          traceId: grTrace,
           category: "SERVICE_WORKER",
           severity: "warning",
           cause: "failure",
@@ -542,15 +677,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         });
         reply({ ok: false, error });
       };
-      let pageUrl: string | null = null;
-      const src = e.source as Client | null;
-      if (src && src.url) {
-        try {
-          pageUrl = decodeClientUrl(new URL(src.url, self.location.origin));
-        } catch {
-          pageUrl = null;
-        }
-      }
+      const pageUrl = verifiedPageUrl(e);
       if (!pageUrl || typeof gr.scriptURL !== "string" || !gr.scriptURL) {
         grReject("guest register needs a verified page and a script URL", "no verified page or script URL");
         break;
@@ -571,7 +698,9 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       }
       let script = "";
       try {
-        const resp = await ghosteryListFetch(identity.scriptURL);
+        const resp = await ghosteryListFetch(identity.scriptURL, {
+          headers: guestScriptFetchHeaders(),
+        });
         if (resp.ok) script = await resp.text();
       } catch {
         script = "";
@@ -583,7 +712,20 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         );
         break;
       }
+      /* #745 second cause: an idle worker restart empties the kernel's
+         host registry and controllerchange never fires for it (the
+         relay heal records the same truth), so the guest host page
+         never re-registers and this register would reject "no guest
+         host page connected" forever - x.com's onboarding boot treats
+         that as fatal and reloads the document in a loop. Ask the page
+         to reconnect and wait once, bounded; the honest rejection
+         still lands when no page answers. */
+      if (!(await requestGuestHost())) {
+        grReject("no guest host page connected", "guest host reconnect unanswered after idle restart");
+        break;
+      }
       DIAG.emit({
+        traceId: grTrace,
         category: "SERVICE_WORKER",
         severity: "info",
         cause: "unknown",
@@ -595,23 +737,28 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          on a guest realm that is actually running. */
       guestSpawn(
         { pageUrl: identity.origin + "/", scriptURL: identity.scriptURL, scope: identity.scope, script, confirm: true },
-        reply,
+        (r) => {
+          /* #745: the confirm reply is the spawn handshake outcome (or
+             the lazy-reap timeout); record it against the registering
+             document so a dead handshake shows in its own export. */
+          DIAG.emit({
+            traceId: grTrace,
+            category: "SERVICE_WORKER",
+            severity: r.ok ? "info" : "warning",
+            cause: r.ok ? "unknown" : "failure",
+            message: r.ok ? "guest spawn confirmed" : "guest spawn not confirmed",
+            technicalReason: r.ok ? identity.origin : String(r.error ?? "").slice(0, 160),
+          });
+          reply(r);
+        },
       );
       break;
     }
     case "zl:guestUnregister": {
       /* Re-derive the caller's virtual origin and validate its exact
          registration identity before terminating a guest. */
-      const gu = e.source as Client | null;
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
-      let guPage: string | null = null;
-      if (gu && gu.url) {
-        try {
-          guPage = decodeClientUrl(new URL(gu.url, self.location.origin));
-        } catch {
-          guPage = null;
-        }
-      }
+      const guPage = verifiedPageUrl(e);
       if (!guPage || typeof gr.scriptURL !== "string" || typeof gr.scope !== "string") {
         reply({ ok: false, error: "guest unregister needs a verified page, script URL and scope" });
         break;
@@ -702,6 +849,10 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         navHandles: navHandlesEnabled(),
         /* Injector phase 2: the live query-shape opt-in. */
         queryRoutes: queryRoutesEnabled(),
+        /* Debugger wave slice 3: the live body-capture choice, so a
+           host detects a revert to defaults and re-pushes its
+           config. */
+        bodyCapture: bodyCaptureEnabled(),
         /* #609: the live strict-opacity choice plus the custody the
            worker can actually mint with, so an embedder tells a
            policy refusal from a compat-mode downgrade apart. */
@@ -782,6 +933,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       if (typeof msg.queryRoutes === "boolean") setQueryRoutes(msg.queryRoutes);
       /* COI parity: same rule for the credentialless stamp arm. */
       if (typeof msg.coi === "boolean") setCoi(msg.coi);
+      if (typeof msg.bodyCapture === "boolean") setBodyCapture(msg.bodyCapture);
       /* #609: same rule for the strict-opacity custody policy. */
       if (typeof msg.strictOpacity === "boolean") setStrictOpacity(msg.strictOpacity);
       /* #633: absent keeps the live scheme, the rule every other
@@ -826,8 +978,25 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          target. Otherwise the worker strips the decoded fragment
          before fetch and the document can never observe it. */
       const hash = dest.indexOf("#");
-      const body = hash < 0 ? dest : dest.slice(0, hash);
+      let body = hash < 0 ? dest : dest.slice(0, hash);
       const tail = hash < 0 ? "" : dest.slice(hash);
+      /* #751: a mint whose destination is itself a runtime
+         origin-join of the engine's own absolute route URL (page JS
+         read a rewritten URL literal - Discord's API_ENDPOINT - and
+         joined it with its virtual origin, or fetched the absolute
+         route through a foreign origin) mints for the RECOVERED
+         destination: minting the garbage glue verbatim hands the
+         page a route to a guaranteed upstream 404. MAC-verified
+         through recoverJoinedPath; a null decode keeps the caller's
+         own destination. The query rides on the minted URL, so the
+         recovered destination keeps the parsed search. */
+      try {
+        const ju = new URL(body);
+        const jrec = recoverJoinedPath(ju.pathname);
+        if (jrec !== null) body = jrec + ju.search;
+      } catch {
+        /* mintableDest gated parseability; an unreachable parse keeps the dest */
+      }
       /* #609: strict opaque custody. With strictOpacity on, a
          keyless worker refuses the mint with a named reason
          instead of answering a browser-decodable legacy route: the
@@ -857,10 +1026,31 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          missing route key falls back to the path-form route; an
          expired handle re-mints at the serve seam (request.ts), so
          long-lived anchors stay usable. */
-      const qh = msg.nav === true && queryRoutesEnabled()
-        ? buildQueryHandleUrl(body)
+      /* #708 run 21: propagate the browsing-surface vouch through
+         the page mint chain. A requester whose own context is a
+         vouched browsing surface (the pane re-driving itself)
+         binds itself as the token root, so the committed URL keeps
+         a vouch carrier across in-pane navigations and worker
+         restarts (the rehydrate reads the root; a dead
+         continuation root resolves definite null and vouches).
+         Anything else - a widget realm, an unclassed client, a
+         fresh worker with no context yet - binds nothing: rootless
+         tokens can never vouch (fail closed), so the CheckConnection
+         widget's own mint stays rootless. */
+      const mintRoot =
+        msg.nav === true && contextOf(VCTX, sourceId)?.browsingSurface === true
+          ? sourceId
+          : undefined;
+      /* Stored-handle transport: a nav-bound mint returns the navset route, so
+         the page's location write lands on /zlsw/navset and the SW 302s
+         to the clean tail + nav-store record (no token in the committed
+         URL). */
+      const ns = msg.nav === true && queryRoutesEnabled()
+        ? buildNavSetUrl(msg.dest, undefined, mintRoot)
         : null;
-      const route = qh !== null ? qh + tail : encodeDest(body) + tail;
+      /* the navset tail carries the fragment inside u; the 302 the SW
+         answers re-joins it, so the route needs no separate hash */
+      const route = ns !== null ? ns.url : encodeDest(body) + tail;
       /* #609: the reply names the codec the route was minted with,
          so a caller tells an opaque keyed route from a compat-mode
          legacy one without probing the shape. */
@@ -918,18 +1108,23 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       /* Injector phase 2: with queryRoutes on, the committed handle
          rides the query string (<real path>?<real query>&zlNavh=
          <token>), so location.pathname reads the real path natively -
-         the LegacyUnforgeable class no shim can fix. A mint-refused
-         collision (an engine-internal path) falls back to the NAVH
-         form so the host keeps a usable handle. */
-      const url = queryRoutesEnabled()
-        ? buildQueryHandleUrl(msg.dest, undefined, sourceClientId) ??
-          buildNavHandleUrl(msg.dest, undefined, sourceClientId)
-        : buildNavHandleUrl(msg.dest, undefined, sourceClientId);
+         the LegacyUnforgeable class no shim can fix. Stored-handle
+         transport (#714 run-25 conviction): the shell navigates to the navset
+         mint route instead; the SW answers one 302 to the CLEAN tail
+         and records the handle in its nav store, so the committed URL carries
+         no token and the page realm (and same-origin child realms like
+         /_/bscframe reading parent.location.href) never see it. A
+         mint-refused collision (an engine-internal path) falls back
+         to the NAVH form so the host keeps a usable handle. */
+      const ns = queryRoutesEnabled()
+        ? buildNavSetUrl(msg.dest, undefined, sourceClientId)
+        : null;
+      const url = ns ? ns.url : buildNavHandleUrl(msg.dest, undefined, sourceClientId);
       if (url === null) {
         reply({ ok: false, error: "navHandle unavailable: no route key (storage degraded); keep the legacy ?url= embed" });
         break;
       }
-      registerJarNavHandle(url, sourceClientId);
+      registerJarNavHandle(ns ? NAVH + "/" + ns.token : url, sourceClientId);
       /* #609: the handle is keyed by construction (the refusal
          above covers the keyless case); the codec field says so. */
       reply({ ok: true, url, codec: "keyed" });
@@ -1060,9 +1255,7 @@ case "zl:tracing":
         !/^wss?:/i.test(msg.url) ||
         !wsProtocolsValid(msg.protocols)
       ) {
-        port?.postMessage({ ev: "error", error: "bad zl:wsOpen" });
-        port?.postMessage({ ev: "close", code: 1006, clean: false });
-        port?.close();
+        wsPreBridgeFail(port, typeof msg.url === "string" ? msg.url : "", "bad zl:wsOpen");
         break;
       }
       /* #511: a registered relay channel carries page WebSockets on
@@ -1082,9 +1275,7 @@ case "zl:tracing":
         try {
           await wispTransport.ready();
         } catch {
-          port.postMessage({ ev: "error", error: "transport unavailable" });
-          port.postMessage({ ev: "close", code: 1006, clean: false });
-          port.close();
+          wsPreBridgeFail(port, msg.url, "transport unavailable");
           break;
         }
       }
@@ -1116,21 +1307,43 @@ case "zl:tracing":
       let wsUrl = msg.url;
       try {
         const u = new URL(msg.url);
+        /* #755: the scheme-glued twin at the ws seam - page JS wrote
+           "wss://" + location.origin + <rewritten route path>, which
+           parses as host "wss"/"ws"/"https" with pathname
+           "//<engine authority>/<route>/<tail>". Recover the embedded
+           engine route (MAC-verified, same trust as the fetch seam)
+           and keep the page's ws scheme on the recovered host; a null
+           decode keeps the ordinary resolution below. */
+        if (u.host !== self.location.host && /^(wss?|https?)$/.test(u.host.toLowerCase()) && u.pathname.startsWith("//")) {
+          const glued = recoverSchemeGlued(new URL(u.host.toLowerCase().replace(/^wss?$/, "https") + ":" + u.pathname + u.search));
+          if (glued !== null) {
+            const g = new URL(glued);
+            g.protocol = u.protocol;
+            wsUrl = g.href;
+          }
+        }
         /* #279: engine-local ws URLs arrive with the ws/wss scheme
            and u.origin carries it, so it can never equal the
            worker https origin - the engine-local test is host
            equality. */
         if (u.host === self.location.host) {
-          let home = contextOf(VCTX, (e.source as { id?: string } | null)?.id)?.targetOrigin ?? null;
+          const srcId = (e.source as { id?: string } | null)?.id;
+          let home = contextOf(VCTX, srcId)?.targetOrigin ?? null;
+          /* #755: a clean-URL pane after a worker restart carries no
+             decodable client URL, so the context map is empty for it
+             and the old code failed closed to "unknown ws context" -
+             silently killing the socket (the QR spin) with no DIAG
+             row. Rehydrate from the browser-committed client URL and
+             the nav-store record first, the same recovery the fetch
+             escape seam runs. */
+          if (!home && srcId) home = (await rehydrateClientContext(srcId))?.targetOrigin ?? null;
           if (!home) {
             const client = e.source;
             const cu = client && "url" in client ? decodeClientUrl(new URL((client as { url: string }).url, self.location.origin)) : null;
             home = cu ? new URL(cu).origin : null;
           }
           if (!home) {
-            port.postMessage({ ev: "error", error: "unknown ws context" });
-            port.postMessage({ ev: "close", code: 1006, clean: false });
-            port.close();
+            wsPreBridgeFail(port, msg.url, "unknown ws context");
             break;
           }
           /* #279: a handle (NAVH) ws route carries the real path
@@ -1217,6 +1430,36 @@ case "zl:tracing":
       if (cid) registerDocCookiePort(cid, port, origin);
       break;
     }
+    case "zl:navRecord": {
+      /* Stored-handle transport (#731): a proxied page's pushState/
+         replaceState commits the CLEAN path and reports the new
+         committed URL; the SW records the handle for the sender's own
+         client + path so a later reload or deep link of it resolves.
+         The origin is recovered worker-side from the sender's context
+         (never read from the message), the path must be a same-origin
+         non-route path, and the token is freshly MAC-minted - a page
+         can only ever record its own virtual home. */
+      const origin = contextOf(VCTX, sourceClientId)?.targetOrigin ?? senderOrigin(e);
+      const raw = typeof (msg as { url?: unknown }).url === "string" ? (msg as { url: string }).url : "";
+      let u: URL | null = null;
+      try { u = new URL(raw, self.location.origin); } catch { u = null; }
+      if (
+        origin && /^https?:$/.test(new URL(origin).protocol) && u && u.origin === self.location.origin &&
+        u.pathname.startsWith("/") && !queryHandlePathShaped(u.pathname)
+      ) {
+        const token = encodeNavHandle(origin, NAVH_TTL_MS, sourceClientId ?? undefined);
+        if (token && sourceClientId) {
+          navPut(sourceClientId, u, {
+            token,
+            exp: Date.now() + NAVH_TTL_MS,
+            root: sourceClientId,
+            origin,
+            at: Date.now(),
+          });
+        }
+      }
+      break;
+    }
     case "zl:spa404": {
       /* #456 gate 4: the page-side own-404 watcher report (injected
          by the init script). The sender's own client route is the
@@ -1249,8 +1492,12 @@ case "zl:tracing":
          sender's engine route (never a page-supplied claim). The page
          marks its window so recipient frames can label engine-delivered
          messages with the sender's virtual origin. Undecodable senders
-         fail closed (null: no marker installed). */
-      reply({ ok: true, vo: senderOrigin(e) });
+         fail closed (null: no marker installed). #725: an adopted
+         subframe realm (a bare-path src no codec decodes) falls back
+         to the destination the #708 nav seam recorded for its
+         client at serve time, still worker-recovered truth. */
+      const src = e.source as { id?: string } | null;
+      reply({ ok: true, vo: senderOrigin(e) ?? realmOriginFor(src?.id) });
       break;
     }
     case "zl:embedderOrigin": {
@@ -1261,6 +1508,7 @@ case "zl:tracing":
       const o = typeof msg.origin === "string" ? msg.origin : "";
       if (/^https:\/\/[^/]+$/.test(o)) {
         embedderOrigin = o;
+        setEmbedderOrigin(o);
         reply({ ok: true });
       } else {
         reply({ ok: false, error: "bad zl:embedderOrigin" });
@@ -1283,7 +1531,54 @@ case "zl:tracing":
           url = null;
         }
       }
-      reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
+      /* #739: #731 commits panes at clean URLs no codec route decodes,
+         so decodeClientUrl returns null and the embedsync handshake
+         fail-closed (no title, favicon or URL sync on any proxied
+         page). Fall back to the serve-time per-client VirtualContext
+         the navigate seam established: still worker-recovered truth,
+         never a page claim. */
+      if (url === null) {
+        const ctx = contextOf(VCTX, src?.id);
+        if (ctx) url = ctx.currentUrl;
+      }
+      /* #313: a worker replacement also wipes the serve-time context the
+         #739 fallback reads, so a clean-URL pane's handshake failed
+         closed after a swap and the shell could attribute none of its
+         post-restart events. The nav store's client-scoped record is
+         durable across worker evaluations and composes through the same
+         MAC-verified decodeCommittedHandle the request path uses;
+         fail-closed when no record exists or no held key verifies. */
+      if (url === null && src?.id && src.url) {
+        try {
+          const cu = new URL(src.url, self.location.origin);
+          const rec = await navGet(src.id, cu);
+          const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
+          if (committed) url = committed.destination;
+        } catch {
+          /* fail closed: url stays null */
+        }
+      }
+      /* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276):
+         answer from the durable, seeded truth (swstate) first. The
+         /build split-shell seed and zl:learnEmbedder both register via
+         setEmbedderOrigin there, but this module-local copy only moves
+         on a direct zl:embedderOrigin post - so a fresh origin whose
+         registration post was lost answered null forever and the root
+         bounce page never folded back to the shell. */
+      reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
+      break;
+    }
+    case "zl:learnEmbedder": {
+      /* 2026-12-04 tenth live escape (Xylene #299): the bounce page's
+         zl:getEmbedder poll is a pure read of in-memory state, so a
+         disarmed gate answers null forever. The parked page asks the
+         worker to LEARN instead: run the bounded boot-page ask and
+         register any cross-origin https reply durably (setEmbedderOrigin
+         mirrors to the embedderstore), so a multi-tab session self-heals
+         and the page's next poll leaves for the shell. Page-facing by
+         design: the reply names only the public embedder origin. */
+      const learned = await learnEmbedderFromBootPage();
+      reply({ ok: !!learned, origin: learned || null });
       break;
     }
     case "zl:fingerprint":
@@ -1846,7 +2141,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 

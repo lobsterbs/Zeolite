@@ -136,7 +136,7 @@ async function startEngine() {
 function send(pg, msg, timeoutMs = 10000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
-    const c = navigator.serviceWorker.controller;
+    const c = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
     if (!c) return res({ ok: false, error: "no controller" });
     ch.port1.onmessage = (e) => res(e.data);
     c.postMessage(m, [ch.port2]);
@@ -156,7 +156,7 @@ async function controlledHost(ctx) {
     navigator.serviceWorker.register("/sw.js", { scope: "/", type: "module" }).catch(() => null),
   );
   for (let i = 0; i < 80; i++) {
-    if (await pg.evaluate(() => !!navigator.serviceWorker.controller).catch(() => false)) return pg;
+    if (await pg.evaluate(() => !!(globalThis.__zlSwCtl||navigator.serviceWorker.controller)).catch(() => false)) return pg;
     await sleep(500);
   }
   throw new Error("the service worker never controlled the host page");
@@ -204,8 +204,11 @@ async function runMode(mode) {
     spaHandle = h.url;
     if (mode) {
       const u = new URL(ENGINE + h.url);
-      eq(u.pathname, "/spa/home", "committed pathname is not the real path: " + h.url);
-      assert(u.searchParams.get("zlNavh"), "zlNavh token missing: " + h.url);
+      /* stored-handle transport: query mode mints the navset route; the token
+         is in h=, never in a page-visible committed URL */
+      eq(u.pathname, "/zlsw/navset", "mint route is not the navset route: " + h.url);
+      assert(u.searchParams.get("h"), "navset handle token missing: " + h.url);
+      assert(!String(h.url).includes("zlNavh="), "query token in the mint route: " + h.url);
       assert(!String(h.url).includes("/__zl_navh__/"), "path-form handle in query mode: " + h.url);
     } else {
       assert(String(h.url).startsWith("/__zl_navh__/"), "handle route shape: " + h.url);
@@ -238,7 +241,8 @@ async function runMode(mode) {
     const committed = new URL(pg.url());
     if (mode) {
       eq(committed.pathname, "/spa/home", "committed pathname after navigation");
-      assert(committed.searchParams.has("zlNavh"), "token missing from the committed query");
+      /* stored-handle transport: no token in the committed query at all */
+      assert(!committed.searchParams.has("zlNavh"), "token in the committed query: " + committed.search);
     } else {
       assert(committed.pathname.startsWith("/__zl_navh__/"), "committed route after navigation: " + pg.url());
     }
@@ -262,7 +266,7 @@ async function runMode(mode) {
     if (mode) {
       eq(u.pathname, "/spa/about", "committed pathname after pushState: " + pushedUrl);
       eq(u.searchParams.get("q"), "1", "the real query survives the re-commit");
-      assert(u.searchParams.has("zlNavh"), "token missing from the re-committed query: " + pushedUrl);
+      assert(!u.searchParams.has("zlNavh"), "token in the re-committed query: " + pushedUrl);
       eq(natPath, "/spa/about", "native pathname after pushState: " + natPath);
     } else {
       assert(u.pathname.startsWith("/__zl_navh__/"), "re-anchor left the handle route: " + pushedUrl);
@@ -288,7 +292,7 @@ async function runMode(mode) {
     const after = new URL(pg.url());
     if (mode) {
       eq(after.pathname, "/spa/about", "committed pathname after the deep link");
-      assert(after.searchParams.has("zlNavh"), "token missing after the deep link");
+      assert(!after.searchParams.has("zlNavh"), "token after the deep link: " + after.search);
     } else {
       assert(after.pathname.startsWith("/__zl_navh__/"), "deep link left the handle route: " + pg.url());
     }

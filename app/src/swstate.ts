@@ -201,12 +201,25 @@ export function setEmbedderOrigin(o: string): void {
    sites are rare). Never throws. */
 let splitConfigSeed: Promise<void> | null = null;
 const SPLIT_CONFIG_BUDGET_MS = 3_000;
+/* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the
+   activate-time seed runs on a 3s budget, and a cold origin server (a
+   Render service spun down and woken by the very navigation under
+   judgment) can outlast it, so a fresh content origin stayed disarmed
+   and the stray oracle failed open to a serve. The stray oracle and
+   the recapture fold run on navigation requests, where the browser
+   waits on respondWith, so they can afford a much longer, still
+   bounded retry against the same deployment config before answering. */
+export const SPLIT_CONFIG_SEED_DEEP_MS = 12_000;
+let splitConfigSeedDeepMs = SPLIT_CONFIG_SEED_DEEP_MS;
+export function splitConfigSeedDeepForTests(ms: number): void {
+  splitConfigSeedDeepMs = ms;
+}
 
 /** Seed the embedder gate from the origin server's deployment config
     (/build splitShellOrigin) when no embedder is registered yet.
     Arms the gate durably (setEmbedderOrigin mirrors to the
     embedderstore) in split mode; a no-op in standalone mode. */
-export function ensureSplitConfigSeeded(): Promise<void> {
+export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_MS): Promise<void> {
   if (embedderOriginState !== "") return Promise.resolve();
   if (splitConfigSeed) return splitConfigSeed;
   splitConfigSeed = (async () => {
@@ -217,7 +230,7 @@ export function ensureSplitConfigSeeded(): Promise<void> {
       );
       const resp = await Promise.race([
         fetched,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), SPLIT_CONFIG_BUDGET_MS)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
       if (!resp || !resp.ok) return;
       const cfg = (await resp.json()) as { splitShellOrigin?: unknown };
@@ -235,6 +248,16 @@ export function ensureSplitConfigSeeded(): Promise<void> {
     }
   })();
   return splitConfigSeed;
+}
+
+/** Deep variant for navigation-time call sites (the stray oracle and
+   the recapture fold): after the shallow attempt, retry the
+   deployment-config seed with a much longer bounded budget, so a cold
+   origin server still arms the gate instead of failing open. */
+export async function ensureSplitConfigSeededDeep(): Promise<void> {
+  await ensureSplitConfigSeeded(SPLIT_CONFIG_BUDGET_MS);
+  if (embedderOriginState !== "") return;
+  await ensureSplitConfigSeeded(splitConfigSeedDeepMs);
 }
 
 /** Test seam for the fail-closed cold-start window (2026-12-03 second

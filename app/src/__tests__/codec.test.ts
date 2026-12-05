@@ -4,12 +4,15 @@ import {
   b64uEncode,
   encodeDest,
   encodeDestLegacy,
+  decodeClientUrl,
   decodePath,
   isEngineAsset,
   isEnginePath,
   legacyRouteShaped,
   looksKeyedToken,
+  recoverJoinedPath,
   recoverPath,
+  recoverSchemeGlued,
   referrerDest,
   setRouteKey,
   setRouteKeys,
@@ -136,6 +139,14 @@ describe("isEngineAsset", () => {
     /* #595: the unwired wisp-wasm crate is no longer a served asset. */
     expect(isEngineAsset("/wisp_wasm.js")).toBe(false);
     expect(isEngineAsset("/wisp_wasm_bg.wasm")).toBe(false);
+  });
+
+  it("flags the /zlsw/ engine bundle mount (#740 / #299 regression guard)", () => {
+    expect(isEngineAsset("/zlsw")).toBe(true);
+    expect(isEngineAsset("/zlsw/sw.js")).toBe(true);
+    expect(isEngineAsset("/zlsw/devtools.html")).toBe(true);
+    expect(isEngineAsset("/zlsw/bootstrap.js")).toBe(true);
+    expect(isEngineAsset("/zlswX/not-the-mount")).toBe(false);
   });
 });
 
@@ -381,5 +392,158 @@ describe("legacyRouteShaped (#389)", () => {
     expect(legacyRouteShaped("/zl/tail/extra")).toBe(false);
     expect(legacyRouteShaped("/r/AAAA")).toBe(false);
     expect(legacyRouteShaped("/")).toBe(false);
+  });
+});
+
+describe("decodeClientUrl split-route recovery (#732)", () => {
+  /* The rewriter mints keyed JS literals with a non-root path as the
+     path-preserving split route /j/<origin-token><verbatim path>.
+     Strict decodePath rejects the tail (the "/" after the token is
+     not b64u); decodeClientUrl must fall back to recoverPath exactly
+     like the fetch seam does, or zl:decodeRoutes nulls routes the SW
+     can actually fetch. */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
+
+  it("decodes a file-shaped literal split route to its destination", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/module_meta/common-login/vmok-manifest.json";
+    expect(decodePath(route)).toBeNull();
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBe(
+      "https://www.tiktok.com/module_meta/common-login/vmok-manifest.json",
+    );
+  });
+
+  it("keeps the route search on the recovered destination", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/dir/sw.js?scope=/dir/";
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBe(
+      "https://www.tiktok.com/dir/sw.js?scope=/dir/",
+    );
+  });
+
+  it("fails closed when the minting key left the decode history", () => {
+    setScheme("/j/");
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://www.tiktok.com").slice("/j/".length);
+    const route = "/j/" + token + "/dir/sw.js";
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(9))]);
+    expect(decodeClientUrl(new URL("http://localhost:6003" + route))).toBeNull();
+  });
+});
+
+describe("recoverJoinedPath (origin-joined routes, #751)", () => {
+  /* Discord's runtime read the rewriter's absolute split-route literal
+     (window.GLOBAL_ENV.API_ENDPOINT) and joined it with its own
+     location.origin plus a slash, so the request path carries a
+     "/https://<authority>" head ahead of the embedded engine route -
+     and the same embedded shape reaches zl:mint as the destination.
+     The recovery is MAC-verified: garbage and foreign-key tails stay
+     null and the caller keeps its native behavior. */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
+  const R = "/zl/";
+
+  it("recovers an origin-joined split route with the verbatim tail", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const joined = "/https://engine.dev.onrender.com" + R + token + "/api/v9/science";
+    expect(recoverJoinedPath(joined)).toBe("https://discord.com/api/v9/science");
+  });
+
+  it("recovers a bare engine route path (the absolute literal fetched verbatim)", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    expect(recoverJoinedPath(R + token + "/api/v9/auth/location-metadata")).toBe(
+      "https://discord.com/api/v9/auth/location-metadata",
+    );
+    expect(recoverJoinedPath(encodeDest("https://example.com/a.png"))).toBe("https://example.com/a.png");
+  });
+
+  it("keeps query and fragment outside the recovered destination", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    expect(recoverJoinedPath("/https://engine.dev" + R + token + "/api/v9/x?global_name=zhx")).toBe(
+      "https://discord.com/api/v9/x",
+    );
+  });
+
+  it("returns null for a join head with no decodable route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverJoinedPath("/https://engine.dev/api/v9/science")).toBeNull();
+    expect(recoverJoinedPath("/https://engine.dev" + R + "api/v9/science")).toBeNull();
+  });
+
+  it("returns null when the minting key left the decode history", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(4))]);
+    expect(recoverJoinedPath("/https://engine.dev" + R + token + "/api/v9/x")).toBeNull();
+  });
+
+  it("returns null for an honest site path: no scheme head, no route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverJoinedPath("/assets/app.js")).toBeNull();
+    expect(recoverJoinedPath("/https:/not-a-join")).toBeNull();
+    expect(recoverJoinedPath("/")).toBeNull();
+  });
+});
+
+describe("recoverSchemeGlued (scheme-glued origin-joins, #755)", () => {
+  /* Page JS wrote "https://" + location.origin + <rewritten route
+     path> (Discord's /api/v9/experiments class): the URL parser
+     splits that as host "https" and pathname "//<engine>/<route>/<tail>".
+     Only a MAC-verified embedded route recovers; everything else
+     stays null (fail closed, the caller keeps native behavior). */
+  const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 11 + 5));
+  const R = "/zl/";
+
+  it("recovers a scheme-glued engine route with the verbatim tail", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const glued = new URL("https://https//engine.dev" + R + token + "/api/v9/experiments");
+    expect(recoverSchemeGlued(glued)).toBe("https://discord.com/api/v9/experiments");
+    const gluedHttp = new URL("https://http//engine.dev" + R + token + "/api/v9/auth/location-metadata");
+    expect(recoverSchemeGlued(gluedHttp)).toBe("https://discord.com/api/v9/auth/location-metadata");
+  });
+
+  it("recovers a double-glued join head", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    const glued = new URL("https://https//engine.dev/https://engine.dev" + R + token + "/api/v9/science");
+    expect(recoverSchemeGlued(glued)).toBe("https://discord.com/api/v9/science");
+  });
+
+  it("returns null when the glued tail has no decodable route", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverSchemeGlued(new URL("https://https//engine.dev/api/v9/science"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("https://http//engine.dev"))).toBeNull();
+  });
+
+  it("returns null when the minting key left the decode history", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    const token = encodeDest("https://discord.com").slice(R.length);
+    setRouteKeys([b64uEncode(new Uint8Array(16).fill(4))]);
+    expect(recoverSchemeGlued(new URL("https://https//engine.dev" + R + token + "/api/v9/x"))).toBeNull();
+  });
+
+  it("returns null for honest URLs: real hosts, non-glued paths", () => {
+    setScheme(R);
+    setRouteKeys([KEY]);
+    expect(recoverSchemeGlued(new URL("https://discord.com/api/v9/experiments"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("https://https.example.com/"))).toBeNull();
+    expect(recoverSchemeGlued(new URL("http://http/"))).toBeNull();
   });
 });

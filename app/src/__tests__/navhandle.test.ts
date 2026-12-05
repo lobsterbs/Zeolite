@@ -11,6 +11,7 @@ import {
   encodeNavHandle,
   mintableDest,
   NAVH,
+  rawQueryParam,
   setRouteKey,
   setRouteKeys,
   setScheme,
@@ -566,7 +567,11 @@ describe("challengeReanchorUrl (#492-class handoff re-anchor)", () => {
       encodeURIComponent("https://example.com/sp/search?query=lawn");
     const out = challengeReanchorUrl(fixed);
     expect(out).toBeTruthy();
-    expect(out).toContain("/sp/search?query=lawn");
+    /* cookie transport: the navset mint route, clean tail inside u */
+    expect(out!.startsWith("/zlsw/navset?h=")).toBe(true);
+    const u = new URL(out!, "https://engine.example");
+    const ut = rawQueryParam(u.search, "u");
+    expect(new TextDecoder().decode(b64uDecode(ut!)!)).toBe("/sp/search?query=lawn");
   });
   it("falls back to the plain opaque route without a route key", () => {
     setRouteKey(null);

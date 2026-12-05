@@ -300,15 +300,15 @@ describe("import seam torture (zl:importSession keys)", () => {
 /* ------------------------------------------------------------------ */
 
 describe("capacity and boundary pins", () => {
-  it("per-domain cap: the 51st admission evicts the oldest of that domain, siblings untouched", () => {
+  it("per-domain cap: the 181st admission evicts the oldest of that domain, siblings untouched", () => {
     admit("https://a.example/", "old=1");
     const headers: string[] = [];
-    for (let i = 0; i < 50; i++) headers.push(`c${i}=v`);
+    for (let i = 0; i < 180; i++) headers.push(`c${i}=v`);
     applySetCookie("https://a.example/", resp(headers));
     expect(ours("https://a.example/")).not.toContain("old=1");
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
-    expect(total).toBe(50);
+    expect(total).toBe(180);
     /* a.example's overflow never drops another domain's cookies */
     admit("https://b.example/", "sib=1");
     expect(ours("https://b.example/")).toBe("sib=1");
@@ -317,7 +317,7 @@ describe("capacity and boundary pins", () => {
   it("eviction order: expired first, then soonest expiry, session last, ties by age", () => {
     const headers: string[] = [];
     headers.push("soon=1; Max-Age=60");
-    for (let i = 0; i < 49; i++) headers.push(`s${i}=v`);
+    for (let i = 0; i < 179; i++) headers.push(`s${i}=v`);
     applySetCookie("https://a.example/", resp(headers));
     /* the just-stored identity is protected from its own admission's
        pass, so the soonest-expiring EXISTING cookie goes first */
@@ -345,13 +345,13 @@ describe("capacity and boundary pins", () => {
     expect(r[0].rejected).toBeUndefined();
   });
 
-  it("total cap: 3000 per profile, oldest creations go; per-domain caps bound one origin's share", () => {
+  it("total cap: 3300 per profile, oldest creations go; per-domain caps bound one origin's share", () => {
     const entries: Array<[string, unknown[]]> = [];
     let created = 1;
-    for (let d = 0; d < 61; d++) {
+    for (let d = 0; d < 20; d++) {
       const id = registerOrigin(`https://h${d}.example`).id;
       const list: unknown[] = [];
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < 180; i++) {
         list.push({
           name: `d${d}c${i}`, value: "v", domain: `h${d}.example`, hostOnly: true, path: "/",
           secure: false, httpOnly: false, sameSite: null, expires: 0, created: created++,
@@ -360,22 +360,22 @@ describe("capacity and boundary pins", () => {
       entries.push([id, list]);
     }
     jarReplace(entries);
-    /* one admission over the 3050-cookie import triggers the sweep */
-    admit("https://h60.example/", "trigger=1");
+    /* one admission over the 3600-cookie import triggers the sweep */
+    admit("https://h19.example/", "trigger=1");
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
-    expect(total).toBe(3000);
+    expect(total).toBe(3300);
     expect(ours("https://h0.example/")).toBe("");
-    /* h60 was already at its per-domain cap: the protected trigger
+    /* h19 was already at its per-domain cap: the protected trigger
        stays, the domain's oldest cookie pays for it */
-    expect(ours("https://h60.example/")).toContain("trigger=1");
-    expect(ours("https://h60.example/")).not.toContain("d60c0=");
+    expect(ours("https://h19.example/")).toContain("trigger=1");
+    expect(ours("https://h19.example/")).not.toContain("d19c0=");
   });
 
   it("persist-time enforcement bounds the durable record", async () => {
     const id = registerOrigin("https://a.example").id;
     const list: unknown[] = [];
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 200; i++) {
       list.push({
         name: `p${i}`, value: "v", domain: "a.example", hostOnly: true, path: "/",
         secure: false, httpOnly: false, sameSite: null, expires: 0, created: i + 1,
@@ -385,7 +385,7 @@ describe("capacity and boundary pins", () => {
     await jarPersist();
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
-    expect(total).toBe(50);
+    expect(total).toBe(180);
   });
 
   it("evictions surface as jar change records (cookies.onChanged consistency)", () => {
@@ -393,7 +393,7 @@ describe("capacity and boundary pins", () => {
     onCookieJarChange((c) => seen.push(c));
     admit("https://a.example/", "old=1");
     const headers: string[] = [];
-    for (let i = 0; i < 50; i++) headers.push(`c${i}=v`);
+    for (let i = 0; i < 180; i++) headers.push(`c${i}=v`);
     applySetCookie("https://a.example/", resp(headers));
     const evicted = seen.find((c) => c.result.deleted && c.result.name === "old");
     expect(evicted).toBeTruthy();
