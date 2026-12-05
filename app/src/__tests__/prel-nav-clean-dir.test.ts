@@ -110,7 +110,9 @@ describe("relative prel body under a clean-tail commit joins at the real directo
     const token = encodeNavHandle(SITE)!;
     expect(token).not.toBeNull();
     putRecord(token);
-    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/html" } })];
+    /* text/plain: the harness runs in node, a text/html body would arm the
+       streaming rewriter and its wasm import rejects unhandled there */
+    transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
     const { ev, armed } = mkEvent(ORIGIN + STRAND, ORIGIN + PANE_CLEAN);
     handleFetch(ev);
     const served = await armed[0]!;
