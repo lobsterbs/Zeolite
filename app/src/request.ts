@@ -1167,6 +1167,38 @@ export function mergeRouteSearch(dest: string, search: string): string {
   return dest.slice(0, qi) + "?" + innerP.toString();
 }
 
+/** #714 suspect B: a page-computed query param (e.g. batchexecute
+    source-path=) can carry the committed engine route path (/j/<token>)
+    because the bare location read behind it is LegacyUnforgeable. Any
+    query param whose decoded value equals the initiator's committed
+    route path is rewritten to the initiator's virtual path. Fail-closed:
+    returns dest unchanged when anything does not decode. */
+export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: string, virtualDest?: string): string {
+  if (!committedUrl || !virtualDest) return dest;
+  let iu: URL;
+  try { iu = new URL(committedUrl); } catch {
+    try { iu = new URL(committedUrl, self.location.origin); } catch { return dest; }
+  }
+  const committed = iu.pathname;
+  /* The committed route must decode (it is a real engine route); the
+     virtual path comes from the resolved virtual initiator, which names
+     the page's real path even when the raw client URL is the pane root. */
+  if (!decodeClientUrl(iu)) return dest;
+  let vPath: string;
+  try { vPath = new URL(virtualDest).pathname; } catch { return dest; }
+  if (vPath === committed) return dest;
+  const qi = dest.indexOf("?");
+  if (qi < 0) return dest;
+  const sp = new URLSearchParams(dest.slice(qi + 1));
+  let changed = false;
+  sp.forEach((v, k) => {
+    let dv: string;
+    try { dv = decodeURIComponent(v); } catch { return; }
+    if (dv === committed) { sp.set(k, vPath); changed = true; }
+  });
+  return changed ? dest.slice(0, qi + 1) + sp.toString() : dest;
+}
+
 /** #184: a redirected entry rewrites against the final URL it was
     served from, not the pre-redirect key it is cached under. */
 export function cacheRewriteBase(hit: Response, target: string): string {
@@ -4786,6 +4818,16 @@ export function handleFetch(e: FetchEvent): void {
          even with an empty referrer); the client URL decode remains
          the fallback (unknown after a restart, for instance). */
       let initiator: string | undefined;
+      /* #714: the RAW committed client URL (ctx.currentUrl is the decoded
+         virtual one; the referrer is already virtualized) - the source of
+         the committed route path that page-computed query params carry. */
+      let rawClientUrl: string | undefined;
+      try {
+        if (e.clientId) {
+          const rawClient = await raceBoot(self.clients.get(e.clientId), "raw client url lookup", PRE_DEADLINE_BOUND_MS);
+          if (rawClient) rawClientUrl = new URL(rawClient.url, self.location.origin).href;
+        }
+      } catch { /* rawClientUrl stays unknown */ }
       const ctx =
         contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
       if (ctx) initiator = ctx.currentUrl;
@@ -4795,6 +4837,7 @@ export function handleFetch(e: FetchEvent): void {
             const client = await raceBoot(self.clients.get(e.clientId), "initiator client lookup", PRE_DEADLINE_BOUND_MS);
             if (client) {
               const cu = new URL(client.url, self.location.origin);
+              rawClientUrl = cu.href;
               initiator = decodeClientUrl(cu) ?? undefined;
               /* #633: a page parked past NAVH_TTL_MS keeps its
                  MAC-verified handle; committed navigation still
@@ -4853,6 +4896,15 @@ export function handleFetch(e: FetchEvent): void {
         e.request.mode === "navigate" &&
         reqMintedHandle &&
         ctx?.mainSurface === true;
+
+      /* #714 suspect B: a page-computed query param (batchexecute
+         source-path=) carries the committed engine route path because
+         the bare location read behind it is LegacyUnforgeable. Rewrite
+         such params to the virtual path at the seam the engine owns.
+         The referrer is the raw committed client URL (ctx.currentUrl is
+         the decoded virtual one, useless here). */
+      const committedUrl = rawClientUrl ?? (e.request.referrer || undefined);
+      if (committedUrl) target = virtualizeCommittedPathInSearch(target, committedUrl, initiator);
 
       /* A page-emitted navigation that staples its own location view
          into a query param (hotlink-guard self-redirect chains) names
