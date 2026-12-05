@@ -129,6 +129,8 @@ export function initEngine(ready: Promise<void>): void {
    surfaces 3xx; the loop follows). Past the cap the 3xx is surfaced to
    the page with a mapped Location instead of looping forever. */
 const MAX_REDIRECT_HOPS = 10;
+/* #722: the only statuses the engine follows as redirects. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /* #521 slice 2: bounded re-evaluation for declarativeNetRequest
    redirects; past the cap the request proceeds with the last target
    and a warning row, never an unbounded loop. */
@@ -1943,7 +1945,7 @@ async function cacheRefreshFetch(
       }
     }
     const loc = resp.headers.get("location");
-    if (resp.status >= 300 && resp.status < 400 && loc && hop < 5) {
+    if (REDIRECT_STATUSES.has(resp.status) && loc && hop < 5) {
       /* #201 hygiene: the redirect body is never read - cancel it. */
       if (resp.body) void resp.body.cancel().catch(() => {});
       /* #376: each refresh hop passes the upgrade and block gates the
@@ -5004,6 +5006,28 @@ export function handleFetch(e: FetchEvent): void {
         target = twFixed;
       }
 
+      /* #735: Nevermined's embed widgets (embed.nevermined.app)
+         name the embedding page's origin in parentOrigin= built from
+         window.location.origin (LegacyUnforgeable, the #112 co=
+         class); the vendor validates it against a per-organization
+         allowlist, so a virtualized page's engine origin fails the
+         widget handshake. Virtualize a parentOrigin= that names this
+         deployment at the seam the engine owns. */
+      const nmFixed = virtualNeverminedParentOrigin(target, e.request.referrer, self.location.origin, initiator);
+      if (nmFixed !== target) {
+        const nmid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: nmid,
+          requestId: nmid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "nevermined parentOrigin= virtualized to the page origin",
+          url: target,
+        });
+        target = nmFixed;
+      }
+
       /* #721: YouTube live-chat loaders build embed_domain= from
          window.location.hostname (LegacyUnforgeable, the #112 co=
          class): a virtualized page names the engine hostname,
@@ -6264,7 +6288,17 @@ export function handleFetch(e: FetchEvent): void {
               /* #487 phase 4: the fresh path's twin recovery gate. */
               const afterSpecifiers = src;
               let literalOut: string | null = src;
-              if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+              /* #724: a siteconfig literal-rewrite "off" rule for the
+                 target host skips the literal pass on this seam too
+                 (the fresh path's twin): integrity-checked DATA
+                 literals serve verbatim; the specifier pass above and
+                 every runtime seam stay. */
+              const hitRule = ruleFor(await siteRules(), target);
+              if (hitRule.literalRewrite === "off") {
+                netLogAnnotateRewrite(traceId, "js-site-literal-off");
+                DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+                literalOut = src;
+              } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
                 netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
                 DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "cache-hit literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
                 noteDemotionServed(target);
@@ -6539,7 +6573,10 @@ export function handleFetch(e: FetchEvent): void {
             releaseHopSpool();
             throw err;
           }
-          for (let hops = 0; resp.status >= 300 && resp.status < 400 && hops < MAX_REDIRECT_HOPS; hops++) {
+          /* #722: only real redirect statuses are followed (301/302/
+             303/307/308); a 300/304/305 with a Location is surfaced
+             as-is, not chased. */
+          for (let hops = 0; REDIRECT_STATUSES.has(resp.status) && hops < MAX_REDIRECT_HOPS; hops++) {
             /* Capture this hop's Set-Cookie against the URL it came from.
                #35: any admission also pushes the jar view to the
                requesting client's docCookie port (see the main capture
@@ -6573,8 +6610,10 @@ export function handleFetch(e: FetchEvent): void {
             const stillStream = hopBody != null && typeof (hopBody as ReadableStream).getReader === "function";
             if (resp.status === 307 || resp.status === 308) {
               if (stillStream) break; /* announced over the cap: one-shot stream */
-            } else if (resp.status === 303 || hopMethod === "POST") {
-              /* The method rewrite drops the body, and the direct
+            } else if (resp.status === 303 ? hopMethod !== "HEAD" : hopMethod === "POST") {
+              /* #722: 303 switches to GET except HEAD, which the
+                 fetch spec keeps; 301/302 switch only POST. The
+                 method rewrite drops the body, and the direct
                  browser oracle drops its content-type with it (the
                  #92 redirect check pins this against the direct
                  model): the re-issued GET carries no content-type. */
@@ -7622,7 +7661,16 @@ export function handleFetch(e: FetchEvent): void {
                already won at policyNativeJs above. */
             const afterSpecifiers = src;
             let literalOut: string | null = src;
-            if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+            /* #724: the siteconfig literal-rewrite "off" rule gates
+               this seam (the cache-hit path's twin): hardcoded DATA
+               literals serve verbatim for the ruled host; the
+               specifier pass above and every runtime seam stay. */
+            if (rule.literalRewrite === "off") {
+              netLogAnnotateRewrite(traceId, "js-site-literal-off");
+              traceDecision({ subsystem: "rewriter", rule: "site-literal-rewrite-off", original: target, result: "literal-skip", resource: rtype, traceId });
+              DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+              literalOut = src;
+            } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
               netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
               DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
               noteDemotionServed(target);
@@ -8535,6 +8583,62 @@ export function virtualTwitchParent(target: string, referrer: string, engineOrig
       return full;
     }
     return sep + "parent=" + encodeURIComponent(vu.hostname);
+  });
+  return fixed === u.search ? target : u.href.replace(u.search, fixed);
+}
+
+/** #735: Nevermined's embed widgets (embed.nevermined.app
+    /checkout/order|plan/... and /cards/setup|enroll|delegate) carry
+    parentOrigin= built by page JS from window.location.origin
+    (LegacyUnforgeable, the #112 co= class): a virtualized page names
+    the engine origin, the vendor validates the value against a
+    per-organization origin allowlist, and the widget handshake dies
+    with onError apiCode. Virtualize a parentOrigin= that names this
+    deployment at the seam the engine owns, scoped to the embed host
+    and the widget paths; the value is a full origin (scheme included,
+    matched exactly incl. explicit :443/:80 forms), so rewrite to the
+    referrer-derived page origin. Fail closed: without a usable page
+    origin the request passes unchanged - never with an invented one. */
+export function virtualNeverminedParentOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (u.host !== "embed.nevermined.app") return target;
+  if (!/^\/(?:checkout\/(?:order|plan)\/|cards\/(?:setup|enroll|delegate)(?:[/?]|$))/.test(u.pathname)) return target;
+  let engineHost = "";
+  let engineHostname = "";
+  try {
+    const eo = new URL(engineOrigin);
+    engineHost = eo.host;
+    engineHostname = eo.hostname;
+  } catch {
+    return target;
+  }
+  let home: string | null | undefined;
+  const fixed = u.search.replace(/([?&])parentOrigin=([^&]*)/g, (full, sep: string, raw: string) => {
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return full;
+    }
+    if (
+      value !== engineHostname &&
+      value !== engineHost &&
+      value !== engineOrigin &&
+      value !== engineOrigin + ":443" &&
+      value !== engineOrigin + ":80" &&
+      value !== engineHost + ":443" &&
+      value !== engineHost + ":80"
+    )
+      return full;
+    if (home === undefined) home = referrerOrigin(referrer, initiator);
+    if (!home) return full;
+    return sep + "parentOrigin=" + encodeURIComponent(home);
   });
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }

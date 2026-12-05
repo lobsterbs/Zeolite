@@ -83,6 +83,11 @@ fn rewrite_literals(
     // a.in / obj.do are member accesses, never regex-position
     // keywords.
     let mut w_member = false;
+    // #722: paren-stack of "was this group opened by an if/while/
+    // for/with header keyword" - a '/' after such a group's ')' is a
+    // regex start (`if (x) /re/.test(y)`), not division.
+    let mut paren_hdr: Vec<bool> = Vec::new();
+    let mut last_paren_hdr = false;
     while i < b.len() {
         let c = b[i];
         // Comments: skip verbatim (never rewrite inside comments).
@@ -112,7 +117,7 @@ fn rewrite_literals(
         // rewriting it injected '/' characters from the engine route
         // that terminated the pattern early and broke the whole
         // script's parse (#122).
-        if c == b'/' && regex_allowed(last_sig, &word[..wlen], w_member) {
+        if c == b'/' && regex_allowed(last_sig, &word[..wlen], w_member, last_paren_hdr) {
             if let Some(close) = find_regex_end(&js[i + 1..]) {
                 out.push_str(&js[i..i + 1 + close + 1]);
                 i += 1 + close + 1;
@@ -244,6 +249,22 @@ fn rewrite_literals(
             // after it is division, never a regex start.
             b'+' if last_sig == b'+' => last_sig = b'x',
             b'-' if last_sig == b'-' => last_sig = b'x',
+            // #722: header keywords open a paren group whose ')' puts
+            // the scanner back in regex position.
+            b'(' => {
+                paren_hdr.push(
+                    !w_member && matches!(&word[..wlen], b"if" | b"while" | b"for" | b"with"),
+                );
+                last_sig = c;
+                wlen = 0;
+                w_member = false;
+            }
+            b')' => {
+                last_paren_hdr = paren_hdr.pop().unwrap_or(false);
+                last_sig = c;
+                wlen = 0;
+                w_member = false;
+            }
             _ => {
                 last_sig = c;
                 wlen = 0;
@@ -305,8 +326,13 @@ fn is_bare_specifier(spec: &str) -> bool {
 /// are harmless: the span is copied verbatim, so the worst case is a
 /// missed literal rewrite (the runtime bootstrap catches those at
 /// request time). False negatives corrupt the script.
-pub(crate) fn regex_allowed(last_sig: u8, last_word: &[u8], word_member: bool) -> bool {
-    const KEYWORDS: [&[u8]; 13] = [
+pub(crate) fn regex_allowed(
+    last_sig: u8,
+    last_word: &[u8],
+    word_member: bool,
+    paren_header: bool,
+) -> bool {
+    const KEYWORDS: [&[u8]; 14] = [
         b"return",
         b"typeof",
         b"instanceof",
@@ -320,10 +346,17 @@ pub(crate) fn regex_allowed(last_sig: u8, last_word: &[u8], word_member: bool) -
         b"else",
         b"throw",
         b"yield",
+        // #722: `await /re/` is a regex start, not division.
+        b"await",
     ];
     // #345: an identifier after '.' is a property name (a.in,
     // obj.do), never one of these keywords.
     if !word_member && KEYWORDS.contains(&last_word) {
+        return true;
+    }
+    // #722: a '/' after the ')' of an if/while/for/with header is a
+    // regex start.
+    if last_sig == b')' && paren_header {
         return true;
     }
     matches!(
@@ -648,6 +681,28 @@ fn utf8_len(b: u8) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_after_await_and_header_parens_is_regex_not_division() {
+        // #722: `await /re/` and `if (x) /re/` start a regex literal;
+        // treating the '/' as division corrupts the script.
+        let js = r#"async function f(){await /a+/.test(s);if (x) /b+/.test(s);while (y) /c/.test(s);for (;;) /d/.test(s);with (o) /e/.test(s);var u="https://api.example.com/x";}"#;
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        for re in ["/a+/", "/b+/", "/c/", "/d/", "/e/"] {
+            assert!(out.contains(re), "regex {re} corrupted: {out}");
+        }
+        assert!(out.contains(r#""[https://api.example.com/x]""#), "{}", out);
+    }
+
+    #[test]
+    fn division_after_parens_stays_division() {
+        // (a + b) / c is division; the span is copied verbatim either
+        // way, and the literal after it still routes.
+        let js = r#"var q=(a+b)/c;var u="https://api.example.com/y";"#;
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert!(out.contains("(a+b)/c"), "{}", out);
+        assert!(out.contains(r#""[https://api.example.com/y]""#), "{}", out);
+    }
 
     #[test]
     fn w3_namespace_uris_are_identity_not_urls() {

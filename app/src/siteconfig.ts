@@ -84,6 +84,14 @@ export interface SiteRule {
       boot loader injects its entry bundle only on that match).
       Default "on" keeps the #112/#732 split forms. */
   literalSplit?: "on" | "off";
+  /** #724: "off" skips the JS URL-literal pass entirely for this
+      host's script bodies (both serve seams in request.ts): the
+      specifier, frame-buster/globals passes and every runtime seam
+      stay, but hardcoded DATA literals serve verbatim. Armed for
+      sites whose own client-side integrity validator host-checks
+      literal URLs (creepjs.org's partner dataset); the default "on"
+      keeps the literal pass for every other origin. */
+  literalRewrite?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -138,6 +146,7 @@ export function siteRules(): Promise<SiteRules> {
             const r = (result[k] ??= {});
             if (r.importMetaOrigin === undefined && t.importMetaOrigin !== undefined) r.importMetaOrigin = t.importMetaOrigin;
             if (r.perfStack === undefined && t.perfStack !== undefined) r.perfStack = t.perfStack;
+            if (r.literalRewrite === undefined && t.literalRewrite !== undefined) r.literalRewrite = t.literalRewrite;
           }
         } else {
           result = rulesFromNodes(parseKdl(body));
@@ -222,6 +231,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "js-literal-split") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalSplit = mode;
+      }
+      else if (child.name === "literal-rewrite") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.literalRewrite = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

@@ -60,9 +60,14 @@ fn case_insensitive_across_all_passes() {
         redact_secrets("AUTHORIZATION: BEARER Secret1"),
         "AUTHORIZATION: [redacted]"
     );
+    // #722: every cookie pair (and attribute) on the line is redacted.
     assert_eq!(
         redact_secrets("Cookie: SESSION=abc; path=/"),
-        "Cookie: [redacted]; path=/"
+        "Cookie: [redacted]"
+    );
+    assert_eq!(
+        redact_secrets("Cookie: SESSION=abc; OTHER=def"),
+        "Cookie: [redacted]"
     );
     assert_eq!(redact_secrets("X-API-KEY: value1"), "X-API-KEY: [redacted]");
 }

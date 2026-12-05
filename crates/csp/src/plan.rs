@@ -133,12 +133,25 @@ fn default_port(scheme: &str) -> Option<&str> {
         .map(|(_, p)| *p)
 }
 
+/* #722 CSP3 scheme matching: "http:" also admits https URLs (scheme
+upgrade), and ws:/wss: sources also reach plain http(s) fetches. */
+fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
+    if source == url_scheme {
+        return true;
+    }
+    match source {
+        "http" => url_scheme == "https",
+        "ws" | "wss" => matches!(url_scheme, "http" | "https" | "ws" | "wss"),
+        _ => false,
+    }
+}
+
 /* CSP3 host-source matching against the decoded upstream URL. */
 pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> bool {
     match s {
         SourceExpression::SelfKeyword => url.origin() == plan.self_origin,
         SourceExpression::Any => url.is_network(),
-        SourceExpression::Scheme { scheme } => url.scheme == *scheme,
+        SourceExpression::Scheme { scheme } => scheme_source_matches(scheme, &url.scheme),
         SourceExpression::Host {
             scheme,
             host,
