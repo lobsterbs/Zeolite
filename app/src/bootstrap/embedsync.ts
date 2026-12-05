@@ -189,6 +189,43 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       catch { /* play blocked */ }
     }
   };
+  /* Favicon bytes ride the nav message (duckduckgo.com shell icon): the
+     host-side route fetch through the boot page never lands, so the pane
+     fetches the already engine-routed icon href itself, bounded, and
+     re-emits nav with faviconMime/faviconBytes once the bytes arrive. The
+     host prefers these bytes over its zl:fetchIcon fallback. */
+  const iconCache = new Map<string, { mime: string; bytes: ArrayBuffer } | null>();
+  const iconInflight = new Set<string>();
+  const iconQueue: string[] = [];
+  let iconBusy = false;
+  const pumpIcons = (): void => {
+    if (iconBusy) return;
+    const href = iconQueue.shift();
+    if (!href) return;
+    iconBusy = true;
+    iconInflight.add(href);
+    void (async () => {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 8000);
+      try {
+        const res = await fetch(href, { credentials: "omit", cache: "no-store", signal: ac.signal });
+        if (!res.ok) throw new Error("icon http " + res.status);
+        const mime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (!mime.startsWith("image/")) throw new Error("icon mime " + mime);
+        const bytes = await res.arrayBuffer();
+        if (bytes.byteLength === 0 || bytes.byteLength > 400000) throw new Error("icon size");
+        iconCache.set(href, { mime, bytes });
+      } catch {
+        iconCache.set(href, null);
+      } finally {
+        clearTimeout(timer);
+        iconBusy = false;
+        iconInflight.delete(href);
+        pumpIcons();
+      }
+      emit();
+    })();
+  };
   const emit = (): void => {
     if (!origin || !cur) return;
     const doc = w.document as Document | undefined;
@@ -198,7 +235,12 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       title = doc ? doc.title : "";
       favicon = String((doc?.querySelector('link[rel~="icon"]') as HTMLLinkElement | null)?.href ?? "").slice(0, 2048);
     } catch { /* no readable metadata */ }
-    post({ lb: "nav", data: { url: cur, title, clientId, favicon } });
+    if (favicon && !iconCache.has(favicon) && !iconInflight.has(favicon)) {
+      iconQueue.push(favicon);
+      pumpIcons();
+    }
+    const icon = favicon ? iconCache.get(favicon) : undefined;
+    post({ lb: "nav", data: { url: cur, title, clientId, favicon, ...(icon ? { faviconMime: icon.mime, faviconBytes: icon.bytes } : {}) } });
   };
   const startHandshake = (): void => {
     if (settled) return;
