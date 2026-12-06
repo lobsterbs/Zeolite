@@ -4092,7 +4092,10 @@ export function handleFetch(e: FetchEvent): void {
                    full destination (MAC-verified, fail-closed) so a relative
                    prel body joins there, never at the origin root (404). */
                 const dest = rec
-                  ? (decodeCommittedHandle(cand, rec.token)?.destination ?? decodeNavHandle(rec.token))
+                  ? (decodeCommittedHandle(cand, rec.token)?.destination ??
+                    decodeNavHandle(rec.token) ??
+                    decodeCommittedHandle(cand, rec.token, { expired: true })?.destination ??
+                    decodeNavHandle(rec.token, { expired: true }))
                   : null;
                 if (dest && /^https?:/i.test(dest)) {
                   navpBase = dest;
@@ -4110,7 +4113,10 @@ export function handleFetch(e: FetchEvent): void {
               try {
                 const prec = await navGetPath(new URL(parentPath, self.location.origin));
                 const pdest = prec
-                  ? (decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token)?.destination ?? decodeNavHandle(prec.token))
+                  ? (decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token)?.destination ??
+                    decodeNavHandle(prec.token) ??
+                    decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token, { expired: true })?.destination ??
+                    decodeNavHandle(prec.token, { expired: true }))
                   : null;
                 if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
               } catch {
