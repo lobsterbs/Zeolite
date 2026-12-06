@@ -8,6 +8,7 @@ import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
 import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
+import { armNavLoopBypass } from "./navloop";
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
@@ -89,7 +90,7 @@ import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcapt
 import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
-import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
+import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, ensureSplitConfigSeededDeep, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
 import { adaptiveEvidenceReset, adaptiveEvidenceSnapshot } from "./adaptive-evidence";
 import { locationTargetSnapshot, recordSpa404Report } from "./location-targeting";
 import { setTracing, tracingSnapshot } from "./tracing";
@@ -121,6 +122,7 @@ export interface ControlMessage {
     | "zl:config"
     | "zl:wispAuth"
     | "zl:reloadBypass"
+    | "zl:navLoopBypass"
     | "zl:mint"
     | "zl:decodeRoutes"
     | "zl:navHandle"
@@ -1387,7 +1389,15 @@ case "zl:tracing":
          page could read or write another site's jar cookies by
          claiming its origin. The sender's own client route decides
          the jar; the claim is never read. */
-      const origin = senderOrigin(e);
+      /* #714 B2: a bare clean-path commit (the /_/bscframe sentinel
+         class) never decodes as a client URL, so senderOrigin fails
+         closed and the sentinel realm's document.cookie stayed empty
+         while a real same-origin frame shares the page jar. Fall
+         back to the serve-time realm-origin record - the same
+         worker-recovered truth the zl:getVirtualOrigin lane uses,
+         never a page-supplied claim; unrecorded senders still fail
+         closed. */
+      const origin = senderOrigin(e) ?? realmOriginFor((e.source as { id?: string } | null)?.id);
       if (!port || !origin) {
         reply({ ok: false, error: "bad zl:docCookie" });
         break;
@@ -1565,6 +1575,14 @@ case "zl:tracing":
          on a direct zl:embedderOrigin post - so a fresh origin whose
          registration post was lost answered null forever and the root
          bounce page never folded back to the shell. */
+      /* Sixteenth live escape (Xylene #299, 2026-12-05, live pin 277):
+         a disarmed worker whose activate-time seed missed (a cold origin
+         server outlasting it) answered null on every poll forever, so a
+         bounce page parked at the content URL never folded. Re-run the
+         bounded deployment-config seed on each read (single-flight, a
+         no-op once armed): as soon as /build answers, the reply carries
+         the shell origin and the parked page leaves for the app. */
+      await ensureSplitConfigSeededDeep();
       reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
@@ -1913,7 +1931,22 @@ case "zl:tracing":
           } });
       break;
     }
+    case "zl:navLoopBypass": {
+      /* #745 follow-up: a reload-loop interstitial asks for a one-shot
+         bypass of its own destination. The page supplies only a string;
+         the worker validates scheme and length here, so this grants no
+         cross-site capability. */
+      const dest = String((msg as { dest?: unknown }).dest ?? "").slice(0, 2048);
+      if (!/^https?:\/\//i.test(dest)) {
+        reply({ ok: false, error: "bad dest" });
+        break;
+      }
+      armNavLoopBypass(dest);
+      reply({ ok: true });
+      break;
+    }
     case "zl:getDiag": {
+
       /* UI -> SW: diagnostics delta poll. Same cursor protocol as
          zl:getNetLog so the devtools page can poll both cheaply. */
       const since = (msg as { since?: number }).since ?? 0;
@@ -2141,7 +2174,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 
