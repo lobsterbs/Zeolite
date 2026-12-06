@@ -47,7 +47,7 @@ import { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCac
 import { setFingerprint, setSiteEnabled } from "../swstate";
 import { establishContext, resolveRelative } from "../vctx";
 import { VCTX } from "../swstate";
-import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
+import { b64uDecodeText, b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
 
 describe("reqDest (#82 seam)", () => {
   it("falls back to sec-fetch-dest when destination is empty (Firefox, #40)", () => {
@@ -350,6 +350,53 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     const served = await armed[0]!;
     expect(served.status).toBe(200);
     expect(resolveRelative(VCTX, "doc-1", "/y")).toBe("https://site.example/y");
+  });
+
+  it("re-anchors a same-origin path-changing 301 navigation to the final destination (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/MotionMark1.3.2/" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/MotionMark1.3.2"), "nav-787a", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(transportMock.urls).toEqual(["https://site.example/MotionMark1.3.2", "https://site.example/MotionMark1.3.2/"]);
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc).toBeTruthy();
+    /* stored-handle transport: the navset mint route carries the clean
+       tail; the NAVH path form carries it visibly. Either way the
+       re-anchored document owns the slashed final path. */
+    if (loc.startsWith("/zlsw/navset?")) {
+      const u = new URL(loc, ORIGIN).searchParams.get("u")!;
+      expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
+    } else {
+      expect(loc).toContain("/MotionMark1.3.2/");
+    }
+  });
+
+  it("keeps the in-place serve for a query-only hop (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://site.example/page?x=1" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/page"), "nav-787b", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/page", "https://site.example/page?x=1"]);
+  });
+
+  it("keeps the in-place serve for a same-origin subresource redirect (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/lib.js" } }),
+      new Response("js", { headers: { "content-type": "text/javascript" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/app/lib.js"), "doc-787", "cors", "script");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/app/lib.js", "https://site.example/lib.js"]);
   });
 });
 

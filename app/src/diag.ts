@@ -69,6 +69,11 @@ export type DiagStage =
   | "TRANSPORT_FALLBACK"
   | "REDIRECT_HOP"
   | "REDIRECTED"
+  /* #787: a same-origin path-changing hop on a GET document
+     navigation is answered with one 302 to a fresh handle minted
+     for the final destination, so the committed URL matches the
+     served document. Informational, never a failure point. */
+  | "REDIRECT_REANCHOR"
   | "PINNED_SCRIPT"
   | "ADAPTIVE_RECOVERY"
   /* #456: an over-cap script/worker body serves verbatim (the
