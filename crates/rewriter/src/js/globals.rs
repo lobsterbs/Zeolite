@@ -378,8 +378,11 @@ fn rewrite_with_reason_frame(
         || js.contains("domain")
         || (js.contains("document") && js.contains("URL"))
         // sentinel mode: bare ancestor reads rename without any
-        // location token in the body (top === self, window.parent)
-        || (sentinel && (js.contains("top") || js.contains("parent"))))
+        // location token in the body (top === self, window.parent).
+        // #745 page mode folds the same bare reads to self, so it
+        // needs the same candidate check (frame mode keeps the fast
+        // path: there the bare reads stay native).
+        || ((!frame || sentinel) && (js.contains("top") || js.contains("parent"))))
     {
         return (js.to_string(), "no-candidate");
     }
@@ -462,6 +465,16 @@ impl Walker<'_, '_> {
         self.native_targets
             .iter()
             .any(|t| t.start <= s.start && s.end <= t.end)
+    }
+
+    /// #745: an edit already collected that contains this span owns
+    /// it (member/comparison edits are pushed before their inner
+    /// identifier is visited, so containment is decidable at visit
+    /// time).
+    fn edit_covered(&self, s: Span) -> bool {
+        self.edits
+            .iter()
+            .any(|(a, b, _)| *a <= s.start as usize && s.end as usize <= *b)
     }
 
     /// #791: the write/delete/update target span that contains (or
@@ -625,17 +638,31 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                 `top.location = x` writes through the member whose
                 native-target span CONTAINS this identifier). */
                 let anc = self.sentinel && matches!(id.name.as_str(), "top" | "parent");
-                if (anc || (id.name.as_str() == "location"))
+                /* #745: page mode folds bare top/parent reads to self,
+                the identity the rendered pane gives window.top (the
+                antiframe text pass folds only the literal window.top
+                spelling); an indirect read (var t = top; t !== self)
+                otherwise still answers framed against the
+                cross-origin UI shell. */
+                let pg =
+                    !self.frame && !self.sentinel && matches!(id.name.as_str(), "top" | "parent");
+                if (anc || pg || (id.name.as_str() == "location"))
                     && !self.shorthand.contains(&id.span)
-                    /* anc identifiers sit INSIDE write/delete targets
+                    /* anc/pg identifiers sit INSIDE write/delete targets
                        (top.location = x): containment, not exactness.
                        location keeps the exact check - a member-write
                        receiver (location.href = x) still renames. */
-                    && !(if anc {
+                    && !(if anc || pg {
                         self.native_span_contains(id.span)
                     } else {
                         self.native_targets.contains(&id.span)
                     })
+                    /* #745: a wider edit pushed earlier in the walk
+                       already owns this span (the location member arm
+                       whole-span VLOC edit on top.location, the #791
+                       comparison fold on top !== self); two overlapping
+                       edits would corrupt the body on apply. */
+                    && !self.edit_covered(id.span)
                 {
                     let Some(rid) = id.reference_id.get() else {
                         return;
@@ -646,7 +673,13 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         && flags.contains(ReferenceFlags::Read)
                         && !flags.contains(ReferenceFlags::Write)
                     {
-                        let repl: &'static str = if anc { ANC } else { VLOC };
+                        let repl: &'static str = if anc {
+                            ANC
+                        } else if pg {
+                            "self"
+                        } else {
+                            VLOC
+                        };
                         self.edits
                             .push((id.span.start as usize, id.span.end as usize, repl));
                     }
@@ -763,6 +796,32 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                     {
                         self.edits
                             .push((m.span.start as usize, m.span.end as usize, ANC));
+                    }
+                }
+            }
+            // #745: page mode folds the member spellings the
+            // antiframe text pass cannot see (self.top, globalThis.top;
+            // window.top is already folded there for served bodies, this
+            // arm also covers the eval-shim path) to self, the rendered
+            // top-level identity. Same guards as the sentinel arm plus
+            // edit_covered: a wider edit (a cross-frame write sink, an
+            // outer location member) wins.
+            AstKind::StaticMemberExpression(m)
+                if !self.frame
+                    && !self.sentinel
+                    && matches!(m.property.name.as_str(), "top" | "parent")
+                    && !m.optional
+                    && !self.native_span_contains(m.span)
+                    && !self.edit_covered(m.span) =>
+            {
+                if let Expression::Identifier(obj) = &m.object {
+                    if WINDOW_CLASS.contains(&obj.name.as_str())
+                        && obj.reference_id.get().is_some_and(|rid| {
+                            self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                        })
+                    {
+                        self.edits
+                            .push((m.span.start as usize, m.span.end as usize, "self"));
                     }
                 }
             }
@@ -1005,6 +1064,26 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                 }
                             }
                         }
+                        // #745: page mode folds the bracket ancestor read
+                        // (window["top"]) to self, same as the static arm.
+                        "top" | "parent" if !self.frame && !self.sentinel => {
+                            if let Expression::Identifier(obj) = &m.object {
+                                if matches!(obj.name.as_str(), "window" | "self" | "globalThis")
+                                    && obj.reference_id.get().is_some_and(|rid| {
+                                        self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                                    })
+                                    && !self.native_targets.contains(&m.span)
+                                    && !self.native_span_contains(m.span)
+                                    && !self.edit_covered(m.span)
+                                {
+                                    self.edits.push((
+                                        m.span.start as usize,
+                                        m.span.end as usize,
+                                        "self",
+                                    ));
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1045,6 +1124,55 @@ mod tests {
 
     fn rw(js: &str) -> String {
         rewrite_globals(js)
+    }
+
+    /// #745: page mode folds every bare/alias spelling of the
+    /// ancestor window to self, scope-resolved; writes, shadowed
+    /// locals, shorthand keys and labels stay native, and a wider
+    /// edit (top.location to __zl, top !== self) wins over the inner
+    /// identifier.
+    #[test]
+    fn page_mode_ancestor_reads_fold_to_self() {
+        let rwf = rewrite_globals_frame;
+        let rws = rewrite_globals_sentinel;
+        assert_eq!(
+            rw("var t = top; if (t !== self) x();"),
+            "var t = self; if (t !== self) x();"
+        );
+        assert_eq!(
+            rw("if (top !== self) bust();"),
+            "if (self !== self) bust();"
+        );
+        assert_eq!(rw("var p = parent.location;"), "var p = __zl;");
+        assert_eq!(
+            rw("var l = top.location.pathname;"),
+            "var l = __zl.pathname;"
+        );
+        assert_eq!(
+            rw("var t = self.top; var u = globalThis.parent;"),
+            "var t = self; var u = self;"
+        );
+        assert_eq!(rw(r#"var b = window["top"];"#), r#"var b = self;"#);
+        assert_eq!(
+            rw("var t = globalThis.top; var f = t === window;"),
+            "var t = self; var f = t === window;"
+        );
+        // shadowed locals never rename
+        assert_eq!(
+            rw("function f(top, parent) { return top + parent; }"),
+            "function f(top, parent) { return top + parent; }"
+        );
+        // writes/deletes stay native
+        assert_eq!(rw("top.location = x;"), "top.location = x;");
+        assert_eq!(rw("delete top;"), "delete top;");
+        // object keys, shorthand values and labels are not references
+        assert_eq!(
+            rw("var o = {top: 1}; var s = {top}; top: while (1) break top;"),
+            "var o = {top: 1}; var s = {top}; top: while (1) break top;"
+        );
+        // frame and sentinel realms keep the honest answer
+        assert_eq!(rwf("var t = top;"), "var t = top;");
+        assert_eq!(rws("var t = top;"), "var t = __zlAnc;");
     }
 
     #[test]
