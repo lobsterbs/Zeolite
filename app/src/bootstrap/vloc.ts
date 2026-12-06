@@ -587,6 +587,34 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   }
 
   /* The location-like view the #235 renames read. */
+  /* #745 pin 286: script-reload guard. A proxied page boot check can
+     reload the same virtual URL on every load when its SSR bootstrap
+     marker is not recognized through the proxy (observed live: x.com
+     "x-web:bootstrap-reload" guard clears its sessionStorage marker
+     before re-reading it, so every load reloads once and the SW
+     navloop breaker parks the pane on the interstitial). The first
+     script reload of a URL still goes through; a repeat of the SAME
+     virtual URL inside RL_WINDOW_MS is paused at this renamed-reload
+     seam. The guard rides sessionStorage so it survives the reload it
+     gates; a user F5 uses native location.reload, which is never
+     renamed, so manual reloads are untouched. Sandboxed realms skip
+     the guard and keep the SW breaker as the only backstop. */
+  const RL_KEY = "zl:reload-guard";
+  const RL_WINDOW_MS = 15_000;
+  const readReloadGuard = (): { v: string; t: number } | null => {
+    try {
+      const raw = (w.sessionStorage as Storage | undefined)?.getItem(RL_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw) as { v?: unknown; t?: unknown };
+      if (typeof o.v === "string" && typeof o.t === "number") return { v: o.v, t: o.t };
+    } catch { /* sandboxed or sealed: guard disabled */ }
+    return null;
+  };
+  const writeReloadGuard = (v: string, t: number): void => {
+    try {
+      (w.sessionStorage as Storage | undefined)?.setItem(RL_KEY, JSON.stringify({ v, t }));
+    } catch { /* sandboxed: guard disabled */ }
+  };
   const zl = {
     get href(): string {
       return vOrigin() + cur;
@@ -674,6 +702,15 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       go(u, true);
     },
     reload(): void {
+      /* #745 pin 286: pause a script-initiated reload of an unchanged
+         virtual URL inside the guard window (see readReloadGuard). */
+      const g = readReloadGuard();
+      const now = Date.now();
+      if (g !== null && g.v === cur && now - g.t >= 0 && now - g.t < RL_WINDOW_MS) {
+        try { console.warn("[zl] script reload of unchanged URL paused (#745)"); } catch { /* sealed console */ }
+        return;
+      }
+      writeReloadGuard(cur, now);
       nat.reload();
     },
     toString(): string {
