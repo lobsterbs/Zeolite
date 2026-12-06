@@ -13,7 +13,7 @@ import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-t
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
-import { docKind, jsBody } from "./transit";
+import { docKind, scriptBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
 import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
 import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
@@ -247,8 +247,8 @@ export function isHtml(resp: Response): boolean {
 export function isCss(resp: Response): boolean {
   return docKind(resp.headers.get("content-type") ?? "") === "css";
 }
-export function isJs(resp: Response): boolean {
-  return jsBody(resp.headers.get("content-type") ?? "");
+export function isJs(resp: Response, dest = ""): boolean {
+  return scriptBody(resp.headers.get("content-type") ?? "", dest);
 }
 
 /** Concatenate held byte chunks (stream-head sniffing). */

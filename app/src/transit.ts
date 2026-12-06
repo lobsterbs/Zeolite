@@ -119,6 +119,19 @@ export function jsBody(contentType: string): boolean {
   return ct.includes("javascript") || ct.includes("ecmascript");
 }
 
+/** A classic <script src> response runs as script whatever its MIME,
+    unless the type is image/audio/video/csv (Fetch "script-like"
+    MIME check) or nosniff blocks it. Misconfigured hosts serve JS as
+    text/plain, application/octet-stream or with no type at all, and
+    the page still runs it, so the body must get the same transform.
+    Only dest "script": a plain fetch of text/plain is data. */
+export function scriptBody(contentType: string, dest: string): boolean {
+  if (jsBody(contentType)) return true;
+  if (dest.toLowerCase() !== "script") return false;
+  const essence = contentType.split(";")[0].trim().toLowerCase();
+  return essence === "" || essence === "text/plain" || essence === "application/octet-stream" || essence === "binary/octet-stream" || essence === "application/unknown";
+}
+
 /* #94: the destinations whose JS bodies the engine serve-time
     transforms (specifiers, URL literals, worker prelude). ONE copy:
     the request engine's transform branch and cache-store skip used
@@ -329,7 +342,7 @@ export function refineWithContent(
      worker prelude prepended. The decision used to say NativeTransit
      for bodies the rewriter actually touched. */
   const d = dest.toLowerCase();
-  if (jsBody(contentType) && JS_TRANSFORM_DESTS.has(d)) {
+  if (scriptBody(contentType, d) && JS_TRANSFORM_DESTS.has(d)) {
     return { mode: "RewriteFallback", reason: "JS_LITERAL_REWRITE_REQUIRED" };
   }
   const ct = contentType.toLowerCase();
