@@ -121,23 +121,23 @@ function attachRecorder(pg) {
   return rec;
 }
 
-async function frameWith(pg, sel) {
+async function frameWith(pg, sel, prefix = ENGINE + "/j/") {
   for (const f of pg.frames()) {
     try {
-      if (!f.url().startsWith(ENGINE + "/j/")) continue;
+      if (prefix && !f.url().startsWith(prefix)) continue;
       if ((await f.locator(sel).count()) > 0) return f;
     } catch {}
   }
   return null;
 }
 
-async function openProxied(target, marker = "#zl-marker", ctx = context) {
+async function openProxied(target, marker = "#zl-marker", ctx = context, prefix = ENGINE + "/j/") {
   const pg = await ctx.newPage();
   const rec = attachRecorder(pg);
   await pg.goto(ENGINE + "/?url=" + encodeURIComponent(target));
   let frame = null;
   try {
-    frame = await waitFor("proxied frame for " + target, 45000, () => frameWith(pg, marker));
+    frame = await waitFor("proxied frame for " + target, 45000, () => frameWith(pg, marker, prefix));
   } catch (e) {
     const status = await pg
       .evaluate(() => document.getElementById("zl-status")?.textContent ?? "(no status node)")
@@ -495,9 +495,19 @@ async function main() {
   await check("routing: a 302 redirect is followed engine-side", async () => {
     const { page } = await openProxied(ORIGIN_A + "/dir/page.html");
     await (await waitFor("frame", 10000, () => frameWith(page, "#zl-marker"))).locator("#redir").click();
-    const landing = await waitFor("landing frame", 30000, () => frameWith(page, "#zl-landing"));
-    assert(landing.url().startsWith(ENGINE + "/j/"), "post-redirect URL is not an engine route: " + landing.url());
-    return landing.url().slice(0, 44);
+    /* #787 pane re-anchor: a same-origin path-changing redirect hop
+       answers the pane navigation with the CLEAN committed path (the
+       same contract as the stored-handle top-level 302 above), not a
+       /j/ token route. The landing frame must still be engine-served,
+       token-free and free of the target origin. */
+    const landing = await waitFor("landing frame", 30000, () => frameWith(page, "#zl-landing", ENGINE));
+    const u = new URL(landing.url());
+    eq(u.pathname, "/dir/landing.html", "post-redirect committed path is not the clean form: " + landing.url());
+    assert(!u.search.includes("zlNavh"), "nav token in the committed URL: " + landing.url());
+    assert(!landing.url().includes("/__zl_nav__/"), "marker route stayed in the committed URL: " + landing.url());
+    assert(!landing.url().includes(ORIGIN_A), "redirect route exposed the target origin: " + landing.url());
+    eq(await landing.locator("#zl-landing").textContent(), "zl-landing", "landing served through the engine");
+    return "302 to " + u.pathname;
   });
 
   await check("navigation: direct and proxied fragments match across initial load, redirect, meta, form, anchors and history (#543)", async () => {
@@ -529,7 +539,10 @@ async function main() {
         top: document.getElementById("redirect-target").getBoundingClientRect().top,
       }));
     } finally { await directRedirect.close(); }
-    const redirect = await openProxied(ORIGIN_A + "/dir/fragment-redirect", "#redirect-target");
+    /* #787: the initial pane load follows the fixture 302 engine-side
+       and re-anchors to the clean committed path, so the frame search
+       must accept any engine-origin URL, not just /j/ routes. */
+    const redirect = await openProxied(ORIGIN_A + "/dir/fragment-redirect", "#redirect-target", context, ENGINE);
     const proxiedRedirectResult = await redirect.frame.evaluate(() => ({
       hash: location.hash,
       top: document.getElementById("redirect-target").getBoundingClientRect().top,
