@@ -119,6 +119,19 @@ export function jsBody(contentType: string): boolean {
   return ct.includes("javascript") || ct.includes("ecmascript");
 }
 
+/** A classic <script src> response runs as script whatever its MIME,
+    unless the type is image/audio/video/csv (Fetch "script-like"
+    MIME check) or nosniff blocks it. Misconfigured hosts serve JS as
+    text/plain, application/octet-stream or with no type at all, and
+    the page still runs it, so the body must get the same transform.
+    Only dest "script": a plain fetch of text/plain is data. */
+export function scriptBody(contentType: string, dest: string): boolean {
+  if (jsBody(contentType)) return true;
+  if (dest.toLowerCase() !== "script") return false;
+  const essence = contentType.split(";")[0].trim().toLowerCase();
+  return essence === "" || essence === "text/plain" || essence === "application/octet-stream" || essence === "binary/octet-stream" || essence === "application/unknown";
+}
+
 /* #94: the destinations whose JS bodies the engine serve-time
     transforms (specifiers, URL literals, worker prelude). ONE copy:
     the request engine's transform branch and cache-store skip used
@@ -263,12 +276,27 @@ export const CHALLENGE_FIREWALL_SCRIPT = [
   "})();",
 ].join("");
 
+/* End offset of the first <name ...> open tag, or -1. The tag name has a
+   boundary (so <header> is not <head>), and the close is one indexOf:
+   `<head[^>]*>` rescanned to the end of the body from every "<head" with
+   no ">" after it, quadratic on a hostile upstream body (400 KB took
+   11 s per pass, and the verbatim gate is origin-spoofable). If the first
+   candidate has no ">" after it, no later one has either. */
+function openTagEnd(html: string, name: string): number {
+  const m = new RegExp("<" + name + "(?=[\\s/>])", "i").exec(html);
+  if (!m) return -1;
+  const gt = html.indexOf(">", m.index);
+  return gt < 0 ? -1 : gt + 1;
+}
+
 /* Spliced into every verbatim challenge serve; the tag prefers the head
    open tag so the firewall runs before the doc's own scripts. */
 export function spliceChallengeFirewall(html: string): string {
   const tag = "<script>" + CHALLENGE_FIREWALL_SCRIPT + "</script>";
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + tag);
-  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (m) => m + tag);
+  for (const name of ["head", "html"]) {
+    const end = openTagEnd(html, name);
+    if (end >= 0) return html.slice(0, end) + tag + html.slice(end);
+  }
   const dt = html.match(/^\s*<!doctype[^>]*>/i);
   return dt ? dt[0] + tag + html.slice(dt[0].length) : tag + html;
 }
@@ -314,7 +342,7 @@ export function refineWithContent(
      worker prelude prepended. The decision used to say NativeTransit
      for bodies the rewriter actually touched. */
   const d = dest.toLowerCase();
-  if (jsBody(contentType) && JS_TRANSFORM_DESTS.has(d)) {
+  if (scriptBody(contentType, d) && JS_TRANSFORM_DESTS.has(d)) {
     return { mode: "RewriteFallback", reason: "JS_LITERAL_REWRITE_REQUIRED" };
   }
   const ct = contentType.toLowerCase();

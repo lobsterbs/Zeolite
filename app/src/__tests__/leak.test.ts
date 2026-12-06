@@ -207,6 +207,11 @@ describe("charset resolution (issue B)", () => {
     expect(resolveCharset("text/html; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), true)).toBe("utf-16le");
     expect(resolveCharset("text/css; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), false)).toBe("utf-16le");
     expect(resolveCharset("text/javascript; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), false)).toBe("utf-16le");
+    const bom8 = new Uint8Array([0xef, 0xbb, 0xbf, ...enc('body{content:"\u00e9"}')]);
+    expect(resolveCharset("text/css; charset=ISO-8859-1", bom8, false)).toBe("utf-8");
+    expect(decodeBody(bom8.buffer as ArrayBuffer, "text/javascript; charset=iso-8859-1")).toBe('body{content:"\u00e9"}');
+    /* no BOM: the header still decides */
+    expect(resolveCharset("text/css; charset=ISO-8859-1", enc("a{}"), false)).toBe("ISO-8859-1");
   });
 
   it("a BOM resolves the charset without a header", () => {

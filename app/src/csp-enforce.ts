@@ -102,7 +102,7 @@ const IGNORED_KEYWORDS = new Set([
    only decodes http/https destinations): ignoring them is a false
    allow, and they cannot cause a false block. */
 const NON_NETWORK_SCHEMES = new Set([
-  "data", "blob", "filesystem", "mediastream", "ws", "wss",
+  "data", "blob", "filesystem", "mediastream",
 ]);
 
 type TokenVerdict =
@@ -135,7 +135,7 @@ function parseToken(tok: string): TokenVerdict {
   const [, scheme, host, port, path] = m;
   if (scheme !== undefined) {
     const s = scheme.toLowerCase();
-    if (s !== "http" && s !== "https") return { ok: false, ignore: true };
+    if (s !== "http" && s !== "https" && s !== "ws" && s !== "wss") return { ok: false, ignore: true };
   }
   if (host === "*") return { ok: true, src: { k: "any" } };
   let wildcard = false;
@@ -261,28 +261,30 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
 /* #629: CSP3 equates an explicit default port with no port, and the
    WHATWG URL parser drops default ports, so https://host:443 must
    match a https://host URL exactly like an absent port. */
-const SCHEME_DEFAULT_PORTS: Record<string, string> = { "http": "80", "https": "443" };
+const SCHEME_DEFAULT_PORTS: Record<string, string> = { "http": "80", "https": "443", "ws": "80", "wss": "443" };
 
 /** #722 CSP3 scheme matching: "http:" also admits https URLs (scheme
     upgrade), and ws:/wss: sources also reach plain http(s) fetches. */
 export function schemeSourceMatches(source: string, urlScheme: string): boolean {
   if (source === urlScheme) return true;
   if (source === "http") return urlScheme === "https";
-  if (source === "ws" || source === "wss")
-    return urlScheme === "http" || urlScheme === "https" || urlScheme === "ws" || urlScheme === "wss";
+  if (source === "ws") return urlScheme === "wss" || urlScheme === "http" || urlScheme === "https";
+  if (source === "wss") return urlScheme === "https";
   return false;
 }
 
 export function sourceMatches(s: CspSource, u: URL, plan: CspEnginePlan): boolean {
-  if (s.k === "self") return u.origin === plan.selfOrigin;
+  if (s.k === "self") {
+    if (u.origin === plan.selfOrigin) return true;
+    /* CSP3: an http document's 'self' also admits the https upgrade. */
+    if (plan.pageScheme !== "http:" || u.protocol !== "https:") return false;
+    const so = new URL(plan.selfOrigin);
+    return u.hostname === so.hostname && (so.port === "" ? u.port === "" : u.port === so.port);
+  }
   if (s.k === "any") return u.protocol === "http:" || u.protocol === "https:";
   if (s.k === "scheme") return schemeSourceMatches(s.scheme!, u.protocol.replace(/:$/, ""));
   /* host */
-  if (s.scheme) {
-    if (u.protocol !== s.scheme + ":") return false;
-  } else if (u.protocol !== plan.pageScheme) {
-    return false;
-  }
+  if (!schemeSourceMatches(s.scheme ?? plan.pageScheme.replace(/:$/, ""), u.protocol.replace(/:$/, ""))) return false;
   const uh = u.hostname.toLowerCase();
   const hostOk = s.wildcard
     ? uh.endsWith("." + s.host!)

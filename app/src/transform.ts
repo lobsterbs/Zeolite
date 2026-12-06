@@ -13,7 +13,7 @@ import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-t
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
-import { docKind, jsBody } from "./transit";
+import { docKind, scriptBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
 import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
 import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
@@ -247,8 +247,8 @@ export function isHtml(resp: Response): boolean {
 export function isCss(resp: Response): boolean {
   return docKind(resp.headers.get("content-type") ?? "") === "css";
 }
-export function isJs(resp: Response): boolean {
-  return jsBody(resp.headers.get("content-type") ?? "");
+export function isJs(resp: Response, dest = ""): boolean {
+  return scriptBody(resp.headers.get("content-type") ?? "", dest);
 }
 
 /** Concatenate held byte chunks (stream-head sniffing). */
@@ -675,7 +675,9 @@ export function cssRewriteStream(
           if (out) controller.enqueue(encoder.encode(out));
         };
         const headerLabel = charsetFromHeader(contentType);
-        let decoder: TextDecoder | null = headerLabel ? makeDecoder(headerLabel) : null;
+        /* A BOM outranks the header label (Encoding "decode"), so the
+           first bytes are held until resolveCharset can see them. */
+        let decoder: TextDecoder | null = null;
         let held: Uint8Array[] = [];
         let heldLen = 0;
         /* #682: event-loop yield tracker for the pump below. */
@@ -708,7 +710,7 @@ export function cssRewriteStream(
           }
           held.push(value);
           heldLen += value.length;
-          if (heldLen < 64) continue; /* @charset must sit at the very start */
+          if (heldLen < (headerLabel ? 3 : 64)) continue; /* @charset must sit at the very start; 3 bytes decide any BOM */
           decoder = makeDecoder(resolveCharset(contentType, cat(held), false));
           emit(rw.process(decoder.decode(cat(held), { stream: true })));
           held = [];

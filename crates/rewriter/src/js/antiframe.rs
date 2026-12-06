@@ -45,7 +45,11 @@ pub fn antiframe(js: &str) -> String {
     // 'self op self', both orders, spaced and compact. '==' folds to
     // true ("you are top", proceed), '!=' to false (the frame-buster
     // body never runs).
-    for a in ["top", "parent", "window", "self"] {
+    let fold = may_fold(&s);
+    for a in ["top", "parent", "window", "self"]
+        .into_iter()
+        .filter(|_| fold)
+    {
         for b in ["top", "parent", "window", "self"] {
             if a == "self" && b == "self" {
                 continue;
@@ -59,6 +63,33 @@ pub fn antiframe(js: &str) -> String {
         }
     }
     antiframe_scan(&s)
+}
+
+/// Cheap necessary condition for any comparison fold above: some
+/// `==` or `!=` has one of the four window words ending right before
+/// it (one optional space) and one starting right after it. One scan
+/// instead of ~96 substring searches that almost never match (#664).
+fn may_fold(s: &str) -> bool {
+    const W: [&[u8]; 4] = [b"top", b"parent", b"window", b"self"];
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if (b[i] == b'=' || b[i] == b'!') && b[i + 1] == b'=' {
+            let l = if i > 0 && b[i - 1] == b' ' { i - 1 } else { i };
+            let mut r = i + 2;
+            if r < b.len() && b[r] == b'=' {
+                r += 1;
+            }
+            if r < b.len() && b[r] == b' ' {
+                r += 1;
+            }
+            if W.iter().any(|w| b[..l].ends_with(w)) && W.iter().any(|w| b[r..].starts_with(w)) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
 }
 
 fn is_ident(b: u8) -> bool {
@@ -374,7 +405,10 @@ fn antiframe_scan(s: &str) -> String {
         let mut tlen = 0usize;
         for tok in TOKS {
             if bytes[i..].starts_with(tok)
-                && (i == 0 || !(bytes[i - 1] == b'.' || is_ident(bytes[i - 1])))
+                // #722: a '#' before the pattern is a private name
+            // (#parent), not the global - folding it to #self is a
+            // SyntaxError (pdf.js).
+            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
                 && (i + tok.len() >= bytes.len() || !is_ident(bytes[i + tok.len()]))
             {
                 tlen = tok.len();
@@ -480,6 +514,31 @@ fn scan_sink(bytes: &[u8], i: &mut usize, out: &mut String, tlen: usize) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn comparison_fold_gate_matches_every_spelling() {
+        // may_fold must never hide a pattern the exact loop would fold.
+        for src in [
+            "if (top != self) x()",
+            "if(top!=self)x()",
+            "a = parent === window",
+            "a = window !== top",
+            "a = self == parent",
+        ] {
+            assert!(super::may_fold(src), "{src}");
+            assert!(antiframe(src).contains("self"), "{src}");
+        }
+        assert!(antiframe("if (top != self) x()").contains("self != self"));
+        assert!(antiframe("if(top!=self)x()").contains("self!=self"));
+        // Not a window-word pair: the gate stays closed and the body is untouched.
+        for src in ["a == b", "x !== y; top = 1", "topology == selfish"] {
+            assert!(!super::may_fold(src) || antiframe(src) == src, "{src}");
+        }
+        assert_eq!(antiframe("a == b"), "a == b");
+    }
+
+    /// A private name `#parent` is a class member, never the global
+    /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
+    /// `this.#self !== self` made the whole module a SyntaxError.
     use super::antiframe;
     use std::time::Instant;
 

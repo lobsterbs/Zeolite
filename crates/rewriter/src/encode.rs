@@ -330,6 +330,15 @@ fn split_authority(s: &str) -> (String, String, &str) {
     (userinfo.to_string(), hostport.to_ascii_lowercase(), tail)
 }
 
+/// WHATWG special schemes read "\" as "/" in the authority and path,
+/// but a backslash in the query or fragment is just a character.
+fn slashes_before_query(s: &str) -> String {
+    let cut = s.find(['?', '#']).unwrap_or(s.len());
+    let mut out = s[..cut].replace('\\', "/");
+    out.push_str(&s[cut..]);
+    out
+}
+
 /// Resolve `url` against `base` (the current page's real destination URL).
 /// Hand-rolled to keep the wasm bundle free of a URL crate; follows the
 /// WHATWG URL algorithm for the forms that occur in real markup
@@ -370,7 +379,8 @@ pub fn resolve(url: &str, base: &str) -> String {
             if (sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
                 && url[ci..].starts_with("://")
             {
-                let (userinfo, hostport, tail) = split_authority(&url[ci + 3..]);
+                let norm = slashes_before_query(&url[ci + 3..]);
+                let (userinfo, hostport, tail) = split_authority(norm.trim_start_matches('/'));
                 // #722: a plain absolute URL normalizes its path the
                 // same way a relative one does - dot segments
                 // (including %2e spellings) are removed.
@@ -414,13 +424,13 @@ pub fn resolve(url: &str, base: &str) -> String {
     // exactly like "/" everywhere a browser would.
     let special = scheme.eq_ignore_ascii_case("https://") || scheme.eq_ignore_ascii_case("http://");
     let rel = if special {
-        url.replace('\\', "/")
+        slashes_before_query(url)
     } else {
         url.to_string()
     };
     if let Some(p) = rel.strip_prefix("//") {
         // Protocol-relative, with the same host normalization.
-        let (userinfo, hostport, tail) = split_authority(p);
+        let (userinfo, hostport, tail) = split_authority(p.trim_start_matches('/'));
         return format!("{}{}{}{}", scheme, userinfo, hostport, tail);
     }
     if rel.starts_with('/') {

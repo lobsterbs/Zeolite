@@ -330,6 +330,12 @@ impl<'a> Visit<'a> for EvalWalker<'a> {
                 if let Argument::SpreadElement(_) = first {
                     // A spread first argument: wrapping it would
                     // change the program's arity; stay native.
+                } else if matches!(first, Argument::CallExpression(c)
+                    if matches!(&c.callee, Expression::Identifier(f) if f.name == RG))
+                {
+                    // Already wrapped: the cache-hit path re-runs this pass
+                    // on a body it stored rewritten, so it must be idempotent
+                    // or every hit stacks another __zlRG layer.
                 } else {
                     let span = first.span();
                     let (s, e) = (span.start as usize, span.end as usize);
@@ -1496,6 +1502,12 @@ mod tests {
         let e = rewrite_eval_calls;
         assert_eq!(e("eval(a);"), "eval(__zlRG(a));");
         assert_eq!(e("eval(a, b, c);"), "eval(__zlRG(a), b, c);");
+        // idempotent: a second pass over a wrapped body adds no layer
+        assert_eq!(e("eval(__zlRG(a));"), "eval(__zlRG(a));");
+        assert_eq!(
+            e(&e("eval(a, b); eval(eval(c));")),
+            e("eval(a, b); eval(eval(c));")
+        );
         assert_eq!(e("x = eval(y + z);"), "x = eval(__zlRG(y + z));");
         assert_eq!(
             e("function f(p) { return eval(p); }"),

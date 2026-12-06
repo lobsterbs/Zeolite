@@ -218,6 +218,15 @@ export function noteDemotionServed(target: string): void {
   entry(h).demotionsServed++;
 }
 
+/* Observe-only hint for operators: every one of at least 20 JS serves
+   came back byte-identical and nothing ever failed. It never changes
+   behavior (a textual no-diff is not site-level proof, see
+   planJsServeOutcome); route a host native by hand with a KDL rule. */
+export const NATIVE_CANDIDATE_MIN_SERVES = 20;
+function isNativeCandidate(e: AdaptiveOriginEvidence): boolean {
+  return e.observed >= NATIVE_CANDIDATE_MIN_SERVES && e.provenUnchanged === e.observed && e.bodyPassFailures === 0;
+}
+
 /** Host diagnostics view: hostname + counters only, TTL-pruned, with
     the engine version that produced it (the versioned rollout stamp)
     and the #539 failure-source counters. */
@@ -226,14 +235,14 @@ export function adaptiveEvidenceSnapshot(): {
   origins: number;
   dropped: number;
   versionResets: number;
-  entries: AdaptiveOriginEvidence[];
+  entries: Array<AdaptiveOriginEvidence & { nativeCandidate: boolean }>;
 } {
   versionGate();
   const now = Date.now();
   for (const [k, v] of evidence) {
     if (now - v.lastSeen > ADAPTIVE_TTL_MS) evidence.delete(k);
   }
-  return { version: versionSource(), origins: evidence.size, dropped, versionResets, entries: Array.from(evidence.values()) };
+  return { version: versionSource(), origins: evidence.size, dropped, versionResets, entries: Array.from(evidence.values(), (e) => ({ ...e, nativeCandidate: isNativeCandidate(e) })) };
 }
 
 /** Tests and the kill switch reset. zl:teardown also lands here
