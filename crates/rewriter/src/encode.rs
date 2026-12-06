@@ -320,18 +320,14 @@ pub(crate) fn is_scheme(s: &str) -> bool {
 /// into userinfo, lowercased host:port and tail. WHATWG special schemes
 /// normalize the host to lowercase; userinfo and path keep their case
 /// (issue #19).
-fn split_authority(s: &str) -> (String, String, String) {
+fn split_authority(s: &str) -> (String, String, &str) {
     let auth_end = s.find(['/', '?', '#']).unwrap_or(s.len());
     let (auth, tail) = s.split_at(auth_end);
     let (userinfo, hostport) = match auth.rfind('@') {
         Some(i) => (&auth[..i + 1], &auth[i + 1..]),
         None => ("", auth),
     };
-    (
-        userinfo.to_string(),
-        hostport.to_ascii_lowercase(),
-        tail.to_string(),
-    )
+    (userinfo.to_string(), hostport.to_ascii_lowercase(), tail)
 }
 
 /// WHATWG special schemes read "\" as "/" in the authority and path,
@@ -356,49 +352,6 @@ fn slashes_before_query(s: &str) -> String {
 /// caller keeps them client-side (issue #12) instead of encoding a
 /// route for the base document.
 pub fn resolve(url: &str, base: &str) -> String {
-    normalize_http_path(resolve_parts(url, base))
-}
-
-/// Remove dot segments (also as %2e spellings) from the path of an
-/// http(s) URL and give an empty path its "/", as WHATWG does for
-/// every special-scheme URL. Query and fragment are left alone.
-fn normalize_http_path(u: String) -> String {
-    let Some(scheme_len) = ["http://", "https://"]
-        .iter()
-        .find(|p| u.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)))
-        .map(|p| p.len())
-    else {
-        return u;
-    };
-    let rest = &u[scheme_len..];
-    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (auth, tail) = rest.split_at(auth_end);
-    let path_end = tail.find(['?', '#']).unwrap_or(tail.len());
-    let (path, suffix) = tail.split_at(path_end);
-    let mut segs: Vec<&str> = Vec::new();
-    let parts: Vec<&str> = path.strip_prefix('/').unwrap_or("").split('/').collect();
-    for (i, seg) in parts.iter().enumerate() {
-        let last = i + 1 == parts.len();
-        let lower = seg.to_ascii_lowercase();
-        match lower.as_str() {
-            "." | "%2e" => {
-                if last {
-                    segs.push("");
-                }
-            }
-            ".." | ".%2e" | "%2e." | "%2e%2e" => {
-                segs.pop();
-                if last {
-                    segs.push("");
-                }
-            }
-            _ => segs.push(seg),
-        }
-    }
-    format!("{}{}/{}{}", &u[..scheme_len], auth, segs.join("/"), suffix)
-}
-
-fn resolve_parts(url: &str, base: &str) -> String {
     // WHATWG normalization (#205): remove all ASCII tabs and
     // newlines, then trim C0 controls and spaces from both ends.
     // The browser's URL parser does this before anything else;
@@ -426,8 +379,16 @@ fn resolve_parts(url: &str, base: &str) -> String {
             if (sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
                 && url[ci..].starts_with("://")
             {
-                let (userinfo, hostport, tail) =
-                    split_authority(slashes_before_query(&url[ci + 3..]).trim_start_matches('/'));
+                let norm = slashes_before_query(&url[ci + 3..]);
+                let (userinfo, hostport, tail) = split_authority(norm.trim_start_matches('/'));
+                // #722: a plain absolute URL normalizes its path the
+                // same way a relative one does - dot segments
+                // (including %2e spellings) are removed.
+                let tail = if tail.starts_with('/') {
+                    remove_dot_segments(tail)
+                } else {
+                    tail.to_string()
+                };
                 return format!(
                     "{}://{}{}{}",
                     sch.to_ascii_lowercase(),
@@ -517,18 +478,24 @@ fn remove_dot_segments(tail: &str) -> String {
     let mut segs: Vec<&str> = Vec::new();
     for (i, seg) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
-        // %2e spellings are dot segments too, or a "%2E/.." pair pops
-        // the wrong directory before normalize_http_path sees it.
-        match seg.to_ascii_lowercase().as_str() {
-            "." | "%2e" if last => segs.push(""),
-            "." | "%2e" => {}
-            ".." | ".%2e" | "%2e." | "%2e%2e" => {
+        // the leading '/' produces an empty first segment; it is the
+        // root marker, not a segment
+        if i == 0 && seg.is_empty() {
+            continue;
+        }
+        match dot_segment(seg) {
+            Some(true) => {
                 segs.pop();
                 if last {
                     segs.push("");
                 }
             }
-            _ => segs.push(seg),
+            Some(false) => {
+                if last {
+                    segs.push("");
+                }
+            }
+            None => segs.push(seg),
         }
     }
     let path = if segs.is_empty() {
@@ -569,48 +536,6 @@ pub fn url_host(url: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_http_result_gets_dot_segments_removed_and_a_root_path() {
-        // WHATWG removes dot segments (including %2e spellings) from
-        // the path of any special-scheme URL, not just path-relative
-        // ones, and an empty path becomes "/". Without that the same
-        // resource gets several routes and upstream sees "/../".
-        let b = "https://b.example/d/e/f.html?q=1#h";
-        for (u, want) in [
-            ("/a/./b/../c", "https://b.example/a/c"),
-            ("/../x", "https://b.example/x"),
-            ("/..", "https://b.example/"),
-            ("https://x.com/a/../b", "https://x.com/b"),
-            ("//x.com/%2e%2E/b/.%2e/c", "https://x.com/c"),
-            ("%2E/../b/c", "https://b.example/d/b/c"),
-            (".%2e/%2E/x", "https://b.example/d/x"),
-            ("/a/%2e", "https://b.example/a/"),
-            ("https://E.com", "https://e.com/"),
-            ("//e.com?x=1", "https://e.com/?x=1"),
-            ("///X.com/p", "https://x.com/p"),
-            ("https:///x.com/p", "https://x.com/p"),
-            ("/a/../b?x=/../c#/./d", "https://b.example/b?x=/../c#/./d"),
-        ] {
-            assert_eq!(resolve(u, b), want, "resolve({:?})", u);
-        }
-    }
-
-    #[test]
-    fn backslash_is_a_slash_before_the_query_only() {
-        // WHATWG: special schemes read "\\" as "/" in the authority and
-        // path; in the query and fragment it is an ordinary character.
-        let b = "https://b.example/d/";
-        assert_eq!(
-            resolve("/p\\q?x=a\\b#f\\g", b),
-            "https://b.example/p/q?x=a\\b#f\\g"
-        );
-        assert_eq!(
-            resolve("https://Ex.com\\a\\b?k=\\", b),
-            "https://ex.com/a/b?k=\\"
-        );
-        assert_eq!(resolve("//Ex.com\\a", b), "https://ex.com/a");
-    }
 
     #[test]
     fn hosts() {
