@@ -142,6 +142,45 @@ export const zlSyncBlobText = (u: string): string | null => {
  }
 };
 
+/* #745 pin 289: live probes on the deployed engine showed a
+   pane-created blob worker is NOT service-worker controlled in
+   Chromium: inside it navigator.serviceWorker.controller is null and
+   its importScripts() of the engine-origin /zl-bw/ URL never reaches
+   the SW (no netlog row) - the request goes straight to the origin
+   server, which has no /zl-bw/ route, so importScripts throws
+   NetworkError and the whole worker realm dies (on x.com the WebGL
+   fingerprint and anti-debug workers took the login card down with
+   them). The creating PAGE is controlled, so the page fetches the
+   prelude text itself (one sync XHR, cached per prelude URL) and the
+   wrapper inlines it: the worker realm boots its prelude with no
+   network dependency. If the inline fetch fails the wrap falls back
+   to the importScripts()/import() URL wrapper below, which still
+   works for SW-controlled workers. */
+const zlBwPreludeCache = new Map<string, string>();
+const ZL_BW_PRELUDE_CAP = 4;
+export const zlBwPreludeText = (preludeUrl: string): string | null => {
+ const hit = zlBwPreludeCache.get(preludeUrl);
+ if (hit !== undefined) return hit;
+ const t = zlSyncBlobText(preludeUrl);
+ if (t === null || t.indexOf("__zlPreludeInit") < 0) return null;
+ if (zlBwPreludeCache.size >= ZL_BW_PRELUDE_CAP) zlBwPreludeCache.clear();
+ zlBwPreludeCache.set(preludeUrl, t);
+ return t;
+};
+/* test-only: the cache is module-global, suites reset between cases */
+export const zlBwPreludeClearForTests = (): void => {
+ zlBwPreludeCache.clear();
+};
+
+/* #745 pin 289: the inline wrapper - prelude text first, worker body
+   after it, no network call at all. The module shape keeps the
+   self-revoke suffix (Chromium 131 loads a module blob asynchronously,
+   past the constructor). */
+export const zlBlobWrapInlineSource = (kind: "classic" | "module", preludeText: string, text: string): string =>
+ kind === "module"
+  ? preludeText + "\n" + text + "\n;try{URL.revokeObjectURL(self.location.href)}catch{}"
+  : preludeText + "\n" + text;
+
 const zlVbaseOf = (w: Record<string, unknown>, pageUrl: string): string => {
  const vo = w.__zlVO;
  const vp = (w.__ZL as { vpath?: unknown } | undefined)?.vpath;
@@ -177,7 +216,11 @@ export const zlWrapWorkerUrl = (
  const text = zlSyncBlobText(u);
  if (text === null) return null;
  const kind = o && o.type === "module" ? "module" : "classic";
- const src = zlBlobWrapSource(kind, zlBwUrl(origin, site, base), text);
+ const preludeUrl = zlBwUrl(origin, site, base);
+ const preludeText = zlBwPreludeText(preludeUrl);
+ const src = preludeText !== null
+  ? zlBlobWrapInlineSource(kind, preludeText, text)
+  : zlBlobWrapSource(kind, preludeUrl, text);
  try {
   const U = (globalThis as unknown as { URL?: { createObjectURL?: unknown } }).URL;
   const B = (globalThis as unknown as { Blob?: new (p: unknown[], o2?: { type: string }) => unknown }).Blob;

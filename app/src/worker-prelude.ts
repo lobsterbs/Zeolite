@@ -226,10 +226,26 @@ export function installWorkerPrelude(route: string): void {
                of its body because Chromium 131 resolves a module
                worker's blob asynchronously, past this constructor,
                so an immediate revoke kills the load */
-            const src = mod
-              ? "import " + JSON.stringify(bw) + ";\n" + text +
-                "\n;try{URL.revokeObjectURL(self.location.href)}catch{}"
-              : "importScripts(" + JSON.stringify(bw) + ");\n" + text;
+            /* #745 pin 289: prefer the INLINED prelude text (this
+               realm's sync XHR of the /zl-bw/ route returns it when
+               the realm is SW-controlled; see relay.ts
+               zlBwPreludeText) so a nested blob worker boots its
+               prelude instead of dying on a NetworkError from
+               importScripts; fall back to the import declaration
+               shapes when the text is absent. The module wrapper
+               self-revokes at the end of its body because Chromium
+               131 resolves a module worker's blob asynchronously,
+               past this constructor. */
+            const pt = readBlob(bw);
+            const src =
+              pt !== null && pt.indexOf("__zlPreludeInit") >= 0
+                ? mod
+                  ? pt + "\n" + text + "\n;try{URL.revokeObjectURL(self.location.href)}catch{}"
+                  : pt + "\n" + text
+                : mod
+                  ? "import " + JSON.stringify(bw) + ";\n" + text +
+                    "\n;try{URL.revokeObjectURL(self.location.href)}catch{}"
+                  : "importScripts(" + JSON.stringify(bw) + ");\n" + text;
             const wu = G.URL!.createObjectURL(new G.Blob!([src], { type: "text/javascript" }));
             const wk = new OW(wu, o);
             if (!mod) try { G.URL!.revokeObjectURL(wu); } catch { /* best effort */ }
