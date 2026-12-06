@@ -76,7 +76,7 @@ export const SWEEP_MAX_ROOTS = 64;
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
 const RW_PRELUDE =
-  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}}return w})()}catch(e){}</script>";
+  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}return w})()}catch(e){}</script>";
 const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const RW_SRC_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const RW_TYPE_RE = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
@@ -575,21 +575,6 @@ export function applyNavGuard(
     safe(() => {
       w.open = function (this: AnyRecord, u?: string | URL, t?: string, f?: string) {
         const s = u == null ? undefined : typeof u === "string" ? u : u.href;
-        /* A _top/_parent open navigates the embedder's own window.
-           The anchor path hands that to the embedder (#558); this
-           one used to drive it natively, so a proxied page calling
-           window.open(url, "_top") replaced the whole shell with a
-           content-origin URL. With a live embedder the destination
-           rides the same handoff; without one the native drive
-           stays. The return is the window the page named. */
-        if (s != null && /^_(top|parent)$/i.test(t ?? "")) {
-          const d = destAbs(s);
-          if (d !== null && embedPopup(w, d, () => {
-            try { (OW as AnyRecord).call(this, navEncode(d), t, f); } catch { /* refused */ }
-          }, true)) {
-            return ((/^_top$/i.test(t ?? "") ? w.top : w.parent) as unknown) ?? null;
-          }
-        }
         if (!/^_(self|top|parent)$/i.test(t ?? "") &&
             embedPopup(w, s ?? "", () => (OW as AnyRecord).call(this, s == null ? u : rewire(s), t, f), false,
               t == null || t[0] === "_" ? "" : t))

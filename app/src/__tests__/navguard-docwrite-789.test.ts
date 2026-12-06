@@ -215,6 +215,16 @@ describe("docwrite sentinel hook (#789)", () => {
     expect(pre).not.toContain("location.origin");
   });
 
+  it("emitted prelude script body parses (#789 gen-4 fixup)", () => {
+    installXHR(() => ({ status: 200, text: "" }));
+    const { w, doc } = makeWin(true);
+    applyNavGuard(w, LOC, ENGINE);
+    doc.proto.write("<p>x</p>");
+    const m = /^<script>([\s\S]*?)<\/script>/.exec(doc.written[0]);
+    expect(m).toBeTruthy();
+    expect(() => new Function(m![1])).not.toThrow();
+  });
+
   it("non-script chunks pass through without any XHR", () => {
     const calls = installXHR(() => ({ status: 200, text: "RENAMED" }));
     const { w, doc } = makeWin(true);
