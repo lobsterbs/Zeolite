@@ -27,6 +27,10 @@ export interface NavLoopHit {
   clientId: string;
   destination: string;
   traceId?: string;
+  /* #745 follow-up: true when the navigation carried Sec-Fetch-User: ?1
+     (a human-initiated reload). Scripted location.reload() loops do
+     not send it. */
+  user?: boolean;
 }
 
 let hits: NavLoopHit[] = [];
@@ -79,8 +83,9 @@ export function recordNavigationAt(
   now: number,
   destination = "",
   traceId?: string,
+  user = false,
 ): void {
-  hits.push({ url: dest, ts: now, clientId: clientId ?? "", destination, traceId });
+  hits.push({ url: dest, ts: now, clientId: clientId ?? "", destination, traceId, user });
   while (hits.length > 0 && now - hits[0].ts > NAVLOOP_WINDOW_MS) hits.shift();
   if (hits.length > NAVLOOP_CAP) hits = hits.slice(-NAVLOOP_CAP);
   const verdict = navLoopVerdict(hits, dest, now);
@@ -100,7 +105,7 @@ export function recordNavigationAt(
     stage: "REQUEST_INTERCEPTED",
     message:
       "navigation loop: " + verdict.count + " navigate-mode requests to " + dest +
-      " within " + (Math.round(verdict.spanMs / 100) / 10) + "s across client generations (#745)" + unPart,
+      " within " + (Math.round(verdict.spanMs / 100) / 10) + "s across client generations (#745, destination=" + (destination || "?") + ")" + unPart,
     technicalReason:
       "repeated same-destination navigations; each reload mints a new client id, so earlier rows sit outside the live document's scoped export - this row is scoped to the current client on purpose",
     url: dest,
@@ -112,11 +117,80 @@ export function recordNavigation(
   clientId: string | undefined,
   traceId?: string,
   destination?: string,
+  user = false,
 ): void {
-  recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId);
+  recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId, user);
+}
+
+/* #745 follow-up (reload-loop breaker): once the detector fires for a
+   destination, the navigate handler answers further document navigations
+   to it with an engine interstitial instead of proxying the document
+   again, so a page that reloads itself in a tight loop stops spamming
+   upstream. The interstitial offers a one-shot manual reload: it posts
+   zl:navLoopBypass, the worker arms the bypass for that destination, and
+   the next navigation proxies normally (consuming the bypass). */
+const NAVLOOP_BYPASS_CAP = 64;
+const bypasses = new Set<string>();
+
+export function armNavLoopBypass(dest: string): void {
+  if (!/^https?:\/\//i.test(dest)) return;
+  bypasses.add(dest);
+  if (bypasses.size > NAVLOOP_BYPASS_CAP) {
+    const oldest = bypasses.values().next().value;
+    if (oldest !== undefined) bypasses.delete(oldest);
+  }
+}
+
+/** True when dest is looping inside the window and no one-shot bypass is
+    armed for it. An armed bypass is consumed (one manual reload).
+
+    Live evidence (2026-12-05, pin 282 probe24): a same-frame
+    location.reload() loop keeps ONE client id across generations
+    (35 reloads in 45s, all the same client), so a distinct-client key
+    never trips; the raw count does. Verdict: threshold met inside the
+    window AND the latest hit is not user-initiated (Sec-Fetch-User:
+    ?1, which a human F5 sends and a scripted reload does not) OR enough
+    DISTINCT clients (multi-frame loops). */
+export function navLoopBlockedAt(dest: string, now: number): boolean {
+  if (bypasses.has(dest)) {
+    bypasses.delete(dest);
+    return false;
+  }
+  const same = hits.filter((h) => h.url === dest && now - h.ts <= NAVLOOP_WINDOW_MS);
+  if (same.length < NAVLOOP_THRESHOLD) return false;
+  const clients = new Set(same.map((h) => h.clientId).filter((c) => c !== ""));
+  if (clients.size >= NAVLOOP_THRESHOLD) return true;
+  const last = same[same.length - 1];
+  if (last.user) return false;
+  return true;
+}
+
+export function navLoopBlocked(dest: string): boolean {
+  return navLoopBlockedAt(dest, Date.now());
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Minimal interstitial for a broken reload loop. The button arms a
+    one-shot bypass over the control port, then reloads once. */
+export function navLoopBreakHtml(dest: string): string {
+  const safe = JSON.stringify(dest);
+  return "<!doctype html><meta charset=utf-8><title>Reload loop paused</title>" +
+    '<body style="font:14px/1.5 system-ui,sans-serif;max-width:34rem;margin:48px auto;padding:0 16px">' +
+    '<h1 style="font-size:16px">This site kept reloading itself</h1>' +
+    "<p>The engine paused the reload loop for <code>" + escapeHtml(dest) + "</code> after repeated reloads within a few seconds.</p>" +
+    '<p><button id="zl-b" style="font:inherit;padding:6px 14px">Reload once</button></p>' +
+    "<script>(function(){var d=" + safe + ";var b=document.getElementById('zl-b');" +
+    "b.onclick=function(){var sw=navigator.serviceWorker&&navigator.serviceWorker.controller;" +
+    "if(sw){var ch=new MessageChannel();ch.port1.onmessage=function(){location.reload();};" +
+    "sw.postMessage({type:'zl:navLoopBypass',dest:d},[ch.port2]);setTimeout(function(){location.reload();},1500);}" +
+    "else{location.reload();}};})();</scr" + "ipt></body>";
 }
 
 /* Test seam: reset the window between tests. */
 export function navLoopResetForTests(): void {
   hits = [];
+  bypasses.clear();
 }

@@ -213,3 +213,4 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
     }
   }
 }
+

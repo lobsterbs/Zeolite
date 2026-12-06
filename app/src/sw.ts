@@ -63,6 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
+import { zlRwArm } from "./zlrw";
 import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
@@ -313,6 +314,10 @@ startUpdateChecks();
    funneled through withCorp without touching the engine's internal
    branches (redirects, rewrite streams, error pages, cache hits). */
 self.addEventListener("fetch", (e) => {
+  /* #789: the /zl-rw/ sentinel-rewrite route is engine-local; arm it
+     before the stray-load recapture gates and handleFetch so the
+     page-side docwrite hook always reaches it. */
+  if (zlRwArm(e, initReady)) return;
   /* Xylene #299: a stray top-level load of a bare content path
      (a noopener popup aimed at the engine origin carries no client
      fields and no referrer, so no attribution arm can name a home)

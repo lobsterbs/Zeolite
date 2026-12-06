@@ -221,8 +221,11 @@ export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolea
              shell the load is a breakout and the fold returns the
              tab to the app; a standalone deployment (no field)
              keeps the pre-existing serve. */
-          await ensureSplitConfigSeededDeep();
-          return getEmbedderOrigin() !== "";
+          /* Sixteenth live escape (Xylene #299, 2026-12-05, live pin
+             277): an UNREACHABLE config is not a standalone answer.
+             Fail closed - recapture - unless the config was actually
+             read and says standalone. */
+          return (await ensureSplitConfigSeededDeep()) !== "standalone";
         }
       }
     } catch {
@@ -238,8 +241,10 @@ export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolea
      serve in split mode - the config decides. Fifteenth live escape:
      the config retry is deep, so a cold origin server still arms the
      gate before the oracle answers. */
-  await ensureSplitConfigSeededDeep();
-  return getEmbedderOrigin() !== "";
+  /* Sixteenth live escape: the same fail-closed rule on the
+     boot-page fall-through - an unknown config recaptures instead of
+     serving a top-level document. */
+  return (await ensureSplitConfigSeededDeep()) !== "standalone";
 }
 
 /** Embedded-session evidence for the deep oracle: is a boot page
@@ -555,6 +560,15 @@ async function askBootPageEmbedder(): Promise<string | null> {
 export async function learnEmbedderFromBootPage(): Promise<string | null> {
   const known = getEmbedderOrigin();
   if (known) return known;
+  /* Sixteenth live escape (Xylene #299, 2026-12-05, live pin 277):
+     re-run the deployment-config seed here as well. A cold origin
+     server can outlast the activate-time and recapture-time seeds, and
+     the boot-page ask below is dead in exactly that window (the shell
+     tab died with the breakout), so the /build truth is the only healer
+     left for a parked bounce page. */
+  await ensureSplitConfigSeededDeep();
+  const seeded = getEmbedderOrigin();
+  if (seeded) return seeded;
   const asked = await askBootPageEmbedder();
   if (asked) {
     setEmbedderOrigin(asked);

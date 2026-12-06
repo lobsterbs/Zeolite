@@ -405,8 +405,10 @@ fn antiframe_scan(s: &str) -> String {
         let mut tlen = 0usize;
         for tok in TOKS {
             if bytes[i..].starts_with(tok)
-                && (i == 0
-                    || !(bytes[i - 1] == b'.' || bytes[i - 1] == b'#' || is_ident(bytes[i - 1])))
+                // #722: a '#' before the pattern is a private name
+            // (#parent), not the global - folding it to #self is a
+            // SyntaxError (pdf.js).
+            && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
                 && (i + tok.len() >= bytes.len() || !is_ident(bytes[i + tok.len()]))
             {
                 tlen = tok.len();
@@ -534,19 +536,11 @@ mod tests {
         assert_eq!(antiframe("a == b"), "a == b");
     }
 
-    use super::antiframe;
-    use std::time::Instant;
-
     /// A private name `#parent` is a class member, never the global
     /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
     /// `this.#self !== self` made the whole module a SyntaxError.
-    #[test]
-    fn private_names_are_never_folded() {
-        let src = "class D { #parent; #top; f(parent) { if (this.#parent !== parent) {} return this.#top == top || this.#parent.parent.location; } }";
-        assert_eq!(antiframe(src), src);
-        let real = antiframe("if (parent !== top) {}");
-        assert_eq!(real, "if (self !== self) {}");
-    }
+    use super::antiframe;
+    use std::time::Instant;
 
     #[test]
     fn private_names_are_not_folded() {

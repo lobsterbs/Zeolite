@@ -13,7 +13,7 @@ import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-t
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
-import { docKind, jsBody } from "./transit";
+import { docKind, scriptBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
 import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
 import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
@@ -247,8 +247,8 @@ export function isHtml(resp: Response): boolean {
 export function isCss(resp: Response): boolean {
   return docKind(resp.headers.get("content-type") ?? "") === "css";
 }
-export function isJs(resp: Response): boolean {
-  return jsBody(resp.headers.get("content-type") ?? "");
+export function isJs(resp: Response, dest = ""): boolean {
+  return scriptBody(resp.headers.get("content-type") ?? "", dest);
 }
 
 /** Concatenate held byte chunks (stream-head sniffing). */
@@ -349,6 +349,12 @@ export function rewriteStream(
      call sites only: injectInit=false (fetch/XHR HTML) never
      receives cosmetics - a programmatic read is not a document. */
   cosmeticStyle = "",
+  /* #714 gsign-b8: the parent pane's virtual path+query for the
+     bscframe sentinel document (worker-known truth from the parent
+     client's context), riding the init splice so the bootstrap's
+     __zlAnc stand-in reports the real destination path. initScript
+     gates it on the sentinel mark itself; undefined everywhere else. */
+  ancPath?: string,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
@@ -392,7 +398,7 @@ export function rewriteStream(
            __zlAnc stand-in (the AST wrap itself arms every realm
            of the site; the sentinel mark only picks the renamer
            variant). */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off") + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
