@@ -277,6 +277,15 @@ function proxyOf(
         ? v
         : (v as (...a: unknown[]) => unknown).bind(t);
     },
+    /* #745 pin 288: forward sets with the TARGET as receiver, mirroring
+       the get trap's Reflect.get(t, p, t). The default proxy set uses
+       the proxy itself as receiver, so a native accessor setter (e.g.
+       Window name, as read through the shimmed contentWindow) threw
+       'TypeError: Illegal invocation' where a real window accepts the
+       write. */
+    set(t: AnyRecord, p: string | symbol, v: unknown): boolean {
+      return Reflect.set(t, p, v, t);
+    },
   });
 }
 

@@ -482,3 +482,53 @@ describe("child proxy postMessage options form (#375)", () => {
     expect(opts.transfer).toEqual([port]);
   });
 });
+
+describe("child proxy set forwarding (#745 pin 288)", () => {
+  function fakeChild() {
+    /* Simulates a native window accessor (Window name): the setter
+       requires the real window as receiver, like Chromium's native
+       accessors reject a proxy receiver with Illegal invocation. */
+    let stored = "";
+    const proto: Record<string, unknown> = {};
+    const child: Record<string, unknown> = Object.create(proto) as Record<string, unknown>;
+    Object.defineProperty(proto, "name", {
+      configurable: true,
+      get(this: unknown): string {
+        if (this !== child) throw new TypeError("Illegal invocation");
+        return stored;
+      },
+      set(this: unknown, v: unknown): void {
+        if (this !== child) throw new TypeError("Illegal invocation");
+        stored = String(v);
+      },
+    });
+    const pmCalls: unknown[][] = [];
+    child.__zlNativePM = (...a: unknown[]) => { pmCalls.push(a); };
+    child.postMessage = () => {};
+    return { child, pmCalls };
+  }
+
+  it("px.name = v delivers the set to the real window receiver (no Illegal invocation)", () => {
+    const { child } = fakeChild();
+    const px = mintChildProxy("https://engine.example", child) as Record<string, unknown> | undefined;
+    expect(px).toBeTruthy();
+    expect(() => { px!.name = "x"; }).not.toThrow();
+    expect(child.name).toBe("x");
+  });
+
+  it("data-property sets through the proxy land on the target", () => {
+    const { child } = fakeChild();
+    const px = mintChildProxy("https://engine.example", child) as Record<string, unknown>;
+    px.foo = 42;
+    expect(child.foo).toBe(42);
+    expect("foo" in px).toBe(true);
+  });
+
+  it("postMessage through the proxy still routes via the sender shim", () => {
+    const { child, pmCalls } = fakeChild();
+    const px = mintChildProxy("https://engine.example", child) as Record<string, unknown>;
+    (px.postMessage as (m: unknown, t?: unknown) => void)({ a: 1 }, "https://x.com");
+    expect(pmCalls).toHaveLength(1);
+    expect(pmCalls[0][1]).toBe("https://engine.example");
+  });
+});
