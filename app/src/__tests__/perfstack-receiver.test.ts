@@ -87,4 +87,3 @@ describe("perfstack proxy receiver (#708 Illegal invocation)", () => {
     expect(p.size).toBe(0);
   });
 });
-
