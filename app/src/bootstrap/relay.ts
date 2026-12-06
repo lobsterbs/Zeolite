@@ -162,6 +162,23 @@ export const zlSyncBlobText = (u: string): string | null => {
    does intercept it. If neither lands before the first wrap, that
    wrap falls back to the importScripts()/import() URL wrapper below,
    which still works for SW-controlled workers. */
+/* pin 291: the prelude warm must ride the NATIVE fetch, captured at
+   applyRelay time (the bootstrap entry calls applyRelay before
+   applyReemit replaces window.fetch). In a virtualized pane the
+   page location origin is the VIRTUAL origin, so the re-emit shim
+   reads the engine-origin /zl-bw/ URL as a cross-origin destination
+   and mints a route for it; the request then never reaches the SW
+   /zl-bw/ branch as a plain non-foreign GET and the warm silently
+   fails (probe 68: no /zl-bw/ netlog row, wrappers stayed
+   importScripts-shaped, the login card still vanished). Null until
+   applyRelay runs; tests inject through zlBwSetFetchForTests. */
+let zlNatFetch: ((u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>) | null = null;
+export const zlBwSetFetchForTests = (f: unknown): void => {
+ zlNatFetch =
+  typeof f === "function"
+   ? (f as (u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>)
+   : null;
+};
 const zlBwPreludeCache = new Map<string, string>();
 const zlBwPreludeInflight = new Map<string, Promise<boolean>>();
 const ZL_BW_PRELUDE_CAP = 4;
@@ -176,7 +193,7 @@ export const zlBwPreludeWarm = (preludeUrl: string): Promise<boolean> => {
  if (pend) return pend;
  const p = (async (): Promise<boolean> => {
   try {
-   const f = (globalThis as unknown as { fetch?: unknown }).fetch;
+   const f = zlNatFetch ?? (globalThis as unknown as { fetch?: unknown }).fetch;
    if (typeof f !== "function") return false;
    const r = await (f as (u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>).call(
     globalThis,
@@ -213,6 +230,7 @@ export const zlBwPreludeText = (preludeUrl: string): string | null => {
 export const zlBwPreludeClearForTests = (): void => {
  zlBwPreludeCache.clear();
  zlBwPreludeInflight.clear();
+ zlNatFetch = null;
 };
 
 /* #745 pin 289: the inline wrapper - prelude text first, worker body
@@ -260,7 +278,15 @@ export const zlWrapWorkerUrl = (
  if (text === null) return null;
  const kind = o && o.type === "module" ? "module" : "classic";
  const preludeUrl = zlBwUrl(origin, site, base);
- const preludeText = zlBwPreludeText(preludeUrl);
+ let preludeText = zlBwPreludeText(preludeUrl);
+ if (preludeText === null && base !== pageUrl) {
+  /* pin 291 cache-key drift: the apply-time warm keyed the prelude
+     under the page URL because the virtual-origin marker had not
+     landed yet; the SW decodes an engine-route base to the same
+     virtual URL, so that stored text IS this prelude. Check the
+     page-URL key before falling back to the importScripts wrapper. */
+  preludeText = zlBwPreludeText(zlBwUrl(origin, site, pageUrl));
+ }
  const src = preludeText !== null
   ? zlBlobWrapInlineSource(kind, preludeText, text)
   : zlBlobWrapSource(kind, preludeUrl, text);
@@ -275,6 +301,17 @@ export const zlWrapWorkerUrl = (
 };
 
 export function applyRelay(w: Record<string, unknown>, site: string, pageUrl: string): void {
+/* pin 291: capture the native fetch FIRST - the entry calls
+   applyReemit (which replaces window.fetch with the re-emit shim)
+   only after applyRelay returns. */
+try {
+ if (!zlNatFetch) {
+  const wf = (w as { fetch?: unknown }).fetch;
+  if (typeof wf === "function") {
+   zlNatFetch = wf.bind(w) as (u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>;
+  }
+ }
+} catch { /* best effort: the warm falls back to globalThis.fetch */ }
 /* #745 pin 290: warm the blob-worker prelude cache at relay-apply
    time. Page code constructs workers seconds after bootstrap, so the
    async fetch kicked off here has landed by the first wrap and the

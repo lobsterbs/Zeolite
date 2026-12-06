@@ -430,7 +430,11 @@ jobs:
           # 71058 on the local build with the hook, 69606 without
           # (delta ~1.4 KiB) on the 76fc434 base.
           # Baseline 68608.
-          if [ "$SIZE" -ge 72704 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 72704)"; exit 1; fi
+          # Raised 72704 -> 73728 for the #745 pin 291 native-fetch
+          # prelude warm (relay.ts captures window.fetch at applyRelay
+          # time, before applyReemit swaps it, plus the page-URL alternate
+          # warm-key lookup); measured 73045 on the local build.
+          if [ "$SIZE" -ge 73728 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 73728)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

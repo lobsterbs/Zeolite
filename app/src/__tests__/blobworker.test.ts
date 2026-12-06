@@ -13,7 +13,9 @@ import {
   zlBlobWrapInlineSource,
   zlBlobWrapSource,
   zlBwPreludeClearForTests,
+  zlBwPreludeText,
   zlBwPreludeWarm,
+  zlBwSetFetchForTests,
   zlBwUrl,
   zlWrapWorkerUrl,
 } from "../bootstrap/relay";
@@ -300,6 +302,61 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       /* second wrap: the warm landed, the prelude is inlined */
       new W("blob:https://engine.host/b");
       expect(String((log.blobs[1].parts as string[])[0])).toBe("PRELUDE-ASYNC self.__zlPreludeInit=1;\nWK-SRC");
+    });
+  });
+
+  it("warms over the native fetch captured at applyRelay time, not the re-emit shim (#745 pin 291)", async () => {
+    await withFakes(async (log) => {
+      log.preludeFails = true;
+      zlBwPreludeClearForTests();
+      let shimCalls = 0;
+      G.fetch = (() => {
+        shimCalls++;
+        return Promise.resolve(new Response("shim", { status: 404 }));
+      }) as unknown as typeof fetch;
+      let natCalls = 0;
+      const fetchUrls: string[] = [];
+      zlBwSetFetchForTests((u: string) => {
+        natCalls++;
+        fetchUrls.push(u);
+        return Promise.resolve(new Response("PRELUDE-NAT self.__zlPreludeInit=1;", { status: 200 }));
+      });
+      const url = zlBwUrl("https://engine.host", "tok", "https://engine.host/j/page");
+      const ok = await zlBwPreludeWarm(url);
+      expect(ok).toBe(true);
+      expect(natCalls).toBe(1);
+      expect(shimCalls).toBe(0);
+      expect(fetchUrls[0]).toBe(url);
+      expect(zlBwPreludeText(url)).toContain("PRELUDE-NAT");
+      zlBwPreludeClearForTests();
+      expect(zlBwPreludeText(url)).toBeNull();
+    });
+  });
+
+  it("serves the first wrap from the apply-time page-URL warm key once the virtual base lands (#745 pin 291)", async () => {
+    await withFakes(async (log) => {
+      log.preludeFails = true; /* wrap-time sync XHR misses, as in the live pane */
+      zlBwPreludeClearForTests();
+      G.fetch = (() =>
+        Promise.resolve(new Response("PRELUDE-WARM self.__zlPreludeInit=1;", { status: 200 }))
+      ) as unknown as typeof fetch;
+      const w: Record<string, unknown> = {
+        Worker: FakeWorkerCtor,
+        SharedWorker: FakeSharedWorkerCtor,
+      };
+      FakeWorkerCtor.built = [];
+      /* applyRelay warms under the page-URL key (no virtual marker yet) */
+      applyRelay(w, "tok", "https://engine.host/j/page");
+      await new Promise((res) => setTimeout(res, 25));
+      /* the virtual-origin marker lands after bootstrap, as in the pane */
+      w.__zlVO = "https://v.example";
+      w.__ZL = { vpath: "/dir/page" };
+      const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
+      new W("blob:https://engine.host/a");
+      const src = String((log.blobs[0].parts as string[])[0]);
+      expect(src).toBe("PRELUDE-WARM self.__zlPreludeInit=1;\nWK-SRC");
+      const c = decodeURIComponent(log.xhrUrls[1].split("?c=")[1]);
+      expect(JSON.parse(c)).toEqual({ s: "tok", b: "https://v.example/dir/page" });
     });
   });
 
