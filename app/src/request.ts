@@ -7613,6 +7613,61 @@ export function handleFetch(e: FetchEvent): void {
             CAPTCHA_TRACE.observe({ attemptId: ratid, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "pass-challenge re-anchored" });
             return new Response(null, { status: 302, headers: { location: challengeReanchor } });
           }
+          /* #787: a same-origin path-changing hop chain leaves the
+             browser-committed URL on the pre-redirect tail while the
+             served document (and its virtual context, #110) live on
+             the final destination, so page-side relative resolution
+             computes at the wrong base (the MotionMark "start test"
+             404 class). Answer the navigation with one same-origin
+             302 to a fresh handle minted for the final destination,
+             exactly like the prel/marker/context re-anchors above;
+             the reloaded request decodes to the final destination,
+             which no longer hops, so this cannot loop. Cross-origin
+             and query-only hops keep the in-place serve: the #110
+             context swap already covers them. */
+          if (
+            finalDest &&
+            e.request.method === "GET" &&
+            e.request.mode === "navigate" &&
+            dest === "document" &&
+            resp.status >= 200 &&
+            resp.status < 400 &&
+            (isHtml(resp) || respCt === "")
+          ) {
+            let reanchor = false;
+            try {
+              const from = new URL(target);
+              const to = new URL(finalDest);
+              reanchor = from.origin === to.origin && from.pathname !== to.pathname;
+            } catch {
+              reanchor = false;
+            }
+            if (reanchor) {
+              const navLoc =
+                (queryRoutesEnabled() ? navCommitLocation(finalDest) : null) ??
+                buildNavHandleUrl(finalDest, NAVH_TTL_MS);
+              if (navLoc) {
+                DIAG.stage(traceId, "REDIRECT_REANCHOR", {
+                  url: target,
+                  message: "same-origin path hop; re-anchored to " + finalDest,
+                });
+                netLogPush({
+                  method: e.request.method,
+                  traceId,
+                  path: url.pathname + url.search,
+                  dest: finalDest,
+                  status: 302,
+                  rtype: classifyRtype(reqDest(e.request), ""),
+                  ms: 0,
+                  bytes: 0,
+                  verdict: "engine: navigation re-anchored to the final redirect destination (#787)",
+                  transport: "engine",
+                  detail: { internalUrl: navLoc, ttfb: 0 },
+                });
+                return new Response(null, { status: 302, headers: { location: navLoc } });
+              }
+            }
+          }
           /* dec.mode === "RewriteFallback" keeps the gate in lockstep with the
              planner: a cf-mitigated challenge document (CF_CHALLENGE_VERBATIM)
              or /cdn-cgi/ document serves verbatim, never rewrite-streamed. */
