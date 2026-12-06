@@ -35,8 +35,8 @@ vi.mock("../transport", () => ({
 }));
 
 import { handleFetch, routeReady, setVbaseForTest } from "../request";
-import { navStoreReset } from "../navstore";
-import { b64uDecodeText, b64uEncode, setRouteKey, setScheme } from "../codec";
+import { navPut, navStoreReset } from "../navstore";
+import { b64uDecodeText, b64uEncode, encodeNavHandle, NAVH_TTL_MS, setRouteKey, setScheme } from "../codec";
 import { setQueryRoutes, VCTX } from "../swstate";
 import { establishContext } from "../vctx";
 
@@ -137,3 +137,29 @@ describe("relative prel tail on a nested-frame navigation anchors on the emitter
   });
 });
 
+
+describe("live shape: nested-frame prel with the target frame as clientId (#792 ctx/vbase gate)", () => {
+  it("anchors on the emitter entry from the nav-store record, not the frame's own context or vbase", async () => {
+    /* live shape: e.clientId names the TARGET frame; its context and
+       folded base are its PREVIOUS document (lit-complex). The entry
+       record lives in the nav store under the parent path. */
+    establishContext(VCTX, "frame-1", FRAME_DOC);
+    setVbaseForTest("frame-1-new", FRAME_DIR + "index.html");
+    const token = encodeNavHandle(ENTRY, NAVH_TTL_MS)!;
+    navPut("frame-1", new URL(ORIGIN + "/Speedometer3.1/"), {
+      token,
+      exp: Date.now() + NAVH_TTL_MS,
+      origin: HOME,
+      at: Date.now(),
+    });
+    const { ev, armed } = mkEvent(prelUrl, "navigate", "iframe", "frame-1", "frame-1-new");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
+    const u = new URL(loc, ORIGIN).searchParams.get("u")!;
+    expect(b64uDecodeText(u)).toBe("/Speedometer3.1/" + TAIL);
+    expect(transportMock.calls).toBe(0);
+  });
+});
