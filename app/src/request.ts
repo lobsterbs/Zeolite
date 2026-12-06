@@ -41,8 +41,10 @@ import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceT
 import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
-import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamStatus, type DiagStage } from "./diag";
+import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
+import { navLoopBlocked, navLoopBreakHtml, recordNavigation } from "./navloop";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
+import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
    points below; no new interception logic. */
 import { CAPTCHA_TRACE, outcomeOf, type CaptchaProvider } from "./captcha-trace";
@@ -55,7 +57,7 @@ import { adoptResponse } from "./downloads";
    call sites. */
 import { flatRed, netLogAnnotateRewrite, netLogPush, type NetDetail } from "./netlog";
 import { traceDecision } from "./tracing";
-import { siteToken } from "./pageload";
+import { bscframeDoc, siteToken, vPath as hostlessPath } from "./pageload";
 import { GUEST_FETCH_BODY_MAX, guestDispatchFetchForUrl, guestWireClients, guestWireFetch } from "./kernel/guests/executor";
 
 import { altConfigured, altEndpoint, altRegister, altWispFetch, canReplayAfterFailure, wispTransport } from "./transport";
@@ -64,7 +66,7 @@ import { raceBoot } from "./lifecycle";
 
 
 
-import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyChUa, navigationAccept, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
+import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
 import {
   capContexts,
   contextOf,
@@ -128,6 +130,8 @@ export function initEngine(ready: Promise<void>): void {
    surfaces 3xx; the loop follows). Past the cap the 3xx is surfaced to
    the page with a mapped Location instead of looping forever. */
 const MAX_REDIRECT_HOPS = 10;
+/* #722: the only statuses the engine follows as redirects. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /* #521 slice 2: bounded re-evaluation for declarativeNetRequest
    redirects; past the cap the request proceeds with the last target
    and a warning row, never an unbounded loop. */
@@ -195,22 +199,21 @@ export function withBodyStallDeadline(
   if (ct.includes("text/event-stream")) return resp;
   const reader = resp.body.getReader();
   let seenByte = false;
+  // #745 pin 285: cancelled is set when the page-facing stream is cancelled (abort or navigation teardown).
+  // A pending pull then resolves done and the old code called controller.close() inside the read-try;
+  // close() throws on a cancelled stream, so the catch reported a close() TypeError as an upstream
+  // mid-stream error and masked the real story (live: activate.json, 9ms after its 200).
+  let cancelled = false;
   const stream = new ReadableStream({
     async pull(controller) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        const chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+        chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
           const deadline = seenByte ? postFirstMs : ms;
           timer = setTimeout(() => reject(new Error("body stall: no bytes for " + deadline + "ms")), deadline);
           reader.read().then(resolve, reject);
         });
-        clearTimeout(timer);
-        if (chunk.done) {
-          controller.close();
-          return;
-        }
-        seenByte = true;
-        controller.enqueue(chunk.value);
       } catch (err) {
         clearTimeout(timer);
         /* The deadline timer rejects with its own message; anything
@@ -232,7 +235,9 @@ export function withBodyStallDeadline(
           stage: "UPSTREAM_RESPONSE",
           message: stalled
             ? "body stall deadline: upstream stopped sending, stream errored for the page"
-            : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
+            : cancelled
+              ? "page cancelled the response body (abort or navigation teardown); upstream read then ended (#745 unmask)"
+              : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
           technicalReason: String(err),
           url,
         });
@@ -241,10 +246,43 @@ export function withBodyStallDeadline(
         } catch {
           /* already gone */
         }
-        controller.error(err);
+        try {
+          controller.error(err);
+        } catch {
+          /* already cancelled */
+        }
+        return;
+      }
+      clearTimeout(timer);
+      // close()/enqueue() stay OUT of the read-catch: a throw here only means the page-facing
+      // stream was already cancelled or errored; reporting it as an upstream error masks the cause.
+      if (chunk.done) {
+        try {
+          controller.close();
+        } catch {
+          /* page-side cancel */
+        }
+        return;
+      }
+      seenByte = true;
+      try {
+        controller.enqueue(chunk.value);
+      } catch {
+        /* page-side cancel */
       }
     },
     cancel() {
+      cancelled = true;
+      DIAG.emit({
+        traceId,
+        requestId: traceId,
+        category: "TRANSPORT",
+        cause: "proxy",
+        severity: "info",
+        stage: "UPSTREAM_RESPONSE",
+        message: "page cancelled the response body (abort or navigation teardown) (#745 unmask)",
+        url,
+      });
       return reader.cancel();
     },
   });
@@ -455,6 +493,11 @@ function rememberVbase(clientId: string, resultingClientId: string, vbase: strin
     if (!oldest.done) vbaseOfClient.delete(oldest.value);
   }
   vbaseOfClient.set(id, vbase);
+}
+
+/* Exported for the prel subframe-navigation regression test only. */
+export function setVbaseForTest(clientId: string, vbase: string): void {
+  rememberVbase(clientId, "", vbase);
 }
 
 function pushVbase(clientId: string, resultingClientId: string, vbase: string): void {
@@ -1164,6 +1207,38 @@ export function mergeRouteSearch(dest: string, search: string): string {
   return dest.slice(0, qi) + "?" + innerP.toString();
 }
 
+/** #714 suspect B: a page-computed query param (e.g. batchexecute
+    source-path=) can carry the committed engine route path (/j/<token>)
+    because the bare location read behind it is LegacyUnforgeable. Any
+    query param whose decoded value equals the initiator's committed
+    route path is rewritten to the initiator's virtual path. Fail-closed:
+    returns dest unchanged when anything does not decode. */
+export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: string, virtualDest?: string): string {
+  if (!committedUrl || !virtualDest) return dest;
+  let iu: URL;
+  try { iu = new URL(committedUrl); } catch {
+    try { iu = new URL(committedUrl, self.location.origin); } catch { return dest; }
+  }
+  const committed = iu.pathname;
+  /* The committed route must decode (it is a real engine route); the
+     virtual path comes from the resolved virtual initiator, which names
+     the page's real path even when the raw client URL is the pane root. */
+  if (!decodeClientUrl(iu)) return dest;
+  let vPath: string;
+  try { vPath = new URL(virtualDest).pathname; } catch { return dest; }
+  if (vPath === committed) return dest;
+  const qi = dest.indexOf("?");
+  if (qi < 0) return dest;
+  const sp = new URLSearchParams(dest.slice(qi + 1));
+  let changed = false;
+  sp.forEach((v, k) => {
+    let dv: string;
+    try { dv = decodeURIComponent(v); } catch { return; }
+    if (dv === committed) { sp.set(k, vPath); changed = true; }
+  });
+  return changed ? dest.slice(0, qi + 1) + sp.toString() : dest;
+}
+
 /** #184: a redirected entry rewrites against the final URL it was
     served from, not the pre-redirect key it is cached under. */
 export function cacheRewriteBase(hit: Response, target: string): string {
@@ -1345,6 +1420,7 @@ export async function replayableInit(
     relayFilePossible?: boolean;
     hopReplay?: boolean;
     spoolAuthorized?: boolean;
+    traceId?: string;
   } = {},
 ): Promise<{ method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal; spool?: SpoolHandle }> {
   const body = init.body;
@@ -1411,17 +1487,14 @@ export async function replayableInit(
     }
   } else if (!opts.relayPossible && !opts.hopReplay) {
     return init;
-  } else {
-    /* #556: an unannounced body with a live replay path spools when
-       the spool is authorized (default-on since the #556 follow-up;
-       zl:config spoolUploads false opts out): even a chunked upload
-       becomes replayable without a memory copy, and the spool cap (not
-       the 32 MiB memory cap) bounds it. #556 relay follow-up: the
-       upfront spool stays hop-only - a relay body buffers in memory
-       and reaches the spool through the overflow handover below. */
-    const spool = await trySpool(hopSpoolable);
-    if (spool) return { ...init, body: spool.file, spool };
   }
+  /* #745: an unannounced body with a live replay path buffers in
+     memory below (bounded by the same replay cap) and hands over to
+     the OPFS spool only on cap overflow via spoolFromReader. The old
+     upfront spool put EVERY streamed POST behind an OPFS
+     open/write/close; a wedged OPFS on the content origin stalled the
+     dispatch with no ring row while the page's boot watchdog reloaded
+     the document in a loop (the x.com activate.json reload spam). */
   const reader = (body as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -1468,6 +1541,22 @@ export async function replayableInit(
     buf.set(part, off);
     off += part.byteLength;
   }
+  /* #745: the buffered truth speaks on the wire. Chromium never
+     exposes the announced Content-Length on an intercepted request,
+     so without this the outgoing set carries no length and the
+     transport can send the POST bodyless or chunked-open, making the
+     upstream wait for a body that never completes (the activate.json
+     hang signature). Mirrors the spool branch, which sets the spooled
+     truth. */
+  init.headers?.set("content-length", String(total));
+  if (opts.traceId) {
+    DIAG.emit({
+      category: "TRANSPORT",
+      severity: "info",
+      message: "stream body buffered in memory: " + total + " bytes, content-length set (#745)",
+      traceId: opts.traceId,
+    });
+  }
   return { ...init, body: buf.buffer };
 }
 
@@ -1478,6 +1567,121 @@ export async function replayableInit(
    own bounded copy. The measured ceiling (8 MiB rides, 16 MiB kills
    the renderer) lives with the copy that enforces it. */
 
+/* #730 perf pass: single-flight coalescing at the upstreamFetch choke
+   point. During a first-load burst the same URL is sometimes dispatched
+   twice within the same tick (preload scanner racing the parser, module
+   graph fan-out, a retry racing a still-live original); each duplicate
+   pays its own round trip through the one wisp socket. Only idempotent
+   bodyless GET/HEAD requests with identical wire-relevant headers join
+   one in-flight upstream fetch; every waiter gets its own teed body
+   stream. The entry dies with the fetch, so nothing is ever SERVED from
+   the coalescing map - this is not a cache, and isolated (#577) list
+   loads never join. */
+export function singleFlightKey(
+  method: string,
+  dest: string,
+  headers: Headers,
+  body: unknown,
+): string | null {
+  const m = method.toUpperCase();
+  if (m !== "GET" && m !== "HEAD") return null;
+  if (body != null) return null;
+  return JSON.stringify([
+    m,
+    dest,
+    headers.get("cookie") ?? "",
+    headers.get("authorization") ?? "",
+    headers.get("accept") ?? "",
+    headers.get("range") ?? "",
+  ]);
+}
+
+/** Pure and parameterizable so tests drive it without a network (the
+    #730 gate-test pattern). One shared run per key; waiter i receives
+    branch i of the teed body. */
+export function makeSingleFlight() {
+  interface Entry {
+    done: Promise<Response[]>;
+    count: number;
+    aborted: number;
+    ctl: AbortController;
+  }
+  const inflight = new Map<string, Entry>();
+  return async function coalesce(
+    key: string | null,
+    signal: AbortSignal | undefined,
+    run: (sig: AbortSignal) => Promise<Response>,
+  ): Promise<Response> {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException("request aborted", "AbortError");
+    }
+    if (key === null) return run(signal ?? new AbortController().signal);
+    let entry = inflight.get(key);
+    if (!entry) {
+      const ctl = new AbortController();
+      const created: Entry = { done: null as unknown as Promise<Response[]>, count: 0, aborted: 0, ctl };
+      created.done = run(ctl.signal).then((resp) => {
+        /* Build one Response per waiter before anyone can read: chain
+           tee() so waiter i gets branch i and the last keeps the tail.
+           A null body (HEAD/204/304) rebuilds per waiter. */
+        const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
+        const mk = (body: ReadableStream<Uint8Array> | null): Response => {
+          const out = new Response(body, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+          if (Array.isArray(raw)) (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = raw;
+          return out;
+        };
+        const n = created.count;
+        const out: Response[] = [];
+        let master = resp.body;
+        for (let i = 0; i < n; i++) {
+          if (!master) {
+            out.push(mk(null));
+          } else if (i === n - 1) {
+            out.push(mk(master));
+          } else {
+            const [mine, rest] = master.tee();
+            out.push(mk(mine));
+            master = rest;
+          }
+        }
+        return out;
+      });
+      entry = created;
+      inflight.set(key, entry);
+      /* the entry dies with the fetch: this map never serves a settled answer */
+      void entry.done.then(
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+      );
+    }
+    const e = entry;
+    const myIndex = e.count++;
+    /* the shared fetch aborts only when EVERY waiter aborted; one
+       waiter's cancel never cancels the others' shared upstream call */
+    const onAbort = () => {
+      e.aborted++;
+      if (e.aborted >= e.count) e.ctl.abort();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const cleanup = (): void => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+    return e.done.then(
+      (resps) => {
+        cleanup();
+        if (signal?.aborted) throw signal.reason ?? new DOMException("request aborted", "AbortError");
+        return resps[myIndex];
+      },
+      (err) => {
+        cleanup();
+        throw err;
+      },
+    );
+  };
+}
+
+const upstreamSingleFlight = makeSingleFlight();
+
 async function upstreamFetch(
   dest: string,
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -1486,6 +1690,31 @@ async function upstreamFetch(
   traceId: string,
   /* #577: isolated = fail without touching the shared client (the
      ghostery list load). */
+  isolated = false,
+): Promise<Response> {
+  if (init.signal?.aborted) {
+    throw init.signal.reason ?? new DOMException("request aborted", "AbortError");
+  }
+  /* #730 perf pass: coalesce identical in-flight idempotent fetches into
+     one upstream dispatch; isolated list loads and non-idempotent or
+     body-carrying requests pass through uncoalesced. */
+  if (!isolated) {
+    const sfKey = singleFlightKey(init.method, dest, init.headers, init.body);
+    if (sfKey !== null) {
+      return upstreamSingleFlight(sfKey, init.signal, (sig) =>
+        upstreamFetchDirect(dest, { ...init, signal: sig }, policy, rtype, traceId, isolated),
+      );
+    }
+  }
+  return upstreamFetchDirect(dest, init, policy, rtype, traceId, isolated);
+}
+
+async function upstreamFetchDirect(
+  dest: string,
+  init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
+  policy: CompiledPolicy,
+  rtype: ResourceType,
+  traceId: string,
   isolated = false,
 ): Promise<Response> {
   if (init.signal?.aborted) {
@@ -1606,8 +1835,12 @@ async function upstreamFetch(
       }
     }
     /* #226: thread the trace id so cooldown relay failures are
-       attributed in the diagnostics ring. */
-    return wispTransport.fetch(dest, init, traceId, { isolated });
+       attributed in the diagnostics ring. #730 perf pass: documents,
+       scripts and styles ride the dispatch gate's critical tier so the
+       paint-critical path is not queued behind telemetry during a burst. */
+    const priority: "high" | "normal" =
+      rtype === "document" || rtype === "script" || rtype === "style" ? "high" : "normal";
+    return wispTransport.fetch(dest, init, traceId, { isolated, priority });
   } finally {
     if (reqSpool) void reqSpool.release().catch(() => {});
   }
@@ -1798,7 +2031,7 @@ async function cacheRefreshFetch(
       }
     }
     const loc = resp.headers.get("location");
-    if (resp.status >= 300 && resp.status < 400 && loc && hop < 5) {
+    if (REDIRECT_STATUSES.has(resp.status) && loc && hop < 5) {
       /* #201 hygiene: the redirect body is never read - cancel it. */
       if (resp.body) void resp.body.cancel().catch(() => {});
       /* #376: each refresh hop passes the upgrade and block gates the
@@ -2515,7 +2748,7 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
    blob: worker client, the landing page) yields no context, so
    those requests keep the honest error. The referrer survives
    below this seam as the compatibility hint it already was. */
-async function rehydrateClientContext(
+export async function rehydrateClientContext(
   clientId: string | undefined,
 ): Promise<VirtualContext | undefined> {
   if (!clientId) return undefined;
@@ -2629,6 +2862,36 @@ async function rehydrateClientContext(
     url: ctx.currentUrl,
   });
   return ctx;
+}
+
+/** #714 gsign-b8: the SW-side virtual-path channel for the /_/bscframe
+    sentinel document. The sentinel realm's parent pane is cross-origin
+    to it, so the bootstrap's __zlAnc stand-in cannot read the parent's
+    __zl view; the worker knows the parent's virtual URL at serve time
+    (the parent client's VirtualContext, the same worker-recovered
+    truth the zl:getVirtualOrigin lane uses - never a page-supplied
+    claim) and hands the hostless path+query (the #144 vpath shape)
+    to the init splice. Parent lookup: the initiating client's own
+    context first, then the #611 referrer-matched window-client scan.
+    Fail-closed: unknown parent returns undefined and the stand-in
+    keeps the native parent path. Scoped: callers invoke this only for
+    the SW-marked bscframe sentinel document of a gated site. */
+async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
+  try {
+    const direct = contextOf(VCTX, e.clientId)?.currentUrl;
+    if (direct) return hostlessPath(direct) || undefined;
+    if (e.request.referrer) {
+      const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "sentinel ancestor parent scan", PRE_DEADLINE_BOUND_MS);
+      const parent = wins?.find((c) => c.url === e.request.referrer);
+      if (parent) {
+        const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+        if (pctx?.currentUrl) return hostlessPath(pctx.currentUrl) || undefined;
+      }
+    }
+  } catch {
+    /* fail closed: no parent context, no payload */
+  }
+  return undefined;
 }
 
 /** Last-resort virtual home for a same-origin path issued by a child realm
@@ -3758,6 +4021,13 @@ export function handleFetch(e: FetchEvent): void {
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
         /* Stored-handle transport: the handle may live in the nav store. */
+        /* #792: a prel tail on a NESTED-frame navigation is emitted by
+           the ASSIGNING document (a frame.src write resolves against the
+           parent's base), so anchors derived from the TARGET frame's own
+           context or folded base must not win; the prel parent path and
+           its nav-store record name the emitter's route. */
+        const nestedNav =
+          e.request.mode === "navigate" && reqDest(e.request) !== "document";
         const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
@@ -3774,9 +4044,16 @@ export function handleFetch(e: FetchEvent): void {
             refTok = null;
           }
           navpBase = refTok ? decodeNavHandle(refTok) : null;
-          if (!navpBase) {
+          if (!navpBase && !nestedNav) {
             const ctx = contextOf(VCTX, e.clientId);
-            navpBase = ctx && /^https?:/i.test(ctx.targetOrigin) ? ctx.targetOrigin : null;
+            /* the committed context URL carries the full path; the bare origin
+               would root-anchor a relative prel body into an upstream 404 */
+            navpBase =
+              ctx && /^https?:/i.test(ctx.currentUrl)
+                ? ctx.currentUrl
+                : ctx && /^https?:/i.test(ctx.targetOrigin)
+                  ? ctx.targetOrigin
+                  : null;
           }
         }
         /* #708 sentinel class: the prel parent can be a CLEAN
@@ -3810,7 +4087,13 @@ export function handleFetch(e: FetchEvent): void {
             for (const cand of pu) {
               try {
                 const rec = await navGet(e.clientId || e.resultingClientId || "", cand);
-                const dest = rec ? decodeNavHandle(rec.token) : null;
+                /* Speedometer-class: the token names the origin only; the record's
+                   own committed URL carries the real directory - decode the
+                   full destination (MAC-verified, fail-closed) so a relative
+                   prel body joins there, never at the origin root (404). */
+                const dest = rec
+                  ? (decodeCommittedHandle(cand, rec.token)?.destination ?? decodeNavHandle(rec.token))
+                  : null;
                 if (dest && /^https?:/i.test(dest)) {
                   navpBase = dest;
                   break;
@@ -3826,13 +4109,28 @@ export function handleFetch(e: FetchEvent): void {
             if (!navpBase) {
               try {
                 const prec = await navGetPath(new URL(parentPath, self.location.origin));
-                const pdest = prec ? decodeNavHandle(prec.token) : null;
+                const pdest = prec
+                  ? (decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token)?.destination ?? decodeNavHandle(prec.token))
+                  : null;
                 if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
               } catch {
                 /* no pathname record: the 404 stands */
               }
             }
           }
+        }
+        /* #792 last resort: a nested-frame navigation whose emitter left
+           no decodable parent record still gets the target frame's own
+           context as the anchor - correct whenever the frame navigates
+           itself, and better than a bare 404 otherwise. */
+        if (!navpBase && nestedNav) {
+          const ctx7 = contextOf(VCTX, e.clientId);
+          navpBase =
+            ctx7 && /^https?:/i.test(ctx7.currentUrl)
+              ? ctx7.currentUrl
+              : ctx7 && /^https?:/i.test(ctx7.targetOrigin)
+                ? ctx7.targetOrigin
+                : null;
         }
         /* #707: HTML effective-base semantics for RELATIVE prel tails.
            The transform registered the document's folded <base>
@@ -3845,7 +4143,17 @@ export function handleFetch(e: FetchEvent): void {
            parent-route destination remains the fallback when no
            fold is on record. */
         let effBase7: string | null = null;
-        const vbCid7 = e.resultingClientId || e.clientId || "";
+        /* #792: a prel tail on a NESTED-frame navigation is
+           emitted by the ASSIGNING document (a frame.src write resolves
+           against the parent's base), and the prel URL's parent path
+           already carries that emitter's route, so the target frame's
+           own recorded base must not re-anchor the tail: it nested the
+           tail under the frame's previous directory and browserbench
+           suite iframes 404'd with a doubled path (MotionMark
+           tests/core/tests/core, Speedometer lit-complex/dist/resources).
+           Same-document prels (top-level navigations, fetches) keep the
+           folded-base win (#707). */
+        const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
         const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
         if (vb7) {
           const vbCtx7 = contextOf(VCTX, e.clientId);
@@ -4639,6 +4947,16 @@ export function handleFetch(e: FetchEvent): void {
          even with an empty referrer); the client URL decode remains
          the fallback (unknown after a restart, for instance). */
       let initiator: string | undefined;
+      /* #714: the RAW committed client URL (ctx.currentUrl is the decoded
+         virtual one; the referrer is already virtualized) - the source of
+         the committed route path that page-computed query params carry. */
+      let rawClientUrl: string | undefined;
+      try {
+        if (e.clientId) {
+          const rawClient = await raceBoot(self.clients.get(e.clientId), "raw client url lookup", PRE_DEADLINE_BOUND_MS);
+          if (rawClient) rawClientUrl = new URL(rawClient.url, self.location.origin).href;
+        }
+      } catch { /* rawClientUrl stays unknown */ }
       const ctx =
         contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
       if (ctx) initiator = ctx.currentUrl;
@@ -4648,6 +4966,7 @@ export function handleFetch(e: FetchEvent): void {
             const client = await raceBoot(self.clients.get(e.clientId), "initiator client lookup", PRE_DEADLINE_BOUND_MS);
             if (client) {
               const cu = new URL(client.url, self.location.origin);
+              rawClientUrl = cu.href;
               initiator = decodeClientUrl(cu) ?? undefined;
               /* #633: a page parked past NAVH_TTL_MS keeps its
                  MAC-verified handle; committed navigation still
@@ -4706,6 +5025,15 @@ export function handleFetch(e: FetchEvent): void {
         e.request.mode === "navigate" &&
         reqMintedHandle &&
         ctx?.mainSurface === true;
+
+      /* #714 suspect B: a page-computed query param (batchexecute
+         source-path=) carries the committed engine route path because
+         the bare location read behind it is LegacyUnforgeable. Rewrite
+         such params to the virtual path at the seam the engine owns.
+         The referrer is the raw committed client URL (ctx.currentUrl is
+         the decoded virtual one, useless here). */
+      const committedUrl = rawClientUrl ?? (e.request.referrer || undefined);
+      if (committedUrl) target = virtualizeCommittedPathInSearch(target, committedUrl, initiator);
 
       /* A page-emitted navigation that staples its own location view
          into a query param (hotlink-guard self-redirect chains) names
@@ -4859,6 +5187,28 @@ export function handleFetch(e: FetchEvent): void {
         target = twFixed;
       }
 
+      /* #735: Nevermined's embed widgets (embed.nevermined.app)
+         name the embedding page's origin in parentOrigin= built from
+         window.location.origin (LegacyUnforgeable, the #112 co=
+         class); the vendor validates it against a per-organization
+         allowlist, so a virtualized page's engine origin fails the
+         widget handshake. Virtualize a parentOrigin= that names this
+         deployment at the seam the engine owns. */
+      const nmFixed = virtualNeverminedParentOrigin(target, e.request.referrer, self.location.origin, initiator);
+      if (nmFixed !== target) {
+        const nmid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: nmid,
+          requestId: nmid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "nevermined parentOrigin= virtualized to the page origin",
+          url: target,
+        });
+        target = nmFixed;
+      }
+
       /* #721: YouTube live-chat loaders build embed_domain= from
          window.location.hostname (LegacyUnforgeable, the #112 co=
          class): a virtualized page names the engine hostname,
@@ -5008,6 +5358,49 @@ export function handleFetch(e: FetchEvent): void {
               severity: "info",
               stage: "REQUEST_INTERCEPTED",
               message: "captchafox challenge host virtualized to the page host",
+              url: target,
+            });
+          }
+        } catch {
+          /* An unreadable body passes through unchanged (no-cors and
+             opaque shapes); the honest-fallback rule holds. */
+        }
+      }
+
+      /* #720: the telemetry body seam - a play.google.com/log or jserror
+         POST payload is scrubbed of engine-minted facts (engine origin,
+         zlNavh tokens, __zl route markers) exactly like the URL above.
+         Text-shaped bodies only; anything else passes through
+         unchanged, the same honest-fallback rule as the other body
+         overrides. */
+      let telBodyOverride: string | undefined;
+      if (
+        e.request.method === "POST" &&
+        isTelemetryBeaconUrl(target) &&
+        ((e.request.headers.get("content-type") ?? "").includes("application/json") ||
+          (e.request.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded") ||
+          (e.request.headers.get("content-type") ?? "").startsWith("text/"))
+      ) {
+        try {
+          const raw = await e.request.clone().text();
+          const telPage = referrerPageUrl(e.request.referrer, initiator);
+          let telOrigin: string | null = null;
+          try {
+            telOrigin = telPage ? new URL(telPage).origin : null;
+          } catch {
+            telOrigin = null;
+          }
+          const fixed = scrubTelemetryBody(raw, self.location.origin, telOrigin ?? navRootHome);
+          if (fixed !== raw) {
+            telBodyOverride = fixed;
+            const tbid = DIAG.trace(e.resultingClientId || e.clientId);
+            DIAG.emit({
+              traceId: tbid,
+              requestId: tbid,
+              category: "REWRITE",
+              severity: "info",
+              stage: "REQUEST_INTERCEPTED",
+              message: "telemetry beacon body scrubbed of engine origin/tokens (#720)",
               url: target,
             });
           }
@@ -5220,6 +5613,38 @@ export function handleFetch(e: FetchEvent): void {
         target = ynxFixed;
       }
 
+      /* #720: telemetry beacons (play.google.com/log, jserror,
+         gen_204?err=) must not carry engine-minted facts - the engine
+         origin, a zlNavh token, or a __zl route marker - upstream where
+         the sign-in risk engine can correlate them with the identifier
+         RPC. The engine origin is rewritten to the page's virtual
+         origin (the value the page itself sees); tokens and markers are
+         stripped. Narrow class only; a clean beacon passes byte-identical. */
+      if (isTelemetryBeaconUrl(target)) {
+        const telPage = referrerPageUrl(e.request.referrer, initiator);
+        let telOrigin: string | null = null;
+        try {
+          telOrigin = telPage ? new URL(telPage).origin : null;
+        } catch {
+          telOrigin = null;
+        }
+        telOrigin = telOrigin ?? navRootHome;
+        const telFixed = scrubTelemetryUrl(target, self.location.origin, telOrigin);
+        if (telFixed !== target) {
+          const tid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: tid,
+            requestId: tid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "telemetry beacon scrubbed of engine origin/tokens (#720)",
+            url: telFixed,
+          });
+          target = telFixed;
+        }
+      }
+
       /* #129: challenge-widget frames stay engine-routed. The #120
          policy redirected these navigations provider-direct, which
          was an IP leak (the #32 class) AND left the widget
@@ -5352,7 +5777,34 @@ export function handleFetch(e: FetchEvent): void {
             self.location.origin,
           );
         }
-        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) capContexts(VCTX, VCTX_CAP);
+        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) {
+          capContexts(VCTX, VCTX_CAP);
+          /* #451: broadcast this document's virtual origin under every
+             engine URL it can commit (codec route and query-route clean
+             URL) so recipient pages can relabel message-event origins of
+             senders that serve verbatim and carry no __zlVO marker. */
+          if (e.request.mode === "navigate") {
+            try {
+              const vo = new URL(target).origin;
+              const tu = new URL(target);
+              const clean = self.location.origin + tu.pathname + tu.search;
+              /* #451: also the codec-encoded form of the origin - page-side
+                 URL literals for this origin were rewritten to exactly that
+                 route string, so widget origin checks compare against it. */
+              const voRoute = self.location.origin + encodeDest(vo);
+              void self
+                .clients.matchAll({ type: "window" })
+                .then((cs) => {
+                  for (const wc of cs) {
+                    try {
+                      wc.postMessage({ type: "zl:frameVO", keys: [e.request.url, clean], vo, voRoute });
+                    } catch { /* a dead client drops the push */ }
+                  }
+                })
+                .catch(() => { /* matchAll failure: no push, pages fall back */ });
+            } catch { /* unparseable target: no push */ }
+          }
+        }
         /* #531: the stale page's expectations must not gate the next
            document's subresources. */
         if (e.request.mode === "navigate") {
@@ -5444,6 +5896,41 @@ export function handleFetch(e: FetchEvent): void {
         let bodyShot: string | undefined;
         const traceId = DIAG.trace(e.resultingClientId || e.clientId);
         DIAG.stage(traceId, "REQUEST_INTERCEPTED", { url: target });
+        /* #745 pin 277: feed the navigation-loop detector on every
+           navigate-mode request, so a reload-spamming document gets a
+           loop row in its OWN scoped export (the trace carries this
+           navigation's client id). */
+        if (e.request.mode === "navigate") {
+          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination, e.request.headers.get("sec-fetch-user") === "?1");
+          /* #745 follow-up: break a self-reloading document loop. Once
+             the detector fires for this destination, further document
+             navigations get the pause interstitial (one-shot manual
+             bypass via zl:navLoopBypass) instead of another upstream
+             proxy of the same document. Pin 284: gate on DOC_DESTS, not
+             destination === "document" - the looping pane is an iframe,
+             whose navigation destination is "iframe", so the document-only
+             gate never fired in the pane (probe24-27: 29 reloads, 0 breaks). */
+          if (DOC_DESTS.has(e.request.destination) && navLoopBlocked(target)) {
+            DIAG.emit({
+              traceId,
+              requestId: traceId,
+              category: "NAVIGATION",
+              severity: "warning",
+              stage: "REQUEST_INTERCEPTED",
+              message:
+                "reload loop broken: served the pause interstitial instead of proxying another navigate to " +
+                target + " (#745 follow-up)",
+              technicalReason:
+                "same-destination navigate-mode requests repeated inside the loop window; the page reloads itself (navigation entry type reload)",
+              url: target,
+            });
+            return new Response(navLoopBreakHtml(target), {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+            });
+          }
+        }
+
         /* Issue #34: a foreign-origin request has no engine-local path;
            the full URL is its internal identity (and the netLog path). */
         const internalUrl = foreign ? url.href : url.pathname + url.search;
@@ -5912,7 +6399,11 @@ export function handleFetch(e: FetchEvent): void {
                 /* #529: join the rewriter's aggregated decisions
                    to the request trace. */
                 (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb), traceId,
-                cosmeticStyle),
+                cosmeticStyle,
+                /* #714 gsign-b8: the sentinel document's parent
+                   virtual path rides the init splice (undefined for
+                   every other document). */
+                bscframeDoc(target) ? await sentinelAncPath(e) : undefined),
                 { status: hit.status, headers: hitHeaders },
               );
             }
@@ -6044,7 +6535,17 @@ export function handleFetch(e: FetchEvent): void {
               /* #487 phase 4: the fresh path's twin recovery gate. */
               const afterSpecifiers = src;
               let literalOut: string | null = src;
-              if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+              /* #724: a siteconfig literal-rewrite "off" rule for the
+                 target host skips the literal pass on this seam too
+                 (the fresh path's twin): integrity-checked DATA
+                 literals serve verbatim; the specifier pass above and
+                 every runtime seam stay. */
+              const hitRule = ruleFor(await siteRules(), target);
+              if (hitRule.literalRewrite === "off") {
+                netLogAnnotateRewrite(traceId, "js-site-literal-off");
+                DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+                literalOut = src;
+              } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
                 netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
                 DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "cache-hit literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
                 noteDemotionServed(target);
@@ -6126,12 +6627,25 @@ export function handleFetch(e: FetchEvent): void {
           }
           /* #429/#437: opting out keeps native UA/Client Hints. Otherwise
              every hint follows the final profile/rule identity. */
+          const wireUa = sendHeaders.get("user-agent") ?? "";
+          // An unchanged native identity keeps every hint native, so the
+          // low- and high-entropy brand lists can never disagree.
+          const nativeIdentity = !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? "");
           if (identityProfile?.matchUserAgent !== false) {
-            const wireUa = sendHeaders.get("user-agent") ?? "";
-            // An unchanged native identity keeps every hint native, so the
-            // low- and high-entropy brand lists can never disagree.
-            applyChUa(sendHeaders, wireUa, !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? ""));
+            applyChUa(sendHeaders, wireUa, nativeIdentity);
           }
+          /* #714 suspect H: the browser only attaches high-entropy client
+             hints to origins it saw Accept-CH on, and the engine origin is
+             fresh - so the page's request to the SW carries the low-entropy
+             trio and the wire request inherited that gap. For upstream
+             origins that opted in via Accept-CH, synthesize the requested
+             sec-ch-ua* hints here: physical userAgentData when the wire
+             identity is native, derived from the wire UA otherwise. */
+          await applyAcceptedChUa(sendHeaders, target, wireUa, nativeIdentity);
+          /* #714 suspect F: the Glif flow header the lite-variant page
+             never mints (see origin.ts); wire-verified to move MI613e
+             past the [13] generic refusal. */
+          applyGlifFlowHeader(sendHeaders, target);
           /* 2.2 Arsenide: initiator context for the opt-in SameSite
              policy. Issue #33: the initiator comes from the client's own
              virtual context first (a SW-assigned key, not a page-supplied
@@ -6209,8 +6723,10 @@ export function handleFetch(e: FetchEvent): void {
               ? tokenBodyOverride
               : cfxBodyOverride !== undefined
                 ? cfxBodyOverride
-                : e.request.body;
-          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined)
+                : telBodyOverride !== undefined
+                  ? telBodyOverride
+                  : e.request.body;
+          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined || telBodyOverride !== undefined)
             sendHeaders.delete("content-length");
           /* #556 relay follow-up: when the body spooled, the File IS
              the chain body and the spool file must outlive the loop
@@ -6240,7 +6756,7 @@ export function handleFetch(e: FetchEvent): void {
                  spoolUploads:false opt-out keeps upload bytes out of
                  persistent storage and restores the surfaced
                  one-shot. */
-              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled() },
+              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled(), traceId },
             );
             hopBody = buffered.body ?? null;
             if (buffered.spool) {
@@ -6317,7 +6833,15 @@ export function handleFetch(e: FetchEvent): void {
             releaseHopSpool();
             throw err;
           }
-          for (let hops = 0; resp.status >= 300 && resp.status < 400 && hops < MAX_REDIRECT_HOPS; hops++) {
+          /* #714: remember this origin's Accept-CH opt-in so the wire
+             seam can synthesize the requested high-entropy hints on
+             later requests (the browser only sends them to origins it
+             has seen the opt-in from; the engine origin is fresh). */
+          noteUpstreamAcceptCh(hopUrl, resp.headers);
+          /* #722: only real redirect statuses are followed (301/302/
+             303/307/308); a 300/304/305 with a Location is surfaced
+             as-is, not chased. */
+          for (let hops = 0; REDIRECT_STATUSES.has(resp.status) && hops < MAX_REDIRECT_HOPS; hops++) {
             /* Capture this hop's Set-Cookie against the URL it came from.
                #35: any admission also pushes the jar view to the
                requesting client's docCookie port (see the main capture
@@ -6351,8 +6875,10 @@ export function handleFetch(e: FetchEvent): void {
             const stillStream = hopBody != null && typeof (hopBody as ReadableStream).getReader === "function";
             if (resp.status === 307 || resp.status === 308) {
               if (stillStream) break; /* announced over the cap: one-shot stream */
-            } else if (resp.status === 303 || hopMethod === "POST") {
-              /* The method rewrite drops the body, and the direct
+            } else if (resp.status === 303 ? hopMethod !== "HEAD" : hopMethod === "POST") {
+              /* #722: 303 switches to GET except HEAD, which the
+                 fetch spec keeps; 301/302 switch only POST. The
+                 method rewrite drops the body, and the direct
                  browser oracle drops its content-type with it (the
                  #92 redirect check pins this against the direct
                  model): the re-issued GET carries no content-type. */
@@ -6499,6 +7025,9 @@ export function handleFetch(e: FetchEvent): void {
               releaseHopSpool();
               throw err;
             }
+            /* #714: the re-issued hop's response can carry the Accept-CH
+               opt-in too (a 3xx hop may be the one that set it). */
+            noteUpstreamAcceptCh(hopUrl, resp.headers);
           }
           /* #140/#200: every response settles - an idle-stalled upstream
              body errors instead of pending forever. The TTFB deadline
@@ -6612,6 +7141,25 @@ export function handleFetch(e: FetchEvent): void {
           }
 
           DIAG.stage(traceId, "UPSTREAM_RESPONSE", { url: hopUrl, message: "upstream status " + resp.status });
+          /* #745 pin 277: a slow upstream answer is a reload-driver
+             candidate (a site boot watchdog fires on it), so ring it
+             with the elapsed dispatch-to-response time; the trace
+             scopes the row to the requesting client. */
+          {
+            const upMs = Date.now() - (tSend || t0);
+            if (upMs >= 1000) {
+              DIAG.emit({
+                traceId,
+                requestId: traceId,
+                category: "UPSTREAM",
+                cause: "upstream",
+                severity: "warning",
+                stage: "UPSTREAM_RESPONSE",
+                message: "slow upstream response: status " + resp.status + " after " + upMs + "ms (#745)",
+                url: hopUrl,
+              });
+            }
+          }
           /* #734: an upstream 4xx/5xx must surface in the user-facing
              diagnostics as a visible status cluster: a browser-level
              resource failure never fires for a proxied response (the
@@ -6619,6 +7167,12 @@ export function handleFetch(e: FetchEvent): void {
              shows. 5xx is an error, 4xx a warning; the ring bound keeps
              a burst from flooding an export. */
           recordUpstreamStatus(traceId, resp.status, hopUrl);
+          /* #742: a 202 answered with an empty body (the relay-egress
+             wedge behind the deepseek.com/en/ white screen) is below the
+             #734 400 bound, so it never rings on its own; surface it as
+             its own warning cluster. */
+          if (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"))
+            recordUpstreamEmptyAccepted(traceId, hopUrl);
           /* #647: an upstream 4xx/5xx body carries the origin's own refusal
              reason (an innertube 400 JSON names the bad field); tee the stream
              and capture a bounded, redacted prefix into the ring so the export
@@ -7128,6 +7682,65 @@ export function handleFetch(e: FetchEvent): void {
             CAPTCHA_TRACE.observe({ attemptId: ratid, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "pass-challenge re-anchored" });
             return new Response(null, { status: 302, headers: { location: challengeReanchor } });
           }
+          /* #787: a same-origin path-changing hop chain leaves the
+             browser-committed URL on the pre-redirect tail while the
+             served document (and its virtual context, #110) live on
+             the final destination, so page-side relative resolution
+             computes at the wrong base (the MotionMark "start test"
+             404 class). Answer the navigation with one same-origin
+             302 to a fresh handle minted for the final destination,
+             exactly like the prel/marker/context re-anchors above;
+             the reloaded request decodes to the final destination,
+             which no longer hops, so this cannot loop. Cross-origin
+             and query-only hops keep the in-place serve: the #110
+             context swap already covers them. The destination gate
+             is DOC_DESTS, not "document" alone: in split mode the
+             proxied page loads in a pane iframe, so the navigation
+             destination is "iframe" and a document-only gate never
+             fires (the pin-286 miss). */
+          if (
+            finalDest &&
+            e.request.method === "GET" &&
+            e.request.mode === "navigate" &&
+            DOC_DESTS.has(dest) &&
+            resp.status >= 200 &&
+            resp.status < 400 &&
+            (isHtml(resp) || respCt === "")
+          ) {
+            let reanchor = false;
+            try {
+              const from = new URL(target);
+              const to = new URL(finalDest);
+              reanchor = from.origin === to.origin && from.pathname !== to.pathname;
+            } catch {
+              reanchor = false;
+            }
+            if (reanchor) {
+              const navLoc =
+                (queryRoutesEnabled() ? navCommitLocation(finalDest) : null) ??
+                buildNavHandleUrl(finalDest, NAVH_TTL_MS);
+              if (navLoc) {
+                DIAG.stage(traceId, "REDIRECT_REANCHOR", {
+                  url: target,
+                  message: "same-origin path hop; re-anchored to " + finalDest,
+                });
+                netLogPush({
+                  method: e.request.method,
+                  traceId,
+                  path: url.pathname + url.search,
+                  dest: finalDest,
+                  status: 302,
+                  rtype: classifyRtype(reqDest(e.request), ""),
+                  ms: 0,
+                  bytes: 0,
+                  verdict: "engine: navigation re-anchored to the final redirect destination (#787)",
+                  transport: "engine",
+                  detail: { internalUrl: navLoc, ttfb: 0 },
+                });
+                return new Response(null, { status: 302, headers: { location: navLoc } });
+              }
+            }
+          }
           /* dec.mode === "RewriteFallback" keeps the gate in lockstep with the
              planner: a cf-mitigated challenge document (CF_CHALLENGE_VERBATIM)
              or /cdn-cgi/ document serves verbatim, never rewrite-streamed. */
@@ -7168,6 +7781,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: the cosmetic <style> rides the init splice. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: the sentinel document's parent
+                     virtual path rides the init splice. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -7193,6 +7809,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: same splice for the sniffed document. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: same init-splice channel for the
+                     sniffed sentinel document. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -7400,7 +8019,16 @@ export function handleFetch(e: FetchEvent): void {
                already won at policyNativeJs above. */
             const afterSpecifiers = src;
             let literalOut: string | null = src;
-            if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+            /* #724: the siteconfig literal-rewrite "off" rule gates
+               this seam (the cache-hit path's twin): hardcoded DATA
+               literals serve verbatim for the ruled host; the
+               specifier pass above and every runtime seam stay. */
+            if (rule.literalRewrite === "off") {
+              netLogAnnotateRewrite(traceId, "js-site-literal-off");
+              traceDecision({ subsystem: "rewriter", rule: "site-literal-rewrite-off", original: target, result: "literal-skip", resource: rtype, traceId });
+              DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+              literalOut = src;
+            } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
               netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
               DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
               noteDemotionServed(target);
@@ -7456,14 +8084,24 @@ export function handleFetch(e: FetchEvent): void {
              document - the embedder sees a blank frame and no error,
              the exact intermittent-blank the beta reported. No
              Content is not a navigable response; surface the honest
-             error page instead of the silent empty commit. */
-          if (e.request.mode === "navigate" && (resp.status === 204 || resp.status === 205))
+             error page instead of the silent empty commit.
+             #742: same class for a 202 with an empty body (relay-egress
+             wedge: the navigation commits a white document with no
+             error anywhere). */
+          const emptyNav =
+            resp.status === 204 ||
+            resp.status === 205 ||
+            (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"));
+          if (e.request.mode === "navigate" && emptyNav)
             return new Response(
               errorPage({
                 route: url.pathname + url.search,
                 category: "route",
                 engineVersion: ZEOLITE_VERSION,
-                reason: "upstream answered the navigation with " + resp.status + " No Content",
+                reason:
+                  "upstream answered the navigation with " +
+                  resp.status +
+                  (resp.status === 202 ? " Accepted and an empty body" : " No Content"),
                 traceId,
                 status: 502,
               }),
@@ -7798,7 +8436,25 @@ export function derefSelfRoute(target: string, engineOrigin: string): string {
     return target;
   }
   if (!/^https?:$/.test(u.protocol)) return target;
-  if (u.origin === engineOrigin) return target;
+  /* #755: scheme-glued join - page JS wrote "https://" +
+     location.origin + <rewritten route path>, which parses as host
+     "https"/"http" and pathname "//<engine authority>/<route>/<tail>",
+     and the rewriter minted the whole garbage string as a route
+     destination. Unwrap the glued layer once, then decode the embedded
+     engine route below exactly like any other foreign URL carrying
+     one. The token MAC is the only gate; the glued authority is
+     never trusted. */
+  let glued = false;
+  if ((u.host === "http" || u.host === "https") && u.pathname.startsWith("//")) {
+    try {
+      u = new URL(u.host + ":" + u.pathname + u.search);
+      glued = true;
+    } catch {
+      return target;
+    }
+    if (!/^https?:$/.test(u.protocol)) return target;
+  }
+  if (!glued && u.origin === engineOrigin) return target;
   const p = currentPrefix();
   if (
     !u.pathname.startsWith(NAVH + "/") &&
@@ -8295,6 +8951,62 @@ export function virtualTwitchParent(target: string, referrer: string, engineOrig
       return full;
     }
     return sep + "parent=" + encodeURIComponent(vu.hostname);
+  });
+  return fixed === u.search ? target : u.href.replace(u.search, fixed);
+}
+
+/** #735: Nevermined's embed widgets (embed.nevermined.app
+    /checkout/order|plan/... and /cards/setup|enroll|delegate) carry
+    parentOrigin= built by page JS from window.location.origin
+    (LegacyUnforgeable, the #112 co= class): a virtualized page names
+    the engine origin, the vendor validates the value against a
+    per-organization origin allowlist, and the widget handshake dies
+    with onError apiCode. Virtualize a parentOrigin= that names this
+    deployment at the seam the engine owns, scoped to the embed host
+    and the widget paths; the value is a full origin (scheme included,
+    matched exactly incl. explicit :443/:80 forms), so rewrite to the
+    referrer-derived page origin. Fail closed: without a usable page
+    origin the request passes unchanged - never with an invented one. */
+export function virtualNeverminedParentOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (u.host !== "embed.nevermined.app") return target;
+  if (!/^\/(?:checkout\/(?:order|plan)\/|cards\/(?:setup|enroll|delegate)(?:[/?]|$))/.test(u.pathname)) return target;
+  let engineHost = "";
+  let engineHostname = "";
+  try {
+    const eo = new URL(engineOrigin);
+    engineHost = eo.host;
+    engineHostname = eo.hostname;
+  } catch {
+    return target;
+  }
+  let home: string | null | undefined;
+  const fixed = u.search.replace(/([?&])parentOrigin=([^&]*)/g, (full, sep: string, raw: string) => {
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return full;
+    }
+    if (
+      value !== engineHostname &&
+      value !== engineHost &&
+      value !== engineOrigin &&
+      value !== engineOrigin + ":443" &&
+      value !== engineOrigin + ":80" &&
+      value !== engineHost + ":443" &&
+      value !== engineHost + ":80"
+    )
+      return full;
+    if (home === undefined) home = referrerOrigin(referrer, initiator);
+    if (!home) return full;
+    return sep + "parentOrigin=" + encodeURIComponent(home);
   });
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
