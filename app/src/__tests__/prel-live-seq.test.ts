@@ -117,3 +117,26 @@ describe("live sequence: entry navset then two nested-frame prels (#792)", () =>
     expect(b64uDecodeText(u2)).toBe("/MotionMark1.3.2/tests/core/canvas-stage.html?pathType=arcs");
   });
 });
+
+describe("expired entry record (#792 NAVH_TTL_MS = 120s)", () => {
+  it("still anchors a nested-frame prel on the expired-but-MAC-verified entry record", async () => {
+    establishContext(VCTX, "pane", ENTRY);
+    /* entry token minted already expired: live decodes fail, the
+       #633 expired recovery must still name the emitter route so the
+       tail does not fall through to the target frame's context. */
+    navPut("pane", new URL(ORIGIN + "/MotionMark1.3.2/"), {
+      token: encodeNavHandle(ENTRY, -60000)!,
+      exp: Date.now() - 60000,
+      origin: HOME,
+      at: Date.now() - 120000,
+    });
+    establishContext(VCTX, "frame-1", MULT);
+    setVbaseForTest("frame-1b", MULT_DIR + "multiply.html");
+    const e2 = mkEvent(prel("tests/core/canvas-stage.html?pathType=arcs"), "navigate", "iframe", "frame-1", "frame-1b", RUNNER_REF);
+    handleFetch(e2.ev);
+    const s2 = await e2.armed[0]!;
+    expect(s2.status).toBe(302);
+    const u2 = new URL(s2.headers.get("location")!, ORIGIN).searchParams.get("u")!;
+    expect(b64uDecodeText(u2)).toBe("/MotionMark1.3.2/tests/core/canvas-stage.html?pathType=arcs");
+  });
+});
