@@ -27,9 +27,9 @@ vi.mock("../transport", () => ({
 
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
-import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, VCTX } from "../swstate";
+import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, splitConfigSeedDeepForTests, VCTX } from "../swstate";
 import { navPut, navStoreReset } from "../navstore";
-import { isStrayTopLevelLoad, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayTopLevelLoadIsBreakout } from "../stray-toplevel";
+import { isStrayTopLevelLoad, learnEmbedderFromBootPage, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayTopLevelLoadIsBreakout } from "../stray-toplevel";
 import { routeReady } from "../request";
 import { b64uEncode, buildQueryHandleUrl, queryHandleToken, setRouteKey, setScheme } from "../codec";
 
@@ -108,6 +108,12 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
         throw new Error("no cache storage");
       },
     });
+    /* Fourteenth live escape: the oracle and the fold consult the
+       origin server's deployment config when client evidence is
+       gone. The default answers a config with NO split shell, so
+       every pre-existing standalone expectation is unchanged; the
+       config tests below override this stub. */
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
   });
 
   afterEach(() => {
@@ -134,6 +140,11 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/index.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/guest-host.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/sw.js", "", "/")).toBe(false);
+      /* #299 regression: the /zlsw/ engine mount must never be
+         recaptured as a stray content URL - folding it marks the
+         client proxied and fail-closes the host-only control plane. */
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/devtools.html", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/sw.js", "", "/")).toBe(false);
     });
     it("passes non-document and non-GET shapes", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "iframe", "/mail/", "", "/")).toBe(false);
@@ -493,6 +504,81 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(await strayTopLevelLoadIsBreakout(ev2)).toBe(false);
   });
 
+  it("seeds the gate from the origin server's deployment config and recaptures an engine-managed window's reload with a DEAD boot page (2026-12-04 fourteenth live escape, live pin 266: the boot page died with the shell tab while the escaped window lived on, so its reload loop was re-served forever; the config is the durable truth)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + STRAY_PATH, postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    establishContext(VCTX, "top-1", PAGE, "window", true, false, false);
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: "",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("recaptures a window the engine does not manage when the deployment config names a split shell (2026-12-04 fourteenth live escape: the SPA the fallback landed on the content root was served unconditionally; the config closes the class)", async () => {
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async (id: string) =>
+          id === "top-1" ? { type: "window", frameType: "top-level", url: ORIGIN + "/", postMessage } : null,
+        matchAll: async () => windowClients.slice(),
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/settings", {
+      clientId: "top-1",
+      resultingClientId: "top-1",
+      replacesClientId: "top-1",
+      referrer: ORIGIN + "/",
+    });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+  });
+
+  it("folds a clientless stray to the CONFIGURED shell when no boot page can be asked (the fold's config consult: no registration, no boot page, no client evidence at all)", async () => {
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "new-1", referrer: "" });
+    const resp = await recaptureStrayTopLevel(ev);
+    expect(resp.status).toBe(302);
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  it("keeps the serve when the config names no shell or names THIS origin (standalone unchanged; a same-origin answer would loop the fold)", async () => {
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"' + ORIGIN + '"}', { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "new-1", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+    expect(getEmbedderOrigin()).toBe("");
+  });
+
+  it("seeds the config once at activation (sw.ts wiring: the activate handler arms the gate from the server config, best-effort like the other steps)", () => {
+    const swTxt = readFileSync(new URL("../sw.ts", import.meta.url), "utf8");
+    const act = swTxt.indexOf('self.addEventListener("activate"');
+    expect(act).toBeGreaterThanOrEqual(0);
+    const seedAt = swTxt.indexOf("ensureSplitConfigSeeded()", act);
+    expect(seedAt).toBeGreaterThanOrEqual(0);
+    expect(swTxt).toContain('import { ensureSplitConfigSeeded, getFpScript');
+  });
+
   it("does not consult the deep oracle when the gate is armed, the URL is cross-origin, or the request is not a document navigation (the twelfth live escape: the referrer no longer gates)", () => {
     setEmbedderOrigin("https://app.example");
     expect(
@@ -826,4 +912,72 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     setEmbedderOrigin(ORIGIN);
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/", { clientId: "", replacesClientId: "" }))).toBe(false);
   });
+describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the disarmed-gate fail-open window on a cold origin", () => {
+  afterEach(() => {
+    splitConfigSeedDeepForTests(12_000);
+  });
+
+  it("answers breakout when the deployment config lands only after the shallow budget expires (a cold origin server outlasting the 3s activate-time seed)", async () => {
+    splitConfigSeedDeepForTests(1_000);
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      if (calls === 1) throw new Error("cold origin: first /build outlasts the shallow budget");
+      return new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } });
+    });
+    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+    expect(getEmbedderOrigin()).toBe("https://app.example");
+  });
+
+  it("keeps the standalone serve when the config answers no split shell even on the deep budget", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+    expect(getEmbedderOrigin()).toBe("");
+  });
+
+  it("fails CLOSED when the config is unreachable even on the deep budget (sixteenth live escape, live pin 277: ambiguous is not standalone - a cold origin server outlasting the budget must never serve a top-level load at the content root)", async () => {
+    splitConfigSeedDeepForTests(150);
+    vi.stubGlobal("fetch", async () => new Promise<Response>(() => {})); /* never settles */
+    windowClients = [shellClient(ORIGIN + "/")];
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+  });
+
+  it("a later learn re-runs the seed and heals once /build answers (sixteenth live escape: a page parked on the bounce folds on a later poll)", async () => {
+    splitConfigSeedDeepForTests(150);
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls++;
+      if (calls <= 2) return new Promise<Response>(() => {}); /* cold: the whole first deep attempt times out unknown */
+      return new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } });
+    });
+    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-2", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true); /* fail closed while the config is unknown */
+    expect(await learnEmbedderFromBootPage()).toBe("https://app.example");
+    expect(getEmbedderOrigin()).toBe("https://app.example");
+  });
+
+  it("a clients.get rejection falls through to the config evidence instead of failing open to a serve", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: {
+        get: async () => { throw new Error("client lookup wedged"); },
+        matchAll: async () => [shellClient(ORIGIN + "/")],
+      },
+    });
+    vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } }));
+    const ev = mkEvent(ORIGIN + "/", { clientId: "wedged-1", resultingClientId: "wedged-1", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+  });
+});
+
 });

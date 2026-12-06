@@ -15,7 +15,7 @@
    Pure code: no self.location, no fetch, trivially testable. */
 
 import { decodeClientUrl, recoverPath, unwrapDest } from "./codec";
-import { chromeFullVersionOf, clientHintsForUa, formatUaBrands } from "./useragent";
+import { chromeFullVersionOf, clientHintsForUa, formatUaBrands, type UaIdentity } from "./useragent";
 
 export interface VirtualOriginHeaders {
   /** Origin value to send; absent = send none. */
@@ -282,6 +282,29 @@ function runtimeFullVersionHint(): string | null {
   }
 }
 
+/* The wire form of one UaIdentity's sec-ch-ua* family. Shared by
+   applyChUa (forward the originally-requested hints) and
+   applyAcceptedChUa (synthesize the Accept-CH-requested hints), so both
+   seams format the family identically. */
+function chUaHeaderValues(data: UaIdentity): Record<string, string | undefined> {
+  return {
+    "sec-ch-ua": formatUaBrands(data.brands),
+    "sec-ch-ua-mobile": data.mobile ? "?1" : "?0",
+    "sec-ch-ua-platform": data.platform ? JSON.stringify(data.platform) : undefined,
+    "sec-ch-ua-full-version": data.uaFullVersion === undefined ? undefined : JSON.stringify(data.uaFullVersion),
+    "sec-ch-ua-full-version-list": data.fullVersionList ? formatUaBrands(data.fullVersionList) : undefined,
+    "sec-ch-ua-arch": data.architecture === undefined ? undefined : JSON.stringify(data.architecture),
+    "sec-ch-ua-bitness": data.bitness === undefined ? undefined : JSON.stringify(data.bitness),
+    "sec-ch-ua-platform-version": data.platformVersion === undefined ? undefined : JSON.stringify(data.platformVersion),
+    "sec-ch-ua-model": data.model === undefined ? undefined : JSON.stringify(data.model),
+    "sec-ch-ua-wow64": data.wow64 === undefined ? undefined : data.wow64 ? "?1" : "?0",
+  };
+}
+
+/* The low-entropy trio every Chromium sends on every secure request; a
+   high-entropy hint is only attached when it was requested. */
+const LOW_ENTROPY_CH_UA = new Set(["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]);
+
 export function applyChUa(headers: Headers, userAgent: string, preserveNativeHighEntropy = false): void {
   /* All-or-nothing: when the wire identity is the native one, EVERY
      sec-ch-ua* header stays exactly as the browser sent it. Rewriting
@@ -300,20 +323,176 @@ export function applyChUa(headers: Headers, userAgent: string, preserveNativeHig
   }
   const data = clientHintsForUa(userAgent, runtimeFullVersionHint());
   if (!data) return;
-  headers.set("sec-ch-ua", formatUaBrands(data.brands));
-  headers.set("sec-ch-ua-mobile", data.mobile ? "?1" : "?0");
-  if (data.platform) headers.set("sec-ch-ua-platform", JSON.stringify(data.platform));
   // Never attach unsolicited high entropy or forward unknown physical facts.
-  const values: Record<string, string | undefined> = {
-    "sec-ch-ua-full-version": data.uaFullVersion === undefined ? undefined : JSON.stringify(data.uaFullVersion),
-    "sec-ch-ua-full-version-list": data.fullVersionList ? formatUaBrands(data.fullVersionList) : undefined,
-    "sec-ch-ua-arch": data.architecture === undefined ? undefined : JSON.stringify(data.architecture),
-    "sec-ch-ua-bitness": data.bitness === undefined ? undefined : JSON.stringify(data.bitness),
-    "sec-ch-ua-platform-version": data.platformVersion === undefined ? undefined : JSON.stringify(data.platformVersion),
-    "sec-ch-ua-model": data.model === undefined ? undefined : JSON.stringify(data.model),
-    "sec-ch-ua-wow64": data.wow64 === undefined ? undefined : data.wow64 ? "?1" : "?0",
-  };
-  for (const [key, value] of Object.entries(values)) if (requested.has(key) && value !== undefined) headers.set(key, value);
+  const values = chUaHeaderValues(data);
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && (requested.has(key) || LOW_ENTROPY_CH_UA.has(key))) headers.set(key, value);
+  }
+}
+
+/* #714 suspect H: the browser attaches high-entropy client hints only
+   to origins it has seen Accept-CH from. The engine origin is fresh,
+   so the page's request to the SW carries the low-entropy trio only
+   and the engine's wire request inherits that gap (netlog wireHeaders
+   proved it: accounts.google.com's Accept-CH list vs the trio on the
+   wire). A real browser that saw the upstream Accept-CH WOULD send the
+   requested hints, so the SW records the opt-in per host and the wire
+   seam synthesizes them. Host -> the sec-ch-ua* hint names the upstream
+   asked for. In-memory like httpExempt: the opt-in is re-learned from
+   the very next document response after a worker restart. */
+const acceptChHosts = new Map<string, Set<string>>();
+
+function hostOfUrl(dest: string): string | null {
+  try {
+    return new URL(dest).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record an upstream response's Accept-CH opt-in for its host. Only
+    sec-ch-ua* hint names are kept: those are the hints a browser sends
+    automatically; anything else in the list is a page-level opt-in the
+    engine never fabricates. */
+export function noteUpstreamAcceptCh(dest: string, headers: Headers): void {
+  const acceptCh = headers.get("accept-ch");
+  if (!acceptCh) return;
+  const host = hostOfUrl(dest);
+  if (!host) return;
+  let hints = acceptChHosts.get(host);
+  if (!hints) {
+    hints = new Set<string>();
+    acceptChHosts.set(host, hints);
+  }
+  for (const name of acceptCh.split(",")) {
+    const n = name.trim().toLowerCase();
+    if (n.startsWith("sec-ch-ua")) hints.add(n);
+  }
+}
+
+/** The sec-ch-ua* hints the upstream origin opted into, with the same
+    dot-suffix host matching as the other host-keyed SW state. */
+export function acceptChHintsFor(dest: string): string[] {
+  const host = hostOfUrl(dest);
+  if (!host) return [];
+  for (const [site, hints] of acceptChHosts) {
+    if (host === site || host.endsWith("." + site)) return [...hints];
+  }
+  return [];
+}
+
+/** #714 suspect F: the flow extension header. A Glif-flow page's JS
+    mints x-goog-ext-278367001-jspb=["GlifWebSignIn"] on every
+    AccountsSignInUi batchexecute; its absence is what the risk engine
+    answered with [13] "generic" (wire-verified: adding it moved MI613e
+    past the generic refusal). The engine-served page carries
+    flowName=GlifWebSignIn in its virtual URL but runs the lite variant,
+    so it never mints the header - set it on the wire when absent,
+    matching the control byte for byte. Narrow: only the sign-in
+    batchexecute endpoint, only when the page did not send it. */
+export function applyGlifFlowHeader(headers: Headers, target: string): void {
+  try {
+    const u = new URL(target);
+    if (u.host === "accounts.google.com" && u.pathname.includes("/data/batchexecute") && !headers.has("x-goog-ext-278367001-jspb")) {
+      headers.set("x-goog-ext-278367001-jspb", '["GlifWebSignIn"]');
+    }
+  } catch {}
+}
+
+/* sec-ch-ua* header name -> the navigator.userAgentData key carrying the
+   same hint (the physical read a native-identity wire seam uses). */
+const CH_UA_DATA_KEY: Record<string, string> = {
+  "sec-ch-ua": "brands",
+  "sec-ch-ua-mobile": "mobile",
+  "sec-ch-ua-platform": "platform",
+  "sec-ch-ua-arch": "architecture",
+  "sec-ch-ua-bitness": "bitness",
+  "sec-ch-ua-full-version": "fullVersion",
+  "sec-ch-ua-full-version-list": "fullVersionList",
+  "sec-ch-ua-model": "model",
+  "sec-ch-ua-platform-version": "platformVersion",
+  "sec-ch-ua-wow64": "wow64",
+  "sec-ch-ua-form-factors": "formFactors",
+};
+
+/* Wire form of one physical userAgentData value, mirroring the derived
+   formatting in chUaHeaderValues. */
+function physicalChValue(header: string, value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (header === "sec-ch-ua" || header === "sec-ch-ua-full-version-list") {
+    return Array.isArray(value) ? formatUaBrands(value as { brand: string; version: string }[]) : undefined;
+  }
+  if (header === "sec-ch-ua-mobile" || header === "sec-ch-ua-wow64") return value ? "?1" : "?0";
+  /* Chromium 159's wire form of Sec-CH-UA-Form-Factors is the bare JSON
+     string ("Desktop"), not a list - verified via raw CDP on the headed
+     control; match the physical browser byte for byte. */
+  if (header === "sec-ch-ua-form-factors" && Array.isArray(value)) {
+    return value.length === 1 ? JSON.stringify(value[0]) : JSON.stringify(value);
+  }
+  return JSON.stringify(value);
+}
+
+/* Test seam: the physical userAgentData read, injectable. */
+export type HighEntropyReader = (hints: string[]) => Promise<Record<string, unknown>>;
+
+function nativeHighEntropyReader(): HighEntropyReader | null {
+  try {
+    const uad = (globalThis as { navigator?: { userAgentData?: { getHighEntropyValues?: (hints: string[]) => Promise<Record<string, unknown>> } } }).navigator?.userAgentData;
+    if (uad && typeof uad.getHighEntropyValues === "function") return (hints) => uad.getHighEntropyValues!(hints);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** #714: at the wire seam, for an upstream origin that opted in via
+    Accept-CH, attach the requested sec-ch-ua* hints the browser never
+    sent (it only knew the engine origin). When the wire identity is the
+    native one the values are the physical browser's own userAgentData -
+    honest, and already readable by the page itself; otherwise they are
+    derived from the wire UA exactly like applyChUa, so the two halves
+    of the family can never disagree. Only hints the origin requested
+    are attached; nothing unsolicited. */
+export async function applyAcceptedChUa(
+  headers: Headers,
+  target: string,
+  wireUa: string,
+  nativeIdentity: boolean,
+  reader?: HighEntropyReader,
+): Promise<void> {
+  const hints = acceptChHintsFor(target);
+  if (!hints.length) return;
+  const missing = hints.filter((h) => !headers.has(h));
+  if (!missing.length) return;
+  if (nativeIdentity) {
+    const read = reader ?? nativeHighEntropyReader();
+    if (read) {
+      try {
+        const keys = [...new Set(missing.map((h) => CH_UA_DATA_KEY[h]).filter((k) => k !== undefined))];
+        const values = await read(keys);
+        for (const header of missing) {
+          const key = CH_UA_DATA_KEY[header];
+          if (!key) continue;
+          const value = physicalChValue(header, values[key]);
+          if (value !== undefined) headers.set(header, value);
+        }
+        return;
+      } catch {
+        /* A failed physical read falls through to the derived path
+           below rather than leaving the requested hints absent. */
+      }
+    }
+  }
+  /* Derived path (non-native wire identity, or no physical UAData): the
+     values come from the wire UA, never from the physical device, so a
+     spoofed identity stays self-consistent. */
+  const data = clientHintsForUa(wireUa, runtimeFullVersionHint());
+  if (!data) return;
+  const values = chUaHeaderValues(data);
+  for (const header of missing) {
+    const value = values[header];
+    if (value !== undefined) headers.set(header, value);
+  }
 }
 
 /* The navigation Accept a real Chromium of the claimed major sends.

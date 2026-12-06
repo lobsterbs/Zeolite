@@ -22,7 +22,11 @@ describe("location rewrite policy (#456)", () => {
   it("ships hybrid for the #432 play2048.co class only (#456 Wave 2)", () => {
     const kdl = readFileSync(new URL("../../public/siteconfig.kdl", import.meta.url), "utf8");
     const rules = rulesFromNodes(parseKdl(kdl));
-    expect(Object.keys(rules)).toEqual(["play2048.co", "accounts.google.com", "x.com"]);
+    /* #744: poki.com ships its own row too. */
+    expect(Object.keys(rules)).toEqual(["play2048.co", "accounts.google.com", "x.com", "creepjs.org", "poki.com"]);
+    /* #724: creepjs.org ships only the literal-rewrite opt-out. */
+    expect(ruleFor(rules, "https://creepjs.org/").literalRewrite).toBe("off");
+    expect(ruleFor(rules, "https://www.creepjs.org/").literalRewrite).toBe("off");
     /* #745: the x.com row carries only the literal-split opt-out. */
     expect(ruleFor(rules, "https://x.com/").literalSplit).toBe("off");
     expect(ruleFor(rules, "https://x.com/").evalShim).toBeUndefined();

@@ -47,7 +47,7 @@ import { bindInstalledModules } from "./modules/bind";
 /* The shared service-worker runtime state (degraded flag, route
    key, fingerprint scripts, per-site profile cache) lives in
    ./swstate. */
-import { getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
+import { ensureSplitConfigSeeded, getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
 import { ALARMS, MGMT, TABS, SCRIPTING, DOWNLOADS, NOTIFY, ACTION, DEVTOOLS, PERMS, bootEnabled, extensions, wakeExtension } from "./extensions";
 
 import { messageListener } from "./control";
@@ -63,6 +63,7 @@ import { startLoopLag } from "./looplag";
    ./request.ts; this module boots the runtime and wires browser
    events to the engine and the control plane. */
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
+import { zlRwArm } from "./zlrw";
 import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 /* CORP parity for COEP embedders: withCorp (./corp) opts every
@@ -286,6 +287,20 @@ self.addEventListener("activate", (e) => {
       } catch {
         /* caches-missing: the next activation retries the wipe */
       }
+      /* Fourteenth live escape (Xylene #299, 2026-12-04): arm the
+         embedder gate from the origin server's deployment config
+         (/build splitShellOrigin) at activation, so the gate is armed
+         by SERVER truth from the first fetch of this worker's life,
+         not by transient client evidence (registration posts,
+         boot-page liveness) that a committed breakout or a closed
+         shell tab erases. Best-effort like the steps above: a
+         standalone deployment answers no field and the gate keeps
+         its current truth. */
+      try {
+        await ensureSplitConfigSeeded();
+      } catch {
+        /* config-missing: the next stray load retries the seed */
+      }
     })(),
   );
 });
@@ -299,6 +314,10 @@ startUpdateChecks();
    funneled through withCorp without touching the engine's internal
    branches (redirects, rewrite streams, error pages, cache hits). */
 self.addEventListener("fetch", (e) => {
+  /* #789: the /zl-rw/ sentinel-rewrite route is engine-local; arm it
+     before the stray-load recapture gates and handleFetch so the
+     page-side docwrite hook always reaches it. */
+  if (zlRwArm(e, initReady)) return;
   /* Xylene #299: a stray top-level load of a bare content path
      (a noopener popup aimed at the engine origin carries no client
      fields and no referrer, so no attribution arm can name a home)
