@@ -475,6 +475,33 @@ impl Rewriter {
     /// to parent + "/seg/...". Keyed codec only: recoverPath refuses
     /// legacy tails, so a split legacy route would 404 instead of
     /// decoding.
+    /// #745: pick the literal-pass arm. In whole-token mode
+    /// (literal_split=false, siteconfig js-literal-split "off") the
+    /// *_bases variants keep origin-only URL literals verbatim, so a
+    /// runtime new URL(path, base) keeps the real authority instead of
+    /// collapsing onto the engine origin (x.com jetfuel base). Split
+    /// mode keeps the #112/#732 behavior unchanged.
+    fn literal_pass(&self, js: &str) -> String {
+        let enc = |u: &str| self.enc_literal(u);
+        if self.literal_unescape {
+            if self.literal_split {
+                crate::js::rewrite_script_unescaped(js, &enc)
+            } else {
+                crate::js::rewrite_script_unescaped_bases(js, &enc)
+            }
+        } else if self.origin_pinning_skip {
+            if self.literal_split {
+                crate::js::rewrite_script(js, &enc)
+            } else {
+                crate::js::rewrite_script_bases(js, &enc)
+            }
+        } else if self.literal_split {
+            crate::js::rewrite_script_forced(js, &enc)
+        } else {
+            crate::js::rewrite_script_forced_bases(js, &enc)
+        }
+    }
+
     fn enc_literal(&self, url: &str) -> String {
         self.enc_route(url, true, false)
     }
@@ -933,17 +960,7 @@ impl Rewriter {
         if !self.cfg.rewrite_js_literals {
             return js.to_string();
         }
-        let rewritten = if self.literal_unescape {
-            /* #714: per-site escape-aware arm (implies the #618
-            relaxation). */
-            crate::js::rewrite_script_unescaped(js, &|u| self.enc_literal(u))
-        } else if self.origin_pinning_skip {
-            crate::js::rewrite_script(js, &|u| self.enc_literal(u))
-        } else {
-            /* #618: relaxed instance - the literal pass runs even on
-            a pinned body. */
-            crate::js::rewrite_script_forced(js, &|u| self.enc_literal(u))
-        };
+        let rewritten = self.literal_pass(js);
         /* #253 (Xylene): route the turbopack chunk-base fallback so
         the runtime raw-src key comparison holds through the engine.
         A pinned body keeps every literal verbatim (#449). */
@@ -1378,16 +1395,7 @@ impl Rewriter {
                             // URL-literal pass (same order as the server
                             // engine's pipeline) so folded guards and
                             // navigation sinks apply to the final body.
-                            let rewritten = if self.literal_unescape {
-                                /* #714: per-site escape-aware arm
-                                (implies the #618 relaxation). */
-                                crate::js::rewrite_script_unescaped(&raw, &|u| self.enc_literal(u))
-                            } else if self.origin_pinning_skip {
-                                crate::js::rewrite_script(&raw, &|u| self.enc_literal(u))
-                            } else {
-                                /* #618: relaxed instance. */
-                                crate::js::rewrite_script_forced(&raw, &|u| self.enc_literal(u))
-                            };
+                            let rewritten = self.literal_pass(&raw);
                             /* #529: fixed-vocabulary decisions; the
                             origin-pin recheck is gated on tracing. */
                             if self.tracing() {
