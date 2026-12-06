@@ -1,38 +1,30 @@
-/* Zeolite runtime bootstrap, injected by the rewriter right after
-   <head> opens. Behavior patches only: storage scoping/virtualization,
-   cookies, the worker port relay, WebSocket routing, the serviceWorker
-   shim, the navigation guard (#28), the find loader (#29), the
-   postMessage sender repair (#128/#130/#131/#132), the virtual-origin
-   marker + message-event filter (#130), the cross-site channel
-   isolation (#37), the embedder URL/title sync (#107 phase 2), the
-   anchor read virtualization (#180 Injector phase 1), the URL parse
-   seam (#510: data-island route literals parse to the decoded
-   destination).
-   URL-level fetch/XHR need no patch: pages navigate
-   engine-local paths the SW intercepts.
-
-   Source modules under ./bootstrap bundle into one synchronous
-   artifact (patches must exist before page scripts run); the CI size
-   gate covers the built artifact. Budget: under 58368 bytes minified
-   (raises: 25600 -> 27648 #236 virtual location, -> 30400 the
-   engine-adapter wave, -> 31744 #107 phase 2 embedder sync, -> 33792 #180 anchor read
-   virtualization, -> 39680 #477 wave 3, -> 40704 #510 URL parse seam,
-   -> 56320 #726 residual wave, -> 58368 #708 script-text seam; the
-   full raise ledger lives in .github/workflows/ci.yml).
-
-   Budget raises (each decided with the feature, never creep): 5 KiB
-   original; 6.5 #28 nav guard; 8 #35 single file; 10 #37 isolation;
-   11 #28 iframe observer; 12 #58/#59 srcdoc + setAttribute; 16 #54
-   page-realm mint client; 18 #54 worker hook; 19 #106/#108 child
-   isolation + popup guard; 20 #109 popup sync-open; 21 #121
-   engineUpdate notice; 22.5 #128/#129 postMessage repair; 23 #130
-   vorigin marker + filter; 24 #132 contentWindow sender half +
-   virtual-origin parity drop; 26.5 #236 virtual location.
-
-   Page-global contract (#32): window.__ZL = { site: "<opaque>" } -
-   a per-site identity computed from the real destination, which
-   never reaches the page. Absent, the identity falls back to
-   hashing document.baseURI. */
+/* Zeolite runtime bootstrap, injected by the rewriter right after <head>
+   opens. Behavior patches only: storage scoping/virtualization, cookies, the
+   worker port relay, WebSocket routing, the serviceWorker shim, the
+   navigation guard (#28), the find loader (#29), the postMessage sender
+   repair (#128/#130/#131/#132), the virtual-origin marker + message-event
+   filter (#130), the cross-site channel isolation (#37), the embedder
+   URL/title sync (#107 phase 2), the anchor read virtualization (#180
+   Injector phase 1), and the URL parse seam (#510: data-island route literals
+   parse to the decoded destination). URL-level fetch/XHR need no patch: pages
+   navigate engine-local paths the SW intercepts.
+   Source modules under ./bootstrap bundle into one synchronous artifact
+   (patches must exist before page scripts run); the CI size gate covers the
+   built artifact. Budget: under 58368 bytes minified; raises are decided with
+   each feature, never creep. Old ledger: 6.5 #28 nav guard, 8 #35 single
+   file, 10 #37 isolation, 11 #28 iframe observer, 12 #58/#59 srcdoc +
+   setAttribute, 16 #54 page-realm mint client, 18 #54 worker hook, 19
+   #106/#108 child isolation + popup guard, 20 #109 popup sync-open, 21 #121
+   engineUpdate notice, 22.5 #128/#129 postMessage repair, 23 #130 vorigin
+   marker + filter, 24 #132 contentWindow sender half + virtual-origin parity
+   drop, 26.5 #236 virtual location. Recent raises: 27648 #236, 30400
+   engine-adapter wave, 31744 #107 phase 2, 33792 #180 anchor read, 39680 #477
+   wave 3, 40704 #510 URL parse seam, 56320 #726 residual wave, 58368 #708
+   script-text seam. The full raise ledger lives in .github/workflows/ci.yml.
+   Page-global contract (#32): window.__ZL = { site: "<opaque>" }, a per-site
+   identity computed from the real destination, which never reaches the page.
+   Absent, the identity falls back to hashing document.baseURI.
+ */
 
 import { fnv1a, pageOrigin } from "./bootstrap/siteid";
 import { applyStorage } from "./bootstrap/storage";
@@ -55,7 +47,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -108,8 +100,18 @@ applyLocMap(w);
    Proxy installs only when the SW marked this document the
    bscframe sentinel (#708 run 23) - the pin-230 conviction was
    the wrapper's direct-eval scope loss breaking the identifier
-   page UI, so no page realm wraps eval. */
-applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer);
+   page UI, so no page realm wraps eval.
+   #726/#708: the eval-rewrite lane (the AST call-site wrap) is
+   the scope-SAFE replacement for the Proxy: the rewriter wraps
+   bare eval(a, ...rest) as eval(__zlRG(a), ...rest) at serve
+   time, the bootstrap publishes the fail-closed __zlRG stub
+   synchronously, and the sentinel mark installs __zlAnc for the
+   renamer's bscframe variant. */
+/* #714 gsign-b8: ZL.ancPath is the SW-delivered parent virtual
+   path+query, present only on the SW-marked bscframe sentinel
+   document of a gated site (see pageload.initScript); the stand-in
+   prefers it over the cross-frame-unreadable parent __zl view. */
+applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer, ZL.evalRewrite, ZL.evalSentinel, ZL.ancPath);
 /* #708: runtime script-text virtualization - a program arriving as
    the TEXT of a page-created script element (textContent/text set,
    then appendChild) executed natively through the #726 seams; the
