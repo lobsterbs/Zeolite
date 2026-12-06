@@ -970,7 +970,7 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
 function cacheRefreshSkipsEntry(req: Request, hit: Response): boolean {
   return (
     isWorkerDestination(req.destination) ||
-    (JS_TRANSFORM_DESTS.has(req.destination) && isJs(hit))
+    (JS_TRANSFORM_DESTS.has(req.destination) && isJs(hit, req.destination))
   );
 }
 
@@ -1090,7 +1090,7 @@ export async function pageCacheMatch(
      hits (the serve-time rewrite owns those), so a 206 slice hands
      the page unrewritten bytes. The origin owns range semantics. */
   if (rangeHeader) {
-    if (isHtml(hit) || isCss(hit) || isJs(hit)) return null;
+    if (isHtml(hit) || isCss(hit) || isJs(hit, req.destination)) return null;
     /* #341: If-Range gates the slice on the stored validator. A
        mismatch means the client's view may be newer than the entry,
        so the origin owns the range semantics. Strong-compare etags (a
@@ -6331,7 +6331,7 @@ export function handleFetch(e: FetchEvent): void {
                   ? "html"
                   : hit.status === 200 && isCss(hit)
                     ? "css"
-                    : hit.status === 200 && isJs(hit) && (dest === "script" || dest === "")
+                    : hit.status === 200 && isJs(hit, dest) && (dest === "script" || dest === "")
                       ? "js"
                       : undefined,
               transport: dec.mode,
@@ -6459,7 +6459,7 @@ export function handleFetch(e: FetchEvent): void {
                fresh path, and re-running a text pass over prepended
                engine code is not idempotent by construction. */
             if (
-              isJs(hit) &&
+              isJs(hit, e.request.destination) &&
               (e.request.destination === "script" || e.request.destination === "") &&
               hit.body &&
               !chNative
@@ -7507,7 +7507,7 @@ export function handleFetch(e: FetchEvent): void {
             bytes: Number(resp.headers.get("content-length") ?? -1),
             verdict: plugins?.length ? "pass:" + plugins.length : undefined,
             rtype: classifyRtype(dest, resp.headers.get("content-type") ?? ""),
-            rewritten: DOC_DESTS.has(dest) && isHtml(resp) ? "html" : isCss(resp) ? "css" : isJs(resp) && (dest === "script" || dest === "") ? "js" : undefined,
+            rewritten: DOC_DESTS.has(dest) && isHtml(resp) ? "html" : isCss(resp) ? "css" : isJs(resp, dest) && (dest === "script" || dest === "") ? "js" : undefined,
             transport: dec.mode,
             fallbackReason: reasonOf(dec),
             finalDest,
@@ -7632,7 +7632,7 @@ export function handleFetch(e: FetchEvent): void {
              JS - the branch below stores the transformed copy. */
           const policyNativeJs = dec.mode === "NativeTransit" && dec.reason === "POLICY_NATIVE";
           const scriptServe =
-            JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp) && !!resp.body && !policyNativeJs && !cdnCgiNative;
+            JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && !!resp.body && !policyNativeJs && !cdnCgiNative;
           if (
             e.request.method === "GET" &&
             !workerServe &&
@@ -7946,7 +7946,7 @@ export function handleFetch(e: FetchEvent): void {
              HTML and CSS rewrite by content type with no destination
              gate, JS alone was gated. Inline module scripts are a
              rewriter gap (#36): the parser path, not this seam. */
-          if (JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp) && resp.body && !policyNativeJs && !cdnCgiNative) {
+          if (JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && resp.body && !policyNativeJs && !cdnCgiNative) {
             curStage = "REWRITE_STARTED";
             /* #539: the response's own status class is observe-only
                evidence. An upstream 3xx/4xx/5xx or a challenge-flagged
