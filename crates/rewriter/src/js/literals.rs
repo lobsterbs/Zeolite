@@ -28,7 +28,7 @@ pub fn has_origin_pinning_regex(js: &str) -> bool {
 /// Implies the forced pass (no #449 pin gate) - the opt-in is a
 /// per-site siteconfig decision, same owner-host scope as #618.
 pub fn rewrite_script_unescaped(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    rewrite_literals(js, enc, true, true)
+    rewrite_literals(js, enc, true, true, false)
 }
 
 /// Rewrite URL-like string literals in a <script> body.
@@ -40,7 +40,7 @@ pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     if has_origin_pinning_regex(js) {
         return js.to_string();
     }
-    rewrite_literals(js, enc, true, false)
+    rewrite_literals(js, enc, true, false, false)
 }
 
 /// #618: the relaxation arm - run the URL-literal pass even on an
@@ -51,12 +51,33 @@ pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
 /// are unreadable, which breaks the page. The caller decides (the
 /// owner page host, never a third-party CDN's).
 pub fn rewrite_script_forced(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    rewrite_literals(js, enc, true, false)
+    rewrite_literals(js, enc, true, false, false)
 }
 
 /// Rewrite URL-like string literals in an inline event handler value.
 pub fn rewrite_inline(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    rewrite_literals(js, enc, false, false)
+    rewrite_literals(js, enc, false, false, false)
+}
+
+/// #745: whole-token literal mode (siteconfig js-literal-split "off")
+/// keeps origin-only URL literals verbatim, so a runtime
+/// new URL(path, base) keeps the real authority instead of collapsing
+/// onto the engine origin (x.com jetfuel base). See is_origin_only_url.
+pub fn rewrite_script_unescaped_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
+    rewrite_literals(js, enc, true, true, true)
+}
+
+/// #745: see rewrite_script_unescaped_bases.
+pub fn rewrite_script_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
+    if has_origin_pinning_regex(js) {
+        return js.to_string();
+    }
+    rewrite_literals(js, enc, true, false, true)
+}
+
+/// #745: see rewrite_script_unescaped_bases.
+pub fn rewrite_script_forced_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
+    rewrite_literals(js, enc, true, false, true)
 }
 
 /// Regex-vs-division disambiguation: the longest keyword that can
@@ -69,6 +90,7 @@ fn rewrite_literals(
     enc: &dyn Fn(&str) -> String,
     allow_template: bool,
     unescape_unicode: bool,
+    keep_origin_bases: bool,
 ) -> String {
     let mut out = String::with_capacity(js.len() + 64);
     let b = js.as_bytes();
@@ -180,7 +202,10 @@ fn rewrite_literals(
                 // its text would freeze '${...}' into a static
                 // route.
                 let dyn_tmpl = q == '\u{60}' && inner.contains("${");
-                if !dyn_tmpl && looks_like_url(probe) {
+                if !dyn_tmpl
+                    && looks_like_url(probe)
+                    && !(keep_origin_bases && is_origin_only_url(probe))
+                {
                     out.push(q);
                     match cand {
                         Some(u) => out.push_str(&enc(u.trim())),
@@ -489,6 +514,44 @@ fn looks_like_url(s: &str) -> bool {
     // Protocol-relative: //host/path, but not a plain "//" or "//" inside
     // empty strings.
     t.starts_with("//") && t.len() > 3 && t.as_bytes()[2].is_ascii_alphanumeric()
+}
+
+/// #745: an origin-only literal (scheme://host[:port], at most a lone
+/// trailing slash) is a URL base, not a fetch target. Apps derive
+/// runtime URLs with new URL(path, base); minting a route for the base
+/// swaps its authority for the engine origin, so the derived URL
+/// collapses onto an engine-origin plain path (x.com jetfuel base
+/// https://jf.x.com: new URL("/onboarding/web/landing", "/zl/<tok>")
+/// becomes engine-origin /onboarding/web/landing, which the SW resolves
+/// to the x.com app shell instead of the jetfuel payload, and React
+/// swaps the login card out). Keep the base verbatim, exactly like the
+/// bare scheme fragment in looks_like_url: the request seams see the
+/// fully built absolute URL and mint it there.
+fn is_origin_only_url(s: &str) -> bool {
+    let t = s.trim();
+    let rest = match t.split_once("://") {
+        Some((scheme, r))
+            if !scheme.is_empty()
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.') =>
+        {
+            r
+        }
+        _ => match t.strip_prefix("//") {
+            Some(r) => r,
+            None => return false,
+        },
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.chars().any(|c| c.is_whitespace() || c == '@') {
+        return false;
+    }
+    let tail = &rest[authority.len()..];
+    tail.is_empty() || tail == "/"
 }
 
 /// #131: dot-relative web-asset literals. Bundlers ship dependency
@@ -1202,5 +1265,54 @@ mod tests {
             "a".repeat(3000)
         );
         assert!(rewrite_script_forced(&re, &enc).contains("[https://cdn.y.com/b.js]"));
+    }
+    /// #745: an origin-only literal is a URL base, so it stays verbatim;
+    /// a full-path literal in the same script still mints.
+    #[test]
+    fn origin_only_literal_stays_verbatim() {
+        let enc = |u: &str| format!("/r/{u}");
+        let js = "var b='https://jf.x.com'; var v='https://cdn.example.com/a.js';";
+        let out = rewrite_script_forced_bases(js, &enc);
+        assert!(out.contains("'https://jf.x.com'"), "base was minted: {out}");
+        assert!(
+            out.contains("/r/https://cdn.example.com/a.js"),
+            "full URL not minted: {out}"
+        );
+    }
+
+    /// #745: trailing-slash and protocol-relative origins stay verbatim
+    /// too; path-bearing literals keep minting.
+    #[test]
+    fn origin_only_variants_stay_verbatim() {
+        let enc = |u: &str| format!("/r/{u}");
+        let js = "a='https://jf.x.com/'; b='//cdn.example.com'; c='https://host.example/path';";
+        let out = rewrite_script_forced_bases(js, &enc);
+        assert!(out.contains("'https://jf.x.com/'"), "{out}");
+        assert!(out.contains("'//cdn.example.com'"), "{out}");
+        assert!(out.contains("/r/https://host.example/path"), "{out}");
+    }
+
+    #[test]
+    fn origin_only_detection_units() {
+        assert!(is_origin_only_url("https://jf.x.com"));
+        assert!(is_origin_only_url("https://jf.x.com/"));
+        assert!(is_origin_only_url("http://localhost:3000"));
+        assert!(is_origin_only_url("http://localhost:3000/"));
+        assert!(is_origin_only_url("//cdn.example.com"));
+        assert!(!is_origin_only_url("https://jf.x.com/path"));
+        assert!(!is_origin_only_url("https://"));
+        assert!(!is_origin_only_url("https://host/p?q=1"));
+        assert!(!is_origin_only_url("/relative/path"));
+        assert!(!is_origin_only_url("https://user@host"));
+    }
+    /// #745: in split mode (literal_split=true, the default) an
+    /// origin-only literal still mints to a single token, as the
+    /// #112/#743 acceptance test requires.
+    #[test]
+    fn origin_only_literal_still_mints_in_split_mode() {
+        let enc = |u: &str| format!("/r/{u}");
+        let js = "var b='https://jf.x.com';";
+        let out = rewrite_script(js, &enc);
+        assert!(out.contains("/r/https://jf.x.com"), "{out}");
     }
 }
