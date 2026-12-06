@@ -545,6 +545,21 @@ export function applyNavGuard(
     safe(() => {
       w.open = function (this: AnyRecord, u?: string | URL, t?: string, f?: string) {
         const s = u == null ? undefined : typeof u === "string" ? u : u.href;
+        /* A _top/_parent open navigates the embedder's own window.
+           The anchor path hands that to the embedder (#558); this
+           one used to drive it natively, so a proxied page calling
+           window.open(url, "_top") replaced the whole shell with a
+           content-origin URL. With a live embedder the destination
+           rides the same handoff; without one the native drive
+           stays. The return is the window the page named. */
+        if (s != null && /^_(top|parent)$/i.test(t ?? "")) {
+          const d = destAbs(s);
+          if (d !== null && embedPopup(w, d, () => {
+            try { (OW as AnyRecord).call(this, navEncode(d), t, f); } catch { /* refused */ }
+          }, true)) {
+            return ((/^_top$/i.test(t ?? "") ? w.top : w.parent) as unknown) ?? null;
+          }
+        }
         if (!/^_(self|top|parent)$/i.test(t ?? "") &&
             embedPopup(w, s ?? "", () => (OW as AnyRecord).call(this, s == null ? u : rewire(s), t, f), false,
               t == null || t[0] === "_" ? "" : t))
