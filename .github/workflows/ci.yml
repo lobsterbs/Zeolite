@@ -35,7 +35,7 @@ jobs:
           # Cargo own "spurious network error" retry warnings (a crates.io
           # flake) start with "warning:" and are not lints: filter them or
           # a network retry fails a clean run (run 38074371590).
-          grep -E "^(error|warning)(\[|:)" clippy.out | grep -v "spurious network error" > clippyfail.out || true
+          grep -E "^(error|warning)(\\[|: )" clippy.out | grep -v "spurious network error" > clippyfail.out || true
           head -9 clippyfail.out | while IFS= read -r l; do echo "::error::CLIPPY $l"; done
           if [ -s clippyfail.out ]; then exit 1; fi
       - name: test
@@ -419,7 +419,13 @@ jobs:
           # growth rides the post-#714 commits (#745 navloop detector,
           # #299 fifteenth-escape stray-gate wave).
           # Baseline 66560.
-          if [ "$SIZE" -ge 68608 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 68608)"; exit 1; fi
+          # Raised 68608 -> 71680 for the #789 docwrite sentinel hook:
+          # the Document.prototype.write/writeln patch plus the __zlAnc
+          # prelude ride bootstrap.js (bootstrap/navguard.ts); measured
+          # 71058 on the local build with the hook, 69606 without
+          # (delta ~1.4 KiB) on the 76fc434 base.
+          # Baseline 68608.
+          if [ "$SIZE" -ge 71680 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 71680)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
@@ -696,7 +702,7 @@ jobs:
           node suite/e2e/e2e.mjs 2>&1 | tee browser.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" browser.out | head -20 | while IFS= read -r l; do echo "::error::E2E $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" browser.out | head -20 | while IFS= read -r l; do echo "::error::E2E $l"; done
             exit 1
           fi
       - name: Embedded popup facade suite (#416/#428/#553)
@@ -705,8 +711,8 @@ jobs:
         # pid correlation across every op, host popupState reports
         # flipping closed, the close/focus/postMessage relay ops,
         # invalid-targetOrigin rejection, and fail-closed
-        # blocked-popup semantics. Random ports never collide with
-        # the other suites.
+        # blocked-popup semantics. Random ports never collide
+        # with the other suites.
         run: |
           node suite/e2e/embedded-popups.mjs 2>&1 | tee popups.out
           code=${PIPESTATUS[0]}
@@ -719,7 +725,7 @@ jobs:
           node suite/e2e/torture.mjs 2>&1 | tee torture.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" torture.out | head -40 | while IFS= read -r l; do echo "::error::TORTURE $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" torture.out | head -40 | while IFS= read -r l; do echo "::error::TORTURE $l"; done
             exit 1
           fi
       - name: Reload-count suite (refresh-spam regression)
@@ -727,7 +733,7 @@ jobs:
           node suite/e2e/reload-count.mjs 2>&1 | tee reload.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" reload.out | head -20 | while IFS= read -r l; do echo "::error::RELOAD $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" reload.out | head -20 | while IFS= read -r l; do echo "::error::RELOAD $l"; done
             exit 1
           fi
       - name: Guest service-worker lifecycle suite (#538)
@@ -739,7 +745,7 @@ jobs:
           node suite/e2e/guest-sw.mjs 2>&1 | tee guest.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" guest.out | head -20 | while IFS= read -r l; do echo "::error::GUEST-SW $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" guest.out | head -20 | while IFS= read -r l; do echo "::error::GUEST-SW $l"; done
             exit 1
           fi
       - name: Computed-URL sink differential suite (#525)
@@ -753,7 +759,7 @@ jobs:
           node suite/e2e/computed-sinks.mjs 2>&1 | tee csink.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" csink.out | head -20 | while IFS= read -r l; do echo "::error::CSINK $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" csink.out | head -20 | while IFS= read -r l; do echo "::error::CSINK $l"; done
             exit 1
           fi
       - name: Large streamed-body redirect replay suite (#556)
@@ -774,7 +780,7 @@ jobs:
           node suite/e2e/replay-spool.mjs 2>&1 | tee rspool.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" rspool.out | head -20 | while IFS= read -r l; do echo "::error::RSPOOL $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" rspool.out | head -20 | while IFS= read -r l; do echo "::error::RSPOOL $l"; done
             exit 1
           fi
       - name: CSP enforcement differential suite (#527)
@@ -782,14 +788,14 @@ jobs:
         # translation: enforced and unsupported decisions are visible
         # (x-zl-csp), the block-class violation set matches the direct
         # browser oracle while the allow side stays intact, unsupported
-        # policies stay stripped and never widen, and meta policies
-        # stay consistent with the header path. Ports 6026/7127 never
+        # policies stay stripped and never widen, and meta policies stay
+        # consistent with the header path. Ports 6026/7127 never
         # collide with the other suites.
         run: |
           node suite/e2e/csp-enforce.mjs 2>&1 | tee csp.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" csp.out | head -20 | while IFS= read -r l; do echo "::error::CSP $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" csp.out | head -20 | while IFS= read -r l; do echo "::error::CSP $l"; done
             exit 1
           fi
       - name: Virtual-origin postMessage suite (#533)
@@ -806,15 +812,15 @@ jobs:
           node suite/e2e/vorigin-msg.mjs 2>&1 | tee vorigin.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" vorigin.out | head -20 | while IFS= read -r l; do echo "::error::VORIGIN $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" vorigin.out | head -20 | while IFS= read -r l; do echo "::error::VORIGIN $l"; done
             exit 1
           fi
       - name: srcdoc client classes suite (#528)
         # Direct-vs-proxied acceptance for the srcdoc client
         # classes: current Chromium makes about:srcdoc documents
         # service-worker clients (the crbug.com/41411856
-        # limitation no longer reproduces; verified at 156), so a
-        # plain recording SW must see every srcdoc parser class
+        # limitation no longer reproduces; verified at 156), so
+        # a plain recording SW must see every srcdoc parser class
         # (script, module, stylesheet, image, css url(), nested
         # srcdoc) plus the child runtime fetch, and the engine must
         # serve the same classes end to end through its SW decode
@@ -826,7 +832,7 @@ jobs:
           node suite/e2e/srcdoc-clients.mjs 2>&1 | tee srcdocc.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\\[FAIL\\]|HARNESS-ERROR" srcdocc.out | head -20 | while IFS= read -r l; do echo "::error::SRCDCC $l"; done
+            grep -E "^\\\\[FAIL\\\\]|HARNESS-ERROR" srcdocc.out | head -20 | while IFS= read -r l; do echo "::error::SRCDCC $l"; done
             exit 1
           fi
       - name: Passthrough network-error gate (#709)
@@ -842,7 +848,7 @@ jobs:
           node suite/e2e/passthrough-neterr.mjs 2>&1 | tee pneterr.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" pneterr.out | head -20 | while IFS= read -r l; do echo "::error::PNETERR $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" pneterr.out | head -20 | while IFS= read -r l; do echo "::error::PNETERR $l"; done
             exit 1
           fi
 
@@ -861,7 +867,7 @@ jobs:
           node suite/e2e/raw-caps.mjs 2>&1 | tee rawcaps.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\\[FAIL\\]|HARNESS-ERROR" rawcaps.out | head -20 | while IFS= read -r l; do echo "::error::RAWCAPS $l"; done
+            grep -E "^\\\\[FAIL\\\\]|HARNESS-ERROR" rawcaps.out | head -20 | while IFS= read -r l; do echo "::error::RAWCAPS $l"; done
             exit 1
           fi
       - name: Virtual context restart suite (#535)
@@ -876,7 +882,7 @@ jobs:
           node suite/e2e/vctx-restart.mjs 2>&1 | tee vctxr.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" vctxr.out | head -20 | while IFS= read -r l; do echo "::error::VTXR $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" vctxr.out | head -20 | while IFS= read -r l; do echo "::error::VTXR $l"; done
             exit 1
           fi
       - name: Blob worker suite (#537)
@@ -898,7 +904,7 @@ jobs:
           node suite/e2e/blob-workers.mjs 2>&1 | tee blobw.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" blobw.out | head -20 | while IFS= read -r l; do echo "::error::BLOBW $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" blobw.out | head -20 | while IFS= read -r l; do echo "::error::BLOBW $l"; done
             exit 1
           fi
       - name: Subresource integrity suite (#531)
@@ -915,7 +921,7 @@ jobs:
           node suite/e2e/sri.mjs 2>&1 | tee sri.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\\[FAIL\\]|HARNESS-ERROR" sri.out | head -20 | while IFS= read -r l; do echo "::error::SRI $l"; done
+            grep -E "^\\\\[FAIL\\\\]|HARNESS-ERROR" sri.out | head -20 | while IFS= read -r l; do echo "::error::SRI $l"; done
             exit 1
           fi
       - name: Cosmetic filtering suite (#551)
@@ -962,6 +968,6 @@ jobs:
           node suite/e2e/differential.mjs 2>&1 | tee diff.out
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
-            grep -E "^\[FAIL\]|HARNESS-ERROR" diff.out | head -20 | while IFS= read -r l; do echo "::error::DIFF $l"; done
+            grep -E "^\\[FAIL\\]|HARNESS-ERROR" diff.out | head -20 | while IFS= read -r l; do echo "::error::DIFF $l"; done
             exit 1
           fi
