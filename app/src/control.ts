@@ -2,16 +2,17 @@
  * Extracted from sw.ts (issues #85, #90, #91). Core zl: handling lives here;
  * extension-facing zl: messages are forwarded to ./extensions/control. */
 
-import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, setScheme, validSchemePrefix, routeCodec } from "./codec";
+import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, recoverSchemeGlued, setScheme, validSchemePrefix, routeCodec } from "./codec";
 import { navGet, navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
 import { cookieStoreOp, documentCookieRead, documentCookieWrite, flushJarPersist, jarClear, jarClearScope, jarClientHasRoot, jarEnumeration, jarMerge, jarProfileState, jarReplace, jarSnapshot, inheritJarClient, markJarClientUnbound, registerJarNavHandle, setJarProfile, setSameSitePolicy } from "./cookies";
 import type { FacadeCookie } from "./cookies";
 import { PAGE_MESSAGES, isProxiedClientId, senderIsHostPage, senderIsProxiedPath } from "./cpgate";
+import { armNavLoopBypass } from "./navloop";
 import { handleCosmeticTokens } from "./cosmetic-tokens";
 /* #550 ship 2: strict privacy mode state (zl:privacy, host-only). */
 import { isStrictPrivacy, setStrictPrivacy, STRICT_REFUSED } from "./privacy";
-import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, type GuestPortLike } from "./kernel/guests/executor";
+import { GUEST_SCRIPT_MAX, guestRegisterHost, guestSpawn, guestTerminate, guestTerminateAll, guestUnregister, requestGuestHost, type GuestPortLike } from "./kernel/guests/executor";
 /* #477: canonical registration identity; inputs from untrusted pages
    pass the verified-client gates first (dispatch, below). */
 import { canonicalGuestRegistration } from "./kernel/guests/registration";
@@ -85,11 +86,11 @@ import { domInspectAuthorize, domInspectRevoke, domInspectRequest } from "./dom-
 import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
 import { beginRecording, finishRecording } from "./recording";
-import { ghosteryListFetch, pageCacheClear, virtualHcaptchaFrameFragment } from "./request";
+import { ghosteryListFetch, pageCacheClear, rehydrateClientContext, virtualHcaptchaFrameFragment } from "./request";
 import { acceptLanguageValue } from "./origin";
 import { setRulesEnabled, setSiteOverrides } from "./rules";
 import { decryptSession, encryptSession } from "./session";
-import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
+import { VCTX, ZEOLITE_VERSION, adaptiveTransitEnabled, ensureSplitConfigSeededDeep, getEngineDegraded, getFpProfile, isHttpsUpgrade, isImageLazy, locationTargetingEnabled, navHandlesEnabled, queryRoutesEnabled, realmOriginFor, registerDocCookiePort, setAdaptiveTransit, setEmbedderOrigin, getEmbedderOrigin, setFingerprint, setHttpsUpgrade, setImageLazy, setLocationTargeting, setNavHandles, setQueryRoutes, setBodyCapture, bodyCaptureEnabled, setCoi, setReloadBypass, setSiteEnabled, setReplayCapMb, replayCapMbValue, setSpoolUploads, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled } from "./swstate";
 import { adaptiveEvidenceReset, adaptiveEvidenceSnapshot } from "./adaptive-evidence";
 import { locationTargetSnapshot, recordSpa404Report } from "./location-targeting";
 import { setTracing, tracingSnapshot } from "./tracing";
@@ -121,6 +122,7 @@ export interface ControlMessage {
     | "zl:config"
     | "zl:wispAuth"
     | "zl:reloadBypass"
+    | "zl:navLoopBypass"
     | "zl:mint"
     | "zl:decodeRoutes"
     | "zl:navHandle"
@@ -456,6 +458,51 @@ function wsProtocolsValid(protocols: unknown): boolean {
   return true;
 }
 
+/* #755: a zl:wsOpen that fails BEFORE the bridge opens (bad message,
+   transport unavailable, unknown ws context) used to answer the page
+   port with error+close but emit no DIAG row at all - the bridge's
+   bounded WS_OPEN/WS_CLOSE/WS_ERROR events (#664) only exist once
+   WsBridge.open runs, so a socket that died at this seam was invisible
+   in the diagnostics ring ("no WS_OPEN/WS_CLOSE/WS_ERROR" while the QR
+   card spun). This helper keeps the port semantics and adds the same
+   bounded events the bridge would have emitted: one WS_ERROR, then one
+   abnormal WS_CLOSE. The bridge never sees these connections, so no
+   double-emission. */
+function wsPreBridgeFail(
+  port: MessagePort | null | undefined,
+  url: string,
+  reason: string,
+): void {
+  const traceId = DIAG.trace();
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_ERROR",
+    message: "websocket open failed before the bridge",
+    technicalReason: reason,
+    url,
+  });
+  DIAG.failure({
+    traceId,
+    category: "WEBSOCKET",
+    cause: "failure",
+    severity: "error",
+    stage: "WS_CLOSE",
+    message: "websocket closed abnormally",
+    technicalReason: "close code 1006: " + reason,
+    url,
+  });
+  try {
+    port?.postMessage({ ev: "error", error: reason });
+    port?.postMessage({ ev: "close", code: 1006, clean: false });
+    port?.close();
+  } catch {
+    /* a dead port needs no event */
+  }
+}
+
 /* #35 (browser E2E): docCookie port registry. The page's synchronous
    document.cookie getter serves an optimistic copy refreshed over the
    zl:docCookie port; a Set-Cookie admitted on a proxied fetch/XHR
@@ -597,10 +644,33 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          script travels the normal policy/transport path and is bounded
          like a host spawn; the realm itself stays network-blind. */
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
+      /* #745: a register outcome belongs to the requesting document.
+         Mint a sender trace and attach it to every register DIAG row,
+         so the document's scoped ring (and a "this document" export)
+         names the exact step that failed; worker-global rows stay
+         global, this row is the document's own registration. */
+      const grSrc = e.source as (Client & { id?: string }) | null;
+      const grTrace =
+        grSrc && typeof grSrc.id === "string" && grSrc.id ? DIAG.trace(grSrc.id) : undefined;
+      /* #745 pin 277: a receipt row, so a register that hangs between
+         receipt and accept/reject still leaves a scoped trace in the
+         requesting document's own export. */
+      if (grTrace) {
+        DIAG.emit({
+          traceId: grTrace,
+          category: "SERVICE_WORKER",
+          severity: "info",
+          cause: "unknown",
+          message: "guest register received",
+          technicalReason:
+            typeof gr.scriptURL === "string" && gr.scriptURL ? gr.scriptURL.slice(0, 120) : "no script URL",
+        });
+      }
       /* #576: every rejection is also a bounded diagnostic, so a
          failed virtual registration is observable in the panel. */
       const grReject = (error: string, technical: string): void => {
         DIAG.emit({
+          traceId: grTrace,
           category: "SERVICE_WORKER",
           severity: "warning",
           cause: "failure",
@@ -644,7 +714,20 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         );
         break;
       }
+      /* #745 second cause: an idle worker restart empties the kernel's
+         host registry and controllerchange never fires for it (the
+         relay heal records the same truth), so the guest host page
+         never re-registers and this register would reject "no guest
+         host page connected" forever - x.com's onboarding boot treats
+         that as fatal and reloads the document in a loop. Ask the page
+         to reconnect and wait once, bounded; the honest rejection
+         still lands when no page answers. */
+      if (!(await requestGuestHost())) {
+        grReject("no guest host page connected", "guest host reconnect unanswered after idle restart");
+        break;
+      }
       DIAG.emit({
+        traceId: grTrace,
         category: "SERVICE_WORKER",
         severity: "info",
         cause: "unknown",
@@ -656,7 +739,20 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
          on a guest realm that is actually running. */
       guestSpawn(
         { pageUrl: identity.origin + "/", scriptURL: identity.scriptURL, scope: identity.scope, script, confirm: true },
-        reply,
+        (r) => {
+          /* #745: the confirm reply is the spawn handshake outcome (or
+             the lazy-reap timeout); record it against the registering
+             document so a dead handshake shows in its own export. */
+          DIAG.emit({
+            traceId: grTrace,
+            category: "SERVICE_WORKER",
+            severity: r.ok ? "info" : "warning",
+            cause: r.ok ? "unknown" : "failure",
+            message: r.ok ? "guest spawn confirmed" : "guest spawn not confirmed",
+            technicalReason: r.ok ? identity.origin : String(r.error ?? "").slice(0, 160),
+          });
+          reply(r);
+        },
       );
       break;
     }
@@ -1161,9 +1257,7 @@ case "zl:tracing":
         !/^wss?:/i.test(msg.url) ||
         !wsProtocolsValid(msg.protocols)
       ) {
-        port?.postMessage({ ev: "error", error: "bad zl:wsOpen" });
-        port?.postMessage({ ev: "close", code: 1006, clean: false });
-        port?.close();
+        wsPreBridgeFail(port, typeof msg.url === "string" ? msg.url : "", "bad zl:wsOpen");
         break;
       }
       /* #511: a registered relay channel carries page WebSockets on
@@ -1183,9 +1277,7 @@ case "zl:tracing":
         try {
           await wispTransport.ready();
         } catch {
-          port.postMessage({ ev: "error", error: "transport unavailable" });
-          port.postMessage({ ev: "close", code: 1006, clean: false });
-          port.close();
+          wsPreBridgeFail(port, msg.url, "transport unavailable");
           break;
         }
       }
@@ -1217,21 +1309,43 @@ case "zl:tracing":
       let wsUrl = msg.url;
       try {
         const u = new URL(msg.url);
+        /* #755: the scheme-glued twin at the ws seam - page JS wrote
+           "wss://" + location.origin + <rewritten route path>, which
+           parses as host "wss"/"ws"/"https" with pathname
+           "//<engine authority>/<route>/<tail>". Recover the embedded
+           engine route (MAC-verified, same trust as the fetch seam)
+           and keep the page's ws scheme on the recovered host; a null
+           decode keeps the ordinary resolution below. */
+        if (u.host !== self.location.host && /^(wss?|https?)$/.test(u.host.toLowerCase()) && u.pathname.startsWith("//")) {
+          const glued = recoverSchemeGlued(new URL(u.host.toLowerCase().replace(/^wss?$/, "https") + ":" + u.pathname + u.search));
+          if (glued !== null) {
+            const g = new URL(glued);
+            g.protocol = u.protocol;
+            wsUrl = g.href;
+          }
+        }
         /* #279: engine-local ws URLs arrive with the ws/wss scheme
            and u.origin carries it, so it can never equal the
            worker https origin - the engine-local test is host
            equality. */
         if (u.host === self.location.host) {
-          let home = contextOf(VCTX, (e.source as { id?: string } | null)?.id)?.targetOrigin ?? null;
+          const srcId = (e.source as { id?: string } | null)?.id;
+          let home = contextOf(VCTX, srcId)?.targetOrigin ?? null;
+          /* #755: a clean-URL pane after a worker restart carries no
+             decodable client URL, so the context map is empty for it
+             and the old code failed closed to "unknown ws context" -
+             silently killing the socket (the QR spin) with no DIAG
+             row. Rehydrate from the browser-committed client URL and
+             the nav-store record first, the same recovery the fetch
+             escape seam runs. */
+          if (!home && srcId) home = (await rehydrateClientContext(srcId))?.targetOrigin ?? null;
           if (!home) {
             const client = e.source;
             const cu = client && "url" in client ? decodeClientUrl(new URL((client as { url: string }).url, self.location.origin)) : null;
             home = cu ? new URL(cu).origin : null;
           }
           if (!home) {
-            port.postMessage({ ev: "error", error: "unknown ws context" });
-            port.postMessage({ ev: "close", code: 1006, clean: false });
-            port.close();
+            wsPreBridgeFail(port, msg.url, "unknown ws context");
             break;
           }
           /* #279: a handle (NAVH) ws route carries the real path
@@ -1275,7 +1389,15 @@ case "zl:tracing":
          page could read or write another site's jar cookies by
          claiming its origin. The sender's own client route decides
          the jar; the claim is never read. */
-      const origin = senderOrigin(e);
+      /* #714 B2: a bare clean-path commit (the /_/bscframe sentinel
+         class) never decodes as a client URL, so senderOrigin fails
+         closed and the sentinel realm's document.cookie stayed empty
+         while a real same-origin frame shares the page jar. Fall
+         back to the serve-time realm-origin record - the same
+         worker-recovered truth the zl:getVirtualOrigin lane uses,
+         never a page-supplied claim; unrecorded senders still fail
+         closed. */
+      const origin = senderOrigin(e) ?? realmOriginFor((e.source as { id?: string } | null)?.id);
       if (!port || !origin) {
         reply({ ok: false, error: "bad zl:docCookie" });
         break;
@@ -1446,7 +1568,22 @@ case "zl:tracing":
           /* fail closed: url stays null */
         }
       }
-      reply({ ok: true, origin: embedderOrigin || null, url, clientId: src?.id ?? null });
+      /* Fifteenth live escape (Xylene #299, 2026-12-05, live pin 276):
+         answer from the durable, seeded truth (swstate) first. The
+         /build split-shell seed and zl:learnEmbedder both register via
+         setEmbedderOrigin there, but this module-local copy only moves
+         on a direct zl:embedderOrigin post - so a fresh origin whose
+         registration post was lost answered null forever and the root
+         bounce page never folded back to the shell. */
+      /* Sixteenth live escape (Xylene #299, 2026-12-05, live pin 277):
+         a disarmed worker whose activate-time seed missed (a cold origin
+         server outlasting it) answered null on every poll forever, so a
+         bounce page parked at the content URL never folded. Re-run the
+         bounded deployment-config seed on each read (single-flight, a
+         no-op once armed): as soon as /build answers, the reply carries
+         the shell origin and the parked page leaves for the app. */
+      await ensureSplitConfigSeededDeep();
+      reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
     case "zl:learnEmbedder": {
@@ -1794,7 +1931,22 @@ case "zl:tracing":
           } });
       break;
     }
+    case "zl:navLoopBypass": {
+      /* #745 follow-up: a reload-loop interstitial asks for a one-shot
+         bypass of its own destination. The page supplies only a string;
+         the worker validates scheme and length here, so this grants no
+         cross-site capability. */
+      const dest = String((msg as { dest?: unknown }).dest ?? "").slice(0, 2048);
+      if (!/^https?:\/\//i.test(dest)) {
+        reply({ ok: false, error: "bad dest" });
+        break;
+      }
+      armNavLoopBypass(dest);
+      reply({ ok: true });
+      break;
+    }
     case "zl:getDiag": {
+
       /* UI -> SW: diagnostics delta poll. Same cursor protocol as
          zl:getNetLog so the devtools page can poll both cheaply. */
       const since = (msg as { since?: number }).since ?? 0;
@@ -2022,7 +2174,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 
