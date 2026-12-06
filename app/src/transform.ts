@@ -13,7 +13,7 @@ import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-t
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
 import { charsetFromHeader, makeDecoder, resolveCharset } from "./headers";
-import { docKind, jsBody } from "./transit";
+import { docKind, scriptBody } from "./transit";
 import { traceDecision, tracingEnabled } from "./tracing";
 import { bscframeDoc, initScript, initSplicePoint, vPath } from "./pageload";
 import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from "./codec";
@@ -188,7 +188,7 @@ function callSetImportMetaDest(mod: RewriterMod, dest: string | null): boolean {
 let rewriterMod: Promise<RewriterMod> | null = null;
 export function rewriter(): Promise<RewriterMod> {
   if (!rewriterMod) {
-    rewriterMod = (async () => {
+    const p = (async () => {
       const mod = rewriterWasm as unknown as RewriterMod;
       // Vite freezes the wasm-pack default URL to the origin root, which 404s
       // when the bundle is aliased under a subpath (LobsterBrowse /zlsw/).
@@ -198,7 +198,10 @@ export function rewriter(): Promise<RewriterMod> {
       }
       return mod;
     })().catch((err) => {
-      deps!.setDegraded("rewriter wasm: " + String(err));
+      /* #745 pin 277 CI fix: deps is null when rewriter() fires before
+         initTransform (some test contexts); the catch handler must
+         never crash on it. */
+      deps?.setDegraded("rewriter wasm: " + String(err));
       rewriterMod = null; // allow retry on next response
       DIAG.emit({
         category: "REWRITE",
@@ -208,6 +211,11 @@ export function rewriter(): Promise<RewriterMod> {
       });
       throw err;
     });
+    /* A lazy rewriter() whose rejection nobody awaits must not surface
+       as an unhandled rejection (vitest fails the whole run on exactly
+       one); callers that await rewriter() still observe it. */
+    p.catch(() => {});
+    rewriterMod = p;
   }
   return rewriterMod;
 }
@@ -239,8 +247,8 @@ export function isHtml(resp: Response): boolean {
 export function isCss(resp: Response): boolean {
   return docKind(resp.headers.get("content-type") ?? "") === "css";
 }
-export function isJs(resp: Response): boolean {
-  return jsBody(resp.headers.get("content-type") ?? "");
+export function isJs(resp: Response, dest = ""): boolean {
+  return scriptBody(resp.headers.get("content-type") ?? "", dest);
 }
 
 /** Concatenate held byte chunks (stream-head sniffing). */
@@ -341,6 +349,12 @@ export function rewriteStream(
      call sites only: injectInit=false (fetch/XHR HTML) never
      receives cosmetics - a programmatic read is not a document. */
   cosmeticStyle = "",
+  /* #714 gsign-b8: the parent pane's virtual path+query for the
+     bscframe sentinel document (worker-known truth from the parent
+     client's context), riding the init splice so the bootstrap's
+     __zlAnc stand-in reports the real destination path. initScript
+     gates it on the sentinel mark itself; undefined everywhere else. */
+  ancPath?: string,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
@@ -384,7 +398,7 @@ export function rewriteStream(
            __zlAnc stand-in (the AST wrap itself arms every realm
            of the site; the sentinel mark only picks the renamer
            variant). */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off") + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
@@ -661,7 +675,9 @@ export function cssRewriteStream(
           if (out) controller.enqueue(encoder.encode(out));
         };
         const headerLabel = charsetFromHeader(contentType);
-        let decoder: TextDecoder | null = headerLabel ? makeDecoder(headerLabel) : null;
+        /* A BOM outranks the header label (Encoding "decode"), so the
+           first bytes are held until resolveCharset can see them. */
+        let decoder: TextDecoder | null = null;
         let held: Uint8Array[] = [];
         let heldLen = 0;
         /* #682: event-loop yield tracker for the pump below. */
@@ -694,7 +710,7 @@ export function cssRewriteStream(
           }
           held.push(value);
           heldLen += value.length;
-          if (heldLen < 64) continue; /* @charset must sit at the very start */
+          if (heldLen < (headerLabel ? 3 : 64)) continue; /* @charset must sit at the very start; 3 bytes decide any BOM */
           decoder = makeDecoder(resolveCharset(contentType, cat(held), false));
           emit(rw.process(decoder.decode(cat(held), { stream: true })));
           held = [];
