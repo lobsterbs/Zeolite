@@ -1311,6 +1311,57 @@ function recoverPathFrom(path: string, i: number, seg: string): string | null {
   return null;
 }
 
+/** #751: recover a runtime origin-join of the engine's own absolute
+    route URL. The rewriter emits keyed split routes for URL-valued
+    string literals as ABSOLUTE engine URLs (origin + prefix + token +
+    verbatim tail), and page JS that reads such a literal at runtime
+    (Discord's window.GLOBAL_ENV.API_ENDPOINT) joins it with its own
+    location.origin plus a slash, so the request path carries
+    "/https://<authority>/zl/<token>/<tail>". Two shapes recover: the
+    join head (no honest site path starts with a scheme) with the
+    route embedded after the glued authority, and a bare engine route
+    (the absolute literal fetched verbatim through a foreign origin).
+    Both decode through the ordinary MAC-verified decodePath/recoverPath:
+    a tail no held key verifies returns null and the caller keeps its
+    native behavior - fail closed. The glued authority is never
+    trusted: the MAC on the token is the only gate. Pure: callers own
+    the request policy around it. */
+export function recoverJoinedPath(path: string): string | null {
+  if (isEnginePath(path)) return decodePath(path) ?? recoverPath(path);
+  if (!/^\/https?:\/\/[^\/]/.test(path)) return null;
+  return recoverPath(path);
+}
+
+/** #755: recover a SCHEME-glued origin-join. Page JS that builds
+    "https://" + location.origin + <rewritten route path> (Discord's
+    /api/v9/experiments class) makes the URL parser split the request
+    as host "https" (or "http") and pathname "//<engine authority>/...",
+    so the request arrives at the foreign arm looking like a foreign
+    URL whose host is a scheme name, and the plain foreign fallback
+    ships the garbage to the transport (SSL error 35 against host
+    "http"). The inner URL is host + ":" + pathname; only an
+    engine-shaped inner path with a MAC-verified route decodes, the
+    same trust model as recoverJoinedPath (the glued authority is
+    never trusted, the token MAC is the only gate). Fail closed on
+    every other shape. */
+export function recoverSchemeGlued(u: URL): string | null {
+  const h = u.host.toLowerCase();
+  if (h !== "http" && h !== "https") return null;
+  const pn = u.pathname;
+  if (!pn.startsWith("//")) return null;
+  let inner: URL;
+  try {
+    inner = new URL(h + ":" + pn);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(inner.protocol)) return null;
+  const p = inner.pathname;
+  if (isEnginePath(p)) return decodePath(p) ?? recoverPath(p);
+  if (/^\/https?:\/\/[^\/]/.test(p)) return recoverPath(p);
+  return null;
+}
+
 /** #113: a legacy route minted under a prefix this worker has not
     configured yet (a cold start, before the boot config lands) is
     invisible to decodePath, which knows only the configured prefix,
@@ -1388,14 +1439,14 @@ export function isWorkerDestination(d: string): boolean {
     reroute (finding 3: the referrer fallback must not capture them).
     Mirrors the dist path gate in app/scripts/check-dist-paths.mjs. */
 export function isEngineAsset(path: string): boolean {
-  /* #299 regression guard: the engine bundle mount lives under
+  /* #740/#299 regression guard: the engine bundle mount lives under
      /zlsw/ on the split-origin deployment ("/devtools.html" is a 404
      there; the live paths are /zlsw/devtools.html, /zlsw/sw.js, ...).
-     Without this arm the #299 stray-top-level recapture treated a
-     fresh top-level load of any /zlsw/* page as a bare content URL,
-     folded it to the shell root and marked the client proxied, which
-     fail-closed the host-only control plane (zl:config et al.) for
-     that tab. */
+     Without this arm a fresh top-level load of any /zlsw/* page fell
+     through the root-level asset list, got classified as a bare
+     content URL by the #299 stray recapture / the request passthrough
+     gate, and the host-only control plane (zl:config et al.) fail-closed
+     for that tab. */
   if (path === "/zlsw" || path.startsWith("/zlsw/")) return true;
   switch (path) {
     case "/sw.js":
@@ -1417,6 +1468,30 @@ export function isEngineAsset(path: string): boolean {
     default:
       return false;
   }
+}
+
+/** True when the path belongs to an engine-owned surface that must
+    never be rerouted or recaptured: engine assets (above), the
+    nav-guard markers (/__zl_* covers NAV /__zl_nav__, NAVH
+    /__zl_navh__, NAVP /__zl_prel__ and every other marker), the /zlsw
+    mount (navset, register, devtools), the /zl-* extension and
+    content-script routes, the libcurl asset mount, the active route
+    prefix with ANY tail (a malformed route tail like /j/@@ must reach
+    the fail-closed route handler, not a recapture guard), and the
+    reserved legacy "zl" segment. This lives in codec (chunked out of
+    the sw.js bundle) on purpose: the CI SUBPATH gate greps dist/sw.js
+    for quoted origin-root asset literals, and this module's literals
+    are safe in the codec.js chunk. Mirrors navExcluded's path rules
+    minus its page-realm-only scheme/protocol-relative arms. */
+export function engineOwnedPath(path: string): boolean {
+  if (isEngineAsset(path)) return true;
+  if (path.startsWith("/__zl_")) return true;
+  if (path.startsWith("/zlsw")) return true;
+  if (path.startsWith("/zl-")) return true;
+  if (path.startsWith("/libcurl")) return true;
+  if (prefix !== "/" && path.startsWith(prefix)) return true;
+  if ((path.split("/")[1] ?? "") === "zl") return true;
+  return false;
 }
 
 /** Peel nested engine routes: older dists rewrapped bound routes on
