@@ -62,22 +62,31 @@ describe("recordNavigationAt (#745 pin 277)", () => {
 describe("navLoopBlockedAt (#745 follow-up breaker)", () => {
   it("blocks only once the loop threshold is met, and only for that destination", () => {
     navLoopResetForTests();
-    recordNavigationAt("https://x.com/", "c1", 1000, "document");
-    recordNavigationAt("https://x.com/", "c2", 2000, "document");
+    recordNavigationAt("https://x.com/", "loop", 1000, "document");
+    recordNavigationAt("https://x.com/", "loop", 2000, "document");
     expect(navLoopBlockedAt("https://x.com/", 2500)).toBe(false);
-    recordNavigationAt("https://x.com/", "c3", 3000, "document");
+    recordNavigationAt("https://x.com/", "loop", 3000, "document");
     expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
     expect(navLoopBlockedAt("https://other.example/", 3100)).toBe(false);
   });
   it("a one-shot bypass lets exactly one navigation through, then blocks again", () => {
     navLoopResetForTests();
-    recordNavigationAt("https://x.com/", "c1", 1000, "document");
-    recordNavigationAt("https://x.com/", "c2", 2000, "document");
-    recordNavigationAt("https://x.com/", "c3", 3000, "document");
+    recordNavigationAt("https://x.com/", "loop", 1000, "document");
+    recordNavigationAt("https://x.com/", "loop", 2000, "document");
+    recordNavigationAt("https://x.com/", "loop", 3000, "document");
     expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
     armNavLoopBypass("https://x.com/");
     expect(navLoopBlockedAt("https://x.com/", 3200)).toBe(false);
     expect(navLoopBlockedAt("https://x.com/", 3300)).toBe(true);
+  });
+  it("does not block one-shot loads of the same URL by distinct clients (benchmark iframe fan-out)", () => {
+    navLoopResetForTests();
+    const dest =
+      "https://bench.example/Speedometer3.1/resources/todomvc/architecture-examples/lit-complex/dist/index.html";
+    for (let i = 0; i < 6; i++) {
+      recordNavigationAt(dest, "frame-" + i, 1000 + i * 500, "iframe");
+    }
+    expect(navLoopBlockedAt(dest, 4000)).toBe(false);
   });
   it("armNavLoopBypass rejects non-http destinations and the reset clears bypasses", () => {
     navLoopResetForTests();

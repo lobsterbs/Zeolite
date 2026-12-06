@@ -1268,7 +1268,7 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
     const target = "https://x.example/";
     const bodies: string[] = [];
     for (let i = 0; i < 4; i++) {
-      const { ev, armed } = mkNav(target, "iframe", "loop-" + i);
+      const { ev, armed } = mkNav(target, "iframe", "loop");
       handleFetch(ev);
       const resp = await armed[0];
       bodies.push(await resp.text());
@@ -1284,10 +1284,25 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
     const target = "https://y.example/";
     let last = "";
     for (let i = 0; i < 4; i++) {
-      const { ev, armed } = mkNav(target, "document", "top-" + i);
+      const { ev, armed } = mkNav(target, "document", "top");
       handleFetch(ev);
       last = await (await armed[0]).text();
     }
     expect(last).toContain("Reload loop paused");
+  });
+  it("proxies every fresh one-shot iframe load of the same URL (Speedometer fixture fan-out)", async () => {
+    const target = "https://bench.example/Speedometer3.1/lit-complex/dist/index.html";
+    transportMock.queue = [];
+    for (let i = 0; i < 5; i++) {
+      transportMock.queue.push(new Response("ok", { headers: { "content-type": "text/plain" } }));
+    }
+    const bodies: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const { ev, armed } = mkNav(target, "iframe", "fresh-" + i);
+      handleFetch(ev);
+      bodies.push(await (await armed[0]).text());
+    }
+    expect(transportMock.calls).toBe(5);
+    for (const b of bodies) expect(b).not.toContain("Reload loop paused");
   });
 });

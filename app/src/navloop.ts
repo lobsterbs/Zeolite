@@ -146,11 +146,13 @@ export function armNavLoopBypass(dest: string): void {
 
     Live evidence (2026-12-05, pin 282 probe24): a same-frame
     location.reload() loop keeps ONE client id across generations
-    (35 reloads in 45s, all the same client), so a distinct-client key
-    never trips; the raw count does. Verdict: threshold met inside the
-    window AND the latest hit is not user-initiated (Sec-Fetch-User:
-    ?1, which a human F5 sends and a scripted reload does not) OR enough
-    DISTINCT clients (multi-frame loops). */
+    (35 reloads in 45s, all the same client). Verdict: threshold met
+    inside the window AND at least one client repeated the destination
+    (a loop repeats per client; one-shot loads of the same URL by many
+    distinct clients are fan-out, not a loop, e.g. benchmarks loading
+    the same fixture in a fresh iframe every iteration) AND the latest
+    hit is not user-initiated (Sec-Fetch-User: ?1, which a human F5
+    sends and a scripted reload does not). */
 export function navLoopBlockedAt(dest: string, now: number): boolean {
   if (bypasses.has(dest)) {
     bypasses.delete(dest);
@@ -158,8 +160,23 @@ export function navLoopBlockedAt(dest: string, now: number): boolean {
   }
   const same = hits.filter((h) => h.url === dest && now - h.ts <= NAVLOOP_WINDOW_MS);
   if (same.length < NAVLOOP_THRESHOLD) return false;
-  const clients = new Set(same.map((h) => h.clientId).filter((c) => c !== ""));
-  if (clients.size >= NAVLOOP_THRESHOLD) return true;
+  /* A loop repeats per client: a same-frame location.reload keeps one
+     client id, a spamming pane reloads itself. One-shot loads of the
+     same URL by distinct clients are fan-out (benchmark iframes), not
+     a loop. */
+  const perClient = new Map<string, number>();
+  for (const h of same) {
+    if (h.clientId === "") continue;
+    perClient.set(h.clientId, (perClient.get(h.clientId) ?? 0) + 1);
+  }
+  let repeated = false;
+  for (const n of perClient.values()) {
+    if (n >= 2) {
+      repeated = true;
+      break;
+    }
+  }
+  if (!repeated) return false;
   const last = same[same.length - 1];
   if (last.user) return false;
   return true;
