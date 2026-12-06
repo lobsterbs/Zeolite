@@ -1,11 +1,14 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
+import { challengeLoopResetForTests } from "../challengeloop";
 
 /* #745 follow-up breaker: the navloop ring is module-global, so reset it
-   before every test like the other worker-global rings. */
+   before every test like the other worker-global rings (#809: the
+   challenge-loop ring likewise). */
 beforeEach(() => {
   navLoopResetForTests();
+  challengeLoopResetForTests();
 });
 
 /* CF managed-challenge serving contracts (live repro: rumble.com,
@@ -73,7 +76,7 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
 
 import { handleFetch } from "../request";
 import { encodeDestLegacy } from "../codec";
-import { decideTransport, planResponseTransit, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_FIREWALL_SCRIPT, CHALLENGE_ZONE_PATCH_CAP } from "../transit";
+import { challengeZoneLabelScript, decideTransport, planResponseTransit, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_FIREWALL_SCRIPT, CHALLENGE_ZONE_PATCH_CAP } from "../transit";
 import { initTransform, type TransformDeps } from "../transform";
 import { VCTX } from "../swstate";
 
@@ -225,8 +228,9 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const body = await served.text();
     /* the whole verbatim contract reduces to: original bytes plus the
        firewall prelude, and nothing else */
-    expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML));
+    expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML, "site.example"));
     expect(body).toContain(CHALLENGE_FIREWALL_SCRIPT);
+    expect(body).toContain(challengeZoneLabelScript("site.example"));
     expect(body).not.toContain("__ZL");
   });
 
@@ -417,7 +421,7 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     expect(body).toContain("cZone: location.hostname");
     expect(body).not.toContain("cZone: 'site.example'");
     /* every byte is untouched except the #694 firewall prelude */
-    expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML_ZONE.replace("cZone: 'site.example'", "cZone: location.hostname")));
+    expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML_ZONE.replace("cZone: 'site.example'", "cZone: location.hostname"), "site.example"));
     expect(body).not.toContain("__ZL");
     /* the stale upstream content-length must not survive a changed body */
     expect(served.headers.get("content-length")).toBeNull();
@@ -432,7 +436,7 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(403);
-    expect(await served.text()).toBe(spliceChallengeFirewall(NOZONE));
+    expect(await served.text()).toBe(spliceChallengeFirewall(NOZONE, "site.example"));
   });
 
   it("does not relabel ordinary (non-challenge-flagged) HTML documents", async () => {
@@ -529,5 +533,29 @@ describe("spliceChallengeFirewall tag matching", () => {
     expect(spliceChallengeFirewall(hostile)).toBe(TAG + hostile);
     // 11 s per 400 KB pass before the fix
     expect(performance.now() - t).toBeLessThan(1000);
+  });
+});
+
+/* #809: the display-only zone label. The #685 relabel points cZone at
+   location.hostname so the orchestrator's hostname gate passes, but
+   the heading and the tab title render cZone, so the wall named the
+   engine host. The label script rewrites text nodes whose exact
+   trimmed text is location.hostname back to the challenged host -
+   display only, the challenge logic is untouched. */
+describe("D4: challenge zone label (#809)", () => {
+  const LABEL = challengeZoneLabelScript("site.example");
+
+  it("embeds the challenged host and matches only the exact trimmed hostname text", () => {
+    expect(LABEL).toContain('"site.example"');
+    expect(LABEL).toContain("t===location.hostname");
+    expect(LABEL).toContain("MutationObserver");
+  });
+
+  it("splice ordering: the firewall stays first, the label rides behind it, and no host means no label", () => {
+    const doc = '<html><head></head><body>x</body></html>';
+    const both = spliceChallengeFirewall(doc, "site.example");
+    expect(both.indexOf(CHALLENGE_FIREWALL_SCRIPT)).toBeGreaterThanOrEqual(0);
+    expect(both.indexOf(CHALLENGE_FIREWALL_SCRIPT)).toBeLessThan(both.indexOf(LABEL));
+    expect(spliceChallengeFirewall(doc)).not.toContain(LABEL);
   });
 });

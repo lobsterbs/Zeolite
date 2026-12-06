@@ -31,7 +31,7 @@ import { planRange, ZL_RANGE_MAX } from "./range";
 import { applyEngineCors } from "./cors";
 import { classifyFailure, errorPage, type ErrorCategory } from "./errorpage";
 import { rewriteModuleWorkerImports } from "./worker-imports";
-import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
+import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, originOf, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
 import { loadPolicy, behaviorMatch, transportMatch, type CompiledPolicy } from "./policy";
 import { relayAvailable, relayFetch, requestRelayReRegister } from "./relayfetch";
 import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude, type BoundedBody } from "./transform";
@@ -43,6 +43,7 @@ import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
 import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
 import { navLoopBlocked, navLoopBreakHtml, recordNavigation } from "./navloop";
+import { recordChallengeServe, type ChallengeProvider } from "./challengeloop";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
@@ -8150,6 +8151,11 @@ export function handleFetch(e: FetchEvent): void {
             const zoneClen = Number(resp.headers.get("content-length") ?? -1);
             if (zoneClen < 0 || zoneClen <= CHALLENGE_ZONE_PATCH_CAP) {
               const zoneText = await resp.text();
+              /* #809: the challenged host drives the display-only zone
+                 label script and the loop detector's host key (the
+                 wall heading renders the relabeled cZone, which names
+                 the engine host on the /j/ realm). */
+              const zoneHost = originOf(target)?.host ?? "";
               /* #694: a verbatim serve never exposes the engine's raw
                  storage: the firewall prelude shadows indexedDB/caches
                  for the engine-own zl- and zeolite- prefixed names before the doc
@@ -8157,18 +8163,37 @@ export function handleFetch(e: FetchEvent): void {
                  before. The body always changes, so the stale upstream
                  content-length never survives and the re-encoded UTF-8
                  content-type is forced. */
-              const fired = spliceChallengeFirewall(zoneText);
+              const fired = spliceChallengeFirewall(zoneText, zoneHost || undefined);
               const zonePatched = relabelChallengeZone(fired);
               if (fired !== zoneText)
                 DIAG.stage(traceId, "CHALLENGE_FIREWALL", {
                   url: target,
                   message: "storage-firewall prelude spliced into the verbatim challenge serve (#694: engine-own zl- and zeolite- prefixed names denied in the doc realm)",
                 });
+              if (zoneHost)
+                DIAG.stage(traceId, "CHALLENGE_ZONE_LABEL", {
+                  url: target,
+                  message: "display-only zone label spliced in: the wall heading names " + zoneHost + ", not the engine host (#809)",
+                });
               if (fired !== zonePatched)
                 DIAG.stage(traceId, "CHALLENGE_ZONE_RELABEL", {
                   url: target,
                   message: "inline cZone relabeled to location.hostname so the Turnstile hostname gate passes on the /j/ realm",
                 });
+              /* #809: count the serve for the loop detector. A challenge
+                 whose widget can never complete on the engine origin
+                 (hostname-bound sitekey) restarts forever; the detector
+                 emits one CHALLENGE warning per host per window scoped
+                 to the live client, so Diagnostics explains the loop
+                 instead of a silent reload cycle. Detection only. */
+              const zoneProvider: ChallengeProvider = /challenges\.cloudflare\.com|turnstile/i.test(zoneText)
+                ? "turnstile"
+                : /hcaptcha/i.test(zoneText)
+                  ? "hcaptcha"
+                  : /recaptcha/i.test(zoneText)
+                    ? "recaptcha"
+                    : "unknown";
+              recordChallengeServe(zoneHost, e.resultingClientId || e.clientId, zoneProvider);
               outHeaders.delete("content-length");
               outHeaders.set("content-type", utf8ContentType(respCt));
               return new Response(zonePatched, { status: resp.status, headers: outHeaders });
