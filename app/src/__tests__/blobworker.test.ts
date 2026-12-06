@@ -13,6 +13,7 @@ import {
   zlBlobWrapInlineSource,
   zlBlobWrapSource,
   zlBwPreludeClearForTests,
+  zlBwPreludeWarm,
   zlBwUrl,
   zlWrapWorkerUrl,
 } from "../bootstrap/relay";
@@ -117,7 +118,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
     xhrUrls: string[];
     xhrStatus: number;
     preludeFails: boolean;
-  }) => void): void {
+  }) => unknown): unknown {
     const log = {
       blobs: [] as { parts: unknown[]; opts?: { type: string } }[],
       objectUrls: [] as string[],
@@ -130,6 +131,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
     const savedURL = G.URL;
     const savedBlob = G.Blob;
     const savedXHR = G.XMLHttpRequest;
+    const savedFetch = G.fetch;
     const savedNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
     G.addEventListener = () => {};
     class CaptureBlob {
@@ -171,22 +173,36 @@ describe("applyRelay blob worker wrapping (#537)", () => {
     G.URL = FakeURL;
     G.Blob = CaptureBlob;
     G.XMLHttpRequest = FakeXHR;
+    G.fetch = (() => Promise.resolve(new Response("", { status: 404 }))) as unknown as typeof fetch;
     Object.defineProperty(globalThis, "navigator", {
       value: { serviceWorker: { controller: { scriptURL: "https://engine.host/sw.js" } } },
       configurable: true,
       writable: true,
     });
-    try {
-      fn(log);
-    } finally {
+    const restore = (): void => {
       G.addEventListener = savedAdd;
       G.URL = savedURL;
       G.Blob = savedBlob;
       if (savedXHR === undefined) delete G.XMLHttpRequest;
       else G.XMLHttpRequest = savedXHR;
+      if (savedFetch === undefined) delete (G as { fetch?: unknown }).fetch;
+      else G.fetch = savedFetch;
       if (savedNav) Object.defineProperty(globalThis, "navigator", savedNav);
       else delete (globalThis as { navigator?: unknown }).navigator;
+    };
+    let r: unknown;
+    try {
+      r = fn(log);
+    } catch (e) {
+      restore();
+      throw e;
     }
+    if (r && typeof (r as Promise<void>).then === "function") {
+      /* async test: keep the fakes installed until the promise settles */
+      return (r as Promise<void>).finally(restore);
+    }
+    restore();
+    return r;
   }
 
   it("wraps a classic blob worker with the inlined prelude text (#745 pin 289)", () => {
@@ -256,6 +272,34 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       expect(log.xhrUrls.filter((u) => u.indexOf("/zl-bw/") >= 0).length).toBe(1);
       expect(String((log.blobs[0].parts as string[])[0])).toBe("PRELUDE self.__zlPreludeInit=1;\nWK-SRC");
       expect(String((log.blobs[1].parts as string[])[0])).toBe("PRELUDE self.__zlPreludeInit=1;\nWK-SRC");
+    });
+  });
+
+  it("fills the prelude cache via async fetch when sync XHR bypasses the SW (#745 pin 290)", async () => {
+    await withFakes(async (log) => {
+      log.preludeFails = true; /* sync XHR misses, as in the live pane (probe 66) */
+      zlBwPreludeClearForTests();
+      const fetchUrls: string[] = [];
+      G.fetch = ((u: string) => {
+        fetchUrls.push(u);
+        return Promise.resolve(new Response("PRELUDE-ASYNC self.__zlPreludeInit=1;", { status: 200 }));
+      }) as unknown as typeof fetch;
+      const w: Record<string, unknown> = {
+        Worker: FakeWorkerCtor,
+        SharedWorker: FakeSharedWorkerCtor,
+      };
+      FakeWorkerCtor.built = [];
+      applyRelay(w, "tok", "https://engine.host/j/page");
+      const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
+      new W("blob:https://engine.host/a");
+      /* first wrap: the warm is still inflight, so it falls back to the URL wrapper */
+      const first = String((log.blobs[0].parts as string[])[0]);
+      expect(first.startsWith('importScripts("https://engine.host/zl-bw/?c=')).toBe(true);
+      await new Promise((r) => setTimeout(r, 25));
+      expect(fetchUrls.some((u) => u.indexOf("/zl-bw/") >= 0)).toBe(true);
+      /* second wrap: the warm landed, the prelude is inlined */
+      new W("blob:https://engine.host/b");
+      expect(String((log.blobs[1].parts as string[])[0])).toBe("PRELUDE-ASYNC self.__zlPreludeInit=1;\nWK-SRC");
     });
   });
 

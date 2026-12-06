@@ -142,7 +142,7 @@ export const zlSyncBlobText = (u: string): string | null => {
  }
 };
 
-/* #745 pin 289: live probes on the deployed engine showed a
+/* #745 pin 289/290: live probes on the deployed engine showed a
    pane-created blob worker is NOT service-worker controlled in
    Chromium: inside it navigator.serviceWorker.controller is null and
    its importScripts() of the engine-origin /zl-bw/ URL never reaches
@@ -151,25 +151,68 @@ export const zlSyncBlobText = (u: string): string | null => {
    NetworkError and the whole worker realm dies (on x.com the WebGL
    fingerprint and anti-debug workers took the login card down with
    them). The creating PAGE is controlled, so the page fetches the
-   prelude text itself (one sync XHR, cached per prelude URL) and the
-   wrapper inlines it: the worker realm boots its prelude with no
-   network dependency. If the inline fetch fails the wrap falls back
-   to the importScripts()/import() URL wrapper below, which still
-   works for SW-controlled workers. */
+   prelude text itself and the wrapper inlines it: the worker realm
+   boots its prelude with no network dependency. Pin 290 (probe 66)
+   showed the pane's SYNCHRONOUS XHR of the /zl-bw/ route also
+   bypasses the SW (sync XHR 404 from the origin server while an
+   async fetch of the same URL returns the 200 prelude through the
+   SW), so the prelude is fetched with an async fetch(): warmed
+   eagerly at applyRelay time and re-kicked on every cache miss,
+   while the sync XHR stays as a same-tick fast path where the SW
+   does intercept it. If neither lands before the first wrap, that
+   wrap falls back to the importScripts()/import() URL wrapper below,
+   which still works for SW-controlled workers. */
 const zlBwPreludeCache = new Map<string, string>();
+const zlBwPreludeInflight = new Map<string, Promise<boolean>>();
 const ZL_BW_PRELUDE_CAP = 4;
+const zlBwPreludeStore = (preludeUrl: string, t: string): void => {
+ if (zlBwPreludeCache.size >= ZL_BW_PRELUDE_CAP) zlBwPreludeCache.clear();
+ zlBwPreludeCache.set(preludeUrl, t);
+};
+export const zlBwPreludeWarm = (preludeUrl: string): Promise<boolean> => {
+ const hit = zlBwPreludeCache.get(preludeUrl);
+ if (hit !== undefined) return Promise.resolve(true);
+ const pend = zlBwPreludeInflight.get(preludeUrl);
+ if (pend) return pend;
+ const p = (async (): Promise<boolean> => {
+  try {
+   const f = (globalThis as unknown as { fetch?: unknown }).fetch;
+   if (typeof f !== "function") return false;
+   const r = await (f as (u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>).call(
+    globalThis,
+    preludeUrl,
+    { credentials: "same-origin", cache: "no-store" },
+   );
+   if (!r || !r.ok) return false;
+   const t = await r.text();
+   if (t.indexOf("__zlPreludeInit") < 0) return false;
+   zlBwPreludeStore(preludeUrl, t);
+   return true;
+  } catch {
+   return false;
+  } finally {
+   zlBwPreludeInflight.delete(preludeUrl);
+  }
+ })();
+ zlBwPreludeInflight.set(preludeUrl, p);
+ return p;
+};
 export const zlBwPreludeText = (preludeUrl: string): string | null => {
  const hit = zlBwPreludeCache.get(preludeUrl);
  if (hit !== undefined) return hit;
  const t = zlSyncBlobText(preludeUrl);
- if (t === null || t.indexOf("__zlPreludeInit") < 0) return null;
- if (zlBwPreludeCache.size >= ZL_BW_PRELUDE_CAP) zlBwPreludeCache.clear();
- zlBwPreludeCache.set(preludeUrl, t);
- return t;
+ if (t !== null && t.indexOf("__zlPreludeInit") >= 0) {
+  zlBwPreludeStore(preludeUrl, t);
+  return t;
+ }
+ /* pin 290: sync XHR bypassed the SW in the pane; fill via async fetch */
+ void zlBwPreludeWarm(preludeUrl);
+ return null;
 };
 /* test-only: the cache is module-global, suites reset between cases */
 export const zlBwPreludeClearForTests = (): void => {
  zlBwPreludeCache.clear();
+ zlBwPreludeInflight.clear();
 };
 
 /* #745 pin 289: the inline wrapper - prelude text first, worker body
@@ -232,6 +275,18 @@ export const zlWrapWorkerUrl = (
 };
 
 export function applyRelay(w: Record<string, unknown>, site: string, pageUrl: string): void {
+/* #745 pin 290: warm the blob-worker prelude cache at relay-apply
+   time. Page code constructs workers seconds after bootstrap, so the
+   async fetch kicked off here has landed by the first wrap and the
+   inline prelude needs no network call inside the worker realm. */
+try {
+ const ctl0 = swc();
+ const b0 = zlVbaseOf(w, pageUrl);
+ if (ctl0 && typeof ctl0.scriptURL === "string" && b0) {
+  void zlBwPreludeWarm(zlBwUrl(new URL(ctl0.scriptURL).origin, site, b0));
+ }
+} catch { /* best effort: the first wrap re-kicks the warm */ }
+
 /* ---- worker WebSocket relay + serviceWorker shim ------------------- */
 /* 1.6 Hydride: workers have no direct channel to the service worker.
  The worker prelude posts its zl:wsOpen to the parent page; this relay
