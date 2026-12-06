@@ -14,7 +14,9 @@
    this module keeps calling decideTransport/refineWithContent at the
    same seams the old handler did. */
 /// <reference lib="webworker" />
-import { b64uDecode, b64uEncode, buildNavHandleUrl, buildQueryHandleUrl, decodeClientUrl, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverJoinedPath, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
+import { navGet, navGetPath, navGetSync, navPut, type NavRec } from "./navstore";
+import { markProxiedClient } from "./cpgate";
 
 import { decodeBody, mapLocationHeader, mapRefreshHeader, stripHostile, utf8ContentType } from "./headers";
 import { parseKdl } from "./kdl";
@@ -29,17 +31,20 @@ import { planRange, ZL_RANGE_MAX } from "./range";
 import { applyEngineCors } from "./cors";
 import { classifyFailure, errorPage, type ErrorCategory } from "./errorpage";
 import { rewriteModuleWorkerImports } from "./worker-imports";
-import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, relabelChallengeZone, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
+import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
 import { loadPolicy, behaviorMatch, transportMatch, type CompiledPolicy } from "./policy";
 import { relayAvailable, relayFetch, requestRelayReRegister } from "./relayfetch";
-import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude } from "./transform";
+import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude, type BoundedBody } from "./transform";
 import { ruleFor, siteRules } from "./siteconfig";
 import { applyOnRequest, applyOnResponse } from "./plugins";
 import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceType } from "./rules";
 import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
-import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, type DiagStage } from "./diag";
+import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
+import { navLoopBlocked, navLoopBreakHtml, recordNavigation } from "./navloop";
+import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
+import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
    points below; no new interception logic. */
 import { CAPTCHA_TRACE, outcomeOf, type CaptchaProvider } from "./captcha-trace";
@@ -52,7 +57,7 @@ import { adoptResponse } from "./downloads";
    call sites. */
 import { flatRed, netLogAnnotateRewrite, netLogPush, type NetDetail } from "./netlog";
 import { traceDecision } from "./tracing";
-import { siteToken } from "./pageload";
+import { bscframeDoc, siteToken, vPath as hostlessPath } from "./pageload";
 import { GUEST_FETCH_BODY_MAX, guestDispatchFetchForUrl, guestWireClients, guestWireFetch } from "./kernel/guests/executor";
 
 import { altConfigured, altEndpoint, altRegister, altWispFetch, canReplayAfterFailure, wispTransport } from "./transport";
@@ -61,14 +66,17 @@ import { raceBoot } from "./lifecycle";
 
 
 
-import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyChUa, navigationAccept, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
+import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
 import {
   capContexts,
   contextOf,
   establishContext,
   establishFromClientUrl,
+  navRealmDest,
+  pruneDeadWindowContexts,
   resolveRelative,
   unambiguousWindowContext,
+  vouchesBrowsingSurface,
   VCTX_CAP,
   type VirtualContext,
 } from "./vctx";
@@ -78,7 +86,7 @@ import { anySessionProfileActive, applySetCookie, cookieHeaderFor, flushJarPersi
    contexts, route-shape toggles, route key, fingerprint profile +
    per-site profile cache) lives in ./swstate; the engine and the
    control plane are call sites. */
-import { destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, setAdaptiveTransit, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_VERSION } from "./swstate";
+import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_BASE_VERSION, ZEOLITE_VERSION } from "./swstate";
 import { newSriRegistry, SRI_VERIFY_BYTE_CAP, sriBlockedResponse, sriClearClient, sriExpectation, sriNote, sriVerifyBytes } from "./sri";
 import { newImportmapRegistry, importmapNote, importmapReset, resolveBareImportFor, pageKeyOf } from "./importmaps";
 
@@ -98,7 +106,7 @@ const MAPS = newImportmapRegistry();
 import { classifyServeFailure, literalPassDemotion, noteDemotionServed, recordBodyPassFailure, recordJsServeOutcome, recordServeFailure } from "./adaptive-evidence";
 import { spoolBody, spoolFromReader, SpoolHandle, SpoolUnavailableError } from "./bodyspool";
 
-import { CS_ROUTE, EXT_ROUTE, WEBNAV, WEBREQ, wrType, extensions, resolveContentScripts, rootedPageGrant, serveExtensionAsset, serveRootedExtPage, DNR } from "./extensions";
+import { CS_ROUTE, EXT_ROUTE, WEBNAV, WEBREQ, wrTabFor, wrType, extensions, resolveContentScripts, rootedPageGrant, serveExtensionAsset, serveRootedExtPage, DNR, HISTORY } from "./extensions";
 
 
 declare const self: ServiceWorkerGlobalScope;
@@ -122,6 +130,8 @@ export function initEngine(ready: Promise<void>): void {
    surfaces 3xx; the loop follows). Past the cap the 3xx is surfaced to
    the page with a mapped Location instead of looping forever. */
 const MAX_REDIRECT_HOPS = 10;
+/* #722: the only statuses the engine follows as redirects. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /* #521 slice 2: bounded re-evaluation for declarativeNetRequest
    redirects; past the cap the request proceeds with the last target
    and a warning row, never an unbounded loop. */
@@ -147,6 +157,18 @@ const NAV_TTFB_DEADLINE_MS = 30_000;
    each; past the bound the caller proceeds on the same degraded path an
    exception already takes, and DIAG names the wedged step. */
 const PRE_DEADLINE_BOUND_MS = 1_500;
+
+/* #708 run 20: budget for the dead-window-context prune's client
+   lookups at the #101 seam (in-process, all parallel). Past it every
+   unresolved lookup keeps its entry (fail closed) and the nav-realm
+   pass proceeds on whatever the map still holds. */
+const PRUNE_DEAD_CTX_BUDGET_MS = 150;
+
+/* #708 run 21: budget for the browsing-surface vouch client lookup
+   at the establish and rehydrate seams. Past it the stamp fails
+   closed to a widget (the nav-realm tier then sees a vacuous pool
+   and the request keeps the honest escape). */
+const VOUCH_SURFACE_BUDGET_MS = 150;
 
 /* #140: settle guarantee for page-initiated subresource bodies. A
    transport stream can stall mid-body (live: a lazy image request
@@ -177,22 +199,21 @@ export function withBodyStallDeadline(
   if (ct.includes("text/event-stream")) return resp;
   const reader = resp.body.getReader();
   let seenByte = false;
+  // #745 pin 285: cancelled is set when the page-facing stream is cancelled (abort or navigation teardown).
+  // A pending pull then resolves done and the old code called controller.close() inside the read-try;
+  // close() throws on a cancelled stream, so the catch reported a close() TypeError as an upstream
+  // mid-stream error and masked the real story (live: activate.json, 9ms after its 200).
+  let cancelled = false;
   const stream = new ReadableStream({
     async pull(controller) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        const chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+        chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
           const deadline = seenByte ? postFirstMs : ms;
           timer = setTimeout(() => reject(new Error("body stall: no bytes for " + deadline + "ms")), deadline);
           reader.read().then(resolve, reject);
         });
-        clearTimeout(timer);
-        if (chunk.done) {
-          controller.close();
-          return;
-        }
-        seenByte = true;
-        controller.enqueue(chunk.value);
       } catch (err) {
         clearTimeout(timer);
         /* The deadline timer rejects with its own message; anything
@@ -214,7 +235,9 @@ export function withBodyStallDeadline(
           stage: "UPSTREAM_RESPONSE",
           message: stalled
             ? "body stall deadline: upstream stopped sending, stream errored for the page"
-            : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
+            : cancelled
+              ? "page cancelled the response body (abort or navigation teardown); upstream read then ended (#745 unmask)"
+              : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
           technicalReason: String(err),
           url,
         });
@@ -223,10 +246,43 @@ export function withBodyStallDeadline(
         } catch {
           /* already gone */
         }
-        controller.error(err);
+        try {
+          controller.error(err);
+        } catch {
+          /* already cancelled */
+        }
+        return;
+      }
+      clearTimeout(timer);
+      // close()/enqueue() stay OUT of the read-catch: a throw here only means the page-facing
+      // stream was already cancelled or errored; reporting it as an upstream error masks the cause.
+      if (chunk.done) {
+        try {
+          controller.close();
+        } catch {
+          /* page-side cancel */
+        }
+        return;
+      }
+      seenByte = true;
+      try {
+        controller.enqueue(chunk.value);
+      } catch {
+        /* page-side cancel */
       }
     },
     cancel() {
+      cancelled = true;
+      DIAG.emit({
+        traceId,
+        requestId: traceId,
+        category: "TRANSPORT",
+        cause: "proxy",
+        severity: "info",
+        stage: "UPSTREAM_RESPONSE",
+        message: "page cancelled the response body (abort or navigation teardown) (#745 unmask)",
+        url,
+      });
       return reader.cancel();
     },
   });
@@ -242,15 +298,212 @@ export function withBodyStallDeadline(
   return out;
 }
 
+/* 2026-11-30 tiktok-class load-burst cuts (user report + w711 probe
+   runs on the live beta): a wisp upstream body can be cut mid-transfer
+   while many large subresource bodies ride the one transport socket
+   (libcurl error 18, CURLE_PARTIAL_FILE, "upstream transport error 18
+   mid-body" in the deployed engine netlog). Probe evidence: on a
+   tiktok first load seven of the largest JS bundles (368-733 KB) each
+   failed that way after ~11.5s; the identical URLs refetched right
+   afterwards from the same pane answered 200 in 100-350ms, twice per
+   file. Connect-class failures already retry once at the transport
+   seam; a mid-body cut is not connect-class, so the buffered JS paths
+   surfaced it as an honest 502 and the page lost whole component
+   bundles (skeletons that never hydrate, action bars that never
+   mount). Nothing has been served when a buffered read fails, so one
+   bounded refetch of the resolved final hop is safe: a jittered
+   backoff lets the cut siblings drain the congested socket first
+   (their retries must not collide), then the refetch either recovers
+   the body or the original honest error stands. A retry answering a
+   different status is a verdict change, not a recovery, and serves
+   nothing. Streaming paths (HTML, CSS, passthrough) cannot retry:
+   bytes already flowed; this is the buffered-path answer. #730 live
+   evidence: the isolated refetches answered in 100-350 ms, so
+   the 2-4 s floor was mostly dead wait; with the large-body
+   gate below keeping the burst from forming, [0.5, 1) s is the
+   floor. */
+const MIDBODY_RETRY_BACKOFF_MS = 500;
+const MIDBODY_RETRY_JITTER_MS = 500;
+
+/** Deterministic per-request jitter in [backoff, backoff+jitter):
+    siblings cut by the same burst retry spread out, and one trace
+    always gets the same backoff (tests pin both). */
+export function midbodyBackoffMsFor(traceId: string): number {
+  let h = 0;
+  for (let i = 0; i < traceId.length; i++) h = (h * 31 + traceId.charCodeAt(i)) >>> 0;
+  return MIDBODY_RETRY_BACKOFF_MS + (h % MIDBODY_RETRY_JITTER_MS);
+}
+
+/** One bounded mid-body retry for a buffered rewrite read. The
+    backoff is overridable only so tests skip the real sleep. */
+export async function boundedBodyWithMidbodyRetry(
+  resp: Response,
+  refetch: () => Promise<Response>,
+  traceId: string,
+  url: string,
+  backoffMs: number = midbodyBackoffMsFor(traceId),
+): Promise<BoundedBody> {
+  try {
+    return await boundedBody(resp.body);
+  } catch (err) {
+    DIAG.emit({
+      traceId,
+      requestId: traceId,
+      category: "TRANSPORT",
+      severity: "warning",
+      message: "upstream body cut mid-transfer; one bounded retry after backoff",
+      technicalReason: String(err),
+      url,
+    });
+    await new Promise<void>((r) => setTimeout(r, backoffMs));
+    let second: Response;
+    try {
+      second = await refetch();
+    } catch {
+      throw err; /* the retry transport failure never displaces the original honest error */
+    }
+    if (second.status !== resp.status) throw err;
+    try {
+      return await boundedBody(second.body);
+    } catch {
+      throw err;
+    }
+  }
+}
+/* #730, the second half: the retry above recovers a cut body, but
+   the cut happens because many large buffered reads pull through
+   the one wisp transport socket at once (the live tiktok first load
+   cut seven 261-733 KB bundles mid-transfer while ~150 subresources
+   rode the same socket). Gate the large-body class: a couple of
+   large buffered reads ride at a time, small and unknown-length
+   bodies pass ungated, and a waiter past its budget fails open -
+   the gate can slow a burst, never deadlock one. */
+const LARGE_BODY_BYTES = 200 * 1024;
+const LARGE_BODY_CONCURRENCY = 2;
+const LARGE_BODY_WAIT_BUDGET_MS = 6_000;
+
+/** Pure and parameterizable so the gate tests drive it without
+    timers (issue #730). */
+export function makeLargeBodyGate(
+  maxConcurrent: number,
+  minBytes: number,
+  waitBudgetMs: number,
+  sleep: (ms: number) => Promise<void>,
+): { acquire(bytes: number | null): Promise<() => void> } {
+  let active = 0;
+  const waiters: Array<{ alive: boolean; fire: () => void }> = [];
+  const settle = (): void => {
+    while (active < maxConcurrent) {
+      const w = waiters.shift();
+      if (!w) return;
+      if (!w.alive) continue; /* a budget-expired waiter takes no slot */
+      w.alive = false;
+      active++;
+      w.fire();
+    }
+  };
+  const ticket = (): (() => void) => {
+    let released = false;
+    return () => {
+      if (released) return; /* a double release is a no-op */
+      released = true;
+      active--;
+      settle();
+    };
+  };
+  return {
+    async acquire(bytes) {
+      if (maxConcurrent < 1 || bytes === null || bytes < minBytes) return () => undefined;
+      if (active < maxConcurrent) {
+        active++;
+        return ticket();
+      }
+      let taken = false;
+      let resolveSlot: () => void = (): void => undefined;
+      const entry: { alive: boolean; fire: () => void } = {
+        alive: true,
+        fire: () => {
+          taken = true;
+          resolveSlot();
+        },
+      };
+      const slot = new Promise<void>((resolve) => {
+        resolveSlot = resolve;
+      });
+      waiters.push(entry);
+      await Promise.race([slot, sleep(waitBudgetMs)]);
+      if (!taken) {
+        entry.alive = false; /* settle() skips it: no slot leaks */
+        return () => undefined;
+      }
+      return ticket();
+    },
+  };
+}
+
+const largeBodyGate = makeLargeBodyGate(
+  LARGE_BODY_CONCURRENCY,
+  LARGE_BODY_BYTES,
+  LARGE_BODY_WAIT_BUDGET_MS,
+  (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+);
+
+function contentLengthOf(resp: Response): number | null {
+  const raw = resp.headers.get("content-length");
+  if (!raw) return null;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Hold a large-body read slot across the whole read (the midbody
+    retry's refetch pulls a large body too). */
+export async function withLargeBodyGate<T>(resp: Response, read: () => Promise<T>): Promise<T> {
+  const release = await largeBodyGate.acquire(contentLengthOf(resp));
+  try {
+    return await read();
+  } finally {
+    release();
+  }
+}
+
+
 /* #532: deliver the effective document base to the owning page as a
    zl:vbase control message (the HOSTLESS form, the same #144
    relaxation as vpath; the virtual location view serves it as
    __zl.baseURI). Best-effort and bounded: a page that never
    receives it keeps the honest fallback (the virtual document
    URL, the spec default without a base element). */
+/* #707: SW-side record of the same effective-base fold the page
+   receives through zl:vbase (the HOSTLESS #532 form), keyed by the
+   owning client. A relative prel tail re-emitted by the page's
+   fetch/XHR/beacon wrappers resolves against this fold per HTML
+   effective-base semantics - a real browser resolves such inputs
+   against the base element, not the document URL. Bounded like every
+   registry: 256 clients, insertion-order eviction, and the entry dies
+   with its client id (ids are never reused). Same-origin by
+   construction: the stored form is path-only, so composing with the
+   client's home origin can never leave it. */
+const VBASE_CLIENT_CAP = 256;
+const vbaseOfClient = new Map<string, string>();
+function rememberVbase(clientId: string, resultingClientId: string, vbase: string): void {
+  const id = resultingClientId || clientId;
+  if (!id || typeof vbase !== "string" || vbase.charAt(0) !== "/") return;
+  if (!vbaseOfClient.has(id) && vbaseOfClient.size >= VBASE_CLIENT_CAP) {
+    const oldest = vbaseOfClient.keys().next();
+    if (!oldest.done) vbaseOfClient.delete(oldest.value);
+  }
+  vbaseOfClient.set(id, vbase);
+}
+
+/* Exported for the prel subframe-navigation regression test only. */
+export function setVbaseForTest(clientId: string, vbase: string): void {
+  rememberVbase(clientId, "", vbase);
+}
+
 function pushVbase(clientId: string, resultingClientId: string, vbase: string): void {
   const id = resultingClientId || clientId;
   if (!id) return;
+  rememberVbase(clientId, resultingClientId, vbase);
   void (async () => {
     try {
       const client = await raceBoot(self.clients.get(id), "vbase client lookup", PRE_DEADLINE_BOUND_MS);
@@ -388,6 +641,65 @@ const ZL_DEFAULT_TTL = 10 * 60 * 1000;
 const ZL_PAGE_LIMIT = 60;
 const ZL_PAGE_TOTAL_MAX = 32 * 1024 * 1024;
 const ZL_PAGE_STORE_MAX = 4 * 1024 * 1024;
+/* #688: static subresources get their own persistent bucket with a
+   larger budget, so warm repeat visits keep the asset fleet instead
+   of documents and assets evicting each other out of one 60-entry
+   budget (the measured gap behind this issue: a single modern page
+   pushes a hundred-plus subresources, so pages churned the fleet out
+   before any of it could age into a warm hit). Global entry + byte
+   bound with the same LRU eviction the page bucket proves; no
+   per-origin split until a capture shows an origin imbalance. */
+const ZL_ASSETS = "zeolite-assets-v1";
+const ZL_ASSET_INDEX = "zeolite-assets-index-v1";
+/* #730 lane: raised from 512 entries / 64 MiB. A modern page pushes
+   a hundred-plus subresources, so the old budget churned the
+   fleet before repeat loads could age into warm hits; Cache
+   Storage quotas are typically far larger than this bound. */
+const ZL_ASSET_LIMIT = 2048;
+const ZL_ASSET_TOTAL_MAX = 256 * 1024 * 1024;
+const ZL_ASSET_STORE_MAX = 8 * 1024 * 1024;
+type ZlBucket = { cache: string; index: string; limit: number; totalMax: number; storeMax: number; ttlCap: number };
+/* Freshness cap: documents keep the one-day cap; public cookieless
+   assets cap at seven days so a warm fleet stays warm across
+   sessions. A stale entry still serves instantly through
+   stale-while-revalidate, so the cap only bounds background
+   refresh traffic on the throttled egress lane. */
+export const PAGE_BUCKET: ZlBucket = { cache: ZL_PAGES, index: ZL_PAGE_INDEX, limit: ZL_PAGE_LIMIT, totalMax: ZL_PAGE_TOTAL_MAX, storeMax: ZL_PAGE_STORE_MAX, ttlCap: 24 * 60 * 60 * 1000 };
+export const ASSET_BUCKET: ZlBucket = { cache: ZL_ASSETS, index: ZL_ASSET_INDEX, limit: ZL_ASSET_LIMIT, totalMax: ZL_ASSET_TOTAL_MAX, storeMax: ZL_ASSET_STORE_MAX, ttlCap: 7 * 24 * 60 * 60 * 1000 };
+/* #688: a navigation (document or frame) keeps the page bucket; every
+   other GET rides the asset bucket. */
+function cacheBucketFor(req: Request): ZlBucket {
+  return req.mode === "navigate" ? PAGE_BUCKET : ASSET_BUCKET;
+}
+
+/* ---- Cache generation (#730 lane hardening) --------------------- */
+/* Stored entries are post-rewrite bytes: an engine upgrade that
+   changes rewriter output must never serve stale-shape assets out
+   of a warm cache. One generation marker in a dedicated cache; a
+   mismatch (or a first run, which may hold entries written by
+   pre-marker engines) wipes both buckets and rewrites the marker.
+   The marker is the BASE engine version, never the dist build id:
+   the build id changes on every push and would churn the warm
+   fleet. ponytail: a rewriter change that ships without a version
+   bump accepts stale entries until TTL; bump the version whenever
+   stored byte shapes change. */
+const ZL_CACHE_GEN = "zeolite-cache-gen-v1";
+const ZL_GEN_KEY = "zl-generation";
+export async function syncCacheGeneration(): Promise<void> {
+  try {
+    const gen = await caches.open(ZL_CACHE_GEN);
+    const marker = await gen.match(ZL_GEN_KEY);
+    if (marker && (await marker.text()) === ZEOLITE_BASE_VERSION) return;
+    await caches.delete(ZL_PAGES);
+    await caches.delete(ZL_PAGE_INDEX);
+    await caches.delete(ZL_ASSETS);
+    await caches.delete(ZL_ASSET_INDEX);
+    await gen.put(ZL_GEN_KEY, new Response(ZEOLITE_BASE_VERSION));
+  } catch {
+    /* best-effort: a missing caches surface (tests, degraded
+       contexts) must never break activation. */
+  }
+}
 type PageCacheUsage = { bytes: number; lastUsed: number };
 const pageCacheUsage = new Map<string, PageCacheUsage>();
 let pageCacheReservedBytes = 0;
@@ -396,14 +708,14 @@ let pageCacheMutation: Promise<void> = Promise.resolve();
    coalesce into a single upstream fetch instead of one each. */
 const staleRefreshInFlight = new Map<string, Promise<void>>();
 
-export function cacheTtl(headers: Headers): number {
+export function cacheTtl(headers: Headers, capMs = 24 * 60 * 60 * 1000): number {
   const cc = (headers.get("cache-control") ?? "").toLowerCase();
   /* #115: no-cache is stored but always stale (zero TTL, revalidated
      before every use); no-store is never stored at all. Both read as a
      zero TTL; storability is decided by cacheStorable below. */
   if (/\bno-store\b|\bno-cache\b/.test(cc)) return 0;
   const m = /(?:^|[,\s])max-age=(\d+)/.exec(cc);
-  if (m) return Math.min(Number(m[1]) * 1000, 24 * 60 * 60 * 1000);
+  if (m) return Math.min(Number(m[1]) * 1000, capMs);
   return ZL_DEFAULT_TTL;
 }
 
@@ -469,8 +781,11 @@ function storedVaryFields(headers?: Headers): string[] {
   return (headers?.get(ZL_VARY) ?? "").split(",").map((field) => field.trim().toLowerCase()).filter(Boolean);
 }
 
-function pageCacheIdentity(req: Request, fields: string[]): string {
-  return JSON.stringify([req.url, fields, fields.map((field) => req.headers.get(field))]);
+function pageCacheIdentity(req: Request, fields: string[], bk: ZlBucket): string {
+  /* #688: the bucket rides the identity so the same URL stored both
+     as a navigation and as a subresource keeps independent usage rows
+     instead of each stamping the other's lastUsed. */
+  return JSON.stringify([bk.cache, req.url, fields, fields.map((field) => req.headers.get(field))]);
 }
 
 function withPageCacheMutation<T>(work: () => Promise<T>): Promise<T> {
@@ -479,32 +794,32 @@ function withPageCacheMutation<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function pageCacheIndex(pageCache: Cache): Promise<Cache | null> {
+async function pageCacheIndex(pageCache: Cache, indexName = ZL_PAGE_INDEX): Promise<Cache | null> {
   try {
     /* Full CacheStorage has keys(). Minimal host/test shims sometimes
        expose only open() and alias all names to one backing map. In that
        degraded environment, retain size metadata on the page entry and
        use its stored timestamp as FIFO fallback instead of polluting it. */
     if (typeof caches.keys !== "function") return null;
-    const index = await caches.open(ZL_PAGE_INDEX);
+    const index = await caches.open(indexName);
     return index === pageCache ? null : index;
   } catch {
     return null;
   }
 }
 
-function validPageCacheUsage(value: unknown): value is PageCacheUsage {
+function validPageCacheUsage(value: unknown, storeMax = ZL_PAGE_STORE_MAX): value is PageCacheUsage {
   if (!value || typeof value !== "object") return false;
   const usage = value as { bytes?: unknown; lastUsed?: unknown };
   return typeof usage.bytes === "number" && Number.isSafeInteger(usage.bytes) &&
-    usage.bytes >= 0 && usage.bytes <= ZL_PAGE_STORE_MAX &&
+    usage.bytes >= 0 && usage.bytes <= storeMax &&
     typeof usage.lastUsed === "number" && Number.isFinite(usage.lastUsed) && usage.lastUsed >= 0;
 }
 
-async function writePageCacheUsage(req: Request, index: Cache | null, fields: string[], usage: PageCacheUsage): Promise<void> {
+async function writePageCacheUsage(req: Request, index: Cache | null, fields: string[], usage: PageCacheUsage, bk: ZlBucket): Promise<void> {
   /* Keep exact in-memory accounting even when a minimal CacheStorage
      host has no separate persistent metadata cache. */
-  pageCacheUsage.set(pageCacheIdentity(req, fields), usage);
+  pageCacheUsage.set(pageCacheIdentity(req, fields, bk), usage);
   if (!index) return;
   const headers = new Headers({ "content-type": "application/json" });
   if (fields.length) headers.set("vary", fields.join(", "));
@@ -515,13 +830,29 @@ async function writePageCacheUsage(req: Request, index: Cache | null, fields: st
   }
 }
 
-async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null, knownEntry?: Response): Promise<{ identity: string; fields: string[]; usage: PageCacheUsage }> {
+async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null, bk: ZlBucket, knownEntry?: Response): Promise<{ identity: string; fields: string[]; usage: PageCacheUsage }> {
+  /* #688: memory-first fast path. Eviction scans call this once per
+     stored key on every store, and the no-Vary shape is the common case
+     on real fleets (image/font/asset traffic carries no Vary). Reading
+     the entry's Vary metadata off disk per key serialized the whole
+     mutation chain into O(n) CacheStorage reads per store (O(n^2) per
+     page), which stalled image-store bursts for seconds and raced the
+     entry out of the warm visit. The no-Vary identity is derivable from
+     the key alone; if it is in the in-memory usage map (always fresh in
+     a live session, rebuilt from the index after a restart), the disk
+     read is skipped. A Vary-carrying entry has a different identity and
+     still falls through to the full disk read. */
+  const bareIdentity = pageCacheIdentity(req, [], bk);
+  const bareMemory = pageCacheUsage.get(bareIdentity);
+  if (bareMemory && !knownEntry) {
+    return { identity: bareIdentity, fields: [], usage: bareMemory };
+  }
   let entry = knownEntry;
   if (!entry) {
     try { entry = await cache.match(req) ?? undefined; } catch { /* account conservatively */ }
   }
   const fields = (entry?.headers.get(ZL_VARY) ?? "").split(",").map((field) => field.trim().toLowerCase()).filter(Boolean);
-  const identity = pageCacheIdentity(req, fields);
+  const identity = pageCacheIdentity(req, fields, bk);
   const memory = pageCacheUsage.get(identity);
   if (memory) return { identity, fields, usage: memory };
   if (index) {
@@ -529,7 +860,7 @@ async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null
       const metadata = await index.match(req);
       if (metadata) {
         const value: unknown = await metadata.json();
-        if (validPageCacheUsage(value)) {
+        if (validPageCacheUsage(value, bk.storeMax)) {
           pageCacheUsage.set(identity, value);
           return { identity, fields, usage: value };
         }
@@ -542,18 +873,18 @@ async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null
   const declared = rawBytes !== null && rawBytes !== undefined && /^\d+$/.test(rawBytes) ? Number(rawBytes) : NaN;
   const cachedAt = Number(entry?.headers.get(ZL_CACHED_AT) ?? 0);
   const usage = {
-    bytes: Number.isSafeInteger(declared) && declared >= 0 && declared <= ZL_PAGE_STORE_MAX ? declared : ZL_PAGE_STORE_MAX,
+    bytes: Number.isSafeInteger(declared) && declared >= 0 && declared <= bk.storeMax ? declared : bk.storeMax,
     lastUsed: Number.isFinite(cachedAt) && cachedAt > 0 ? cachedAt : 0,
   };
-  await writePageCacheUsage(req, index, fields, usage);
+  await writePageCacheUsage(req, index, fields, usage, bk);
   return { identity, fields, usage };
 }
 
-function touchPageCache(req: Request, hit: Response, cache: Cache): void {
+function touchPageCache(req: Request, hit: Response, cache: Cache, bk: ZlBucket): void {
   void withPageCacheMutation(async () => {
-    const index = await pageCacheIndex(cache);
-    const old = await pageCacheUsageFor(req, cache, index, hit);
-    await writePageCacheUsage(req, index, old.fields, { ...old.usage, lastUsed: Date.now() });
+    const index = await pageCacheIndex(cache, bk.index);
+    const old = await pageCacheUsageFor(req, cache, index, bk, hit);
+    await writePageCacheUsage(req, index, old.fields, { ...old.usage, lastUsed: Date.now() }, bk);
   }).catch(() => {});
 }
 
@@ -592,17 +923,17 @@ async function deletePageCacheEntry(req: Request, cache: Cache, index: Cache | n
   });
 }
 
-async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | null, fields: string[], bytes: number): Promise<boolean> {
+async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | null, fields: string[], bytes: number, bk: ZlBucket): Promise<boolean> {
   return withPageCacheMutation(async () => {
     if (pageCacheDisabled) return false;
     const keys = await cache.keys();
-    const rows = await Promise.all(keys.map(async (key) => ({ key, ...(await pageCacheUsageFor(key, cache, index)) })));
-    const identity = pageCacheIdentity(req, fields);
+    const rows = await Promise.all(keys.map(async (key) => ({ key, ...(await pageCacheUsageFor(key, cache, index, bk)) })));
+    const identity = pageCacheIdentity(req, fields, bk);
     const candidates = rows.filter((row) => row.identity !== identity)
       .sort((a, b) => a.usage.lastUsed - b.usage.lastUsed || a.key.url.localeCompare(b.key.url));
     let count = candidates.length;
     let totalBytes = pageCacheReservedBytes + bytes + candidates.reduce((total, row) => total + row.usage.bytes, 0);
-    while (count + 1 > ZL_PAGE_LIMIT || totalBytes > ZL_PAGE_TOTAL_MAX) {
+    while (count + 1 > bk.limit || totalBytes > bk.totalMax) {
       const victim = candidates.shift();
       if (!victim) return false;
       let removed = false;
@@ -650,8 +981,9 @@ export async function pageCacheMatch(
 ): Promise<Response | null> {
   let hit: Response | undefined;
   let cache: Cache;
+  const bk = cacheBucketFor(req);
   try {
-    cache = await caches.open(ZL_PAGES);
+    cache = await caches.open(bk.cache);
     hit = await cache.match(req) ?? undefined;
   } catch {
     return null;
@@ -661,9 +993,9 @@ export async function pageCacheMatch(
      stored with; anything else is an honest miss that bypasses to the
      live path. */
   if (!varyMatches(hit.headers, req.headers)) return null;
-  touchPageCache(req, hit, cache);
+  touchPageCache(req, hit, cache, bk);
   const at = Number(hit.headers.get(ZL_CACHED_AT) ?? 0);
-  const ttl = cacheTtl(hit.headers);
+  const ttl = cacheTtl(hit.headers, bk.ttlCap);
   /* #115: a stored no-store view can only be a legacy entry; it stays
      unserved. */
   const cc = (hit.headers.get("cache-control") ?? "").toLowerCase();
@@ -681,8 +1013,8 @@ export async function pageCacheMatch(
        revalidated - the raw upstream 200 must not overwrite the
        composed copy the next hit would serve. */
     if (cacheRefreshSkipsEntry(req, hit)) {
-      const index = await pageCacheIndex(cache);
-      await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers)));
+      const index = await pageCacheIndex(cache, bk.index);
+      await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers), bk));
       return null;
     }
     return await revalidateBeforeUse(req, hit, context);
@@ -714,8 +1046,8 @@ export async function pageCacheMatch(
              skip must match the serve-time transform branches). */
           const jsServe = cacheRefreshSkipsEntry(req, hit);
           if (jsServe) {
-            const index = await pageCacheIndex(cache);
-            await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers)));
+            const index = await pageCacheIndex(cache, bk.index);
+            await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers), bk));
           } else {
             /* #115: the refresh carries the stored validators so the
                origin can answer 304; a 304 keeps the stored body and
@@ -875,6 +1207,38 @@ export function mergeRouteSearch(dest: string, search: string): string {
   return dest.slice(0, qi) + "?" + innerP.toString();
 }
 
+/** #714 suspect B: a page-computed query param (e.g. batchexecute
+    source-path=) can carry the committed engine route path (/j/<token>)
+    because the bare location read behind it is LegacyUnforgeable. Any
+    query param whose decoded value equals the initiator's committed
+    route path is rewritten to the initiator's virtual path. Fail-closed:
+    returns dest unchanged when anything does not decode. */
+export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: string, virtualDest?: string): string {
+  if (!committedUrl || !virtualDest) return dest;
+  let iu: URL;
+  try { iu = new URL(committedUrl); } catch {
+    try { iu = new URL(committedUrl, self.location.origin); } catch { return dest; }
+  }
+  const committed = iu.pathname;
+  /* The committed route must decode (it is a real engine route); the
+     virtual path comes from the resolved virtual initiator, which names
+     the page's real path even when the raw client URL is the pane root. */
+  if (!decodeClientUrl(iu)) return dest;
+  let vPath: string;
+  try { vPath = new URL(virtualDest).pathname; } catch { return dest; }
+  if (vPath === committed) return dest;
+  const qi = dest.indexOf("?");
+  if (qi < 0) return dest;
+  const sp = new URLSearchParams(dest.slice(qi + 1));
+  let changed = false;
+  sp.forEach((v, k) => {
+    let dv: string;
+    try { dv = decodeURIComponent(v); } catch { return; }
+    if (dv === committed) { sp.set(k, vPath); changed = true; }
+  });
+  return changed ? dest.slice(0, qi + 1) + sp.toString() : dest;
+}
+
 /** #184: a redirected entry rewrites against the final URL it was
     served from, not the pre-redirect key it is cached under. */
 export function cacheRewriteBase(hit: Response, target: string): string {
@@ -892,9 +1256,12 @@ export async function pageCacheStore(
   finalUrl?: string,
   clientId?: string,
 ): Promise<Response | null> {
+  const bk = cacheBucketFor(req);
   /* #548: once eviction has failed, new entries are refused: the
      entry bound stays hard instead of growing past the stuck count. */
   if (pageCacheDisabled) return null;
+  /* #548: once eviction has failed, new entries are refused: the
+     entry bound stays hard instead of growing past the stuck count. */
   /* #115: no-cache entries are stored too - cacheTtl gives them a zero
      TTL, so every use revalidates - and only no-store is never stored. */
   if (!cacheStorable(resp.headers) || resp.status !== 200) return null;
@@ -910,13 +1277,13 @@ export async function pageCacheStore(
   }
   const lengthHeader = resp.headers.get("content-length");
   const declaredBytes = lengthHeader !== null && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
-  if (declaredBytes !== null && declaredBytes > ZL_PAGE_STORE_MAX) return null;
-  const reserveBytes = declaredBytes ?? ZL_PAGE_STORE_MAX;
+  if (declaredBytes !== null && declaredBytes > bk.storeMax) return null;
+  const reserveBytes = declaredBytes ?? bk.storeMax;
   let reserved = false;
   let oversized = false;
   try {
-    const cache = await caches.open(ZL_PAGES);
-    const index = await pageCacheIndex(cache);
+    const cache = await caches.open(bk.cache);
+    const index = await pageCacheIndex(cache, bk.index);
     const storedHeaders = stripHostile(resp.headers);
     applyEngineCors(storedHeaders, self.location.origin, req.credentials);
     const cu = new URL(req.url);
@@ -924,7 +1291,7 @@ export async function pageCacheStore(
     mapRefreshHeader(storedHeaders, croute ? mergeRouteSearch(croute, cu.search) : cu.href);
     const fields = varyFields(resp.headers);
     storeVaryMeta(storedHeaders, fields, req.headers);
-    if (!(await reservePageCacheSpace(req, cache, index, fields, reserveBytes))) return null;
+    if (!(await reservePageCacheSpace(req, cache, index, fields, reserveBytes, bk))) return null;
     reserved = true;
     /* #115 revalidation serves the original stream. Meter a clone so an
        oversized cache branch cannot error the live response branch. */
@@ -933,7 +1300,7 @@ export async function pageCacheStore(
     const body = cacheSource.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
         bodyBytes += chunk.byteLength;
-        if (bodyBytes > ZL_PAGE_STORE_MAX || bodyBytes > reserveBytes) {
+        if (bodyBytes > bk.storeMax || bodyBytes > reserveBytes) {
           oversized = true;
           throw new RangeError("page cache body exceeded its byte budget");
         }
@@ -945,7 +1312,7 @@ export async function pageCacheStore(
     stored.headers.set(ZL_PAGE_BYTES, String(reserveBytes));
     if (finalUrl) stored.headers.set(ZL_FINAL_URL, finalUrl);
     await cache.put(req, stored);
-    await writePageCacheUsage(req, index, fields, { bytes: bodyBytes, lastUsed: Date.now() });
+    await writePageCacheUsage(req, index, fields, { bytes: bodyBytes, lastUsed: Date.now() }, bk);
     /* #632: the keepView fork serves the page, so the internal
        bookkeeping headers (#338) must be stripped from the served copy
        while the stored entry keeps them. */
@@ -1053,6 +1420,7 @@ export async function replayableInit(
     relayFilePossible?: boolean;
     hopReplay?: boolean;
     spoolAuthorized?: boolean;
+    traceId?: string;
   } = {},
 ): Promise<{ method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal; spool?: SpoolHandle }> {
   const body = init.body;
@@ -1119,17 +1487,14 @@ export async function replayableInit(
     }
   } else if (!opts.relayPossible && !opts.hopReplay) {
     return init;
-  } else {
-    /* #556: an unannounced body with a live replay path spools when
-       the spool is authorized (default-on since the #556 follow-up;
-       zl:config spoolUploads false opts out): even a chunked upload
-       becomes replayable without a memory copy, and the spool cap (not
-       the 32 MiB memory cap) bounds it. #556 relay follow-up: the
-       upfront spool stays hop-only - a relay body buffers in memory
-       and reaches the spool through the overflow handover below. */
-    const spool = await trySpool(hopSpoolable);
-    if (spool) return { ...init, body: spool.file, spool };
   }
+  /* #745: an unannounced body with a live replay path buffers in
+     memory below (bounded by the same replay cap) and hands over to
+     the OPFS spool only on cap overflow via spoolFromReader. The old
+     upfront spool put EVERY streamed POST behind an OPFS
+     open/write/close; a wedged OPFS on the content origin stalled the
+     dispatch with no ring row while the page's boot watchdog reloaded
+     the document in a loop (the x.com activate.json reload spam). */
   const reader = (body as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -1176,6 +1541,22 @@ export async function replayableInit(
     buf.set(part, off);
     off += part.byteLength;
   }
+  /* #745: the buffered truth speaks on the wire. Chromium never
+     exposes the announced Content-Length on an intercepted request,
+     so without this the outgoing set carries no length and the
+     transport can send the POST bodyless or chunked-open, making the
+     upstream wait for a body that never completes (the activate.json
+     hang signature). Mirrors the spool branch, which sets the spooled
+     truth. */
+  init.headers?.set("content-length", String(total));
+  if (opts.traceId) {
+    DIAG.emit({
+      category: "TRANSPORT",
+      severity: "info",
+      message: "stream body buffered in memory: " + total + " bytes, content-length set (#745)",
+      traceId: opts.traceId,
+    });
+  }
   return { ...init, body: buf.buffer };
 }
 
@@ -1186,6 +1567,121 @@ export async function replayableInit(
    own bounded copy. The measured ceiling (8 MiB rides, 16 MiB kills
    the renderer) lives with the copy that enforces it. */
 
+/* #730 perf pass: single-flight coalescing at the upstreamFetch choke
+   point. During a first-load burst the same URL is sometimes dispatched
+   twice within the same tick (preload scanner racing the parser, module
+   graph fan-out, a retry racing a still-live original); each duplicate
+   pays its own round trip through the one wisp socket. Only idempotent
+   bodyless GET/HEAD requests with identical wire-relevant headers join
+   one in-flight upstream fetch; every waiter gets its own teed body
+   stream. The entry dies with the fetch, so nothing is ever SERVED from
+   the coalescing map - this is not a cache, and isolated (#577) list
+   loads never join. */
+export function singleFlightKey(
+  method: string,
+  dest: string,
+  headers: Headers,
+  body: unknown,
+): string | null {
+  const m = method.toUpperCase();
+  if (m !== "GET" && m !== "HEAD") return null;
+  if (body != null) return null;
+  return JSON.stringify([
+    m,
+    dest,
+    headers.get("cookie") ?? "",
+    headers.get("authorization") ?? "",
+    headers.get("accept") ?? "",
+    headers.get("range") ?? "",
+  ]);
+}
+
+/** Pure and parameterizable so tests drive it without a network (the
+    #730 gate-test pattern). One shared run per key; waiter i receives
+    branch i of the teed body. */
+export function makeSingleFlight() {
+  interface Entry {
+    done: Promise<Response[]>;
+    count: number;
+    aborted: number;
+    ctl: AbortController;
+  }
+  const inflight = new Map<string, Entry>();
+  return async function coalesce(
+    key: string | null,
+    signal: AbortSignal | undefined,
+    run: (sig: AbortSignal) => Promise<Response>,
+  ): Promise<Response> {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException("request aborted", "AbortError");
+    }
+    if (key === null) return run(signal ?? new AbortController().signal);
+    let entry = inflight.get(key);
+    if (!entry) {
+      const ctl = new AbortController();
+      const created: Entry = { done: null as unknown as Promise<Response[]>, count: 0, aborted: 0, ctl };
+      created.done = run(ctl.signal).then((resp) => {
+        /* Build one Response per waiter before anyone can read: chain
+           tee() so waiter i gets branch i and the last keeps the tail.
+           A null body (HEAD/204/304) rebuilds per waiter. */
+        const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
+        const mk = (body: ReadableStream<Uint8Array> | null): Response => {
+          const out = new Response(body, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+          if (Array.isArray(raw)) (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = raw;
+          return out;
+        };
+        const n = created.count;
+        const out: Response[] = [];
+        let master = resp.body;
+        for (let i = 0; i < n; i++) {
+          if (!master) {
+            out.push(mk(null));
+          } else if (i === n - 1) {
+            out.push(mk(master));
+          } else {
+            const [mine, rest] = master.tee();
+            out.push(mk(mine));
+            master = rest;
+          }
+        }
+        return out;
+      });
+      entry = created;
+      inflight.set(key, entry);
+      /* the entry dies with the fetch: this map never serves a settled answer */
+      void entry.done.then(
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+        () => { if (inflight.get(key) === entry) inflight.delete(key); },
+      );
+    }
+    const e = entry;
+    const myIndex = e.count++;
+    /* the shared fetch aborts only when EVERY waiter aborted; one
+       waiter's cancel never cancels the others' shared upstream call */
+    const onAbort = () => {
+      e.aborted++;
+      if (e.aborted >= e.count) e.ctl.abort();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const cleanup = (): void => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+    return e.done.then(
+      (resps) => {
+        cleanup();
+        if (signal?.aborted) throw signal.reason ?? new DOMException("request aborted", "AbortError");
+        return resps[myIndex];
+      },
+      (err) => {
+        cleanup();
+        throw err;
+      },
+    );
+  };
+}
+
+const upstreamSingleFlight = makeSingleFlight();
+
 async function upstreamFetch(
   dest: string,
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -1194,6 +1690,31 @@ async function upstreamFetch(
   traceId: string,
   /* #577: isolated = fail without touching the shared client (the
      ghostery list load). */
+  isolated = false,
+): Promise<Response> {
+  if (init.signal?.aborted) {
+    throw init.signal.reason ?? new DOMException("request aborted", "AbortError");
+  }
+  /* #730 perf pass: coalesce identical in-flight idempotent fetches into
+     one upstream dispatch; isolated list loads and non-idempotent or
+     body-carrying requests pass through uncoalesced. */
+  if (!isolated) {
+    const sfKey = singleFlightKey(init.method, dest, init.headers, init.body);
+    if (sfKey !== null) {
+      return upstreamSingleFlight(sfKey, init.signal, (sig) =>
+        upstreamFetchDirect(dest, { ...init, signal: sig }, policy, rtype, traceId, isolated),
+      );
+    }
+  }
+  return upstreamFetchDirect(dest, init, policy, rtype, traceId, isolated);
+}
+
+async function upstreamFetchDirect(
+  dest: string,
+  init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
+  policy: CompiledPolicy,
+  rtype: ResourceType,
+  traceId: string,
   isolated = false,
 ): Promise<Response> {
   if (init.signal?.aborted) {
@@ -1314,8 +1835,12 @@ async function upstreamFetch(
       }
     }
     /* #226: thread the trace id so cooldown relay failures are
-       attributed in the diagnostics ring. */
-    return wispTransport.fetch(dest, init, traceId, { isolated });
+       attributed in the diagnostics ring. #730 perf pass: documents,
+       scripts and styles ride the dispatch gate's critical tier so the
+       paint-critical path is not queued behind telemetry during a burst. */
+    const priority: "high" | "normal" =
+      rtype === "document" || rtype === "script" || rtype === "style" ? "high" : "normal";
+    return wispTransport.fetch(dest, init, traceId, { isolated, priority });
   } finally {
     if (reqSpool) void reqSpool.release().catch(() => {});
   }
@@ -1439,11 +1964,16 @@ async function guestBridgeBody(resp: Response): Promise<string> {
 export async function pageCacheClear(): Promise<void> {
   try {
     await discardLegacyPageCache();
-    const cache = await caches.open(ZL_PAGES);
-    const index = await pageCacheIndex(cache);
+    /* #688: the asset bucket shares the clear - its entries span the
+       same jar profiles and sessions as pages, so a profile switch
+       must drop both. */
     await withPageCacheMutation(async () => {
-      for (const k of await cache.keys()) await cache.delete(k);
-      if (index) for (const k of await index.keys()) await index.delete(k);
+      for (const bk of [PAGE_BUCKET, ASSET_BUCKET]) {
+        const cache = await caches.open(bk.cache);
+        const index = await pageCacheIndex(cache, bk.index);
+        for (const k of await cache.keys()) await cache.delete(k);
+        if (index) for (const k of await index.keys()) await index.delete(k);
+      }
       pageCacheUsage.clear();
     });
   } catch {
@@ -1501,7 +2031,7 @@ async function cacheRefreshFetch(
       }
     }
     const loc = resp.headers.get("location");
-    if (resp.status >= 300 && resp.status < 400 && loc && hop < 5) {
+    if (REDIRECT_STATUSES.has(resp.status) && loc && hop < 5) {
       /* #201 hygiene: the redirect body is never read - cancel it. */
       if (resp.body) void resp.body.cancel().catch(() => {});
       /* #376: each refresh hop passes the upgrade and block gates the
@@ -1529,7 +2059,7 @@ async function cacheRefreshFetch(
     stored entry into the cache. */
 async function bumpStoredEntry(req: Request, notModified: Response): Promise<void> {
   try {
-    const cache = await caches.open(ZL_PAGES);
+    const cache = await caches.open(cacheBucketFor(req).cache);
     const cur = await cache.match(req);
     if (!cur) return;
     const h = new Headers(cur.headers);
@@ -1721,7 +2251,7 @@ const routeRestore: Promise<void> = (async () => {
     const cache = await caches.open(ZL_ROUTE_CACHE);
     const hit = await cache.match(routeKeyUrl());
     if (hit) {
-      /* KDL shape: route-config prefix "/j/" https-upgrade #true nav-handles #false query-routes #true adaptive-transit #false */
+      /* KDL shape: route-config prefix "/j/" https-upgrade #true nav-handles #false query-routes #true adaptive-transit #false strict-opacity #false coi #false */
       const [node] = parseKdl(await hit.text());
       if (node && node.name === "route-config") {
         /* Control-plane torture fix: a poisoned persisted prefix ("",
@@ -1749,6 +2279,10 @@ const routeRestore: Promise<void> = (async () => {
            re-answer mints with legacy routes after the operator
            turned strict mode on. */
         if (typeof node.props["strict-opacity"] === "boolean") setStrictOpacity(node.props["strict-opacity"]);
+        /* #749: the COI arm persists with the route shape: an
+           idle-killed worker must not silently disarm isolation
+           under pages that already expect crossOriginIsolated. */
+        if (typeof node.props["coi"] === "boolean") setCoi(node.props["coi"]);
         /* 2026-10-15: the announced public wisp endpoint persists with
            the route shape so an idle-killed worker instance restores
            it on restart - the embedder re-announces only on
@@ -1837,6 +2371,8 @@ export async function persistRoute(prefix: string): Promise<void> {
           (adaptiveTransitEnabled() ? "#true" : "#false") +
           " strict-opacity " +
           (strictOpacityEnabled() ? "#true" : "#false") +
+          " coi " +
+          (coiEnabled() ? "#true" : "#false") +
           (altEndpoint() ? " wisp-endpoint " + JSON.stringify(altEndpoint()) : "") +
           (primaryWispOverrideValue() ? " wisp-primary " + JSON.stringify(primaryWispOverrideValue()) : ""),
       ),
@@ -1907,8 +2443,10 @@ export function challengeReanchorUrl(fixed: string, rootBinding?: string): strin
     return null;
   }
   if (!d) return null;
-  const q = queryRoutesEnabled() ? buildQueryHandleUrl(d, NAVH_TTL_MS, rootBinding) : null;
-  if (q) return q;
+  /* Stored-handle transport: the re-anchor rides the navset mint route (the SW
+     302s to the clean tail and records the handle), never a token in the URL. */
+  const ns = queryRoutesEnabled() ? buildNavSetUrl(d, NAVH_TTL_MS, rootBinding) : null;
+  if (ns) return ns.url;
   const h = buildNavHandleUrl(d, NAVH_TTL_MS, rootBinding);
   if (h) return h;
   return encodeDest(d);
@@ -1963,7 +2501,7 @@ export function markerPathDest(dest: string): string | null {
     path to its destination. The parent may be a scheme route or a
     NAVH handle (decodeClientUrl) or a NAV navigation route (legacy
     b64 marker payload). Null = bad route, never a guess. */
-export function navpResolve(pathname: string, engineOrigin?: string, baseFallback?: string | null): string | null {
+export function navpResolve(pathname: string, engineOrigin?: string, baseFallback?: string | null, effectiveBase?: string | null, parentSearch?: string | null): string | null {
   /* #157/#159: emitters that predate the own-origin re-anchor (or
      unpatched realms) can still pass an absolute engine-origin URL
      as the tail; resolved as absolute it would fetch the engine
@@ -1986,8 +2524,15 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
   } else {
     try {
       /* the base origin never matters: decodeClientUrl reads only
-         the pathname and the search */
-      base = decodeClientUrl(new URL(parent, "https://engine.invalid"));
+         the pathname and the search. #708: a query-shape parent
+         carries its committed zlNavh in the REQUEST's search (the
+         navguard token arm), so the caller passes it here; without
+         it the parent decoded to nothing and the prel died at the
+         fallbacks. A parentSearch without zlNavh changes nothing
+         (the decode nulls exactly as before). */
+      base = decodeClientUrl(
+        new URL(parent + (parentSearch === undefined ? "" : parentSearch ?? ""), "https://engine.invalid"),
+      );
     } catch {
       base = null;
     }
@@ -2043,7 +2588,10 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     if (r && (r.startsWith("http://") || r.startsWith("https://"))) return r;
   }
   try {
-    const dest = new URL(rel, base);
+    /* #707: the effective base (the transform's folded <base>)
+       wins for RELATIVE tails - HTML semantics; an absolute tail
+       ignores both anchors by URL construction. */
+    const dest = new URL(rel, effectiveBase ?? base);
     /* #157/#159: an engine-origin absolute tail re-resolves as its
        path against the parent destination: the page meant the
        site's path, not the engine origin root. */
@@ -2066,6 +2614,61 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     token + real path + real query. Null = the destination does
     not parse, or no handle can be minted and no parent token
     exists to fall back on (the prel decode then serves it). */
+/* #731 stored-handle mint route: /zlsw/navset?h=<token>&u=<b64u clean
+   tail>. The SW answers it itself with one same-origin 302 to the clean
+   tail and records the handle in the nav store under the navigating
+   client(s). h is MAC-verified live-only and must name an origin; u must
+   decode to a same-origin path-shaped tail. Anything else fails closed
+   with a 404 - a forged h never verifies, so the store never holds an
+   attacker token. */
+function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
+  const bad = (): Response =>
+    new Response("zeolite: bad navset", { status: 404, headers: { "content-type": "text/plain" } });
+  const h = rawQueryParam(url.search, "h");
+  const u = rawQueryParam(url.search, "u");
+  const origin = h !== null ? decodeNavHandle(h) : null;
+  const tail = u !== null ? b64uDecodeText(u) : null;
+  let originOnly = false;
+  if (origin !== null) {
+    try { originOnly = new URL(origin).origin === origin; } catch { originOnly = false; }
+  }
+  if (origin === null || !originOnly || tail === null || !tail.startsWith("/") || tail.startsWith("//")) {
+    return Promise.resolve(bad());
+  }
+  let tailUrl: URL;
+  try {
+    tailUrl = new URL(tail, self.location.origin);
+  } catch {
+    return Promise.resolve(bad());
+  }
+  if (queryHandlePathShaped(tailUrl.pathname)) return Promise.resolve(bad());
+  const cid = e.clientId || e.resultingClientId || "";
+  const rec: NavRec = {
+    token: h as string,
+    exp: Date.now() + NAVH_TTL_MS,
+    root: decodeNavHandleRoot(h as string) ?? undefined,
+    origin,
+    at: Date.now(),
+  };
+  navPut(cid, tailUrl, rec);
+  if (e.resultingClientId && e.resultingClientId !== cid) navPut(e.resultingClientId, tailUrl, rec);
+  return Promise.resolve(
+    new Response(null, {
+      status: 302,
+      headers: { location: tailUrl.pathname + tailUrl.search + tailUrl.hash },
+    }),
+  );
+}
+
+/** Stored-handle commit location for a SW-side 302 mint: the navset
+    route, which the SW answers with 302 to the clean tail and a nav-store
+    record. Null = no route key or a non-mintable destination; callers
+    keep the NAVH path form. */
+function navCommitLocation(dest: string, rootClientId?: string): string | null {
+  const ns = buildNavSetUrl(dest, NAVH_TTL_MS, rootClientId);
+  return ns ? ns.url : null;
+}
+
 export function navhCleanFromPrel(pathname: string, dest: string): string | null {
   const cut = pathname.indexOf(NAVP);
   if (cut < 0) return null;
@@ -2089,13 +2692,17 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
      mint the zl:navHandle verb uses. A mint-refused collision
      (engine-internal path) or missing route key falls through to the
      NAVH path form below; the #383 fail-closed contract is intact. */
+  /* Stored-handle transport: the clean form rides the navset mint
+     route (clean tail + nav-store record), never a token in the
+     committed URL. Mint-refused collision or missing route key falls
+     through to the NAVH path form below; the #383 fail-closed
+     contract is intact. */
   if (queryRoutesEnabled()) {
-    const q = buildQueryHandleUrl(
+    const ns = navCommitLocation(
       dest,
-      NAVH_TTL_MS,
       token ? decodeNavHandleRoot(token) ?? undefined : undefined,
     );
-    if (q !== null) return q;
+    if (ns !== null) return ns;
   }
 
   /* #385: mint a FRESH handle for the clean form: the parent token
@@ -2141,7 +2748,7 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
    blob: worker client, the landing page) yields no context, so
    those requests keep the honest error. The referrer survives
    below this seam as the compatibility hint it already was. */
-async function rehydrateClientContext(
+export async function rehydrateClientContext(
   clientId: string | undefined,
 ): Promise<VirtualContext | undefined> {
   if (!clientId) return undefined;
@@ -2169,7 +2776,77 @@ async function rehydrateClientContext(
   } catch {
     surface = false;
   }
-  const ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface);
+  /* #708 run 12: a nested client (frameType "nested" - the
+     CheckConnection iframe class) rehydrates as a subframe so the
+     tiered nav-realm pass can skip it instead of poisoning the
+     pool. Same cast shape as the cdn-cgi arm's frameType read. */
+  const subframe = (client as unknown as { frameType?: string }).frameType === "nested";
+  /* #708 run 21: the #611 shape restores the Sec-Fetch class, not
+     the nav-realm tier's keep class. The browsing-surface vouch
+     rides the committed token's rootClientId (expired decode
+     permitted - the sign-in flow outlives the 120s token TTL): a
+     host-side root (the #41 shell mint) or a dead continuation
+     root of a vouched zl:mint propagation vouches; a rootless page
+     mint (the widget class) fails closed. Budget-bounded: a wedged
+     lookup costs the tier the pane entry, never the request its
+     latency bound. */
+  let rehydrateVouched = false;
+  if (surface) {
+    try {
+      rehydrateVouched = await vouchesBrowsingSurface(
+        VCTX,
+        self.clients,
+        new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+        decodeQueryHandle(new URL(client.url), { expired: true })?.rootClientId,
+        undefined,
+        self.location.origin,
+      );
+    } catch {
+      rehydrateVouched = false;
+    }
+  }
+  let ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe, rehydrateVouched);
+  /* #313/#739: a clean-URL pane (#731) commits at the real path on the
+     engine origin, so no codec route decodes its client URL and the
+     rehydrate above installs nothing: after a worker replacement the
+     pane stayed context-less, its embedsync handshake (zl:getEmbedder,
+     re-armed by controllerchange) failed closed, and the shell could
+     attribute none of its post-restart events. The nav store holds the
+     durable answer: the client-scoped record minted at commit time
+     names the target origin, composed and MAC-verified here through
+     decodeCommittedHandle exactly as the request path verifies it.
+     Fail-closed: no record, or a token no held key verifies, installs
+     nothing and the caller keeps the honest error. */
+  let viaNavStore = false;
+  if (!ctx) {
+    try {
+      const cu = new URL(client.url);
+      const rec = await navGet(clientId, cu);
+      const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
+      if (committed) {
+        /* #708 run 21: the record's rootClientId is the same vouch
+           source the query-handle rehydrate uses, so the
+           browsing-surface class survives the restart too. */
+        let rootVouched = false;
+        try {
+          rootVouched = await vouchesBrowsingSurface(
+            VCTX,
+            self.clients,
+            new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+            committed.rootClientId,
+            undefined,
+            self.location.origin,
+          );
+        } catch {
+          rootVouched = false;
+        }
+        ctx = establishContext(VCTX, clientId, committed.destination, "window", surface, subframe, rootVouched);
+        viaNavStore = ctx !== null;
+      }
+    } catch {
+      /* fail closed: a broken record installs nothing */
+    }
+  }
   if (!ctx) return undefined;
   capContexts(VCTX, VCTX_CAP);
   const rtid = DIAG.trace(clientId);
@@ -2179,11 +2856,42 @@ async function rehydrateClientContext(
     category: "SERVICE_WORKER",
     severity: "info",
     stage: "REQUEST_INTERCEPTED",
-    message:
-      "virtual context rehydrated from the browser-committed client URL after a worker restart (#535)",
+    message: viaNavStore
+      ? "virtual context rehydrated from the nav-store committed-handle record after a worker restart (#313)"
+      : "virtual context rehydrated from the browser-committed client URL after a worker restart (#535)",
     url: ctx.currentUrl,
   });
   return ctx;
+}
+
+/** #714 gsign-b8: the SW-side virtual-path channel for the /_/bscframe
+    sentinel document. The sentinel realm's parent pane is cross-origin
+    to it, so the bootstrap's __zlAnc stand-in cannot read the parent's
+    __zl view; the worker knows the parent's virtual URL at serve time
+    (the parent client's VirtualContext, the same worker-recovered
+    truth the zl:getVirtualOrigin lane uses - never a page-supplied
+    claim) and hands the hostless path+query (the #144 vpath shape)
+    to the init splice. Parent lookup: the initiating client's own
+    context first, then the #611 referrer-matched window-client scan.
+    Fail-closed: unknown parent returns undefined and the stand-in
+    keeps the native parent path. Scoped: callers invoke this only for
+    the SW-marked bscframe sentinel document of a gated site. */
+async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
+  try {
+    const direct = contextOf(VCTX, e.clientId)?.currentUrl;
+    if (direct) return hostlessPath(direct) || undefined;
+    if (e.request.referrer) {
+      const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "sentinel ancestor parent scan", PRE_DEADLINE_BOUND_MS);
+      const parent = wins?.find((c) => c.url === e.request.referrer);
+      if (parent) {
+        const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+        if (pctx?.currentUrl) return hostlessPath(pctx.currentUrl) || undefined;
+      }
+    }
+  } catch {
+    /* fail closed: no parent context, no payload */
+  }
+  return undefined;
 }
 
 /** Last-resort virtual home for a same-origin path issued by a child realm
@@ -2195,11 +2903,26 @@ async function rehydrateClientContext(
     Returns null on unknown client, shell client, no open proxied window,
     an AMBIGUOUS set of window contexts (more than one upstream origin,
     #687 - never route a context-less realm to another tab's site), or
+    a method or path outside the GET /cdn-cgi/ challenge rescue (#695), or
     any error - every failure keeps the honest passthrough. */
 async function fallbackRealmDest(
   clientId: string | undefined,
   url: URL,
+  method: string,
 ): Promise<string | null> {
+  /* #695: the fallback is the challenge-platform rescue arm, nothing
+     wider. "Unambiguous" is computed over a VOLATILE map: the worker
+     restart wipes it and rehydration is per-client on the client's own
+     request (an idle tab restores nothing), and the shared 256-entry
+     cap mixes worker contexts in, so a page can flood worker routes
+     to evict its own older window context while the victim's newer
+     one survives. Either way a context-less blob realm can meet a
+     single victim context at request time, and the resolved dest
+     carries the victim's jar. A tie the map cannot vouch for must
+     never grant capability: GET on /cdn-cgi/ (the challenge shapes
+     this arm exists for), fail closed otherwise. */
+  if (method !== "GET") return null;
+  if (!url.pathname.startsWith("/cdn-cgi/")) return null;
   if (!clientId) return null;
   let client = null as null | Awaited<ReturnType<typeof self.clients.get>>;
   try {
@@ -2233,6 +2956,64 @@ async function fallbackRealmDest(
     return null;
   }
 }
+/** #709 diagnostics: a raw JS error thrown from engine code (the
+    live incident: TypeError: t is not iterable at the origin root,
+    no site named) carries its throw site only in the stack head.
+    Record it next to the message in the failure rings; the page
+    reason stays the redacted message alone. Bounded so a stack-heavy
+    reason cannot grow the ring row. */
+const errDetail = (err: unknown): string => {
+  const head =
+    err instanceof Error && err.stack
+      ? err.stack.split("\n").slice(1, 4).join(" | ")
+      : "";
+  return head ? String(err) + " | " + head : String(err);
+};
+
+/** #709: a passthrough request is the browser's own, never the
+    engine's. When its native fetch fails (a deploy swap resetting
+    the connection before the first response byte), the failure must
+    surface as the honest network error, not as an engine-authored
+    page: the navigation catch turns a thrown failure into the
+    standalone error document, which replaces the embedder's app
+    shell at its own origin for real users (live: the pin-192 swap,
+    the lobsterbrowse root, issue #709). Response.error() answers
+    exactly what the browser would have shown with no worker at
+    all. */
+const passthroughFetch = (req: Request): Promise<Response> =>
+  fetch(req).catch(() => Response.error());
+
+/** #708: every error response the worker answers before any transport
+    dispatch leaves a ring row with the failing stage and a trace id
+    the DIAG failure joins on - the pin-191 dead-POST class (net::ERR_FAILED
+    page-side, no upstream row, no err row) was invisible in the KDL
+    network export because this seam only reported to DIAG. Record only;
+    it never changes request behavior. */
+function rowPreDispatchFail(
+  e: FetchEvent,
+  url: URL,
+  stage: string,
+  status: number,
+  err: unknown,
+): string {
+  const traceId = DIAG.trace(e.resultingClientId || e.clientId);
+  netLogPush({
+    method: e.request.method,
+    traceId,
+    path: url.pathname + url.search,
+    dest: url.href,
+    status,
+    rtype: classifyRtype(reqDest(e.request), ""),
+    ms: 0,
+    bytes: -1,
+    err: errDetail(err),
+    verdict: "engine: pre-dispatch failure: " + stage,
+    transport: "engine",
+    detail: { internalUrl: url.pathname + url.search, ttfb: 0 },
+  });
+  return traceId;
+}
+
 function navOutcome(
   e: FetchEvent,
   url: URL,
@@ -2457,10 +3238,25 @@ export function scheduleJarClientPrune(): void {
 
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
+  /* Stored-handle mint route (#714 run-25 conviction, #728 residual):
+     /zlsw/navset?h=<token>&u=<b64u clean tail>. The SW answers it itself
+     with one same-origin 302 to the clean tail and records the handle in
+     its nav store under the navigating client. A cookie transport is
+     unreadable here - Chromium never exposes the Cookie header to a SW
+     fetch handler, and Set-Cookie on a respondWith response is ignored
+     (both verified on this machine) - so the token lives in the store,
+     never in a committed page-visible URL. */
+  if (url.pathname === NAVSET_PATH) {
+    e.respondWith(navsetRedirect(e, url));
+    return;
+  }
+  /* Stored-handle transport: the nav handle for a clean committed URL
+     is looked up in the nav store (client + path/search key). */
+  let stTok = navGetSync(e.clientId || e.resultingClientId || "", url)?.token ?? null;
   let cookieClientId = inheritJarClient(
     e.clientId || undefined,
     e.resultingClientId || undefined,
-    url.href,
+    stTok !== null ? NAVH + "/" + stTok : url.href,
   );
   async function recoverJarClientRoot(): Promise<void> {
     if (!e.clientId || jarClientHasRoot(e.clientId)) return;
@@ -2470,7 +3266,7 @@ export function handleFetch(e: FetchEvent): void {
         cookieClientId = inheritJarClient(
           e.clientId,
           e.resultingClientId || undefined,
-          sourceClient.url,
+          stTok !== null ? NAVH + "/" + stTok : sourceClient.url,
         );
         try {
           const sourceUrl = new URL(sourceClient.url);
@@ -2479,7 +3275,10 @@ export function handleFetch(e: FetchEvent): void {
             (isEnginePath(sourceUrl.pathname) ||
               sourceUrl.pathname.startsWith(NAVH + "/") ||
               /* Injector phase 2: a query-shape client is proxied. */
-              queryHandleToken(sourceUrl.search) !== null)
+              queryHandleToken(sourceUrl.search) !== null ||
+              /* Stored-handle transport: a stored handle marks the
+                 client proxied too. */
+              stTok !== null)
           ) markJarClientUnbound(e.clientId);
         } catch {
           /* An unparseable client URL cannot establish a proxied root. */
@@ -2531,7 +3330,7 @@ export function handleFetch(e: FetchEvent): void {
         } catch { /* honest fallback: an empty token still isolates */ }
         const resp = await fetch(e.request);
         const ct = resp.headers.get("content-type") ?? "";
-        const bb = await boundedBody(resp.body);
+        const bb = await withLargeBodyGate(resp, () => boundedBody(resp.body));
         const head =
           "self.__ZL_PREFIX__=" + JSON.stringify(currentPrefix()) + ";\n" +
           "self.__ZL_SITE__=" + JSON.stringify(site) + ";\n" +
@@ -2550,14 +3349,16 @@ export function handleFetch(e: FetchEvent): void {
           headers: { "content-type": utf8ContentType(ct) },
         });
       })().catch(
-        (err: unknown) =>
+        (err: unknown) => {
           /* the prelude/asset seam must answer honestly like the
              extension branches: a rejected respondWith is a hard
              network error for the worker script */
-          new Response("zeolite: worker prelude failed: " + String(err), {
+          rowPreDispatchFail(e, url, "worker prelude", 502, err);
+          return new Response("zeolite: worker prelude failed: " + String(err), {
             status: 502,
             headers: { "content-type": "text/plain" },
-          }),
+          });
+        },
       ),
     );
     return;
@@ -2583,6 +3384,7 @@ export function handleFetch(e: FetchEvent): void {
     if (url.pathname === "/zl-bw/") {
       const tok = zlBwTokenParse(url.search);
       if (!tok) {
+        rowPreDispatchFail(e, url, "blob-worker token", 404, "bad blob-worker token");
         e.respondWith(new Response("zeolite: bad blob-worker token", { status: 404, headers: { "content-type": "text/plain" } }));
         return;
       }
@@ -2608,14 +3410,16 @@ export function handleFetch(e: FetchEvent): void {
             { status: 200, headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } },
           );
         })().catch(
-          (err: unknown) =>
+          (err: unknown) => {
             /* same honesty as the opaque-worker branch above: a failed
                prelude asset answers the worker script with an error
                response, never a rejected respondWith */
-            new Response("zeolite: blob-worker prelude failed: " + String(err), {
+            rowPreDispatchFail(e, url, "blob-worker prelude", 502, err);
+            return new Response("zeolite: blob-worker prelude failed: " + String(err), {
               status: 502,
               headers: { "content-type": "text/plain" },
-            }),
+            });
+          },
         ),
       );
       return;
@@ -2666,15 +3470,18 @@ export function handleFetch(e: FetchEvent): void {
                 reqDest(e.request) === "document",
               clientId: e.clientId || undefined,
               resultingClientId: e.resultingClientId || undefined,
+              dest: reqDest(e.request),
               pageUrl,
             },
           );
         })().catch(
-          (err) =>
-            new Response("zeolite: extension asset failed: " + String(err), {
+          (err) => {
+            rowPreDispatchFail(e, url, "extension asset", 500, err);
+            return new Response("zeolite: extension asset failed: " + String(err), {
               status: 500,
               headers: { "content-type": "text/plain" },
-            }),
+            });
+          },
         ),
       );
       return;
@@ -2695,11 +3502,13 @@ export function handleFetch(e: FetchEvent): void {
             if (engineReady) await raceBoot(engineReady, "extension subsystem boot");
             return serveRootedExtPage(rooted, e.resultingClientId || undefined);
           })().catch(
-            (err) =>
-              new Response("zeolite: rooted extension page failed: " + String(err), {
+            (err) => {
+              rowPreDispatchFail(e, url, "rooted extension page", 500, err);
+              return new Response("zeolite: rooted extension page failed: " + String(err), {
                 status: 500,
                 headers: { "content-type": "text/plain" },
-              }),
+              });
+            },
           ),
         );
         return;
@@ -2815,15 +3624,42 @@ export function handleFetch(e: FetchEvent): void {
          garbage token takes neither arm: the ordinary chain below
          keeps its native behavior, so a host page that happens to
          carry the param name never breaks. */
-      const qHandle = decodeQueryHandle(url);
+      /* The stored token is MAC-verified by decodeCommittedHandle, same
+         fail-closed rules as the query arm. If the worker restarted since
+         the mint, hydrate the record from IndexedDB; if its token expired
+         but still verifies, re-mint in place (#633 trust) so a clean-URL
+         reload keeps working with nothing page-visible. */
+      if (stTok === null) {
+        stTok = (await navGet(e.clientId || e.resultingClientId || "", url))?.token ?? null;
+      }
+      if (stTok !== null && decodeNavHandle(stTok) === null) {
+        const exp = decodeExpiredNavHandle(stTok);
+        if (exp !== null) {
+          const fresh = encodeNavHandle(exp.destination, NAVH_TTL_MS, exp.rootClientId);
+          if (fresh !== null) {
+            stTok = fresh;
+            const cid0 = e.clientId || e.resultingClientId || "";
+            navPut(cid0, url, { token: fresh, exp: Date.now() + NAVH_TTL_MS, root: exp.rootClientId, origin: exp.destination, at: Date.now() });
+          }
+        }
+      }
+      const qHandle =
+        decodeQueryHandle(url) ?? (stTok !== null ? decodeCommittedHandle(url, stTok) : null);
       /* #611: the request rides a minted browsing-context handle (a
          NAVH route or a committed query route): the pane's own
          navigation re-driven by the navguard, an engine-minted
          popup, or a genuine subframe's own cross-origin link click
          (its navguard mints the same shape). The initiating
          client's surface class is the tiebreaker; the shape alone
-         is deliberately not trusted. */
-      const reqMintedHandle = qHandle !== null || url.pathname.startsWith(NAVH + "/");
+         is deliberately not trusted. A cookie-carried handle counts
+         too. */
+      const reqMintedHandle = qHandle !== null || stTok !== null || url.pathname.startsWith(NAVH + "/");
+      /* #708 run 21: the browsing-surface vouch for this request's
+         establish seams - resolved once below, only for minted
+         iframe-destination navigations, and shared by the serve seam
+         and the redirect-hop re-establishment. Fail-closed default:
+         a widget stamp (the #611 shape class above is never this). */
+      let surfaceVouched = false;
       /* Route-shaped pathname: the path arm owns the URL and the
          expired re-mint below must never feed on a copied token
          either (its qFull would graft the route path onto the
@@ -2831,7 +3667,7 @@ export function handleFetch(e: FetchEvent): void {
       const qTok =
         qHandle !== null || queryHandlePathShaped(url.pathname)
           ? null
-          : queryHandleToken(url.search);
+          : queryHandleToken(url.search) ?? stTok;
       const qExp =
         qTok !== null && e.request.method === "GET" && e.request.mode === "navigate"
           ? decodeExpiredNavHandle(qTok)
@@ -2849,7 +3685,11 @@ export function handleFetch(e: FetchEvent): void {
           qExp.destination +
           restoreLeadingSlashes(url.pathname) +
           (qRest.length > 0 ? "?" + qRest.join("&") : "");
-        const qFresh = buildQueryHandleUrl(qFull, NAVH_TTL_MS, qExp.rootClientId);
+        /* Stored-handle transport: re-mint through the navset route; the SW
+           302s to the clean tail and refreshes the nav-store record.
+           Never a token in a committed URL. */
+        const qFresh =
+          navCommitLocation(qFull, qExp.rootClientId) ?? buildNavHandleUrl(qFull, NAVH_TTL_MS);
         if (qFresh) {
           const qtid = DIAG.trace(e.resultingClientId || e.clientId);
           netLogPush({
@@ -3074,7 +3914,7 @@ export function handleFetch(e: FetchEvent): void {
             transport: "browser",
             detail: { internalUrl: e.request.url, ttfb: -1, initiator },
           });
-          return fetch(e.request);
+          return passthroughFetch(e.request);
         }
         if (policy === "preflight") {
           /* The engine answers the preflight locally; the actual
@@ -3106,13 +3946,40 @@ export function handleFetch(e: FetchEvent): void {
           });
           return new Response(null, { status: 204, headers: h });
         }
-        dest0 = url.href;
-        /* #609: under strict opacity this plaintext-destination
-           shape is a fallback class the page could not mint
-           opaquely (a refused mint, an unreachable worker, the
-           navguard encode, the worker prelude): functional by
-           design, recorded as a downgrade. */
-        if (strictOpacityEnabled()) opacityDowngrade(e, "plaintext cross-origin request", url.href);
+        /* #751: a foreign-origin request whose path is a runtime
+           origin-join of the engine's own absolute route literal
+           (page JS read a rewritten URL literal - Discord's
+           window.GLOBAL_ENV.API_ENDPOINT - and glued it onto its
+           virtual origin with a slash) recovers to the route's real
+           destination here, ahead of the plaintext-foreign fallback:
+           the verbatim garbage URL is the guaranteed-upstream-404
+           class this recovery exists to stop. MAC-verified through
+           recoverJoinedPath; a null decode keeps the plain foreign
+           destination below. The query rides on the outer URL (the
+           join head never carries it), so the recovered destination
+           takes url.search. */
+        const joinedForeign = recoverJoinedPath(url.pathname);
+        if (joinedForeign !== null) {
+          const jtid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: jtid,
+            requestId: jtid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "origin-joined engine route recovered at the foreign seam (#751)",
+            url: joinedForeign,
+          });
+          dest0 = unwrapDest(mergeRouteSearch(joinedForeign, url.search));
+        } else {
+          dest0 = url.href;
+          /* #609: under strict opacity this plaintext-destination
+             shape is a fallback class the page could not mint
+             opaquely (a refused mint, an unreachable worker, the
+             navguard encode, the worker prelude): functional by
+             design, recorded as a downgrade. */
+          if (strictOpacityEnabled()) opacityDowngrade(e, "plaintext cross-origin request", url.href);
+        }
       } else if (qHandle !== null && url.pathname !== "/widget/app/so") {
         /* #703 wild: the apps-widget loader surface owns its pathname
            ahead of the committed-query class. The injector (phase 2)
@@ -3130,6 +3997,17 @@ export function handleFetch(e: FetchEvent): void {
            query (the token rode the search string), so
            routeCarriesQuery stays false: no merge, no doubled query. */
         dest0 = qHandle.destination;
+        /* #725/#708: a bare clean-path commit (the stored-handle
+           sentinel class, live pin 247: /_/bscframe served through the
+           navset 302 chain) never decodes as a client URL, so the
+           virtual-origin reply's senderOrigin fails closed for it -
+           and this seam resolved the true destination worker-side.
+           Record it, the same trust the fallback branch's #725
+           recording carries; decodable commits are skipped (their
+           senderOrigin already answers). */
+        if (decodeClientUrl(url) === null) {
+          recordRealmOrigin(e.resultingClientId || e.clientId || "", dest0);
+        }
       } else if (url.pathname.includes(NAVP)) {
         /* #101: a root-relative or relative input re-emitted by the
            page or a guarded child realm as <parent route>/<NAVP>/
@@ -3142,7 +4020,15 @@ export function handleFetch(e: FetchEvent): void {
            routes. A bad route is never guessed. */
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
-        const navpTok = queryHandleToken(url.search);
+        /* Stored-handle transport: the handle may live in the nav store. */
+        /* #792: a prel tail on a NESTED-frame navigation is emitted by
+           the ASSIGNING document (a frame.src write resolves against the
+           parent's base), so anchors derived from the TARGET frame's own
+           context or folded base must not win; the prel parent path and
+           its nav-store record name the emitter's route. */
+        const nestedNav =
+          e.request.mode === "navigate" && reqDest(e.request) !== "document";
+        const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
            handle; the parked document URL (the referrer) carries zlNavh,
@@ -3153,17 +4039,139 @@ export function handleFetch(e: FetchEvent): void {
           let refTok: string | null = null;
           try {
             const ref = e.request.referrer;
-            refTok = ref ? queryHandleToken(new URL(ref).search) : null;
+            refTok = ref ? queryHandleToken(new URL(ref).search) ?? stTok : null;
           } catch {
             refTok = null;
           }
           navpBase = refTok ? decodeNavHandle(refTok) : null;
-          if (!navpBase) {
+          if (!navpBase && !nestedNav) {
             const ctx = contextOf(VCTX, e.clientId);
-            navpBase = ctx && /^https?:/i.test(ctx.targetOrigin) ? ctx.targetOrigin : null;
+            /* the committed context URL carries the full path; the bare origin
+               would root-anchor a relative prel body into an upstream 404 */
+            navpBase =
+              ctx && /^https?:/i.test(ctx.currentUrl)
+                ? ctx.currentUrl
+                : ctx && /^https?:/i.test(ctx.targetOrigin)
+                  ? ctx.targetOrigin
+                  : null;
           }
         }
-        const navpDest = navpResolve(url.pathname, undefined, navpBase);
+        /* #708 sentinel class: the prel parent can be a CLEAN
+           stored-handle commit (queryRoutes committed the pane's real
+           path with the token only in the nav store, never in the
+           search; live run-19-32: /v3/signin/identifier/__zl_prel__/
+           %2F_%2Fbscframe died here and the /_/bscframe sentinel was
+           never served, so the BotGuard realm never armed). The
+           referrer's own path+search (same-origin only) and the bare
+           parent path are the record keys; the token is MAC-verified
+           by decodeNavHandle, and an ambiguous global entry reads
+           null - the same store and trust the clean-path document
+           lookups already grant. No record, or a tampered token:
+           null, the 404 stands. */
+        if (!navpBase) {
+          const pcut = url.pathname.indexOf(NAVP);
+          if (pcut > 0) {
+            const parentPath = url.pathname.slice(0, pcut);
+            const pu: URL[] = [];
+            try {
+              const ref = new URL(e.request.referrer);
+              if (ref.origin === self.location.origin && ref.pathname === parentPath) pu.push(ref);
+            } catch {
+              /* no usable referrer: the pathname-only candidate stands */
+            }
+            try {
+              pu.push(new URL(parentPath, self.location.origin));
+            } catch {
+              /* the parent path is not a URL: no store lookup */
+            }
+            for (const cand of pu) {
+              try {
+                const rec = await navGet(e.clientId || e.resultingClientId || "", cand);
+                /* Speedometer-class: the token names the origin only; the record's
+                   own committed URL carries the real directory - decode the
+                   full destination (MAC-verified, fail-closed) so a relative
+                   prel body joins there, never at the origin root (404). */
+                const dest = rec
+                  ? (decodeCommittedHandle(cand, rec.token)?.destination ?? decodeNavHandle(rec.token))
+                  : null;
+                if (dest && /^https?:/i.test(dest)) {
+                  navpBase = dest;
+                  break;
+                }
+              } catch {
+                /* next candidate; a store failure keeps the 404 */
+              }
+            }
+            /* #708: the live 21-39 strand missed both exact keys - the
+               guard's parent is the bare pathname (no search) and
+               sentinel frames send no referrer - so the pathname scope
+               is the last chance. Token still MAC-verified. */
+            if (!navpBase) {
+              try {
+                const prec = await navGetPath(new URL(parentPath, self.location.origin));
+                const pdest = prec
+                  ? (decodeCommittedHandle(new URL(parentPath, self.location.origin), prec.token)?.destination ?? decodeNavHandle(prec.token))
+                  : null;
+                if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
+              } catch {
+                /* no pathname record: the 404 stands */
+              }
+            }
+          }
+        }
+        /* #792 last resort: a nested-frame navigation whose emitter left
+           no decodable parent record still gets the target frame's own
+           context as the anchor - correct whenever the frame navigates
+           itself, and better than a bare 404 otherwise. */
+        if (!navpBase && nestedNav) {
+          const ctx7 = contextOf(VCTX, e.clientId);
+          navpBase =
+            ctx7 && /^https?:/i.test(ctx7.currentUrl)
+              ? ctx7.currentUrl
+              : ctx7 && /^https?:/i.test(ctx7.targetOrigin)
+                ? ctx7.targetOrigin
+                : null;
+        }
+        /* #707: HTML effective-base semantics for RELATIVE prel tails.
+           The transform registered the document's folded <base>
+           (hostless) for this client while the document streamed, and
+           a browser resolves a relative input against the base
+           element, not the document URL. The home is the parked
+           decode when one decoded, the client context origin
+           otherwise; the join is path-only (hostless plus an
+           absolute home stays home-origin by construction), and the
+           parent-route destination remains the fallback when no
+           fold is on record. */
+        let effBase7: string | null = null;
+        /* #792: a prel tail on a NESTED-frame navigation is
+           emitted by the ASSIGNING document (a frame.src write resolves
+           against the parent's base), and the prel URL's parent path
+           already carries that emitter's route, so the target frame's
+           own recorded base must not re-anchor the tail: it nested the
+           tail under the frame's previous directory and browserbench
+           suite iframes 404'd with a doubled path (MotionMark
+           tests/core/tests/core, Speedometer lit-complex/dist/resources).
+           Same-document prels (top-level navigations, fetches) keep the
+           folded-base win (#707). */
+        const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
+        const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
+        if (vb7) {
+          const vbCtx7 = contextOf(VCTX, e.clientId);
+          const vbHome7 =
+            navpBase && /^https?:\/\//i.test(navpBase)
+              ? navpBase
+              : vbCtx7 && /^https?:/i.test(vbCtx7.targetOrigin)
+                ? vbCtx7.targetOrigin
+                : null;
+          if (vbHome7) {
+            try {
+              effBase7 = new URL(vb7, vbHome7).href;
+            } catch {
+              effBase7 = null;
+            }
+          }
+        }
+        const navpDest = navpResolve(url.pathname, undefined, navpBase, effBase7, url.search);
         if (!navpDest) return navOutcome(e, url, 404, "route", "zeolite: bad route");
         /* URL fidelity (the Google sei reload class): a GET
            navigation on a NAVH-parent prel tail resolves correctly,
@@ -3179,7 +4187,12 @@ export function handleFetch(e: FetchEvent): void {
            the prel decode already resolved the full destination,
            so the clean form needs nothing from the parent. */
         if (e.request.method === "GET" && e.request.mode === "navigate") {
-          const clean = navhCleanFromPrel(url.pathname, navpDest);
+          /* Stored-handle transport: redirect through the navset mint route;
+             the SW lands the clean tail and records the handle. */
+          const navc = queryRoutesEnabled()
+            ? navCommitLocation(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
+            : null;
+          const clean = navc ?? navhCleanFromPrel(url.pathname, navpDest);
           if (clean) {
             const traceId = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3242,10 +4255,10 @@ export function handleFetch(e: FetchEvent): void {
            flows. */
         const navFull = url.search ? mergeRouteSearch(nav, url.search) : nav;
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
-          const navClean = queryRoutesEnabled()
-            ? buildQueryHandleUrl(navFull, NAVH_TTL_MS)
-            : null;
-          const navLoc = navClean ?? buildNavHandleUrl(navFull, NAVH_TTL_MS);
+          /* Stored-handle transport: redirect through the navset mint route. */
+          const navLoc =
+            (queryRoutesEnabled() ? navCommitLocation(navFull) : null) ??
+            buildNavHandleUrl(navFull, NAVH_TTL_MS);
           if (navLoc) {
             const ntid = DIAG.trace(e.resultingClientId || e.clientId);
             netLogPush({
@@ -3566,13 +4579,25 @@ export function handleFetch(e: FetchEvent): void {
            segments, or a tail that does not decode to an http(s)
            destination) is untouched. */
         const legacyFirst = decodeLegacyRoute(url.pathname);
-        let ctxDest = legacyFirst
+        /* #751: a same-origin path that is a runtime origin-join of
+           the engine's own absolute route literal (the Discord
+           API_ENDPOINT class: page JS read the rewriter's absolute
+           split-route URL and glued it onto location.origin with a
+           slash) recovers ahead of the #33 context resolution -
+           resolving the join against the page's virtual origin
+           composes exactly the garbage destination that 404s
+           upstream. MAC-verified through recoverJoinedPath; a null
+           decode keeps the ordinary order below. The query rides on
+           the outer URL, so the recovered destination takes
+           url.search. */
+        const joinedFirst = legacyFirst ? null : recoverJoinedPath(url.pathname);
+        let ctxDest = legacyFirst || joinedFirst !== null
           ? null
           : resolveRelative(VCTX, e.clientId, url.pathname + url.search);
         /* #535: a worker restart wiped this client's context; the
            browser-committed client URL re-establishes it before the
            bare path is declared unresolvable. */
-        if (!legacyFirst && !ctxDest) {
+        if (!legacyFirst && joinedFirst === null && !ctxDest) {
           const rehydrated = await rehydrateClientContext(e.clientId);
           if (rehydrated)
             ctxDest = resolveRelative(VCTX, e.clientId, url.pathname + url.search);
@@ -3591,6 +4616,18 @@ export function handleFetch(e: FetchEvent): void {
           dest0 = unwrapDest(legacyFirst);
           routeCarriesQuery = true;
           if (strictOpacityEnabled()) opacityDowngrade(e, "legacy route", legacyFirst);
+        } else if (joinedFirst !== null) {
+          const jtid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: jtid,
+            requestId: jtid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "origin-joined engine route recovered ahead of the context resolution (#751)",
+            url: joinedFirst,
+          });
+          dest0 = unwrapDest(mergeRouteSearch(joinedFirst, url.search));
         } else if (ctxDest) {
           /* #511 (the cyber.blooket join class): a same-virtual-origin
              navigation the page performed through a NATIVE location
@@ -3618,8 +4655,9 @@ export function handleFetch(e: FetchEvent): void {
             e.request.mode === "navigate" &&
             !queryHandleToken(url.search)
           ) {
-            const ctxClean = queryRoutesEnabled() ? buildQueryHandleUrl(ctxDest) : null;
-            if (ctxClean) {
+            /* Stored-handle transport: redirect through the navset mint route. */
+            const ctxLoc = queryRoutesEnabled() ? navCommitLocation(ctxDest) : null;
+            if (ctxLoc) {
               const traceId = DIAG.trace(e.resultingClientId || e.clientId);
               netLogPush({
                 method: e.request.method,
@@ -3632,9 +4670,9 @@ export function handleFetch(e: FetchEvent): void {
                 bytes: 0,
                 verdict: "engine: context navigation redirected to the visible handle form",
                 transport: "engine",
-                detail: { internalUrl: ctxClean, ttfb: 0 },
+                detail: { internalUrl: ctxLoc, ttfb: 0 },
               });
-              return new Response(null, { status: 302, headers: { location: ctxClean } });
+              return new Response(null, { status: 302, headers: { location: ctxLoc } });
             }
           }
           dest0 = ctxDest;
@@ -3699,9 +4737,40 @@ export function handleFetch(e: FetchEvent): void {
                  serve from dist. Fail closed: unknown client, no open
                  proxied window, ambiguous windows, or any error keeps the
                  old passthrough. */
-              const realmDest = await fallbackRealmDest(e.clientId, url);
+              const cdnRealmDest = await fallbackRealmDest(
+                e.clientId,
+                url,
+                e.request.method,
+              );
+              let realmDest = cdnRealmDest;
+              if (!realmDest) {
+                /* #708 run 20: the unambiguity pool must reflect LIVE
+                   window contexts only - a dead client's entry outlives
+                   its client and poisons every later pass - so prune
+                   (bounded, fail closed) before the nav-realm tier. */
+                await pruneDeadWindowContexts(
+                  VCTX,
+                  self.clients,
+                  new Promise((resolve) =>
+                    setTimeout(resolve, PRUNE_DEAD_CTX_BUDGET_MS),
+                  ),
+                );
+                realmDest = navRealmDest(
+                  VCTX,
+                  e.request.method,
+                  e.request.mode,
+                  e.request.destination,
+                  url.pathname,
+                  url.search,
+                );
+              }
               if (realmDest) {
                 dest0 = realmDest;
+                /* #725: the adopted realm's own committed URL never
+                   decodes (a bare same-origin path), so the virtual
+                   origin reply would fail closed for it; the seam
+                   that resolved its true destination records it. */
+                recordRealmOrigin(e.resultingClientId || e.clientId || "", realmDest);
               } else {
                 /* #101: the silent passthrough. Neither the client's
                    virtual context nor the referrer names a home for this
@@ -3723,7 +4792,7 @@ export function handleFetch(e: FetchEvent): void {
                   transport: "browser",
                   detail: { internalUrl: url.pathname + url.search, ttfb: -1 },
                 });
-                return fetch(e.request);
+                return passthroughFetch(e.request);
               }
             }
           } else {
@@ -3772,7 +4841,7 @@ export function handleFetch(e: FetchEvent): void {
       if (navPath !== null && navPath !== target) {
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
           const mpClean = queryRoutesEnabled()
-            ? buildQueryHandleUrl(navPath, NAVH_TTL_MS)
+            ? navCommitLocation(navPath)
             : null;
           const mpLoc = mpClean ?? buildNavHandleUrl(navPath, NAVH_TTL_MS);
           if (mpLoc) {
@@ -3841,7 +4910,7 @@ export function handleFetch(e: FetchEvent): void {
              request's own zlNavh lineage carries the cookie-profile
              root binding into the fresh mint. */
           if (e.request.mode === "navigate" && e.request.method === "GET") {
-            const navhTok = queryHandleToken(url.search);
+            const navhTok = queryHandleToken(url.search) ?? stTok;
             const root = navhTok ? decodeNavHandleRoot(navhTok) ?? undefined : undefined;
             challengeReanchor = challengeReanchorUrl(fixed, root);
           }
@@ -3878,6 +4947,16 @@ export function handleFetch(e: FetchEvent): void {
          even with an empty referrer); the client URL decode remains
          the fallback (unknown after a restart, for instance). */
       let initiator: string | undefined;
+      /* #714: the RAW committed client URL (ctx.currentUrl is the decoded
+         virtual one; the referrer is already virtualized) - the source of
+         the committed route path that page-computed query params carry. */
+      let rawClientUrl: string | undefined;
+      try {
+        if (e.clientId) {
+          const rawClient = await raceBoot(self.clients.get(e.clientId), "raw client url lookup", PRE_DEADLINE_BOUND_MS);
+          if (rawClient) rawClientUrl = new URL(rawClient.url, self.location.origin).href;
+        }
+      } catch { /* rawClientUrl stays unknown */ }
       const ctx =
         contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
       if (ctx) initiator = ctx.currentUrl;
@@ -3887,6 +4966,7 @@ export function handleFetch(e: FetchEvent): void {
             const client = await raceBoot(self.clients.get(e.clientId), "initiator client lookup", PRE_DEADLINE_BOUND_MS);
             if (client) {
               const cu = new URL(client.url, self.location.origin);
+              rawClientUrl = cu.href;
               initiator = decodeClientUrl(cu) ?? undefined;
               /* #633: a page parked past NAVH_TTL_MS keeps its
                  MAC-verified handle; committed navigation still
@@ -3898,6 +4978,34 @@ export function handleFetch(e: FetchEvent): void {
                 const expired = decodeNavHandlePath(cu.pathname.slice(NAVH.length + 1), {expired: true});
                 if (expired !== null) initiator = expired + cu.search;
               }
+            }
+          }
+        } catch {
+          /* initiator stays unknown */
+        }
+      }
+
+      /* #748: a frame navigation's clientId is the frame being
+         created, not the parent pane, so neither VCTX nor
+         clients.get attributes it; on clean-URL panes the referrer
+         carries no decodable token either. The referrer still names
+         the parent pane's engine URL: match it against window
+         clients (iframes are window clients) and borrow that
+         client's context, so every #112-family widget seam (co=,
+         ogs, hCaptcha host) rides frame navigations too. No match
+         fails closed, exactly like the blocks above. */
+      if (
+        initiator === undefined &&
+        e.request.mode === "navigate" &&
+        (e.request.destination === "iframe" || e.request.destination === "frame")
+      ) {
+        try {
+          if (e.request.referrer) {
+            const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "initiator frame parent scan", PRE_DEADLINE_BOUND_MS);
+            const parent = wins?.find((c) => c.url === e.request.referrer);
+            if (parent) {
+              const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+              if (pctx) initiator = pctx.currentUrl;
             }
           }
         } catch {
@@ -3917,6 +5025,38 @@ export function handleFetch(e: FetchEvent): void {
         e.request.mode === "navigate" &&
         reqMintedHandle &&
         ctx?.mainSurface === true;
+
+      /* #714 suspect B: a page-computed query param (batchexecute
+         source-path=) carries the committed engine route path because
+         the bare location read behind it is LegacyUnforgeable. Rewrite
+         such params to the virtual path at the seam the engine owns.
+         The referrer is the raw committed client URL (ctx.currentUrl is
+         the decoded virtual one, useless here). */
+      const committedUrl = rawClientUrl ?? (e.request.referrer || undefined);
+      if (committedUrl) target = virtualizeCommittedPathInSearch(target, committedUrl, initiator);
+
+      /* A page-emitted navigation that staples its own location view
+         into a query param (hotlink-guard self-redirect chains) names
+         the engine origin, which no native page ever sees in its own
+         URL. Virtualize engine-origin query values on navigations at
+         the seam the engine owns; every other request shape is what
+         the page genuinely sent. */
+      if (e.request.mode === "navigate") {
+        const navQFixed = virtualNavQueryEngineOrigins(target, e.request.referrer, self.location.origin, initiator);
+        if (navQFixed !== target) {
+          const ntid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: ntid,
+            requestId: ntid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "navigation query engine-origin value virtualized to the page origin",
+            url: target,
+          });
+          target = navQFixed;
+        }
+      }
 
       /* #112: the Referer fix alone does not repair the reCAPTCHA
          widget: its JS builds co= from window.location.origin
@@ -4047,6 +5187,49 @@ export function handleFetch(e: FetchEvent): void {
         target = twFixed;
       }
 
+      /* #735: Nevermined's embed widgets (embed.nevermined.app)
+         name the embedding page's origin in parentOrigin= built from
+         window.location.origin (LegacyUnforgeable, the #112 co=
+         class); the vendor validates it against a per-organization
+         allowlist, so a virtualized page's engine origin fails the
+         widget handshake. Virtualize a parentOrigin= that names this
+         deployment at the seam the engine owns. */
+      const nmFixed = virtualNeverminedParentOrigin(target, e.request.referrer, self.location.origin, initiator);
+      if (nmFixed !== target) {
+        const nmid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: nmid,
+          requestId: nmid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "nevermined parentOrigin= virtualized to the page origin",
+          url: target,
+        });
+        target = nmFixed;
+      }
+
+      /* #721: YouTube live-chat loaders build embed_domain= from
+         window.location.hostname (LegacyUnforgeable, the #112 co=
+         class): a virtualized page names the engine hostname,
+         YouTube validates embed_domain against the embedding
+         page's domain and the chat iframe never opens.
+         Virtualize an embed_domain= that names this deployment
+         at the seam the engine owns. */
+      const ytFixed = virtualYouTubeEmbedDomain(target, e.request.referrer, self.location.origin, initiator);
+      if (ytFixed !== target) {
+        const tid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: tid,
+          requestId: tid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "youtube embed_domain= virtualized to the page origin",
+          url: target,
+        });
+        target = ytFixed;
+      }
 
       /* #431: MSAL computes redirect_uri from
          window.location.origin (LegacyUnforgeable, the #112 co=
@@ -4055,7 +5238,29 @@ export function handleFetch(e: FetchEvent): void {
          engine-origin URL the proxy never re-enters (Outlook's
          login chain ends blank). Virtualize a redirect_uri whose
          origin names this deployment at the seam the engine owns. */
-      const arFixed = virtualAuthorizeRedirect(target, e.request.referrer, self.location.origin, initiator);
+      /* #706: the authorize chain's root home. The request's own
+         MAC-verified zlNavh lineage names the root browsing
+         context, and its established context names the origin the
+         chain started from (the app page behind the proxy); the
+         authorize seam needs it when the referrer itself is a
+         stored login page (the #634 fail-closed case). Absent
+         lineage or context keeps the honest null and the #634 rule
+         unchanged. */
+      let navRootHome: string | null = null;
+      const navRootTok = queryHandleToken(url.search);
+      if (navRootTok) {
+        const navRootId = decodeNavHandleRoot(navRootTok);
+        const navRootCtx = navRootId ? contextOf(VCTX, navRootId) : undefined;
+        navRootHome =
+          navRootCtx && /^https?:/i.test(navRootCtx.targetOrigin) ? navRootCtx.targetOrigin : null;
+      }
+      const arFixed = virtualAuthorizeRedirect(
+        target,
+        e.request.referrer,
+        self.location.origin,
+        initiator,
+        navRootHome,
+      );
       if (arFixed !== target) {
         const atid = DIAG.trace(e.resultingClientId || e.clientId);
         DIAG.emit({
@@ -4068,6 +5273,28 @@ export function handleFetch(e: FetchEvent): void {
           url: target,
         });
         target = arFixed;
+      }
+
+      /* #706: the ESTS ssoReload boot loop appends one
+         iframe-request-id per boot onto its own url and the
+         committed url accumulates them across reload cycles;
+         ESTS refuses the duplicated shape with AADSTS9000411 (the
+         white ConvergedError page). Last wins: the boot minted the
+         freshest id last. Only the Microsoft authorize endpoints
+         dedupe; everything else passes byte-unchanged. */
+      const irDup = dedupeMsAuthorizeIframeRequestId(target);
+      if (irDup !== target) {
+        const itid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: itid,
+          requestId: itid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "microsoft authorize iframe-request-id deduplicated (last wins)",
+          url: target,
+        });
+        target = irDup;
       }
 
       /* #634: the token exchange must present the SAME redirect_uri
@@ -4084,7 +5311,7 @@ export function handleFetch(e: FetchEvent): void {
       ) {
         try {
           const raw = await e.request.clone().text();
-          const fixed = virtualAuthorizeTokenBody(raw, e.request.referrer, self.location.origin, initiator);
+          const fixed = virtualAuthorizeTokenBody(raw, e.request.referrer, self.location.origin, initiator, navRootHome);
           if (fixed !== raw) {
             tokenBodyOverride = fixed;
             const tbid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4131,6 +5358,49 @@ export function handleFetch(e: FetchEvent): void {
               severity: "info",
               stage: "REQUEST_INTERCEPTED",
               message: "captchafox challenge host virtualized to the page host",
+              url: target,
+            });
+          }
+        } catch {
+          /* An unreadable body passes through unchanged (no-cors and
+             opaque shapes); the honest-fallback rule holds. */
+        }
+      }
+
+      /* #720: the telemetry body seam - a play.google.com/log or jserror
+         POST payload is scrubbed of engine-minted facts (engine origin,
+         zlNavh tokens, __zl route markers) exactly like the URL above.
+         Text-shaped bodies only; anything else passes through
+         unchanged, the same honest-fallback rule as the other body
+         overrides. */
+      let telBodyOverride: string | undefined;
+      if (
+        e.request.method === "POST" &&
+        isTelemetryBeaconUrl(target) &&
+        ((e.request.headers.get("content-type") ?? "").includes("application/json") ||
+          (e.request.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded") ||
+          (e.request.headers.get("content-type") ?? "").startsWith("text/"))
+      ) {
+        try {
+          const raw = await e.request.clone().text();
+          const telPage = referrerPageUrl(e.request.referrer, initiator);
+          let telOrigin: string | null = null;
+          try {
+            telOrigin = telPage ? new URL(telPage).origin : null;
+          } catch {
+            telOrigin = null;
+          }
+          const fixed = scrubTelemetryBody(raw, self.location.origin, telOrigin ?? navRootHome);
+          if (fixed !== raw) {
+            telBodyOverride = fixed;
+            const tbid = DIAG.trace(e.resultingClientId || e.clientId);
+            DIAG.emit({
+              traceId: tbid,
+              requestId: tbid,
+              category: "REWRITE",
+              severity: "info",
+              stage: "REQUEST_INTERCEPTED",
+              message: "telemetry beacon body scrubbed of engine origin/tokens (#720)",
               url: target,
             });
           }
@@ -4201,6 +5471,27 @@ export function handleFetch(e: FetchEvent): void {
           url: target,
         });
         target = gcFixed;
+      }
+
+      /* #727: the utterances comments widget names the page in
+         origin= on utterances.html (LegacyUnforgeable, the #112
+         co= class): the frame validates it against the repo's
+         utterances.json origins and refuses every comment post on
+         a virtualized page. Virtualize a parameter whose URL names
+         this deployment at the seam the engine owns. */
+      const utFixed = virtualUtterancesOrigin(target, e.request.referrer, self.location.origin, initiator);
+      if (utFixed !== target) {
+        const utid = DIAG.trace(e.resultingClientId || e.clientId);
+        DIAG.emit({
+          traceId: utid,
+          requestId: utid,
+          category: "REWRITE",
+          severity: "info",
+          stage: "REQUEST_INTERCEPTED",
+          message: "utterances origin virtualized to the page url",
+          url: target,
+        });
+        target = utFixed;
       }
 
       /* #509: the Telegram Login widget loader builds
@@ -4322,6 +5613,38 @@ export function handleFetch(e: FetchEvent): void {
         target = ynxFixed;
       }
 
+      /* #720: telemetry beacons (play.google.com/log, jserror,
+         gen_204?err=) must not carry engine-minted facts - the engine
+         origin, a zlNavh token, or a __zl route marker - upstream where
+         the sign-in risk engine can correlate them with the identifier
+         RPC. The engine origin is rewritten to the page's virtual
+         origin (the value the page itself sees); tokens and markers are
+         stripped. Narrow class only; a clean beacon passes byte-identical. */
+      if (isTelemetryBeaconUrl(target)) {
+        const telPage = referrerPageUrl(e.request.referrer, initiator);
+        let telOrigin: string | null = null;
+        try {
+          telOrigin = telPage ? new URL(telPage).origin : null;
+        } catch {
+          telOrigin = null;
+        }
+        telOrigin = telOrigin ?? navRootHome;
+        const telFixed = scrubTelemetryUrl(target, self.location.origin, telOrigin);
+        if (telFixed !== target) {
+          const tid = DIAG.trace(e.resultingClientId || e.clientId);
+          DIAG.emit({
+            traceId: tid,
+            requestId: tid,
+            category: "REWRITE",
+            severity: "info",
+            stage: "REQUEST_INTERCEPTED",
+            message: "telemetry beacon scrubbed of engine origin/tokens (#720)",
+            url: telFixed,
+          });
+          target = telFixed;
+        }
+      }
+
       /* #129: challenge-widget frames stay engine-routed. The #120
          policy redirected these navigations provider-direct, which
          was an IP leak (the #32 class) AND left the widget
@@ -4417,6 +5740,9 @@ export function handleFetch(e: FetchEvent): void {
 
       if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
         const newClient = e.resultingClientId || e.clientId;
+        /* Stored-handle transport: a proxied document's committed URL is
+           host-shaped, so the sender gate needs this registry mark. */
+        if (e.request.mode === "navigate") markProxiedClient(newClient);
         /* #596: the destination decides the client kind the guest
            clients facade reports (window vs worker shapes). */
         const clientKind = e.request.destination === "worker" || e.request.destination === "sharedworker" ? e.request.destination : "window";
@@ -4427,7 +5753,58 @@ export function handleFetch(e: FetchEvent): void {
            document. Worker scripts never ride handle routes, and a
            genuine subframe's src is a prefix route, so the flag
            fails closed for both. */
-        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle)) capContexts(VCTX, VCTX_CAP);
+        /* #708 run 12: destination "iframe" means the new context's
+           client is a nested subframe; the tiered nav-realm pass
+           needs to know so one cross-origin subframe cannot make
+           the tab's pool ambiguous. */
+        /* #708 run 21: resolve the vouch once per request, only for
+           minted iframe navigations (the pane and the widget class
+           both commit this shape): the initiator's own vouched
+           context (the pane re-drive chain), or the token's
+           rootClientId provenance (the #41 host mint, or a vouched
+           zl:mint propagation; a path-shaped NAVH request carries
+           the root inside the path token and falls to the
+           initiator chain, fail closed). The #611 shape answers
+           Sec-Fetch, never this - run 21's CheckConnection widget
+           carried mainSurface true and poisoned the tier. */
+        if (reqMintedHandle && e.request.destination === "iframe") {
+          surfaceVouched = await vouchesBrowsingSurface(
+            VCTX,
+            self.clients,
+            new Promise((resolve) => setTimeout(resolve, VOUCH_SURFACE_BUDGET_MS)),
+            qHandle?.rootClientId,
+            e.clientId,
+            self.location.origin,
+          );
+        }
+        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) {
+          capContexts(VCTX, VCTX_CAP);
+          /* #451: broadcast this document's virtual origin under every
+             engine URL it can commit (codec route and query-route clean
+             URL) so recipient pages can relabel message-event origins of
+             senders that serve verbatim and carry no __zlVO marker. */
+          if (e.request.mode === "navigate") {
+            try {
+              const vo = new URL(target).origin;
+              const tu = new URL(target);
+              const clean = self.location.origin + tu.pathname + tu.search;
+              /* #451: also the codec-encoded form of the origin - page-side
+                 URL literals for this origin were rewritten to exactly that
+                 route string, so widget origin checks compare against it. */
+              const voRoute = self.location.origin + encodeDest(vo);
+              void self
+                .clients.matchAll({ type: "window" })
+                .then((cs) => {
+                  for (const wc of cs) {
+                    try {
+                      wc.postMessage({ type: "zl:frameVO", keys: [e.request.url, clean], vo, voRoute });
+                    } catch { /* a dead client drops the push */ }
+                  }
+                })
+                .catch(() => { /* matchAll failure: no push, pages fall back */ });
+            } catch { /* unparseable target: no push */ }
+          }
+        }
         /* #531: the stale page's expectations must not gate the next
            document's subresources. */
         if (e.request.mode === "navigate") {
@@ -4505,8 +5882,55 @@ export function handleFetch(e: FetchEvent): void {
 
       return (async () => {
         const t0 = Date.now();
+        /* #713: the netlog detail must prove the wire voice. wireShot
+           snapshots the FINAL outgoing header set at the #521 seam
+           (rules, DNR, identity profile and jar applied) and tSend
+           stamps the dispatch moment; mkDetail attaches both. Cache
+           hits and pre-dispatch failures never set them: no upstream
+           request, no wire record, which is the honest shape. */
+        let wireShot: Record<string, string> | undefined;
+        let tSend = 0;
+        /* Debugger wave slice 3 (#717): with body capture armed, the
+           first 16KB of the outgoing upstream body, recorded after
+           surgery at the dispatch seam. */
+        let bodyShot: string | undefined;
         const traceId = DIAG.trace(e.resultingClientId || e.clientId);
         DIAG.stage(traceId, "REQUEST_INTERCEPTED", { url: target });
+        /* #745 pin 277: feed the navigation-loop detector on every
+           navigate-mode request, so a reload-spamming document gets a
+           loop row in its OWN scoped export (the trace carries this
+           navigation's client id). */
+        if (e.request.mode === "navigate") {
+          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination, e.request.headers.get("sec-fetch-user") === "?1");
+          /* #745 follow-up: break a self-reloading document loop. Once
+             the detector fires for this destination, further document
+             navigations get the pause interstitial (one-shot manual
+             bypass via zl:navLoopBypass) instead of another upstream
+             proxy of the same document. Pin 284: gate on DOC_DESTS, not
+             destination === "document" - the looping pane is an iframe,
+             whose navigation destination is "iframe", so the document-only
+             gate never fired in the pane (probe24-27: 29 reloads, 0 breaks). */
+          if (DOC_DESTS.has(e.request.destination) && navLoopBlocked(target)) {
+            DIAG.emit({
+              traceId,
+              requestId: traceId,
+              category: "NAVIGATION",
+              severity: "warning",
+              stage: "REQUEST_INTERCEPTED",
+              message:
+                "reload loop broken: served the pause interstitial instead of proxying another navigate to " +
+                target + " (#745 follow-up)",
+              technicalReason:
+                "same-destination navigate-mode requests repeated inside the loop window; the page reloads itself (navigation entry type reload)",
+              url: target,
+            });
+            return new Response(navLoopBreakHtml(target), {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+            });
+          }
+        }
+
         /* Issue #34: a foreign-origin request has no engine-local path;
            the full URL is its internal identity (and the netLog path). */
         const internalUrl = foreign ? url.href : url.pathname + url.search;
@@ -4519,6 +5943,11 @@ export function handleFetch(e: FetchEvent): void {
             initiatorType,
             reqHeaders: flatRed(e.request.headers),
           };
+          /* #713: attach the wire snapshot and the pre-dispatch stage
+             when this request actually dispatched upstream. */
+          if (wireShot) d.wireHeaders = wireShot;
+          if (tSend) d.stages = { pre: tSend - t0 };
+          if (bodyShot !== undefined) d.requestBody = bodyShot;
           if (foreign) d.crossOrigin = true;
           if (resp) {
             d.respHeaders = flatRed(resp.headers);
@@ -4546,11 +5975,18 @@ export function handleFetch(e: FetchEvent): void {
            must describe the URL the response actually came from, not
            the pre-redirect target; lastHopUrl tracks the final hop for
            the error path outside the try. */
+        const wrTypeOf = wrType(dest);
         const wrDetails = {
           requestId: traceId,
           url: target,
           method: e.request.method,
-          type: wrType(dest),
+          type: wrTypeOf,
+          /* #702: honest request-to-tab attribution. The initiating
+             page's virtual URL (or the navigation target on a
+             main-frame load) is matched exactly against the UI tab
+             registry; -1 when no known tab owns the request. */
+          tabId: wrTabFor(initiator, wrTypeOf === "main_frame" ? target : undefined),
+          ...(wrTypeOf === "main_frame" ? { frameId: 0, parentFrameId: -1 } : {}),
           timeStamp: Date.now(),
         };
         let lastHopUrl = target;
@@ -4764,6 +6200,7 @@ export function handleFetch(e: FetchEvent): void {
             WEBREQ.completed({ ...wrDetails, statusCode: 200 });
             if (e.request.mode === "navigate") {
               WEBNAV.committed(target);
+              HISTORY.noteVisit(target);
               WEBNAV.completed(target);
             }
             return ghosteryResponse;
@@ -4878,6 +6315,7 @@ export function handleFetch(e: FetchEvent): void {
               (hit.headers.get("content-type") ?? "").includes("text/html")
             ) {
               WEBNAV.committed(target);
+              HISTORY.noteVisit(target);
             }
             netLogPush({
               method: e.request.method, traceId,
@@ -4961,7 +6399,11 @@ export function handleFetch(e: FetchEvent): void {
                 /* #529: join the rewriter's aggregated decisions
                    to the request trace. */
                 (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb), traceId,
-                cosmeticStyle),
+                cosmeticStyle,
+                /* #714 gsign-b8: the sentinel document's parent
+                   virtual path rides the init splice (undefined for
+                   every other document). */
+                bscframeDoc(target) ? await sentinelAncPath(e) : undefined),
                 { status: hit.status, headers: hitHeaders },
               );
             }
@@ -5093,7 +6535,17 @@ export function handleFetch(e: FetchEvent): void {
               /* #487 phase 4: the fresh path's twin recovery gate. */
               const afterSpecifiers = src;
               let literalOut: string | null = src;
-              if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+              /* #724: a siteconfig literal-rewrite "off" rule for the
+                 target host skips the literal pass on this seam too
+                 (the fresh path's twin): integrity-checked DATA
+                 literals serve verbatim; the specifier pass above and
+                 every runtime seam stay. */
+              const hitRule = ruleFor(await siteRules(), target);
+              if (hitRule.literalRewrite === "off") {
+                netLogAnnotateRewrite(traceId, "js-site-literal-off");
+                DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+                literalOut = src;
+              } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
                 netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
                 DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "cache-hit literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
                 noteDemotionServed(target);
@@ -5175,11 +6627,25 @@ export function handleFetch(e: FetchEvent): void {
           }
           /* #429/#437: opting out keeps native UA/Client Hints. Otherwise
              every hint follows the final profile/rule identity. */
+          const wireUa = sendHeaders.get("user-agent") ?? "";
+          // An unchanged native identity keeps every hint native, so the
+          // low- and high-entropy brand lists can never disagree.
+          const nativeIdentity = !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? "");
           if (identityProfile?.matchUserAgent !== false) {
-            const wireUa = sendHeaders.get("user-agent") ?? "";
-            // An unchanged native identity needs no high-entropy filtering.
-            applyChUa(sendHeaders, wireUa, !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? ""));
+            applyChUa(sendHeaders, wireUa, nativeIdentity);
           }
+          /* #714 suspect H: the browser only attaches high-entropy client
+             hints to origins it saw Accept-CH on, and the engine origin is
+             fresh - so the page's request to the SW carries the low-entropy
+             trio and the wire request inherited that gap. For upstream
+             origins that opted in via Accept-CH, synthesize the requested
+             sec-ch-ua* hints here: physical userAgentData when the wire
+             identity is native, derived from the wire UA otherwise. */
+          await applyAcceptedChUa(sendHeaders, target, wireUa, nativeIdentity);
+          /* #714 suspect F: the Glif flow header the lite-variant page
+             never mints (see origin.ts); wire-verified to move MI613e
+             past the [13] generic refusal. */
+          applyGlifFlowHeader(sendHeaders, target);
           /* 2.2 Arsenide: initiator context for the opt-in SameSite
              policy. Issue #33: the initiator comes from the client's own
              virtual context first (a SW-assigned key, not a page-supplied
@@ -5202,8 +6668,13 @@ export function handleFetch(e: FetchEvent): void {
             /* Issue D: a top-level navigation is mode "navigate"
                (destination "document"); the header alone was false on
                browsers that omit Fetch Metadata, which dropped Lax
-               cookies from cross-site logins under sameSite approx. */
-            navigation: e.request.mode === "navigate" || dest === "document",
+               cookies from cross-site logins under sameSite approx.
+               6265bis: Lax attaches only on top-level SAFE-method
+               navigations, so a cross-site form POST must not carry
+               Lax cookies (the Lax+POST grace is gone in browsers). */
+            navigation:
+              (e.request.mode === "navigate" || dest === "document") &&
+              (e.request.method === "GET" || e.request.method === "HEAD"),
           };
           /* Issue #276: Request.credentials governs the virtual jar.
              omit sends and stores nothing; include is unconditional;
@@ -5252,8 +6723,10 @@ export function handleFetch(e: FetchEvent): void {
               ? tokenBodyOverride
               : cfxBodyOverride !== undefined
                 ? cfxBodyOverride
-                : e.request.body;
-          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined)
+                : telBodyOverride !== undefined
+                  ? telBodyOverride
+                  : e.request.body;
+          if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined || telBodyOverride !== undefined)
             sendHeaders.delete("content-length");
           /* #556 relay follow-up: when the body spooled, the File IS
              the chain body and the spool file must outlive the loop
@@ -5283,7 +6756,7 @@ export function handleFetch(e: FetchEvent): void {
                  spoolUploads:false opt-out keeps upload bytes out of
                  persistent storage and restores the surfaced
                  one-shot. */
-              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled() },
+              { hopReplay: true, spoolAuthorized: spoolUploadsEnabled(), traceId },
             );
             hopBody = buffered.body ?? null;
             if (buffered.spool) {
@@ -5296,6 +6769,31 @@ export function handleFetch(e: FetchEvent): void {
                  chain entry. */
               hopBody = buffered.spool.file;
               hopSpool = buffered.spool;
+            }
+          }
+          /* Debugger wave slice 3 (#717): with capture armed, snapshot
+             the first 16KB of the body actually handed upstream -
+             post-surgery, the same bytes the wire carries. A one-shot
+             ReadableStream (over-cap upload without a spool) is
+             skipped on purpose: reading it would consume the dispatch
+             body. Redaction happens at netLogPush. */
+          if (hopBody != null && bodyCaptureEnabled()) {
+            try {
+              const cap = 16384;
+              if (typeof hopBody === "string") bodyShot = hopBody.slice(0, cap);
+              else if (hopBody instanceof ArrayBuffer)
+                bodyShot = new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(hopBody).subarray(0, cap));
+              else if (ArrayBuffer.isView(hopBody))
+                bodyShot = new TextDecoder("utf-8", { fatal: false }).decode(
+                  new Uint8Array(hopBody.buffer, hopBody.byteOffset, Math.min(hopBody.byteLength, cap)),
+                );
+              else if (hopBody instanceof URLSearchParams) bodyShot = hopBody.toString().slice(0, cap);
+              else if (typeof (hopBody as Blob).slice === "function")
+                bodyShot = new TextDecoder("utf-8", { fatal: false }).decode(
+                  new Uint8Array(await (hopBody as Blob).slice(0, cap).arrayBuffer()),
+                );
+            } catch {
+              bodyShot = undefined;
             }
           }
           /* The navigation TTFB deadline must abort the upstream fetch,
@@ -5316,6 +6814,10 @@ export function handleFetch(e: FetchEvent): void {
              once per request before the initial upstream fetch;
              redirect hops are reported by onBeforeRedirect instead. */
           WEBREQ.sendHeaders(wrDetails, sendHeaders);
+          /* #713: the same final set the hook just observed - snapshot
+             it for the netlog detail, and stamp the dispatch moment. */
+          wireShot = flatRed(sendHeaders);
+          tSend = Date.now();
           let resp: Response;
           try {
             resp = await withDeadline(
@@ -5331,7 +6833,15 @@ export function handleFetch(e: FetchEvent): void {
             releaseHopSpool();
             throw err;
           }
-          for (let hops = 0; resp.status >= 300 && resp.status < 400 && hops < MAX_REDIRECT_HOPS; hops++) {
+          /* #714: remember this origin's Accept-CH opt-in so the wire
+             seam can synthesize the requested high-entropy hints on
+             later requests (the browser only sends them to origins it
+             has seen the opt-in from; the engine origin is fresh). */
+          noteUpstreamAcceptCh(hopUrl, resp.headers);
+          /* #722: only real redirect statuses are followed (301/302/
+             303/307/308); a 300/304/305 with a Location is surfaced
+             as-is, not chased. */
+          for (let hops = 0; REDIRECT_STATUSES.has(resp.status) && hops < MAX_REDIRECT_HOPS; hops++) {
             /* Capture this hop's Set-Cookie against the URL it came from.
                #35: any admission also pushes the jar view to the
                requesting client's docCookie port (see the main capture
@@ -5365,8 +6875,10 @@ export function handleFetch(e: FetchEvent): void {
             const stillStream = hopBody != null && typeof (hopBody as ReadableStream).getReader === "function";
             if (resp.status === 307 || resp.status === 308) {
               if (stillStream) break; /* announced over the cap: one-shot stream */
-            } else if (resp.status === 303 || hopMethod === "POST") {
-              /* The method rewrite drops the body, and the direct
+            } else if (resp.status === 303 ? hopMethod !== "HEAD" : hopMethod === "POST") {
+              /* #722: 303 switches to GET except HEAD, which the
+                 fetch spec keeps; 301/302 switch only POST. The
+                 method rewrite drops the body, and the direct
                  browser oracle drops its content-type with it (the
                  #92 redirect check pins this against the direct
                  model): the re-issued GET carries no content-type. */
@@ -5513,6 +7025,9 @@ export function handleFetch(e: FetchEvent): void {
               releaseHopSpool();
               throw err;
             }
+            /* #714: the re-issued hop's response can carry the Accept-CH
+               opt-in too (a 3xx hop may be the one that set it). */
+            noteUpstreamAcceptCh(hopUrl, resp.headers);
           }
           /* #140/#200: every response settles - an idle-stalled upstream
              body errors instead of pending forever. The TTFB deadline
@@ -5529,6 +7044,13 @@ export function handleFetch(e: FetchEvent): void {
           releaseHopSpool();
           resp = withBodyStallDeadline(resp, BODY_STALL_DEADLINE_MS, traceId, target);
           curStage = "UPSTREAM_RESPONSE";
+          /* 2026-11-30 burst-cut lane (boundedBodyWithMidbodyRetry):
+             refetches the resolved final hop with the jar-built headers.
+             The #134 recovery below can still reassign hopUrl; the
+             closure reads the live variable at retry time, so a
+             recovered asset retries against its recovered URL. */
+          const refetchFinalHop = (): Promise<Response> =>
+            upstreamFetch(hopUrl, { method: hopMethod, headers: sendHeaders, body: hopBody, signal: hopSignal }, policy, rtype, traceId);
           /* #134: runtime-built module asset names (React chunks mint
              <hash>.module.css at runtime) resolve against the page
              origin and 404 there; the real assets sit on CDN bases
@@ -5619,6 +7141,38 @@ export function handleFetch(e: FetchEvent): void {
           }
 
           DIAG.stage(traceId, "UPSTREAM_RESPONSE", { url: hopUrl, message: "upstream status " + resp.status });
+          /* #745 pin 277: a slow upstream answer is a reload-driver
+             candidate (a site boot watchdog fires on it), so ring it
+             with the elapsed dispatch-to-response time; the trace
+             scopes the row to the requesting client. */
+          {
+            const upMs = Date.now() - (tSend || t0);
+            if (upMs >= 1000) {
+              DIAG.emit({
+                traceId,
+                requestId: traceId,
+                category: "UPSTREAM",
+                cause: "upstream",
+                severity: "warning",
+                stage: "UPSTREAM_RESPONSE",
+                message: "slow upstream response: status " + resp.status + " after " + upMs + "ms (#745)",
+                url: hopUrl,
+              });
+            }
+          }
+          /* #734: an upstream 4xx/5xx must surface in the user-facing
+             diagnostics as a visible status cluster: a browser-level
+             resource failure never fires for a proxied response (the
+             worker answered), so the ring is the only place a wedge
+             shows. 5xx is an error, 4xx a warning; the ring bound keeps
+             a burst from flooding an export. */
+          recordUpstreamStatus(traceId, resp.status, hopUrl);
+          /* #742: a 202 answered with an empty body (the relay-egress
+             wedge behind the deepseek.com/en/ white screen) is below the
+             #734 400 bound, so it never rings on its own; surface it as
+             its own warning cluster. */
+          if (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"))
+            recordUpstreamEmptyAccepted(traceId, hopUrl);
           /* #647: an upstream 4xx/5xx body carries the origin's own refusal
              reason (an innertube 400 JSON names the bad field); tee the stream
              and capture a bounded, redacted prefix into the ring so the export
@@ -5650,6 +7204,50 @@ export function handleFetch(e: FetchEvent): void {
              it. Deliberately narrow classifier (jserror / gen_204?err=);
              the diagnostic ring's own bound keeps repeated beacons
              from flooding an export. */
+          /* #708: an innertube rpc refusal rides HTTP 200 - the
+             wrb.fr item in the batched frame carries a null payload
+             and a numeric status, so no status gate or beacon
+             classifier above ever fires. Sniff a bounded prefix on
+             that narrow URL class only; the sniffer row appears in
+             addition to the normal served row, and nothing is
+             emitted when the batch carried no refusal. */
+          if (resp.status < 400 && resp.body && isBatchexecuteUrl(hopUrl)) {
+            try {
+              const sniffStatus = resp.status;
+              const [pageBranch, diagBranch] = resp.body.tee();
+              resp = new Response(pageBranch, { status: sniffStatus, statusText: resp.statusText, headers: resp.headers });
+              void captureErrorBodyPrefix(diagBranch).then((prefix) => {
+                const refusals = parseWrbRefusals(prefix);
+                if (!refusals.length) return;
+                const names = formatWrbRefusals(refusals);
+                DIAG.emit({
+                  traceId,
+                  requestId: traceId,
+                  category: "SERVICE_WORKER",
+                  severity: "warning",
+                  stage: "UPSTREAM_RESPONSE",
+                  message: "batchexecute rpc refusal over HTTP 200 (#708): " + names,
+                  url: hopUrl,
+                });
+                const sniffMs = Date.now() - t0;
+                netLogPush({
+                  method: e.request.method,
+                  traceId,
+                  path: internalUrl,
+                  dest: target,
+                  status: sniffStatus,
+                  ms: sniffMs,
+                  bytes: -1,
+                  rtype,
+                  verdict: "engine: batchexecute rpc refused: " + names,
+                  transport: "engine",
+                  detail: { internalUrl, ttfb: sniffMs },
+                });
+              });
+            } catch {
+              /* tee refused: the 200 body ships untouched */
+            }
+          }
           if (isErrorBeaconUrl(hopUrl)) {
             DIAG.emit({
               traceId,
@@ -5722,7 +7320,12 @@ export function handleFetch(e: FetchEvent): void {
               /* #611: the redirect-hop re-establishment must carry the
                  same surface flag or it would replace the context
                  and wipe it mid-navigation. */
-              if (navClient && establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle))
+              /* #708 run 12: the same subframe stamp on the
+                 redirect-hop re-establishment, or the hop would
+                 wipe it mid-navigation. */
+              /* #708 run 21: the same browsing-surface vouch,
+                 resolved once at the serve seam above. */
+              if (navClient && establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched))
                 capContexts(VCTX, VCTX_CAP);
               if (e.request.mode === "navigate") {
                 sriClearClient(SRI, navClient);
@@ -6079,6 +7682,65 @@ export function handleFetch(e: FetchEvent): void {
             CAPTCHA_TRACE.observe({ attemptId: ratid, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "pass-challenge re-anchored" });
             return new Response(null, { status: 302, headers: { location: challengeReanchor } });
           }
+          /* #787: a same-origin path-changing hop chain leaves the
+             browser-committed URL on the pre-redirect tail while the
+             served document (and its virtual context, #110) live on
+             the final destination, so page-side relative resolution
+             computes at the wrong base (the MotionMark "start test"
+             404 class). Answer the navigation with one same-origin
+             302 to a fresh handle minted for the final destination,
+             exactly like the prel/marker/context re-anchors above;
+             the reloaded request decodes to the final destination,
+             which no longer hops, so this cannot loop. Cross-origin
+             and query-only hops keep the in-place serve: the #110
+             context swap already covers them. The destination gate
+             is DOC_DESTS, not "document" alone: in split mode the
+             proxied page loads in a pane iframe, so the navigation
+             destination is "iframe" and a document-only gate never
+             fires (the pin-286 miss). */
+          if (
+            finalDest &&
+            e.request.method === "GET" &&
+            e.request.mode === "navigate" &&
+            DOC_DESTS.has(dest) &&
+            resp.status >= 200 &&
+            resp.status < 400 &&
+            (isHtml(resp) || respCt === "")
+          ) {
+            let reanchor = false;
+            try {
+              const from = new URL(target);
+              const to = new URL(finalDest);
+              reanchor = from.origin === to.origin && from.pathname !== to.pathname;
+            } catch {
+              reanchor = false;
+            }
+            if (reanchor) {
+              const navLoc =
+                (queryRoutesEnabled() ? navCommitLocation(finalDest) : null) ??
+                buildNavHandleUrl(finalDest, NAVH_TTL_MS);
+              if (navLoc) {
+                DIAG.stage(traceId, "REDIRECT_REANCHOR", {
+                  url: target,
+                  message: "same-origin path hop; re-anchored to " + finalDest,
+                });
+                netLogPush({
+                  method: e.request.method,
+                  traceId,
+                  path: url.pathname + url.search,
+                  dest: finalDest,
+                  status: 302,
+                  rtype: classifyRtype(reqDest(e.request), ""),
+                  ms: 0,
+                  bytes: 0,
+                  verdict: "engine: navigation re-anchored to the final redirect destination (#787)",
+                  transport: "engine",
+                  detail: { internalUrl: navLoc, ttfb: 0 },
+                });
+                return new Response(null, { status: 302, headers: { location: navLoc } });
+              }
+            }
+          }
           /* dec.mode === "RewriteFallback" keeps the gate in lockstep with the
              planner: a cf-mitigated challenge document (CF_CHALLENGE_VERBATIM)
              or /cdn-cgi/ document serves verbatim, never rewrite-streamed. */
@@ -6088,7 +7750,10 @@ export function handleFetch(e: FetchEvent): void {
             traceDecision({ subsystem: "rewriter", rule: "html", original: target, result: "streaming", resource: rtype, traceId });
             /* Main-frame document loads feed the webNavigation bridge;
                subresource fetches do not arrive in navigate mode. */
-            if (e.request.mode === "navigate") WEBNAV.committed(target);
+            if (e.request.mode === "navigate") {
+              WEBNAV.committed(target);
+              HISTORY.noteVisit(target);
+            }
             const csInject = csInjectUrls(target, e.request, e.request.referrer);
             /* #551: cosmetic styles for this document, from the same
                engine the network matcher answers from. Gated on the
@@ -6116,6 +7781,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: the cosmetic <style> rides the init splice. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: the sentinel document's parent
+                     virtual path rides the init splice. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -6141,6 +7809,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: same splice for the sniffed document. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: same init-splice channel for the
+                     sniffed sentinel document. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -6209,7 +7880,13 @@ export function handleFetch(e: FetchEvent): void {
                literal and location passes skip. ponytail: bare
                specifiers inside a >2 MiB worker body go native; raise
                or special-case when a real site needs it. */
-            const bbW = await boundedBody(resp.body);
+            /* The buffered read is transport work: a cut body (see
+               boundedBodyWithMidbodyRetry) classifies as TRANSPORT, not
+               a rewrite failure. */
+            curStage = "UPSTREAM_RESPONSE";
+            const bbW = await withLargeBodyGate(resp, () =>
+              boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
+            curStage = "REWRITE_STARTED";
             if (bbW.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
               DIAG.stage(traceId, "RAW_BODY_CAP", { url: target, message: "worker body over the buffering cap serves verbatim (#456)" });
@@ -6282,7 +7959,11 @@ export function handleFetch(e: FetchEvent): void {
             /* #456: total candidate buffering bound. An over-cap
                script body streams through byte-identical; the
                specifier, literal and location passes skip it. */
-            const bbS = await boundedBody(resp.body);
+            /* Same burst-cut lane as the worker seam above. */
+            curStage = "UPSTREAM_RESPONSE";
+            const bbS = await withLargeBodyGate(resp, () =>
+              boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
+            curStage = "REWRITE_STARTED";
             if (bbS.over) {
               netLogAnnotateRewrite(traceId, "js-body-cap");
               DIAG.stage(traceId, "RAW_BODY_CAP", { url: target, message: "script body over the buffering cap serves verbatim (#456)" });
@@ -6338,7 +8019,16 @@ export function handleFetch(e: FetchEvent): void {
                already won at policyNativeJs above. */
             const afterSpecifiers = src;
             let literalOut: string | null = src;
-            if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
+            /* #724: the siteconfig literal-rewrite "off" rule gates
+               this seam (the cache-hit path's twin): hardcoded DATA
+               literals serve verbatim for the ruled host; the
+               specifier pass above and every runtime seam stay. */
+            if (rule.literalRewrite === "off") {
+              netLogAnnotateRewrite(traceId, "js-site-literal-off");
+              traceDecision({ subsystem: "rewriter", rule: "site-literal-rewrite-off", original: target, result: "literal-skip", resource: rtype, traceId });
+              DIAG.stage(traceId, "SITE_LITERAL_OFF", { url: target, message: "literal pass skipped: siteconfig literal-rewrite \"off\" (#724)" });
+              literalOut = src;
+            } else if (adaptiveTransitEnabled() && literalPassDemotion(target)) {
               netLogAnnotateRewrite(traceId, "js-adaptive-recovery");
               DIAG.stage(traceId, "ADAPTIVE_RECOVERY", { url: target, message: "literal pass skipped: corroborated body-pass failures (#487 phase 4)" });
               noteDemotionServed(target);
@@ -6394,14 +8084,24 @@ export function handleFetch(e: FetchEvent): void {
              document - the embedder sees a blank frame and no error,
              the exact intermittent-blank the beta reported. No
              Content is not a navigable response; surface the honest
-             error page instead of the silent empty commit. */
-          if (e.request.mode === "navigate" && (resp.status === 204 || resp.status === 205))
+             error page instead of the silent empty commit.
+             #742: same class for a 202 with an empty body (relay-egress
+             wedge: the navigation commits a white document with no
+             error anywhere). */
+          const emptyNav =
+            resp.status === 204 ||
+            resp.status === 205 ||
+            (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"));
+          if (e.request.mode === "navigate" && emptyNav)
             return new Response(
               errorPage({
                 route: url.pathname + url.search,
                 category: "route",
                 engineVersion: ZEOLITE_VERSION,
-                reason: "upstream answered the navigation with " + resp.status + " No Content",
+                reason:
+                  "upstream answered the navigation with " +
+                  resp.status +
+                  (resp.status === 202 ? " Accepted and an empty body" : " No Content"),
                 traceId,
                 status: 502,
               }),
@@ -6427,8 +8127,10 @@ export function handleFetch(e: FetchEvent): void {
              realm the hostname is the engine host, so the site-host cZone
              never matches (live: rumble.com, dash.cloudflare.com @2c1799b
              - zero widget requests; with the relabel the widget mounts).
-             Byte-minimal and fail-open: over the cap, or no cZone literal
-             found, the raw body streams untouched exactly as before.
+             Fail-open only over the size cap: under it the
+             storage-firewall prelude (#694) always splices and the cZone
+             relabel applies when the literal exists; over the cap the raw
+             body streams untouched (residual, documented on #694).
              Never solves or bypasses a challenge. Challenge docs are 403 +
              no-store, so they are never page-cached and this fresh path
              is the only serving path. */
@@ -6442,17 +8144,28 @@ export function handleFetch(e: FetchEvent): void {
             const zoneClen = Number(resp.headers.get("content-length") ?? -1);
             if (zoneClen < 0 || zoneClen <= CHALLENGE_ZONE_PATCH_CAP) {
               const zoneText = await resp.text();
-              const zonePatched = relabelChallengeZone(zoneText);
-              if (zonePatched !== zoneText) {
+              /* #694: a verbatim serve never exposes the engine's raw
+                 storage: the firewall prelude shadows indexedDB/caches
+                 for the engine-own zl- and zeolite- prefixed names before the doc
+                 first script runs, then the cZone relabel applies as
+                 before. The body always changes, so the stale upstream
+                 content-length never survives and the re-encoded UTF-8
+                 content-type is forced. */
+              const fired = spliceChallengeFirewall(zoneText);
+              const zonePatched = relabelChallengeZone(fired);
+              if (fired !== zoneText)
+                DIAG.stage(traceId, "CHALLENGE_FIREWALL", {
+                  url: target,
+                  message: "storage-firewall prelude spliced into the verbatim challenge serve (#694: engine-own zl- and zeolite- prefixed names denied in the doc realm)",
+                });
+              if (fired !== zonePatched)
                 DIAG.stage(traceId, "CHALLENGE_ZONE_RELABEL", {
                   url: target,
                   message: "inline cZone relabeled to location.hostname so the Turnstile hostname gate passes on the /j/ realm",
                 });
-                outHeaders.delete("content-length");
-                outHeaders.set("content-type", utf8ContentType(respCt));
-                return new Response(zonePatched, { status: resp.status, headers: outHeaders });
-              }
-              return new Response(zoneText, { status: resp.status, headers: outHeaders });
+              outHeaders.delete("content-length");
+              outHeaders.set("content-type", utf8ContentType(respCt));
+              return new Response(zonePatched, { status: resp.status, headers: outHeaders });
             }
           }
           const dl = adoptResponse(
@@ -6486,7 +8199,7 @@ export function handleFetch(e: FetchEvent): void {
             cause: failure.cause,
             stage: curStage,
             message: "proxied request failed at " + curStage.toLowerCase().replace(/_/g, " "),
-            technicalReason: String(err),
+            technicalReason: errDetail(err),
             url: target,
           });
           WEBREQ.errorOccurred({ ...wrDetails, url: lastHopUrl, error: String(err) });
@@ -6544,11 +8257,16 @@ export function handleFetch(e: FetchEvent): void {
      failure is recorded rather than swallowed. */
   e.respondWith(
     responsePromise.catch((err: unknown) => {
+      /* #708: the ring row makes the pre-dispatch failure visible in
+         the KDL network export (failing-stage verdict plus stack head);
+         the DIAG failure joins on the row's trace id. */
+      const traceId = rowPreDispatchFail(e, url, "orchestration", 502, err);
       DIAG.failure({
+        traceId,
         category: "SERVICE_WORKER",
         cause: "failure",
         message: "request orchestration failed before the engine pipeline",
-        technicalReason: String(err),
+        technicalReason: errDetail(err),
         url: url.href,
       });
       if (e.request.mode === "navigate") {
@@ -6718,7 +8436,25 @@ export function derefSelfRoute(target: string, engineOrigin: string): string {
     return target;
   }
   if (!/^https?:$/.test(u.protocol)) return target;
-  if (u.origin === engineOrigin) return target;
+  /* #755: scheme-glued join - page JS wrote "https://" +
+     location.origin + <rewritten route path>, which parses as host
+     "https"/"http" and pathname "//<engine authority>/<route>/<tail>",
+     and the rewriter minted the whole garbage string as a route
+     destination. Unwrap the glued layer once, then decode the embedded
+     engine route below exactly like any other foreign URL carrying
+     one. The token MAC is the only gate; the glued authority is
+     never trusted. */
+  let glued = false;
+  if ((u.host === "http" || u.host === "https") && u.pathname.startsWith("//")) {
+    try {
+      u = new URL(u.host + ":" + u.pathname + u.search);
+      glued = true;
+    } catch {
+      return target;
+    }
+    if (!/^https?:$/.test(u.protocol)) return target;
+  }
+  if (!glued && u.origin === engineOrigin) return target;
   const p = currentPrefix();
   if (
     !u.pathname.startsWith(NAVH + "/") &&
@@ -6946,6 +8682,67 @@ export function virtualPersonaIframeOrigin(target: string, referrer: string, eng
   return u.href.replace(m[0], m[1] + "iframe-origin=" + encodeURIComponent(parent));
 }
 
+/** Hotlink guards compose self-redirect URLs from the page's own
+    location view: a guard that decides it was embedded from a foreign
+    origin re-navigates the pane to itself with the current location
+    stapled into a query param (the utm_source chain class). Under the
+    engine the location view names this deployment (#157 keeps the
+    origin member native), so every hop staples another engine-origin
+    URL into the chain, the nesting grows per hop, and a guard that
+    re-checks the param never sees a domain it accepts - the pane
+    refreshes forever. Native semantics: a page re-emitting its own
+    location names its own origin. Rewrite navigation query param
+    values that are exact engine-origin URLs to the re-emitting page's
+    origin. Fail closed on engine route tails (a value that is really
+    an engine route is derefSelfRoute's class, never planted upstream)
+    and on unknown page origin. Only values naming this deployment are
+    ours to fix; everything else is what the page genuinely sent. */
+export function virtualNavQueryEngineOrigins(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (!u.search) return target;
+  /* The verified re-emitting page origin; an engine-shaped result is
+     discarded, not trusted (#703 wild class). */
+  const home = referrerOrigin(referrer, initiator);
+  if (!home || home === engineOrigin || home === engineOrigin + ":443" || home === engineOrigin + ":80")
+    return target;
+  /* Raw-split so every surviving param byte round-trips; only a value
+     that percent-decodes to an exact engine-origin URL is rewritten. */
+  const heads = [engineOrigin, engineOrigin + ":443", engineOrigin + ":80"];
+  const prefix = currentPrefix();
+  const changed = u.search.slice(1).split("&").map((part) => {
+    const eq = part.indexOf("=");
+    if (eq < 1) return part;
+    const key = part.slice(0, eq);
+    if (key === NAVQ_PARAM) return part;
+    const dec = percentDecode(part.slice(eq + 1));
+    const head = heads.find((h) => dec.startsWith(h) && (dec.length === h.length || dec[h.length] === "/" || dec[h.length] === "?"));
+    if (!head) return part;
+    const tail = dec.slice(head.length);
+    /* An engine route tail is never a page view: NAVH handles, the
+       keyed prefix, legacy /zl/ and the navguard prel marker are the
+       engine's own routes, and dereferencing them into a site URL
+       would plant route tokens upstream. Skip, fail closed. */
+    if (
+      tail.startsWith(NAVH + "/") ||
+      tail.startsWith(prefix) ||
+      tail.startsWith("/zl/") ||
+      tail.startsWith(NAVP) ||
+      tail.startsWith(NAV)
+    )
+      return part;
+    return key + "=" + encodeURIComponent(home + tail);
+  });
+  const search = changed.join("&");
+  const rebuilt = u.origin + u.pathname + (search ? "?" + search : "") + u.hash;
+  return rebuilt === target ? target : rebuilt;
+}
+
 /** #483: Google Identity Services embeds the page origin in the origin=
     parameter of /gsi/iframe/select, /gsi/select and /gsi/button; the OAuth
     button flow also uses ss_domain=. A native location read names Zeolite's
@@ -7158,6 +8955,118 @@ export function virtualTwitchParent(target: string, referrer: string, engineOrig
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
 
+/** #735: Nevermined's embed widgets (embed.nevermined.app
+    /checkout/order|plan/... and /cards/setup|enroll|delegate) carry
+    parentOrigin= built by page JS from window.location.origin
+    (LegacyUnforgeable, the #112 co= class): a virtualized page names
+    the engine origin, the vendor validates the value against a
+    per-organization origin allowlist, and the widget handshake dies
+    with onError apiCode. Virtualize a parentOrigin= that names this
+    deployment at the seam the engine owns, scoped to the embed host
+    and the widget paths; the value is a full origin (scheme included,
+    matched exactly incl. explicit :443/:80 forms), so rewrite to the
+    referrer-derived page origin. Fail closed: without a usable page
+    origin the request passes unchanged - never with an invented one. */
+export function virtualNeverminedParentOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (u.host !== "embed.nevermined.app") return target;
+  if (!/^\/(?:checkout\/(?:order|plan)\/|cards\/(?:setup|enroll|delegate)(?:[/?]|$))/.test(u.pathname)) return target;
+  let engineHost = "";
+  let engineHostname = "";
+  try {
+    const eo = new URL(engineOrigin);
+    engineHost = eo.host;
+    engineHostname = eo.hostname;
+  } catch {
+    return target;
+  }
+  let home: string | null | undefined;
+  const fixed = u.search.replace(/([?&])parentOrigin=([^&]*)/g, (full, sep: string, raw: string) => {
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return full;
+    }
+    if (
+      value !== engineHostname &&
+      value !== engineHost &&
+      value !== engineOrigin &&
+      value !== engineOrigin + ":443" &&
+      value !== engineOrigin + ":80" &&
+      value !== engineHost + ":443" &&
+      value !== engineHost + ":80"
+    )
+      return full;
+    if (home === undefined) home = referrerOrigin(referrer, initiator);
+    if (!home) return full;
+    return sep + "parentOrigin=" + encodeURIComponent(home);
+  });
+  return fixed === u.search ? target : u.href.replace(u.search, fixed);
+}
+
+/** #721: YouTube live-chat loaders build embed_domain= from
+    window.location.hostname (LegacyUnforgeable, the #112 co=
+    class): a virtualized page names the engine hostname,
+    YouTube validates embed_domain against the domain actually
+    serving the embedding page, and the chat iframe is refused.
+    Virtualize an embed_domain= that names this deployment at
+    the seam the engine owns. Rendering fidelity only. */
+export function virtualYouTubeEmbedDomain(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (!(u.host === "www.youtube.com" && u.pathname === "/live_chat")) return target;
+  let engineHost = "";
+  let engineHostname = "";
+  try {
+    const eo = new URL(engineOrigin);
+    engineHost = eo.host;
+    engineHostname = eo.hostname;
+  } catch {
+    return target;
+  }
+  let home: string | null | undefined;
+  const fixed = u.search.replace(/([?&])embed_domain=([^&]*)/g, (full, sep: string, raw: string) => {
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return full;
+    }
+    if (
+      value !== engineHostname &&
+      value !== engineHost &&
+      value !== engineOrigin &&
+      value !== engineOrigin + ":443" &&
+      value !== engineOrigin + ":80" &&
+      value !== engineHost + ":443" &&
+      value !== engineHost + ":80"
+    )
+      return full;
+    if (home === undefined) home = referrerOrigin(referrer, initiator);
+    if (!home) return full;
+    let vu: URL;
+    try {
+      vu = new URL(home);
+    } catch {
+      return full;
+    }
+    return sep + "embed_domain=" + encodeURIComponent(vu.hostname);
+  });
+  return fixed === u.search ? target : u.href.replace(u.search, fixed);
+}
+
 /** #431: MSAL and sibling OAuth SPAs compute redirect_uri from
     window.location.origin (LegacyUnforgeable, the #112 co= class):
     the AAD authorize request names the ENGINE origin, the token
@@ -7179,7 +9088,19 @@ function isMicrosoftLoginHost(host: string): boolean {
   );
 }
 
-export function virtualAuthorizeRedirect(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+/** Both authorize surfaces the Microsoft login chain uses: the v2
+    /oauth2/.../authorize path and MSA's legacy oauth20_authorize.srf
+    form (captured live on login.live.com in the #634 ESTS chain, where
+    the engine-origin redirect_uri rode upstream unwritten). The token
+    seam keeps its own endpoint set (isAuthorizeTokenEndpoint). */
+function isMicrosoftAuthorizePath(pathname: string): boolean {
+  return (
+    (pathname.includes("/oauth2/") && pathname.endsWith("/authorize")) ||
+    pathname.endsWith("/oauth20_authorize.srf")
+  );
+}
+
+export function virtualAuthorizeRedirect(target: string, referrer: string, engineOrigin: string, initiator?: string, rootHome?: string | null): string {
   let u: URL;
   try {
     u = new URL(target);
@@ -7188,54 +9109,108 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!isMicrosoftLoginHost(u.host)) return target;
-  if (!u.pathname.includes("/oauth2/") || !u.pathname.endsWith("/authorize"))
-    return target;
-  const m = /([?&])redirect_uri=([^&]*)/.exec(u.search);
-  if (!m || !m[2]) return target;
-  let dec: string;
-  try {
-    dec = decodeURIComponent(m[2]);
-  } catch {
-    return target;
-  }
-  /* The value is a full URL: only a redirect_uri whose ORIGIN names
-     THIS deployment is ours to fix (the #112 match set, compared
-     post-parse so explicit default-port forms normalize); any other
-     value is a page the app genuinely registered. */
-  let du: URL;
+  if (!isMicrosoftAuthorizePath(u.pathname)) return target;
   let eo: URL;
   try {
-    du = new URL(dec);
     eo = new URL(engineOrigin);
   } catch {
     return target;
   }
-  if (du.origin !== eo.origin) return target;
-  /* No honest fallback exists: without a decoded page origin the
-     token round-trip has nowhere honest to land, so the request
-     passes through unchanged. */
+  const ri = /([?&])redirect_uri=([^&]*)/.exec(u.search);
+  const st = /([?&])state=([^&]*)/.exec(u.search);
+  if ((!ri || !ri[2]) && (!st || !st[2])) return target;
+  /* The honest page origin both rewrites land on: the decoded
+     referrer's origin, or - when the initiating document was itself
+     a stored login page (#634 sso_reload auto-replay) - the root home
+     the caller passes (#706 zlNavh lineage). A login-host root home,
+     a non-http root home, an undecodable referrer or no referrer at
+     all leave pageBase null and every rewrite fail-closed passes
+     through unchanged. */
+  let pageBase: string | null = null;
   const parent = referrerOrigin(referrer, initiator);
-  if (!parent) return target;
-  /* #634: a parent that is itself one of the gate's login hosts
-     means the initiating document was a stored authorize page (the
-     sso_reload flow the browser re-drives from app state on every
-     open): a login host never registered this redirect_uri, so a
-     rewrite here mints a value the ESTS hop rejects with
-     invalid_request. A mid-chain replay has no recoverable app
-     origin - fail closed, pass through unchanged. */
-  let pu: URL;
-  try {
-    pu = new URL(parent);
-  } catch {
-    return target;
+  if (parent) {
+    try {
+      const pu = new URL(parent);
+      if (isMicrosoftLoginHost(pu.host)) {
+        if (rootHome && /^https?:\/\//i.test(rootHome)) {
+          try {
+            const ru = new URL(rootHome);
+            if (!isMicrosoftLoginHost(ru.host)) pageBase = ru.origin;
+          } catch {
+            /* non-URL root home: fail-closed */
+          }
+        }
+      } else {
+        pageBase = pu.origin;
+      }
+    } catch {
+      /* undecodable parent: fail-closed */
+    }
   }
-  if (isMicrosoftLoginHost(pu.host)) return target;
-  return u.href.replace(
-    m[0],
-    m[1] + "redirect_uri=" + encodeURIComponent(parent + du.pathname + (du.search || "")),
-  );
+  let out = u.href;
+  let changed = false;
+  /* #431: only a redirect_uri whose ORIGIN names THIS deployment is
+     ours to fix (the #112 match set, compared post-parse so explicit
+     default-port forms normalize); any other value is a page the app
+     genuinely registered and round-trips untouched. */
+  if (ri && ri[2] && pageBase) {
+    let dec: string | null = null;
+    try {
+      dec = decodeURIComponent(ri[2]);
+    } catch {
+      dec = null;
+    }
+    if (dec) {
+      try {
+        const du = new URL(dec);
+        if (du.origin === eo.origin) {
+          out = out.replace(
+            ri[0],
+            ri[1] + "redirect_uri=" + encodeURIComponent(pageBase + du.pathname + (du.search || "")),
+          );
+          changed = true;
+        }
+      } catch {
+        /* not a URL: not ours */
+      }
+    }
+  }
+  /* Live Outlook capture (2026-12-01): MSAL appends the initiating
+     page's own URL as the "|"-tail of state (base64url), and with a
+     native location that tail names THIS engine origin, so the
+     authorize request leaks the proxy origin upstream inside state.
+     Scrub only a tail that decodes to a URL whose origin is exactly
+     this deployment, landing it on the same honest page origin; the
+     id segment and every other byte round-trip untouched. */
+  if (st && st[2] && pageBase) {
+    let dec: string | null = null;
+    try {
+      dec = decodeURIComponent(st[2]);
+    } catch {
+      dec = null;
+    }
+    if (dec) {
+      const parts = dec.split("|");
+      const tail = parts[parts.length - 1].replace(/=+$/, "");
+      const text = b64uDecodeText(tail);
+      if (text) {
+        try {
+          const tu = new URL(text);
+          if (tu.origin === eo.origin) {
+            const rebuilt = pageBase + tu.pathname + (tu.search || "");
+            const enc = b64uEncode(new TextEncoder().encode(rebuilt));
+            const newState = (parts.length > 1 ? parts.slice(0, -1).join("|") + "|" : "") + enc;
+            out = out.replace(st[0], st[1] + "state=" + encodeURIComponent(newState));
+            changed = true;
+          }
+        } catch {
+          /* tail is not a URL: pass through */
+        }
+      }
+    }
+  }
+  return changed ? out : target;
 }
-
 /** #634: the OAuth2 token exchange presents the redirect_uri the
     authorize step used (RFC 6749 4.1.3: they MUST be identical, and
     AAD enforces it with AADSTS50011). The #431 seam rewrites the
@@ -7247,7 +9222,7 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
     set, same honest-fallback rule: only a body redirect_uri whose
     origin names THIS deployment is ours to fix, and a value that
     never decodes to a page origin passes through unchanged. */
-export function virtualAuthorizeTokenBody(body: string, referrer: string, engineOrigin: string, initiator?: string): string {
+export function virtualAuthorizeTokenBody(body: string, referrer: string, engineOrigin: string, initiator?: string, rootHome?: string | null): string {
   const m = /(^|&)redirect_uri=([^&]*)/.exec(body);
   if (!m || !m[2]) return body;
   let dec: string;
@@ -7270,16 +9245,81 @@ export function virtualAuthorizeTokenBody(body: string, referrer: string, engine
   /* #634: the login-host parent rule mirrors the authorize seam: the
      token exchange must present the redirect_uri the authorize step
      used (RFC 6749 4.1.3), so the two seams rewrite together or pass
-     through together. */
+     through together. #706: the rootHome recovery mirrors the
+     authorize seam identically - whatever that seam wrote, the body
+     presents, or AADSTS50011 refuses the code at the exchange. */
   let pu: URL;
   try {
     pu = new URL(parent);
   } catch {
     return body;
   }
-  if (isMicrosoftLoginHost(pu.host)) return body;
+  if (isMicrosoftLoginHost(pu.host)) {
+    if (!rootHome || !/^https?:\/\//i.test(rootHome)) return body;
+    let ru: URL;
+    try {
+      ru = new URL(rootHome);
+    } catch {
+      return body;
+    }
+    if (isMicrosoftLoginHost(ru.host)) return body;
+    const fixedRoot = encodeURIComponent(ru.origin + du.pathname + (du.search || ""));
+    return body.slice(0, m.index) + m[1] + "redirect_uri=" + fixedRoot + body.slice(m.index + m[0].length);
+  }
   const fixed = encodeURIComponent(parent + du.pathname + (du.search || ""));
   return body.slice(0, m.index) + m[1] + "redirect_uri=" + fixed + body.slice(m.index + m[0].length);
+}
+
+/** #706: the ESTS sign-in document runs in-frame under the engine
+    (window.top !== self), so its ssoReload boot loop appends a fresh
+    iframe-request-id onto its OWN url on every boot - and the
+    committed url the engine re-serves accumulates one id per boot.
+    ESTS rejects the accumulated shape with AADSTS9000411 (the
+    parameter 'iframe-request-id' is duplicated) and serves the
+    ConvergedError error document instead: Outlook's white sign-in
+    page. The boot appends the FRESHEST id last, so last-wins dedup
+    restores the single-id shape the ESTS boot flow itself minted.
+    Only the Microsoft login hosts' authorize endpoints serve this;
+    any other url, and a url that never accumulated, passes through
+    byte-unchanged. */
+export function dedupeMsAuthorizeIframeRequestId(target: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (!isMicrosoftLoginHost(u.host)) return target;
+  if (!isMicrosoftAuthorizePath(u.pathname)) return target;
+  /* Byte-preserving splice on the raw query: a URLSearchParams
+     round-trip re-serializes every other parameter (form-urlencoding
+     drift: %20 becomes +, bare tail values gain "="), and this URL
+     carries state/PKCE values that must round-trip byte-exact. Only
+     the duplicated iframe-request-id segments are cut; every other
+     byte survives. The ssoReload boot appends the freshest id last,
+     so the last occurrence is the one kept. */
+  const si = target.indexOf("?");
+  if (si < 0) return target;
+  const tail = target.slice(si);
+  if (!tail.startsWith(u.search)) return target;
+  /* Splice over the query without its leading "?" so a duplicated
+     id in first position is matched as well. */
+  const q = u.search.slice(1);
+  const re = /(^|&)iframe-request-id=[^&]*/g;
+  const hits: Array<{ index: number; len: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(q)) !== null) hits.push({ index: m.index, len: m[0].length });
+  if (hits.length < 2) return target;
+  let kept = "";
+  let pos = 0;
+  for (let i = 0; i < hits.length - 1; i++) {
+    kept += q.slice(pos, hits[i].index);
+    pos = hits[i].index + hits[i].len;
+    if (hits[i].index === 0 && q[pos] === "&") pos++;
+  }
+  kept += q.slice(pos);
+  return target.slice(0, si) + "?" + kept + tail.slice(u.search.length);
 }
 
 /** The token-endpoint shape the #634 body seam serves: the same
@@ -7461,6 +9501,62 @@ export function virtualGiscusOrigin(target: string, referrer: string, engineOrig
     out = out.replace(m[0], m[1] + key + "=" + encodeURIComponent(page + (du.hash || "")));
   }
   return out;
+}
+
+/** #727: the utterances comments widget loader (utteranc.es
+    client.js) names the page in origin= on the utterances.html
+    widget frame from the cleaned location (LegacyUnforgeable, the
+    #112 co= class): on a virtualized page the parameter names this
+    deployment, the frame validates it against the repo's
+    utterances.json origins allowlist and refuses every comment
+    post. Virtualize a parameter whose URL names this deployment on
+    the utteranc.es widget-frame request at the seam the engine
+    owns; url= and pathname= carry the page's own choices past the
+    seam and ride untouched. Any other origin= value is the page's
+    own choice and passes through. Rendering fidelity only. */
+export function virtualUtterancesOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
+  let u: URL;
+  try {
+    u = new URL(target);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(u.protocol)) return target;
+  if (u.host !== "utteranc.es") return target;
+  /* Scope to the widget frame exactly; the client.js loader and
+     every other path stay untouched (the loader never carries the
+     page origin). */
+  if (u.pathname !== "/utterances.html") return target;
+  let eo: URL;
+  try {
+    eo = new URL(engineOrigin);
+  } catch {
+    return target;
+  }
+  /* No honest widget-side fallback exists: without a decoded page
+     URL the origins allowlist has nothing real to validate, so the
+     request passes through unchanged. */
+  const page = referrerPageUrl(referrer, initiator);
+  if (!page) return target;
+  const m = /([?&])origin=([^&]*)/.exec(u.search);
+  if (!m || !m[2]) return target;
+  let dec: string;
+  try {
+    dec = decodeURIComponent(m[2]);
+  } catch {
+    return target;
+  }
+  let du: URL;
+  try {
+    du = new URL(dec);
+  } catch {
+    return target;
+  }
+  if (!/^https?:$/.test(du.protocol)) return target;
+  /* Engine-origin match post-parse: explicit :443/:80 forms
+     normalize, following the #112 match set. */
+  if (du.origin !== eo.origin) return target;
+  return u.href.replace(m[0], m[1] + "origin=" + encodeURIComponent(page));
 }
 
 /** #672: the CaptchaFox widget loader (cdn.captchafox.com/api.js)
@@ -8189,7 +10285,20 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   if (sf.dest) out.set("sec-fetch-dest", sf.dest);
   if (sf.user) out.set("sec-fetch-user", sf.user);
   if (sf.upgradeInsecureRequests) out.set("upgrade-insecure-requests", "1");
-  if (!out.has("accept-language")) out.set("accept-language", "en-US,en;q=0.9");
+  /* Wave-4 wire parity: the SW-visible request never carries
+     Accept-Encoding (the browser's network layer adds it after the
+     worker), so a real Chromium's wire always has it - synthesize the
+     Chrome value when the page did not send one. Same for priority:
+     "u=0, i" on documents, "u=1, i" on XHR/fetch (the batchexecute
+     shape); other subresource classes keep whatever the page sent. */
+  if (!out.has("accept-encoding")) out.set("accept-encoding", "br, gzip, deflate");
+  if (!out.has("priority")) {
+    if (req.mode === "navigate") out.set("priority", "u=0, i");
+    else if (req.mode === "cors") out.set("priority", "u=1, i");
+  }
+  /* No Accept-Language default: forward only what the physical request
+     or an armed fingerprint profile actually carries, matching direct
+     Chrome (a build with no locale sends none). */
   /* 1.8 Telluride: while a profile is active, the wire surface must
      match the document surface, so its UA and languages win over
      whatever the page sent. */
@@ -8221,6 +10330,7 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   }
   return out;
 }
+
 
 
 
