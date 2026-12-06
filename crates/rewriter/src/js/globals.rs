@@ -21,6 +21,27 @@
 //!   fold has no runtime parts and no side effects. A computed
 //!   key with any runtime value (window[x]) is unknowable at
 //!   rewrite time and stays native
+//! - any OTHER .location read - an alias identifier (w.location,
+//!   #726) or a non-identifier receiver such as a call result
+//!   ((0,l.A)().location, #744 poki) - re-targets the bootstrap's
+//!   Object.prototype dispatch key (Symbol.for("__zlLocation"));
+//!   locmap.ts resolves it at runtime: this realm's window/document
+//!   report __zl, every other receiver keeps its own native location
+//! - #791: a WINDOW ALIAS (var e = window) restores the two frame-buster
+//!   rewrites the literal antiframe scanner cannot see. A comparison
+//!   between framing members rooted at the alias (e.self === e.top, the
+//!   MSFT converged-login guard) folds both sides to `self`, the same
+//!   not-framed answer antiframe gives the bare spellings; a bare global
+//!   pairs with an alias member too (w.top !== self), and globalThis
+//!   members fold here as well (the text pass covers window.* only).
+//!   An alias cross-frame navigation write (e.top.location = s, the
+//!   breakout that follows the guard) sinks into the antiframe property
+//!   exactly like the literal top.location forms. Frame and sentinel
+//!   realms keep the honest frame answer (no guard fold there); the
+//!   sink protects the UI shell in every mode. A shadowed alias binding
+//!   never folds (scope-resolved symbol check), and only comparisons
+//!   whose BOTH sides are window identities fold, so ordinary property
+//!   comparisons stay native.
 //! - document.URL / document.documentURI reads (receiver
 //!   'document' only; window.URL is the URL constructor) ->
 //!   __zl.href (#238): SvelteKit's start() compares document.URL
@@ -31,9 +52,14 @@
 //! Deliberate v1 limits (kept honest in README Working sites):
 //! - writes stay native ('location = x', 'window.location = x'):
 //!   the proxy cannot receive them and the navguard's navigate
-//!   seam already owns that navigation class.
+//!   seam already owns that navigation class. #791 carve-out: an
+//!   alias CROSS-FRAME write (e.top.location = s) sinks like
+//!   antiframe's literal forms - page code must never navigate
+//!   the UI shell.
 //! - bare top/parent stay native: frame-buster comparisons must
-//!   keep native window identity.
+//!   keep native window identity. (#791: the ALIAS member forms
+//!   fold here instead; the bare spellings already fold in the
+//!   antiframe text pass.)
 //! - new Function source is NOT rewritten (a documented limit,
 //!   same as the reference engine): Function bodies run in global
 //!   scope, so the runtime window.Function shadow owns them.
@@ -54,11 +80,14 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{Argument, CallExpression, Expression, SimpleAssignmentTarget, UnaryExpression};
+use oxc_ast::ast::{
+    Argument, BindingPattern, CallExpression, Expression, IdentifierReference,
+    SimpleAssignmentTarget, UnaryExpression,
+};
 use oxc_ast::ast_kind::AstKind;
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
-use oxc_semantic::{ReferenceFlags, Semantic, SemanticBuilder};
+use oxc_semantic::{ReferenceFlags, Semantic, SemanticBuilder, SymbolId};
 use oxc_span::{GetSpan, SourceType, Span};
 
 /// The bootstrap's virtual location global (#236). Short on
@@ -91,6 +120,14 @@ const RG_OPEN: &str = "__zlRG(";
 const DOC_URL: &str = "__zl.href";
 /// #532: document.baseURI renames read the virtual base view.
 const DOC_BASE: &str = "__zl.baseURI";
+/// #714: document.domain renames read the virtual hostname; a bare
+/// read through the engine reports the engine's own host, which
+/// BotGuard treats as a tamper signal (the sign-in realm must
+/// answer with the destination's hostname).
+const DOC_DOMAIN: &str = "__zl.hostname";
+/// #714: window/self/globalThis.origin renames read the virtual
+/// origin; the global's own origin property reports the engine.
+const VLOC_ORIGIN: &str = "__zl.origin";
 /// #726 residual wave (ScramJet wrap parity): the bootstrap's
 /// Object.prototype dispatch key for ALIAS-receiver location reads
 /// (app/src/bootstrap/locmap.ts, lockstep with this constant). An
@@ -99,10 +136,34 @@ const DOC_BASE: &str = "__zl.baseURI";
 /// accessor resolves it: this realm's window or document report the
 /// virtual location view, any other receiver keeps its own native
 /// location semantics.
-const ZLPL_BRACKET: &str = "[\"__zlLocation\"]";
+/// #714: the key is a WELL-KNOWN SYMBOL, not a string. A string key
+/// on Object.prototype is a first-order tamper signal (any generic
+/// `"key" in Object.prototype` check finds it; BotGuard answers
+/// with a realm-integrity refusal). A Symbol.for key is invisible
+/// to `in`/`hasOwnProperty` with the string spelling, and the
+/// reflection wrappers already filter it from the symbol
+/// enumerations.
+const ZLPL_BRACKET: &str = "[Symbol.for(\"__zlLocation\")]";
 /// The computed form: a folded location key ('loc'+'ation') replaces
 /// the whole key expression with the literal.
-const ZLPL_KEY: &str = "\"__zlLocation\"";
+const ZLPL_KEY: &str = "Symbol.for(\"__zlLocation\")";
+
+/// #791: the antiframe navigation sink (antiframe.rs owns the
+/// property's contract): a cross-frame navigation write through a
+/// window alias sinks here exactly like the literal top.location
+/// forms the text pass sinks.
+const ANTFRAME_SINK: &str = "self.zl_antiframe";
+
+/// #791: globals whose value is the window itself; a var initialized
+/// from one of these is a window alias for the frame-guard fold and
+/// the cross-frame write sink.
+const WINDOW_CLASS: [&str; 3] = ["window", "self", "globalThis"];
+
+/// #791: the window-identity names a frame-buster compares: bare
+/// references (both sides of the guard) and member properties
+/// (e.self, e.top). globalThis is a bare identity but never a
+/// member spelling that occurs.
+const WINDOW_IDENTS: [&str; 5] = ["window", "self", "globalThis", "top", "parent"];
 
 /// Receivers whose .location read is the page location.
 const RECEIVERS: [&str; 6] = ["window", "self", "globalThis", "document", "top", "parent"];
@@ -269,6 +330,12 @@ impl<'a> Visit<'a> for EvalWalker<'a> {
                 if let Argument::SpreadElement(_) = first {
                     // A spread first argument: wrapping it would
                     // change the program's arity; stay native.
+                } else if matches!(first, Argument::CallExpression(c)
+                    if matches!(&c.callee, Expression::Identifier(f) if f.name == RG))
+                {
+                    // Already wrapped: the cache-hit path re-runs this pass
+                    // on a body it stored rewritten, so it must be idempotent
+                    // or every hit stacks another __zlRG layer.
                 } else {
                     let span = first.span();
                     let (s, e) = (span.start as usize, span.end as usize);
@@ -295,13 +362,20 @@ fn rewrite_with_reason_frame(
     // URL reflection reaches the DOC_URL arm through the static form
     // (document.URL) and the #331 bracket form (document["URL"]);
     // a bare URL token is too common (new URL(), url.searchParams),
-    // so the bracket check requires the document token too.
+    // so the bracket check requires the document token too. The bare
+    // origin/domain tokens (not just ".origin") catch the #331 bracket
+    // forms with a literal key (window['origin'], self['domain']);
+    // a fully folded key alone ('ori'+'gin') stays behind the fast
+    // path, the same documented residual as a fully-split
+    // location-only body.
     if js.len() > cap.min(MAX_BYTES) {
         return (js.to_string(), "size-cap");
     }
     if !(js.contains("location")
         || js.contains("documentURI")
         || js.contains("baseURI")
+        || js.contains("origin")
+        || js.contains("domain")
         || (js.contains("document") && js.contains("URL"))
         // sentinel mode: bare ancestor reads rename without any
         // location token in the body (top === self, window.parent)
@@ -349,10 +423,21 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
     };
     let built = SemanticBuilder::new().build(&program);
     let semantic = built.semantic;
+    // #791: collect window aliases first. A guard can sit textually
+    // before the var statement (a function body that runs after the
+    // initializer), so one ordered walk cannot collect and fold at
+    // the same time.
+    let mut aliases: HashSet<SymbolId> = HashSet::new();
+    let mut ac = AliasCollector {
+        sem: &semantic,
+        aliases: &mut aliases,
+    };
+    ac.visit_program(&program);
     let mut w = Walker {
         sem: &semantic,
         frame,
         sentinel,
+        aliases,
         native_targets: HashSet::new(),
         shorthand: HashSet::new(),
         edits: Vec::new(),
@@ -378,6 +463,114 @@ impl Walker<'_, '_> {
             .iter()
             .any(|t| t.start <= s.start && s.end <= t.end)
     }
+
+    /// #791: the write/delete/update target span that contains (or
+    /// equals) this span, for the cross-frame write sink: the sink
+    /// replaces the whole target (`e.top.location.href = s` sinks the
+    /// .href member span, exactly like antiframe's emission).
+    fn native_target_covering(&self, s: Span) -> Option<Span> {
+        self.native_targets
+            .iter()
+            .copied()
+            .find(|t| t.start <= s.start && s.end <= t.end)
+    }
+
+    /// A bare identifier reference that resolves to the global (no
+    /// local binding), the same scope check the location arms use.
+    fn unshadowed_global(&self, id: &IdentifierReference<'_>) -> bool {
+        id.reference_id
+            .get()
+            .is_some_and(|rid| self.sem.scoping().get_reference(rid).symbol_id().is_none())
+    }
+
+    /// #791: a reference that resolves to a collected window-alias
+    /// symbol (var e = window; ... e.self). A shadowed binding has a
+    /// different symbol and never matches.
+    fn is_window_alias(&self, id: &IdentifierReference<'_>) -> bool {
+        id.reference_id.get().is_some_and(|rid| {
+            self.sem
+                .scoping()
+                .get_reference(rid)
+                .symbol_id()
+                .is_some_and(|sid| self.aliases.contains(&sid))
+        })
+    }
+
+    /// #791: one side of a framing comparison: a bare window-identity
+    /// global, or a framing member rooted at a window alias or a bare
+    /// window-class global (globalThis.self - the antiframe text pass
+    /// covers window.* spellings only).
+    fn framing_side(&self, e: &Expression) -> bool {
+        match e {
+            Expression::Identifier(id) => {
+                WINDOW_IDENTS.contains(&id.name.as_str()) && self.unshadowed_global(id)
+            }
+            Expression::StaticMemberExpression(m) => {
+                WINDOW_IDENTS.contains(&m.property.name.as_str())
+                    && !m.optional
+                    && match &m.object {
+                        Expression::Identifier(id) => {
+                            (WINDOW_CLASS.contains(&id.name.as_str()) && self.unshadowed_global(id))
+                                || self.is_window_alias(id)
+                        }
+                        _ => false,
+                    }
+            }
+            Expression::ParenthesizedExpression(p) => self.framing_side(&p.expression),
+            _ => false,
+        }
+    }
+
+    /// #791: the object of a cross-frame location member: <alias>.top
+    /// or <alias>.parent (window.top / self.top / globalThis.top too -
+    /// the antiframe text pass already sank those literal spellings,
+    /// this arm covers what survives it).
+    fn cross_frame_alias_root(&self, e: &Expression) -> bool {
+        match e {
+            Expression::StaticMemberExpression(m) => {
+                matches!(m.property.name.as_str(), "top" | "parent")
+                    && !m.optional
+                    && match &m.object {
+                        Expression::Identifier(id) => {
+                            (WINDOW_CLASS.contains(&id.name.as_str()) && self.unshadowed_global(id))
+                                || self.is_window_alias(id)
+                        }
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
+    }
+}
+
+/// #791: one walk that records the symbols of window aliases: a simple
+/// binding (var/let/const e) whose initializer is a bare window-class
+/// global reference (unshadowed). Anything else (an object literal, a
+/// call, a later reassignment) is not provably the window and never
+/// folds.
+struct AliasCollector<'a, 's> {
+    sem: &'s Semantic<'a>,
+    aliases: &'s mut HashSet<SymbolId>,
+}
+
+impl<'a, 's> Visit<'a> for AliasCollector<'a, 's> {
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        if let AstKind::VariableDeclarator(d) = kind {
+            if let Some(Expression::Identifier(init)) = &d.init {
+                if WINDOW_CLASS.contains(&init.name.as_str())
+                    && init.reference_id.get().is_some_and(|rid| {
+                        self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                    })
+                {
+                    if let BindingPattern::BindingIdentifier(bi) = &d.id {
+                        if let Some(sid) = bi.symbol_id.get() {
+                            self.aliases.insert(sid);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 struct Walker<'a, 's> {
@@ -389,6 +582,9 @@ struct Walker<'a, 's> {
     /// #708/#714: the sentinel-realm mode - bare top/parent reads
     /// rename to the __zlAnc stand-in (see rewrite_globals_sentinel).
     sentinel: bool,
+    /// #791: symbols of window aliases (var e = window), collected by
+    /// the AliasCollector walk before the main walk.
+    aliases: HashSet<SymbolId>,
     /// Direct assignment/update/delete targets must retain their native receiver.
     native_targets: HashSet<Span>,
     /// Shorthand property values ({ location }): renaming the value
@@ -456,6 +652,27 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                     }
                 }
             }
+            // #791: an alias cross-frame navigation write (e.top.location
+            // = s, the MSFT breakout; e.parent.location.href = s) sinks
+            // into the antiframe property exactly like the literal forms
+            // antiframe.rs sinks: page code must never navigate the UI
+            // shell. The object must be a framing member rooted at a
+            // window alias or bare window-class global (scope-resolved),
+            // and the span must sit inside a write/delete/update target;
+            // reads keep the dispatch-key re-target in the arm below.
+            // Mode-independent: the shell protection is not a frame
+            // identity question.
+            AstKind::StaticMemberExpression(m)
+                if m.property.name.as_str() == "location"
+                    && !m.optional
+                    && self.cross_frame_alias_root(&m.object)
+                    && self.native_span_contains(m.span) =>
+            {
+                if let Some(t) = self.native_target_covering(m.span) {
+                    self.edits
+                        .push((t.start as usize, t.end as usize, ANTFRAME_SINK));
+                }
+            }
             AstKind::StaticMemberExpression(m) if m.property.name.as_str() == "location" => {
                 if let Expression::Identifier(obj) = &m.object {
                     if RECEIVERS.contains(&obj.name.as_str())
@@ -485,7 +702,47 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         self.edits
                             .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
                     }
+                } else if !m.optional && !self.native_targets.contains(&m.span) {
+                    /* #744 (poki.com/en/g/chess-pro): a NON-IDENTIFIER
+                    receiver - a call result like (0,l.A)().location, a
+                    member chain, any other expression - is just as
+                    unknowable at rewrite time as an alias identifier,
+                    so it re-targets the same dispatch key: the object
+                    expression stays untouched (side effects still run)
+                    and locmap.ts owns the receiver check at runtime
+                    (this realm's window/document report __zl, anything
+                    else keeps its own native location). Without this
+                    arm the read stays fully native and the page sees
+                    the engine-origin href even with the #725 virtual
+                    origin lane armed. Same guards as the alias arm:
+                    writes/deletes/update targets and optional chains
+                    stay native. */
+                    let oe = m.object.span();
+                    self.edits
+                        .push((oe.end as usize, m.span.end as usize, ZLPL_BRACKET));
                 }
+            }
+            // #791: alias frame-buster guards fold to the not-framed
+            // answer. The MSFT converged-login inline script aliases
+            // window (var e = window) and compares e.self === e.top;
+            // the literal antiframe scanner cannot see the alias, so
+            // the guard answers "framed", the body stays display:none
+            // (the white login page) and the else branch walks the
+            // breakout. Both sides must be window identities (bare
+            // globals, or framing members rooted at a window alias /
+            // bare window-class global), so ordinary property
+            // comparisons never fold. Frame and sentinel realms keep
+            // the honest answer (the frame-mode identity contract).
+            AstKind::BinaryExpression(b)
+                if !self.frame
+                    && matches!(b.operator.as_str(), "==" | "===" | "!=" | "!==")
+                    && self.framing_side(&b.left)
+                    && self.framing_side(&b.right) =>
+            {
+                let l = b.left.span();
+                let r = b.right.span();
+                self.edits.push((l.start as usize, l.end as usize, "self"));
+                self.edits.push((r.start as usize, r.end as usize, "self"));
             }
             // #708/#714 sentinel mode: window/self/globalThis.top and
             // .parent member reads rename to the stand-in wholesale
@@ -555,6 +812,49 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                     }
                 }
             }
+            // #714: document.domain reports the document's own
+            // hostname. Through the engine that is the engine's host,
+            // not the destination's; BotGuard reads it as a realm
+            // integrity signal. Same read-only rename class as
+            // document.URL: the virtual hostname (fail-closed to
+            // the native value when the site has no virtual origin).
+            AstKind::StaticMemberExpression(m)
+                if m.property.name.as_str() == "domain"
+                    && !self.native_targets.contains(&m.span) =>
+            {
+                if let Expression::Identifier(obj) = &m.object {
+                    if obj.name.as_str() == "document"
+                        && obj.reference_id.get().is_some_and(|rid| {
+                            self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                        })
+                    {
+                        self.edits
+                            .push((m.span.start as usize, m.span.end as usize, DOC_DOMAIN));
+                    }
+                }
+            }
+            // #714: window/self/globalThis.origin is the global
+            // object's own origin, distinct from location.origin but
+            // always equal in a real browser. Through the engine it
+            // reports the ENGINE's origin; BotGuard reads it as a
+            // realm-integrity signal alongside document.domain.
+            // Renames to the virtual origin member (fail-closed to
+            // the native value when the site has no virtual origin).
+            AstKind::StaticMemberExpression(m)
+                if m.property.name.as_str() == "origin"
+                    && !self.native_targets.contains(&m.span) =>
+            {
+                if let Expression::Identifier(obj) = &m.object {
+                    if matches!(obj.name.as_str(), "window" | "self" | "globalThis")
+                        && obj.reference_id.get().is_some_and(|rid| {
+                            self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                        })
+                    {
+                        self.edits
+                            .push((m.span.start as usize, m.span.end as usize, VLOC_ORIGIN));
+                    }
+                }
+            }
             // #331: a computed property read with a STRING LITERAL
             // key carries the same meaning as the static form;
             // minified and obfuscated bundles reach for brackets.
@@ -597,6 +897,17 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         ZLPL_KEY,
                                     ));
                                 }
+                            } else if !m.optional && !self.native_targets.contains(&m.span) {
+                                /* #744: the bracket form on a
+                                NON-IDENTIFIER receiver (a call result
+                                like (0,l.A)()['location']) re-targets the
+                                same dispatch key, same as the static
+                                arm above. */
+                                self.edits.push((
+                                    m.expression.span().start as usize,
+                                    m.expression.span().end as usize,
+                                    ZLPL_KEY,
+                                ));
                             }
                         }
                         "URL" | "documentURI" => {
@@ -627,6 +938,49 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         m.span.start as usize,
                                         m.span.end as usize,
                                         DOC_BASE,
+                                    ));
+                                }
+                            }
+                        }
+                        // bscframe row 4: the bracket form of the
+                        // global origin read (window['origin'],
+                        // window['ori'+'gin']) renames exactly like
+                        // the static VLOC_ORIGIN arm. document has no
+                        // own origin member, so only the global
+                        // receivers rename.
+                        "origin" => {
+                            if let Expression::Identifier(obj) = &m.object {
+                                if matches!(obj.name.as_str(), "window" | "self" | "globalThis")
+                                    && obj.reference_id.get().is_some_and(|rid| {
+                                        self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                                    })
+                                    && !self.native_targets.contains(&m.span)
+                                {
+                                    self.edits.push((
+                                        m.span.start as usize,
+                                        m.span.end as usize,
+                                        VLOC_ORIGIN,
+                                    ));
+                                }
+                            }
+                        }
+                        // bscframe row 4: self['domain']/window['domain']
+                        // mirror document.domain in a real browser, so
+                        // the global receivers read the virtual hostname
+                        // too, same as the static DOC_DOMAIN arm.
+                        "domain" => {
+                            if let Expression::Identifier(obj) = &m.object {
+                                if matches!(
+                                    obj.name.as_str(),
+                                    "window" | "self" | "globalThis" | "document"
+                                ) && obj.reference_id.get().is_some_and(|rid| {
+                                    self.sem.scoping().get_reference(rid).symbol_id().is_none()
+                                }) && !self.native_targets.contains(&m.span)
+                                {
+                                    self.edits.push((
+                                        m.span.start as usize,
+                                        m.span.end as usize,
+                                        DOC_DOMAIN,
                                     ));
                                 }
                             }
@@ -871,6 +1225,25 @@ mod tests {
     }
 
     #[test]
+    fn document_domain_renames_to_virtual_hostname() {
+        // #714: BotGuard reads document.domain as a realm integrity
+        // signal; through the engine it must answer with the
+        // destination's hostname, not the engine's.
+        assert_eq!(rw("var d = document.domain;"), "var d = __zl.hostname;");
+        assert_eq!(
+            rw("document.domain===document.domain;"),
+            "__zl.hostname===__zl.hostname;"
+        );
+        // writes stay native (a real browser's domain-widening write
+        // is a no-op through the proxy either way).
+        assert_eq!(rw("document.domain = 'x';"), "document.domain = 'x';");
+        assert_eq!(rw("delete document.domain;"), "delete document.domain;");
+        // a shadowed local document binding never renames.
+        let js = "function f(document) { return document.domain; }";
+        assert_eq!(rw(js), js);
+    }
+
+    #[test]
     fn document_url_writes_and_shadows_stay_native() {
         // read-only reflection: a rename would turn a browser
         // no-op write into a navigation through the href setter.
@@ -914,7 +1287,7 @@ mod tests {
         // unchanged while alias receivers reach the virtual view.
         assert_eq!(
             rw("var p = x.location.pathname;"),
-            "var p = x[\"__zlLocation\"].pathname;"
+            "var p = x[Symbol.for(\"__zlLocation\")].pathname;"
         );
     }
 
@@ -1129,6 +1502,12 @@ mod tests {
         let e = rewrite_eval_calls;
         assert_eq!(e("eval(a);"), "eval(__zlRG(a));");
         assert_eq!(e("eval(a, b, c);"), "eval(__zlRG(a), b, c);");
+        // idempotent: a second pass over a wrapped body adds no layer
+        assert_eq!(e("eval(__zlRG(a));"), "eval(__zlRG(a));");
+        assert_eq!(
+            e(&e("eval(a, b); eval(eval(c));")),
+            e("eval(a, b); eval(eval(c));")
+        );
         assert_eq!(e("x = eval(y + z);"), "x = eval(__zlRG(y + z));");
         assert_eq!(
             e("function f(p) { return eval(p); }"),
@@ -1232,36 +1611,94 @@ var o = window.location.origin;",
         // expression stays untouched so its side effects still run.
         assert_eq!(
             rw("var w = window; var p = w.location.pathname;"),
-            "var w = window; var p = w[\"__zlLocation\"].pathname;"
+            "var w = window; var p = w[Symbol.for(\"__zlLocation\")].pathname;"
         );
         assert_eq!(
             rw("var h = s.location.href;"),
-            "var h = s[\"__zlLocation\"].href;"
+            "var h = s[Symbol.for(\"__zlLocation\")].href;"
         );
         // the bracket key form, and a #715 folded key, replace the
         // key expression only.
         assert_eq!(
             rw("var o = s['location'].origin;"),
-            "var o = s[\"__zlLocation\"].origin;"
+            "var o = s[Symbol.for(\"__zlLocation\")].origin;"
         );
         // the folded key needs a location-family token elsewhere in
         // the body: the token fast path skips a fully-split body
         // (the documented prefilter residual).
         assert_eq!(
             rw("var p = location.href; var o = s['loc'+'ation'].origin;"),
-            "var p = __zl.href; var o = s[\"__zlLocation\"].origin;"
+            "var p = __zl.href; var o = s[Symbol.for(\"__zlLocation\")].origin;"
         );
         // frame mode renames alias reads identically (only top and
         // parent receivers keep native, run 17).
         assert_eq!(
             rewrite_globals_frame("var w = self; var p = w.location.pathname;"),
-            "var w = self; var p = w[\"__zlLocation\"].pathname;"
+            "var w = self; var p = w[Symbol.for(\"__zlLocation\")].pathname;"
         );
         // a local binding whose value is unknown still rewrites: the
         // runtime dispatch owns the receiver check.
         assert_eq!(
             rw("function f(w) { return w.location.href; }"),
-            "function f(w) { return w[\"__zlLocation\"].href; }"
+            "function f(w) { return w[Symbol.for(\"__zlLocation\")].href; }"
+        );
+    }
+
+    #[test]
+    fn non_identifier_receiver_location_reads_dispatch() {
+        // #744 (poki.com/en/g/chess-pro): poki's chunks read
+        // (0,l.A)().location.href / .pathname through a helper that
+        // returns window. A call-result receiver is not an identifier,
+        // so the #726 alias arm never fired and the read stayed fully
+        // native - the page saw the engine-origin href even with the
+        // #725 virtual origin lane armed. Re-target the same dispatch
+        // key; the receiver expression keeps its side effects.
+        assert_eq!(
+            rw("var h = (0,l.A)().location.href;"),
+            "var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        assert_eq!(
+            rw("var p = (0,l.A)().location.pathname;"),
+            "var p = (0,l.A)()[Symbol.for(\"__zlLocation\")].pathname;"
+        );
+        // member-chain and parenthesized receivers, same arm.
+        assert_eq!(
+            rw("var h = getWin().location.href;"),
+            "var h = getWin()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        assert_eq!(
+            rw("var h = (getWin()).location.href;"),
+            "var h = (getWin())[Symbol.for(\"__zlLocation\")].href;"
+        );
+        // the folded-key bracket form on a call receiver too.
+        assert_eq!(
+            rw("var p = location.href; var h = (0,l.A)()['loc'+'ation'].href;"),
+            "var p = __zl.href; var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
+        );
+        // guards parity with the alias arm: writes, deletes, update
+        // targets and optional chains stay native.
+        assert_eq!(
+            rw("(0,l.A)().location = '/x';"),
+            "(0,l.A)().location = '/x';"
+        );
+        assert_eq!(
+            rw("delete (0,l.A)().location;"),
+            "delete (0,l.A)().location;"
+        );
+        assert_eq!(rw("(0,l.A)().location++;"), "(0,l.A)().location++;");
+        // an optional CALL receiver is fine (the member itself is not
+        // optional: undefined[Symbol] throws exactly like
+        // undefined.location); an optional MEMBER stays native.
+        assert_eq!(
+            rw("var p = (0,l.A)?.().location;"),
+            "var p = (0,l.A)?.()[Symbol.for(\"__zlLocation\")];"
+        );
+        assert_eq!(rw("var p = f()?.location;"), "var p = f()?.location;");
+        // frame mode: the arm is not a top/parent receiver, so it
+        // rewrites identically there.
+        assert_eq!(
+            rewrite_globals_frame("var h = (0,l.A)().location.href;"),
+            "var h = (0,l.A)()[Symbol.for(\"__zlLocation\")].href;"
         );
     }
 
@@ -1331,9 +1768,14 @@ var o = window.location.origin;",
             rws("if (parent.location === location) {}"),
             "if (__zlAnc.location === __zl) {}"
         );
+        // #744: the outer .location on window.top is a non-identifier
+        // receiver, so it re-targets the dispatch key too; at runtime
+        // the key's getter sees the __zlAnc stand-in (not this realm's
+        // window/document) and falls through to the stand-in's OWN
+        // native location, so the identity answer is unchanged.
         assert_eq!(
             rws("if (window.top.location === self.location) {}"),
-            "if (__zlAnc.location === __zl) {}"
+            "if (__zlAnc[Symbol.for(\"__zlLocation\")] === __zl) {}"
         );
     }
 
@@ -1370,5 +1812,268 @@ var o = window.location.origin;",
         );
         assert_eq!(rws("var p = location.pathname;"), "var p = __zl.pathname;");
         assert_eq!(rws("var u = document.URL;"), "var u = __zl.href;");
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    fn rw(js: &str) -> String {
+        rewrite_globals(js)
+    }
+
+    #[test]
+    fn window_self_globalthis_origin_renames() {
+        assert_eq!(
+            rewrite_globals("var o = window.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = self.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = globalThis.origin;"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("window.origin===location.origin;"),
+            "__zl.origin===__zl.origin;"
+        );
+    }
+
+    #[test]
+    fn bracket_and_folded_origin_keys_rename() {
+        // bscframe row 4: window['origin'] / window['ori'+'gin'] are
+        // the same read as the static form and rename to the virtual
+        // origin; the bare 'origin' token keeps them past the fast
+        // path even when the body carries no other candidate.
+        assert_eq!(
+            rewrite_globals("var o = window['origin'];"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = self[\"origin\"];"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var o = globalThis['origin'];"),
+            "var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var p = location.href; var o = window['ori'+'gin'];"),
+            "var p = __zl.href; var o = __zl.origin;"
+        );
+        assert_eq!(
+            rewrite_globals("var p = location.href; var o = window['o'+'rigin'].host;"),
+            "var p = __zl.href; var o = __zl.origin.host;"
+        );
+        // writes, deletes and update targets stay native.
+        assert_eq!(
+            rewrite_globals("window['origin'] = 'x';"),
+            "window['origin'] = 'x';"
+        );
+        assert_eq!(
+            rewrite_globals("delete window['origin'];"),
+            "delete window['origin'];"
+        );
+        assert_eq!(
+            rewrite_globals("window['origin']++;"),
+            "window['origin']++;"
+        );
+        // a shadowed receiver local never renames.
+        let js = "function f(window) { return window['origin']; }";
+        assert_eq!(rewrite_globals(js), js);
+        // document has no own origin member: not renamed.
+        let js = "var o = document['origin'];";
+        assert_eq!(rewrite_globals(js), js);
+    }
+
+    #[test]
+    fn bracket_and_folded_domain_keys_rename() {
+        // bscframe row 4: self['domain']/window['domain'] mirror
+        // document.domain in a real browser, so the global receivers
+        // read the virtual hostname too; document['domain'] matches
+        // the static DOC_DOMAIN arm.
+        assert_eq!(
+            rewrite_globals("var d = document['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = self['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = window['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var d = globalThis['domain'];"),
+            "var d = __zl.hostname;"
+        );
+        assert_eq!(
+            rewrite_globals("var p = location.href; var d = self['dom'+'ain'];"),
+            "var p = __zl.href; var d = __zl.hostname;"
+        );
+        // writes, deletes and update targets stay native.
+        assert_eq!(
+            rewrite_globals("document['domain'] = 'x';"),
+            "document['domain'] = 'x';"
+        );
+        assert_eq!(
+            rewrite_globals("delete window['domain'];"),
+            "delete window['domain'];"
+        );
+        // a shadowed receiver local never renames.
+        let js = "function f(self) { return self['domain']; }";
+        assert_eq!(rewrite_globals(js), js);
+    }
+
+    #[test]
+    fn folded_only_origin_body_stays_behind_the_token_fast_path() {
+        // The same documented prefilter residual as a fully-split
+        // location-only body: 'ori'+'gin' alone carries no contiguous
+        // token, so the parse is skipped; any other candidate token
+        // in the body pays for the parse and the fold renames.
+        let js = "var o = window['ori'+'gin'];";
+        assert_eq!(rewrite_globals(js), js);
+    }
+
+    /// #791: the MSFT converged-login inline frame-buster, the exact
+    /// reported shape: window aliased through a local, the guard
+    /// compares e.self === e.top, the else branch builds s from
+    /// e.self.location.href and writes it to e.top.location. Before
+    /// the fix both alias forms passed through: the guard answered
+    /// "framed" (the body stayed display:none, the white login page)
+    /// and the breakout write reached the real shell top.
+    #[test]
+    fn msft_alias_frame_buster_folds_and_sinks() {
+        let js = concat!(
+            "!function(){var e=window,o=e.document,i=e.$Config||{};",
+            "if(e.self===e.top){o&&o.body&&(o.body.style.display=\"block\")}",
+            "else if(!i.allowFrame){try{var s=e.self.location.href;",
+            "e.top.location=s}catch(t){}}}();"
+        );
+        let out = rw(js);
+        assert!(out.contains("if(self===self)"), "guard not folded: {out}");
+        assert!(!out.contains("e.self===e.top"), "guard survived: {out}");
+        assert!(out.contains("self.zl_antiframe=s"), "write not sunk: {out}");
+        // the read half keeps its dispatch re-target (locmap resolves
+        // e.self at runtime: this realm's window reports __zl, or the
+        // native location fail-closed when no entry route installed).
+        assert!(
+            out.contains("e.self[Symbol.for(\"__zlLocation\")].href"),
+            "read lost dispatch: {out}"
+        );
+    }
+
+    /// #791: the fold covers both orders, all four operators, mixed
+    /// alias-vs-bare sides, globalThis members (the antiframe text
+    /// pass covers window.* spellings only) and parenthesized sides.
+    /// Each body carries a plain location token, the way the real
+    /// bundles mix the guard with location reads (the token fast path
+    /// skips a body with no candidate).
+    #[test]
+    fn alias_frame_guards_fold_both_orders_and_ops() {
+        assert_eq!(
+            rw("var t=location.href;var e=window;if(e.top!==e.self){bust()}"),
+            "var t=__zl.href;var e=window;if(self!==self){bust()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var w=window;if(w.parent==w.self){bust()}"),
+            "var t=__zl.href;var w=window;if(self==self){bust()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var w=window;if(w.top!==self){bust()}"),
+            "var t=__zl.href;var w=window;if(self!==self){bust()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;if(globalThis.self!==globalThis.top){bust()}"),
+            "var t=__zl.href;if(self!==self){bust()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var e=window;if((e.self)===(e.top)){bust()}"),
+            "var t=__zl.href;var e=window;if(self===self){bust()}"
+        );
+    }
+
+    /// #791: only a provable window alias folds - an object literal, a
+    /// shadowed binding, a non-framing property or a non-identity
+    /// other side all stay native.
+    #[test]
+    fn non_alias_and_shadowed_guards_stay_native() {
+        assert_eq!(
+            rw("var t=location.href;var e={self:1,top:2};if(e.self===e.top){f()}"),
+            "var t=__zl.href;var e={self:1,top:2};if(e.self===e.top){f()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var e=window;function g(e){return e.self===e.top}"),
+            "var t=__zl.href;var e=window;function g(e){return e.self===e.top}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var e=window;if(e.name===e.top){f()}"),
+            "var t=__zl.href;var e=window;if(e.name===e.top){f()}"
+        );
+        assert_eq!(
+            rw("var t=location.href;var e=window;if(e.self===document.body){f()}"),
+            "var t=__zl.href;var e=window;if(e.self===document.body){f()}"
+        );
+    }
+
+    /// #791: alias cross-frame navigation writes sink like antiframe's
+    /// literal forms; reads keep the dispatch re-target and the page's
+    /// own location writes stay native (navguard's class).
+    #[test]
+    fn alias_cross_frame_writes_sink() {
+        assert_eq!(
+            rw("var w=window;w.top.location=u;"),
+            "var w=window;self.zl_antiframe=u;"
+        );
+        assert_eq!(
+            rw("var w=window;w.parent.location.href=u;"),
+            "var w=window;self.zl_antiframe=u;"
+        );
+        assert_eq!(
+            rw("var w=window;delete w.top.location;"),
+            "var w=window;delete self.zl_antiframe;"
+        );
+        assert_eq!(
+            rw("var w=window;var h=w.top.location.href;"),
+            "var w=window;var h=w.top[Symbol.for(\"__zlLocation\")].href;"
+        );
+        assert_eq!(
+            rw("var w=window;w.location='/x';"),
+            "var w=window;w.location='/x';"
+        );
+    }
+
+    /// #791: frame realms keep the honest frame answer (no guard fold),
+    /// but the shell protection (the write sink) is mode-independent.
+    #[test]
+    fn frame_mode_keeps_alias_guards_honest_but_sinks_writes() {
+        let rwf = rewrite_globals_frame;
+        assert_eq!(
+            rwf("var t=location.href;var e=window;if(e.self!==e.top){bust()}"),
+            "var t=__zl.href;var e=window;if(e.self!==e.top){bust()}"
+        );
+        assert_eq!(
+            rwf("var w=window;w.top.location=u;"),
+            "var w=window;self.zl_antiframe=u;"
+        );
+    }
+
+    /// #791: the folded output must still parse: the eval wrapper
+    /// re-parses its input, so running it over the folded body is the
+    /// parse oracle (the eval_wrap composition precedent).
+    #[test]
+    fn folded_output_still_parses() {
+        let src =
+            "var e=window;if(e.self===e.top){eval(x)}else{e.top.location=e.self.location.href}";
+        let out = rw(src);
+        assert_eq!(
+            rewrite_eval_calls(&out),
+            out.replace("eval(x)", "eval(__zlRG(x))")
+        );
     }
 }
