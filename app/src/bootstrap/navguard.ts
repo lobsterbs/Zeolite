@@ -724,7 +724,7 @@ export function applyNavGuard(
      the child window, and the child's own observer then guards
      grandchildren, recursively. The element's load event re-runs
      the hook because a srcdoc or src swap replaces the document.
-     Cross-origin and sandboxed children throw on the realm probe
+     Cross-origin and sandboxed children throw on the realm probe
      and stay browser-direct on purpose (challenge hosts must stay
      native), and a realm whose bootstrap already ran (window.__ZL)
      owns its own guard. A twice-guarded realm is safe: rewire is
