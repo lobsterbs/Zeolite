@@ -64,11 +64,19 @@ export const SWEEP_MAX_ROOTS = 64;
    http(s) srcs and module/non-JS types stay native; blob:/data: srcs
    never surface as fetch events, hence the page-side rewrite at
    document.write time. Fail closed: any XHR error or non-200 answer
-   serves the original chunk. */
+   serves the original chunk.
+   gen-4 (#789 live probe): the prelude walk probes p.document instead of
+   comparing location.origin. An about:blank parent reports origin "null"
+   while the docwrite-inherited child carries the writer URL origin, so
+   the origin comparison broke the walk at the first hop and __zlAnc
+   landed on the payload realm itself (currentReject undefined: "not a
+   function", runner hang). p.document throws only for a truly
+   cross-origin parent, so the walk still stops at the split shell and
+   lands on the topmost same-origin ancestor (the pane). */
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
 const RW_PRELUDE =
-  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;var o;try{o=p.location.origin}catch(e){break}if(o===location.origin){w=p}else{break}}return w})()}catch(e){}</script>";
+  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}}return w})()}catch(e){}</script>";
 const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const RW_SRC_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const RW_TYPE_RE = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
