@@ -4,10 +4,15 @@
    of a docwrite'd subframe realm here and expects the body back with
    bare top/parent reads renamed to __zlAnc. Contract pinned here:
    non-/zl-rw/ and foreign requests are left alone, POST-only (404
-   otherwise, with a netlog row), body cap (413 over JS_BODY_CAP), 200
-   text/javascript under the cap, and fail-closed pass-through of the
-   input when the rewriter has no sentinel export (the CI wasm stub) or
-   fails to init. */
+   otherwise, with a netlog row), body cap (413 over JS_BODY_CAP),
+   unreadable body 400, 200 text/javascript no-store under the cap,
+   sentinel rename when the rewriter exports it, and fail-closed
+   verbatim pass-through when the rewriter has no sentinel export or
+   cannot init - never a rejected respondWith. The rewriter seam is
+   mocked so the rename branch is deterministic in every environment:
+   under vitest the wasm asset cannot be instantiated (the fetch shim
+   serves the .wasm as text/javascript), so the real rewriter always
+   fails here and only the mock can exercise the rename. */
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,11 +25,24 @@ vi.mock("../transport", () => ({
   },
 }));
 
+/* Controllable rewriter seam: zlrw.ts calls rewriter() from
+   ../transform; each test picks the module (or the init failure). */
+const mockRwCtl = vi.hoisted(() => ({ mod: null as unknown, err: null as unknown }));
+vi.mock("../transform", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../transform")>();
+  return {
+    ...orig,
+    rewriter: async () => {
+      if (mockRwCtl.err) throw mockRwCtl.err;
+      return mockRwCtl.mod;
+    },
+  };
+});
+
 import { zlRwArm } from "../zlrw";
 import { netLogCursor, netLogSince } from "../netlog";
 
 const ORIGIN = "https://w.example.org";
-let origFetch: typeof fetch;
 
 const mkEvent = (req: Request) => {
   const armed: Promise<Response>[] = [];
@@ -45,9 +63,14 @@ const post = (body: string, method = "POST") =>
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
 
+/* The sentinel rename exactly the way the wasm rewriteGlobalsSentinel
+   performs it on bare top. reads. */
+const sentinel = (js: string): string => js.split("top.").join("__zlAnc.");
+
 describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
   beforeEach(() => {
-    origFetch = globalThis.fetch;
+    mockRwCtl.mod = null;
+    mockRwCtl.err = null;
     vi.stubGlobal("self", {
       location: { origin: ORIGIN, href: ORIGIN + "/sw.js" },
       registration: { scope: ORIGIN + "/" },
@@ -61,7 +84,6 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = origFetch;
     vi.unstubAllGlobals();
   });
 
@@ -90,7 +112,8 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
     });
   });
 
-  it("answers a POST under the cap with 200 text/javascript and the (possibly sentinel-renamed) body", async () => {
+  it("renames bare top reads through the sentinel export and answers 200 text/javascript no-store", async () => {
+    mockRwCtl.mod = { rewriteGlobalsSentinel: sentinel };
     const body = "top.currentResolve(results); window.onerror = top.currentReject;";
     const { ev, armed } = mkEvent(post(body));
     expect(zlRwArm(ev, null)).toBe(true);
@@ -99,21 +122,24 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
     expect(served.headers.get("content-type")).toContain("text/javascript");
     expect(served.headers.get("cache-control")).toBe("no-store");
     const text = await served.text();
-    if ((globalThis as { __ZL_WASM_STUB__?: boolean }).__ZL_WASM_STUB__) {
-      /* wasm glue absent (local sandbox): no sentinel export, fail-closed
-         pass-through of the input body. */
-      expect(text).toBe(body);
-    } else {
-      /* real glue: the sentinel variant renamed the bare top reads */
-      expect(text).toContain("__zlAnc.currentResolve");
-      expect(text).not.toContain("top.currentResolve");
-    }
+    expect(text).toContain("__zlAnc.currentResolve");
+    expect(text).toContain("__zlAnc.currentReject");
+    expect(text).not.toContain("top.currentResolve");
+    expect(text).not.toContain("top.currentReject");
   });
 
-  it("fails closed to the input body when the rewriter cannot init", async () => {
-    globalThis.fetch = (async () => {
-      throw new Error("no wasm asset");
-    }) as typeof fetch;
+  it("fails closed to the verbatim input body when the rewriter exports no sentinel", async () => {
+    mockRwCtl.mod = {};
+    const body = "top.currentResolve(1);";
+    const { ev, armed } = mkEvent(post(body));
+    zlRwArm(ev, null);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(await served.text()).toBe(body);
+  });
+
+  it("fails closed to the verbatim input body when the rewriter cannot init", async () => {
+    mockRwCtl.err = new Error("no wasm asset");
     const body = "top.currentResolve(1);";
     const { ev, armed } = mkEvent(post(body));
     zlRwArm(ev, null);
