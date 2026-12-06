@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { getEmbedderOrigin, setEmbedderOrigin } from "../swstate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* Control-plane torture suite (bug-scout round, coverage-guided).
@@ -114,7 +115,7 @@ import { DIAG } from "../diag";
 import { setTracing, tracingSnapshot } from "../tracing";
 import { encryptSession } from "../session";
 import { establishContext } from "../vctx";
-import { VCTX, recordRealmOrigin } from "../swstate";
+import { VCTX, recordRealmOrigin, realmOriginReset } from "../swstate";
 
 const ORIGIN = "https://w.example.org";
 
@@ -479,6 +480,41 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
     expect(reply.origin).toBe("https://app.example");
     expect(reply.url).toBe("https://frame.example/");
     expect(typeof reply.clientId).toBe("string");
+  });
+
+  it("getEmbedder answers the durably seeded/learned origin even when the registration post was lost (fifteenth live escape, 2026-12-05, live pin 276)", async () => {
+    const prev = getEmbedderOrigin();
+    setEmbedderOrigin("https://seeded.example");
+    try {
+      const ev = pageEvent("https://frame.example", { type: "zl:getEmbedder" });
+      await handleControlEvent(ev.ev, mkDeps());
+      const reply = ev.posted[0] as { ok: boolean; origin: string | null };
+      expect(reply.ok).toBe(true);
+      expect(reply.origin).toBe("https://seeded.example");
+    } finally {
+      setEmbedderOrigin(prev);
+    }
+  });
+
+  it("getEmbedder re-runs the deployment-config seed on the read, so a cold-origin worker heals once /build answers (sixteenth live escape, live pin 277)", async () => {
+    const prev = getEmbedderOrigin();
+    const prevBody = fetchState.body;
+    const prevStatus = fetchState.status;
+    setEmbedderOrigin("");
+    fetchState.body = '{"splitShellOrigin":"https://cfg.example"}';
+    fetchState.status = 200;
+    try {
+      const ev = pageEvent("https://frame.example", { type: "zl:getEmbedder" });
+      await handleControlEvent(ev.ev, mkDeps());
+      const reply = ev.posted[0] as { ok: boolean; origin: string | null };
+      expect(reply.ok).toBe(true);
+      expect(reply.origin).toBe("https://cfg.example");
+      expect(getEmbedderOrigin()).toBe("https://cfg.example");
+    } finally {
+      setEmbedderOrigin(prev);
+      fetchState.body = prevBody;
+      fetchState.status = prevStatus;
+    }
   });
 });
 
@@ -889,6 +925,29 @@ describe("D10. zl:docCookie port (#35/#534)", () => {
     expect(cs.rid).toBe(7);
     expect(Array.isArray(cs.items)).toBe(true);
   });
+
+  it("#714 B2: an undecodable bare-path sender (the /_/bscframe sentinel class) is served from the recorded realm origin, not refused", async () => {
+    realmOriginReset();
+    try {
+      const cid = "bscframe-frame-1";
+      recordRealmOrigin(cid, "https://accounts.google.com/_/bscframe");
+      const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: cid });
+      await handleControlEvent(ev.ev, mkDeps());
+      /* the sentinel realm reads the accounts.google.com jar view
+         (here: the just-written cookie), exactly like the main page
+         realm - a real same-origin frame shares the jar. */
+      expect(ev.posted[0]).toMatchObject({ ok: true, cookie: "a=1" });
+    } finally {
+      realmOriginReset();
+    }
+  });
+
+  it("#714 B2: an undecodable sender with NO realm record still fails closed", async () => {
+    realmOriginReset();
+    const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: "bscframe-unknown" });
+    await handleControlEvent(ev.ev, mkDeps());
+    expect(ev.posted).toEqual([{ ok: false, error: "bad zl:docCookie" }]);
+  });
 });
 
 describe("D11. zl:wsOpen dark branches", () => {
@@ -917,6 +976,35 @@ describe("D11. zl:wsOpen dark branches", () => {
       { ev: "close", code: 1006, clean: false },
     ]);
     expect(ev.portState.closed).toBe(true);
+  });
+
+  /* #755: a zl:wsOpen that fails before WsBridge.open used to emit no
+     WS_* DIAG stage events at all (the bridge emits them only once it
+     runs), so a socket dying at the control seam was invisible in the
+     diagnostics ring. Every pre-bridge failure must surface one
+     WS_ERROR plus one abnormal WS_CLOSE, while keeping the port
+     semantics. */
+  it.each([
+    ["bad message", () => hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: ["bad\r\ntoken"] }), "bad zl:wsOpen"],
+    ["transport unavailable", () => {
+      transportState.readyImpl = async () => { throw new Error("no wisp"); };
+      return hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: [] });
+    }, "transport unavailable"],
+    ["unknown ws context", () => mkEvent(null, { type: "zl:wsOpen", url: "wss://w.example.org/j/xyz", protocols: [] }), "unknown ws context"],
+  ])("pre-bridge failure (%s) still emits bounded WS_ERROR + WS_CLOSE DIAG events", async (_n, mk, reason) => {
+    const before = DIAG.eventsSince(0).length;
+    try {
+      const ev = mk();
+      await handleControlEvent(ev.ev, mkDeps());
+      const rows = DIAG.eventsSince(0).slice(before);
+      const stages = rows.filter((d) => d.category === "WEBSOCKET").map((d) => d.stage);
+      expect(stages).toContain("WS_ERROR");
+      expect(stages).toContain("WS_CLOSE");
+      const errRow = rows.find((d) => d.stage === "WS_ERROR");
+      expect(String(errRow?.technicalReason)).toContain(reason);
+    } finally {
+      transportState.readyImpl = async () => {};
+    }
   });
 
   it("an engine-local ws URL retargets to the sender's own virtual origin", async () => {
@@ -1124,7 +1212,7 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
     "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession",
     "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag",
     "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:loadState",
-    "zl:relayRegister", "zl:reloadBypass", "zl:wispRegister", "zl:wispPrimary",
+    "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary",
     "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
     /* garbage labels */
     "zl:", "zl:nop", "", "ZL:PING", "zl:config ", "ping", undefined, 42, null,
