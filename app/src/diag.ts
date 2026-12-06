@@ -69,6 +69,11 @@ export type DiagStage =
   | "TRANSPORT_FALLBACK"
   | "REDIRECT_HOP"
   | "REDIRECTED"
+  /* #787: a same-origin path-changing hop on a GET document
+     navigation is answered with one 302 to a fresh handle minted
+     for the final destination, so the committed URL matches the
+     served document. Informational, never a failure point. */
+  | "REDIRECT_REANCHOR"
   | "PINNED_SCRIPT"
   | "ADAPTIVE_RECOVERY"
   /* #456: an over-cap script/worker body serves verbatim (the
@@ -89,7 +94,11 @@ export type DiagStage =
   /* #694: the verbatim challenge serve spliced the storage-firewall
      prelude (engine-own zl- and zeolite- prefixed names denied in the
      doc realm). Informational, never a failure point. */
-  | "CHALLENGE_FIREWALL";
+  | "CHALLENGE_FIREWALL"
+  /* #724: a siteconfig literal-rewrite "off" rule skipped the JS
+     URL-literal pass on this serve (integrity-checked DATA
+     literals). Informational, never a failure point. */
+  | "SITE_LITERAL_OFF";
 
 export type DiagDeliveryState =
   | "definitely-not-delivered"
@@ -162,14 +171,22 @@ export function redactSecrets(s: string): string {
          seam contract promises a failed module never regresses. */
     }
   }
+  /* shortcut: the userinfo scan below is quadratic on a long scheme-like
+     run, and a page can put an 80 KB URL into a diag event (5.6 s).
+     Fallback path only (the seam is linear); cut at 4 KiB, the tail is
+     dropped rather than kept unredacted. Lift with a linear scanner. */
+  if (s.length > 4096) s = s.slice(0, 4096) + "[truncated]";
   return s
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1[redacted]@")
     .replace(/([?&#](?:code|state|nonce|code_verifier|id_token|access_token|refresh_token|session_token|credential|g-recaptcha-response|h-captcha-response|cf-turnstile-response)=)[^&#\s]*/gi, "$1[redacted]")
     // Match the whole authorization value: redacting only the word
     // "Bearer" would leave its actual credential in diagnostic text.
     .replace(/(authorization["'\s:=]+)(?:bearer|basic)\s+\S+/gi, "$1[redacted]")
-    .replace(/(authorization["'\s:=]+)(\S+)/gi, "$1[redacted]")
-    .replace(/(cookie["'\s:=]+)([^;\s]+)/gi, "$1[redacted]")
+    // #722: any scheme loses its credential too, not just bearer/basic
+    .replace(/(authorization["'\s:=]+)\S+(?:\s+\S+)?/gi, "$1[redacted]")
+    // #722: every Cookie pair is redacted, not just the first - the
+    // value runs to the end of the line (pairs after a ';' included).
+    .replace(/(cookie["'\s:=]+)[^\r\n]*/gi, "$1[redacted]")
     .replace(/((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
     .replace(/((?:token|password|secret|api[_-]?key)["'\s:=]+)([^&\s;]+)/gi, "$1[redacted]");
 }
@@ -312,6 +329,25 @@ export function recordUpstreamStatus(traceId: string, status: number, url?: stri
     severity: status >= 500 ? "error" : "warning",
     stage: "UPSTREAM_RESPONSE",
     message: "upstream status " + status + " served to the page (#734)",
+    url,
+  });
+}
+
+/** #742: an upstream 202 (Accepted) answered with an empty body is the
+    relay-egress wedge signature (deepseek.com/en/ boots white against
+    empty CSS/JS). A browser-level resource failure never fires for a
+    proxied response (the worker answered the fetch), so without this
+    the wedge is invisible in the exported ring. Warning cluster, same
+    shape as the #734 ring. */
+export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void {
+  DIAG.emit({
+    traceId,
+    requestId: traceId,
+    category: "UPSTREAM",
+    cause: "upstream",
+    severity: "warning",
+    stage: "UPSTREAM_RESPONSE",
+    message: "upstream status 202 with an empty body served to the page (#742)",
     url,
   });
 }
