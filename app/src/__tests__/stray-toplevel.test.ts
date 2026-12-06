@@ -140,6 +140,11 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/index.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/guest-host.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/sw.js", "", "/")).toBe(false);
+      /* #299 regression: the /zlsw/ engine mount must never be
+         recaptured as a stray content URL - folding it marks the
+         client proxied and fail-closes the host-only control plane. */
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/devtools.html", "", "/")).toBe(false);
+      expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/sw.js", "", "/")).toBe(false);
     });
     it("passes non-document and non-GET shapes", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "iframe", "/mail/", "", "/")).toBe(false);
