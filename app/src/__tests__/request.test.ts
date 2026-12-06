@@ -1,5 +1,12 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { navLoopResetForTests } from "../navloop";
+
+/* #745 follow-up breaker: the navloop ring is module-global, so reset it
+   before every test like the other worker-global rings. */
+beforeEach(() => {
+  navLoopResetForTests();
+});
 
 /* The request lifecycle moved out of sw.ts (issue #82): the engine
    module no longer registers the service worker, so its seams are
@@ -40,7 +47,7 @@ import { classifyRtype, forwardedHeaders, handleFetch, mergeRouteSearch, pageCac
 import { setFingerprint, setSiteEnabled } from "../swstate";
 import { establishContext, resolveRelative } from "../vctx";
 import { VCTX } from "../swstate";
-import { b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
+import { b64uDecodeText, b64uEncode, decodeClientUrl, decodeNavHandle, encodeDestLegacy, setScheme } from "../codec";
 
 describe("reqDest (#82 seam)", () => {
   it("falls back to sec-fetch-dest when destination is empty (Firefox, #40)", () => {
@@ -343,6 +350,72 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     const served = await armed[0]!;
     expect(served.status).toBe(200);
     expect(resolveRelative(VCTX, "doc-1", "/y")).toBe("https://site.example/y");
+  });
+
+  it("re-anchors a same-origin path-changing 301 navigation to the final destination (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/MotionMark1.3.2/" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/MotionMark1.3.2"), "nav-787a", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(transportMock.urls).toEqual(["https://site.example/MotionMark1.3.2", "https://site.example/MotionMark1.3.2/"]);
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc).toBeTruthy();
+    /* stored-handle transport: the navset mint route carries the clean
+       tail; the NAVH path form carries it visibly. Either way the
+       re-anchored document owns the slashed final path. */
+    if (loc.startsWith("/zlsw/navset?")) {
+      const u = new URL(loc, ORIGIN).searchParams.get("u")!;
+      expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
+    } else {
+      expect(loc).toContain("/MotionMark1.3.2/");
+    }
+  });
+
+  it("re-anchors a same-origin path-changing 301 pane (iframe) navigation to the final destination (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/MotionMark1.3.2/" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/MotionMark1.3.2"), "nav-787a-iframe", "navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(transportMock.urls).toEqual(["https://site.example/MotionMark1.3.2", "https://site.example/MotionMark1.3.2/"]);
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc).toBeTruthy();
+    if (loc.startsWith("/zlsw/navset?")) {
+      const u = new URL(loc, ORIGIN).searchParams.get("u")!;
+      expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
+    } else {
+      expect(loc).toContain("/MotionMark1.3.2/");
+    }  });
+
+  it("keeps the in-place serve for a query-only hop (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 302, headers: { location: "https://site.example/page?x=1" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/page"), "nav-787b", "navigate", "document");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/page", "https://site.example/page?x=1"]);
+  });
+
+  it("keeps the in-place serve for a same-origin subresource redirect (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/lib.js" } }),
+      new Response("js", { headers: { "content-type": "text/javascript" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/app/lib.js"), "doc-787", "cors", "script");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(served.status).toBe(200);
+    expect(transportMock.urls).toEqual(["https://site.example/app/lib.js", "https://site.example/lib.js"]);
   });
 });
 
@@ -1141,5 +1214,80 @@ describe("forwardedHeaders wave-4 wire parity", () => {
     ).toBe("de-DE,de;q=0.9");
     expect(setFingerprint({ userAgent: UA124 }).ok).toBe(true);
     expect(forwardedHeaders(req("navigate"), "https://a.example/", undefined).get("accept-language")).toBe("en-US,en;q=0.9");
+  });
+});
+
+
+/* #745 pin 284: the reload-spamming pane is an iframe, so its navigation
+   destination is "iframe", not "document". The breaker gate must cover
+   every DOC_DESTS entry; probe24-27 on pin 283 showed 29 pane reloads and
+   0 breaks because the document-only gate never matched in the pane. */
+describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () => {
+  const ORIGIN = "https://w.example.org";
+  const mkNav = (target: string, destination: string, clientId: string) => {
+    const armed: Promise<Response>[] = [];
+    const ev = {
+      request: {
+        url: ORIGIN + encodeDestLegacy(target),
+        method: "GET",
+        mode: "navigate",
+        destination,
+        credentials: "same-origin",
+        referrer: "",
+        body: null,
+        headers: new Headers(),
+      },
+      clientId,
+      resultingClientId: clientId + "-new",
+      respondWith: (p: Promise<Response>) => void armed.push(p),
+      waitUntil: () => {},
+    } as unknown as FetchEvent;
+    return { ev, armed };
+  };
+  beforeEach(() => {
+    transportMock.calls = 0;
+    transportMock.gate = undefined;
+    transportMock.urls = [];
+    transportMock.queue = [
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+      new Response("ok", { headers: { "content-type": "text/plain" } }),
+    ];
+    transportMock.inits = [];
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", { open: async () => { throw new Error("no cache storage"); } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it("breaks an iframe reload loop on the 4th same-dest navigate", async () => {
+    const target = "https://x.example/";
+    const bodies: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { ev, armed } = mkNav(target, "iframe", "loop-" + i);
+      handleFetch(ev);
+      const resp = await armed[0];
+      bodies.push(await resp.text());
+    }
+    /* the breaker records the current navigation first, so the 3rd
+       same-dest navigate is already blocked: 2 proxied, then interstitial */
+    expect(transportMock.calls).toBe(2);
+    expect(bodies[2]).toContain("Reload loop paused");
+    expect(bodies[3]).toContain("Reload loop paused");
+    expect(bodies[0]).not.toContain("Reload loop paused");
+  });
+  it("still breaks a top-level document loop", async () => {
+    const target = "https://y.example/";
+    let last = "";
+    for (let i = 0; i < 4; i++) {
+      const { ev, armed } = mkNav(target, "document", "top-" + i);
+      handleFetch(ev);
+      last = await (await armed[0]).text();
+    }
+    expect(last).toContain("Reload loop paused");
   });
 });

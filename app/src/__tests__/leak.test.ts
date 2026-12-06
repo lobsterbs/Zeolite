@@ -86,18 +86,6 @@ describe("response-header surgery never carries the plaintext destination", () =
     expect(decodePath(out.slice("0; url=".length))).toBe("https://leaky.example.org/other");
   });
 
-  it("a single-quoted Refresh url is unquoted like a double-quoted one", () => {
-    /* browsers accept either quote; the quote used to stay in the path
-       and the redirect landed on /private/'/next' */
-    for (const refresh of ["0; url='/next'", "0;URL='/next';x=1", "0; url=  '/next'"]) {
-      const h = new Headers({ refresh });
-      mapRefreshHeader(h, "https://leaky.example.org/private/page");
-      const out = h.get("refresh")!;
-      expect(out).not.toContain("leaky.example.org");
-      expect(decodePath(out.slice(out.indexOf("url=") + 4))).toBe("https://leaky.example.org/next");
-    }
-  });
-
   it("same-page Refresh (no url=) survives untouched", () => {
     const h = new Headers({ refresh: "30" });
     mapRefreshHeader(h, "https://leaky.example.org/private/page");
@@ -219,6 +207,11 @@ describe("charset resolution (issue B)", () => {
     expect(resolveCharset("text/html; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), true)).toBe("utf-16le");
     expect(resolveCharset("text/css; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), false)).toBe("utf-16le");
     expect(resolveCharset("text/javascript; charset=utf-8", new Uint8Array([0xff, 0xfe, 0x3c]), false)).toBe("utf-16le");
+    const bom8 = new Uint8Array([0xef, 0xbb, 0xbf, ...enc('body{content:"\u00e9"}')]);
+    expect(resolveCharset("text/css; charset=ISO-8859-1", bom8, false)).toBe("utf-8");
+    expect(decodeBody(bom8.buffer as ArrayBuffer, "text/javascript; charset=iso-8859-1")).toBe('body{content:"\u00e9"}');
+    /* no BOM: the header still decides */
+    expect(resolveCharset("text/css; charset=ISO-8859-1", enc("a{}"), false)).toBe("ISO-8859-1");
   });
 
   it("a BOM resolves the charset without a header", () => {

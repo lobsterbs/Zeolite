@@ -696,6 +696,113 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
     expect(w.__zlAnc).toBe(first);
   });
+
+  /* #714 gsign-b7: a /j/ clean route's NATIVE parent path is the opaque
+     engine token; the real destination path lives in the parent
+     realm's own virtual view (__zl). The stand-in must report the
+     virtual path, never the /j/ route, on every path member. */
+  it("reports the parent virtual view path when __zl is present (no /j/ route leak)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/AbCdEf_route_token";
+    parentLoc.search = "";
+    natParent.__zl = {
+      href: "https://accounts.google.com/v3/signin/identifier?continue=x",
+      pathname: "/v3/signin/identifier",
+      search: "?continue=x",
+      hash: "",
+    };
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.search).toBe("?continue=x");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier?continue=x");
+    expect(loc.origin).toBe("https://accounts.google.com");
+  });
+
+  it("reads the parent __zl lazily at get-time (late parent view install still wins)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    /* no __zl yet: native parent path (fail-closed, pre-view) */
+    expect(loc.pathname).toBe("/j/route_token");
+    /* parent view lands afterwards: get-time read picks it up */
+    natParent.__zl = { href: "https://accounts.google.com/v3/signin/identifier", pathname: "/v3/signin/identifier", search: "", hash: "" };
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier");
+  });
+
+  it("falls back to native parent members when __zl is unreadable or shapeless", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    parentLoc.search = "?native=1";
+    natParent.__zl = { pathname: 42 }; /* no string href: not a view */
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/route_token");
+    expect(loc.search).toBe("?native=1");
+    expect(loc.href).toBe("https://accounts.google.com/j/route_token?native=1");
+  });
+
+  /* #714 gsign-b8: the parent's __zl view is NOT readable cross-frame
+     from the bscframe realm, so the SW delivers the parent's virtual
+     path+query through the init splice (ZL.ancPath -> the ancPath
+     argument). The stand-in must report THAT path on every path member
+     and in href, winning over both the unreadable parent __zl and the
+     native /j/ route token; fail-closed to native when absent. */
+  it("reports the SW-delivered parent virtual path (ancPath) over the native /j/ route (#714 b8)", () => {
+    const { w, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/AbCdEf_route_token";
+    parentLoc.search = "";
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/identifier?continue=x&hl=en");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.search).toBe("?continue=x&hl=en");
+    expect(loc.hash).toBe("");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier?continue=x&hl=en");
+    expect(loc.origin).toBe("https://accounts.google.com");
+    expect(loc.host).toBe("accounts.google.com");
+  });
+
+  it("prefers the SW-delivered ancPath over a readable parent __zl (#714 b8)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    natParent.__zl = { href: "https://accounts.google.com/stale", pathname: "/stale", search: "", hash: "" };
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/challenge/pwd");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/challenge/pwd");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/challenge/pwd");
+  });
+
+  it("fails closed to the native parent path when ancPath is absent or invalid (#714 b8)", () => {
+    const { w, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    parentLoc.search = "?t=1";
+    /* absent ancPath: the b7 fail-closed behavior */
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    let loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/route_token");
+    expect(loc.href).toBe("https://accounts.google.com/j/route_token?t=1");
+    /* invalid ancPath (not a hostless path): dropped, native fallback */
+    const { w: w3, parentLoc: pl3 } = makeBscWin();
+    pl3.pathname = "/j/tok2";
+    applyEvalShim(w3, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "https://evil.example/x");
+    w3.__zlVO = "https://accounts.google.com";
+    loc = (w3.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/tok2");
+  });
+
+  it("ignores ancPath outside the sentinel mark (page realm gets no __zlAnc) (#714 b8)", () => {
+    const { w } = makeBscWin();
+    applyEvalShim(w, "virtual", "on", "off", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/identifier");
+    expect(w.__zlAnc).toBeUndefined();
+  });
 });
 
 describe("applyEvalShim bluetooth lane (#714)", () => {
@@ -854,5 +961,164 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
     const out = (w.eval as (s: string) => unknown)("location.origin");
     expect(seen).toEqual(["location.origin"]);
     expect(out).toBe("https://engine.example");
+  });
+});
+
+/* The eval-rewrite lane publishes a read-only configurable __zlRG stub;
+   tests replace it the way the evalrw warmup does in a live realm. */
+function setRG(w: Record<string, unknown>, rg: (js: string) => string): void {
+  Object.defineProperty(w, "__zlRG", { value: rg, configurable: true });
+}
+
+describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
+  /* Live-measured residual: the BotGuard VM in /_/bscframe mints its
+     ~69KB program with policy.createScript in ANOTHER realm (the
+     sign-in pane's unwrapped factory) and hands eval a TrustedScript,
+     so the eval Proxy's string gate passed it through unrenamed and the
+     VM read the native engine origin. Two scoped fixes: the mint-time
+     rename also arms in the sentinel realm (evalProxy on), and the eval
+     Proxy renames a TrustedScript arg at eval time, re-minting the
+     renamed source through a native identity policy so eval still
+     receives a TrustedScript (CSP-safe). */
+  function makeTTWin() {
+    const minted: unknown[][] = [];
+    const policy = {
+      getName: () => "test-policy",
+      createScript: (...a: unknown[]) => {
+        minted.push(a);
+        return { __trusted: a[0] };
+      },
+    };
+    const htmlPolicy = { createHTML: (s: unknown) => ({ __html: s }) };
+    const w: Record<string, unknown> = {
+      eval: vi.fn((...a: unknown[]) => a[0]),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      trustedTypes: Object.create({
+        createPolicy: vi.fn((name: string) => (name === "html" ? htmlPolicy : policy)),
+      }),
+    };
+    return { w, minted, policy, htmlPolicy };
+  }
+  /* the sentinel-realm flag combination: page-wide eval-shim off, eval
+     Proxy armed (SW-marked /_/bscframe document only), renamer lanes on */
+  const sentinel = (w: Record<string, unknown>) =>
+    applyEvalShim(w, "virtual", "off", "on", () => Promise.resolve(), "on", "on", "on");
+
+  it("arms the mint-time rename in the bscframe sentinel realm (evalProxy on, page shim off)", () => {
+    const { w, minted } = makeTTWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace("location", "__zl"));
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    const out = p.createScript("location.origin");
+    expect(out).toEqual({ __trusted: "__zl.origin" });
+    expect(minted[0][0]).toBe("__zl.origin");
+  });
+
+  it("sentinel-realm TT lane fails closed before the renamer lands", () => {
+    const { w, minted } = makeTTWin();
+    sentinel(w);
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    p.createScript("location.origin");
+    expect(minted[0][0]).toBe("location.origin");
+  });
+
+  it("sentinel-realm TT lane stays off when the eval Proxy is off", () => {
+    const { w } = makeTTWin();
+    const natCP = (w.trustedTypes as { createPolicy: unknown }).createPolicy;
+    applyEvalShim(w, "virtual", "off", "off", () => Promise.resolve(), "on", "on", "on");
+    expect((w.trustedTypes as { createPolicy: unknown }).createPolicy).toBe(natCP);
+  });
+
+  function makeTSWin(opts?: { rejectPolicy?: boolean }) {
+    const calls: unknown[][] = [];
+    const native = vi.fn((...a: unknown[]) => {
+      calls.push(a);
+      return "native-result";
+    });
+    const policies: string[] = [];
+    const trustedTypes = {
+      isScript: (v: unknown) =>
+        typeof v === "object" && v !== null && (v as { __ts?: boolean }).__ts === true,
+      createPolicy: (name: string, _rules: unknown) => {
+        if (opts?.rejectPolicy) throw new TypeError("policy name rejected by CSP");
+        policies.push(name);
+        return { createScript: (s: unknown) => ({ __ts: true, src: s }) };
+      },
+    };
+    const w: Record<string, unknown> = {
+      eval: native,
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      trustedTypes,
+    };
+    return { w, calls, native, policies };
+  }
+  const ts = (src: string) => ({ __ts: true, src, toString() { return this.src; } });
+
+  it("eval of a TrustedScript in the sentinel realm re-mints the renamed source", () => {
+    const { w, calls, policies } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    const out = (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    expect(out).toBe("native-result");
+    expect(policies.length).toBe(1); /* one cached identity policy */
+    const got = calls[0][0] as { __ts?: boolean; src?: string };
+    expect(got.__ts).toBe(true); /* eval still receives a TrustedScript */
+    expect(got.src).toBe("__zl.origin"); /* carrying the RENAMED source */
+  });
+
+  it("reuses the cached identity policy across evals", () => {
+    const { w, calls, policies } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.href"));
+    expect(policies.length).toBe(1);
+    expect((calls[1][0] as { src?: string }).src).toBe("__zl.href");
+  });
+
+  it("passes content through unchanged before the wasm renamer lands (identity stub)", () => {
+    const { w, calls } = makeTSWin();
+    sentinel(w);
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    const got = calls[0][0] as { __ts?: boolean; src?: string };
+    expect(got.__ts).toBe(true);
+    expect(got.src).toBe("location.origin");
+  });
+
+  it("fails closed when the CSP rejects the re-mint policy name", () => {
+    const { w, calls } = makeTSWin({ rejectPolicy: true });
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    const arg = ts("location.origin");
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    expect(calls[0][0]).toBe(arg); /* original bytes, unchanged */
+  });
+
+  it("passes non-TrustedScript non-string args through untouched", () => {
+    const { w, calls } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js);
+    const arg = { plain: 1 };
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    expect(calls[0][0]).toBe(arg);
+  });
+
+  it("keeps the parse-only fallback for a renamed mint that fails to parse", () => {
+    const { w, calls, native } = makeTSWin();
+    sentinel(w);
+    setRG(w, () => "((("); /* renamer output that cannot parse */
+    native.mockImplementation((...a: unknown[]) => {
+      if (a[0] && typeof a[0] === "object" && (a[0] as { src?: string }).src === "(((") {
+        throw new SyntaxError("bad parse");
+      }
+      calls.push(a);
+      return "native-result";
+    });
+    const arg = ts("location.origin");
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    /* the minted garbage threw SyntaxError once; the proxy then re-ran
+       the ORIGINAL TrustedScript (parse-only rule, never a runtime rerun) */
+    expect(calls.length).toBe(1);
+    expect(calls[0][0]).toBe(arg);
   });
 });

@@ -635,3 +635,58 @@ describe("virtual location identity (#726 residual wave)", () => {
     expect(zl.constructor).toBe(Object);
   });
 });
+
+describe("applyVloc script-reload guard (#745 pin 286)", () => {
+  function makeWinSs(href: string, store?: Map<string, string>) {
+    const base = makeWin(href);
+    let reloads = 0;
+    const nat = base.w.location as unknown as { reload(): void };
+    nat.reload = () => {
+      reloads++;
+    };
+    const m = store ?? new Map<string, string>();
+    base.w.sessionStorage = {
+      getItem: (k: string) => (m.has(k) ? (m.get(k) as string) : null),
+      setItem: (k: string, v: string) => {
+        m.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        m.delete(k);
+      },
+    } as unknown as Storage;
+    return { ...base, reloads: () => reloads, store: m };
+  }
+  it("allows the first script reload and pauses a same-URL repeat inside the window", () => {
+    const { w, reloads } = makeWinSs(ENGINE + ENTRY);
+    applyVloc(w, "/");
+    const l = zl(w) as unknown as { reload(): void };
+    l.reload();
+    expect(reloads()).toBe(1);
+    l.reload();
+    expect(reloads()).toBe(1);
+  });
+  it("allows a reload when the virtual URL differs from the guarded one", () => {
+    const store = new Map<string, string>();
+    const a = makeWinSs(ENGINE + ENTRY, store);
+    applyVloc(a.w, "/");
+    (zl(a.w) as unknown as { reload(): void }).reload();
+    expect(a.reloads()).toBe(1);
+    const b = makeWinSs(ENGINE + ENTRY, store);
+    applyVloc(b.w, "/other");
+    (zl(b.w) as unknown as { reload(): void }).reload();
+    expect(b.reloads()).toBe(1);
+  });
+  it("passes reloads through when storage is unavailable (sandboxed)", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    let reloads = 0;
+    const nat = w.location as unknown as { reload(): void };
+    nat.reload = () => {
+      reloads++;
+    };
+    applyVloc(w, "/");
+    const l = zl(w) as unknown as { reload(): void };
+    l.reload();
+    l.reload();
+    expect(reloads).toBe(2);
+  });
+});
