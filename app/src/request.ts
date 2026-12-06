@@ -970,7 +970,7 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
 function cacheRefreshSkipsEntry(req: Request, hit: Response): boolean {
   return (
     isWorkerDestination(req.destination) ||
-    (JS_TRANSFORM_DESTS.has(req.destination) && isJs(hit, req.destination))
+    (JS_TRANSFORM_DESTS.has(req.destination) && isJs(hit))
   );
 }
 
@@ -1090,7 +1090,7 @@ export async function pageCacheMatch(
      hits (the serve-time rewrite owns those), so a 206 slice hands
      the page unrewritten bytes. The origin owns range semantics. */
   if (rangeHeader) {
-    if (isHtml(hit) || isCss(hit) || isJs(hit, req.destination)) return null;
+    if (isHtml(hit) || isCss(hit) || isJs(hit)) return null;
     /* #341: If-Range gates the slice on the stored validator. A
        mismatch means the client's view may be newer than the entry,
        so the origin owns the range semantics. Strong-compare etags (a
@@ -2400,8 +2400,6 @@ function opacityDowngrade(e: FetchEvent, seam: string, dest: string): void {
   }
   const key = seam + " " + site;
   if (opacityDowngrades.has(key)) return;
-  /* shortcut: clear at the cap, worst case one diag row repeats */
-  if (opacityDowngrades.size >= 1024) opacityDowngrades.clear();
   opacityDowngrades.add(key);
   const tid = DIAG.trace(e.resultingClientId || e.clientId);
   DIAG.emit({
@@ -4023,6 +4021,13 @@ export function handleFetch(e: FetchEvent): void {
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
         /* Stored-handle transport: the handle may live in the nav store. */
+        /* #792: a prel tail on a NESTED-frame navigation is emitted by
+           the ASSIGNING document (a frame.src write resolves against the
+           parent's base), so anchors derived from the TARGET frame's own
+           context or folded base must not win; the prel parent path and
+           its nav-store record name the emitter's route. */
+        const nestedNav =
+          e.request.mode === "navigate" && reqDest(e.request) !== "document";
         const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
@@ -4039,7 +4044,7 @@ export function handleFetch(e: FetchEvent): void {
             refTok = null;
           }
           navpBase = refTok ? decodeNavHandle(refTok) : null;
-          if (!navpBase) {
+          if (!navpBase && !nestedNav) {
             const ctx = contextOf(VCTX, e.clientId);
             /* the committed context URL carries the full path; the bare origin
                would root-anchor a relative prel body into an upstream 404 */
@@ -4114,6 +4119,19 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
         }
+        /* #792 last resort: a nested-frame navigation whose emitter left
+           no decodable parent record still gets the target frame's own
+           context as the anchor - correct whenever the frame navigates
+           itself, and better than a bare 404 otherwise. */
+        if (!navpBase && nestedNav) {
+          const ctx7 = contextOf(VCTX, e.clientId);
+          navpBase =
+            ctx7 && /^https?:/i.test(ctx7.currentUrl)
+              ? ctx7.currentUrl
+              : ctx7 && /^https?:/i.test(ctx7.targetOrigin)
+                ? ctx7.targetOrigin
+                : null;
+        }
         /* #707: HTML effective-base semantics for RELATIVE prel tails.
            The transform registered the document's folded <base>
            (hostless) for this client while the document streamed, and
@@ -4135,8 +4153,6 @@ export function handleFetch(e: FetchEvent): void {
            tests/core/tests/core, Speedometer lit-complex/dist/resources).
            Same-document prels (top-level navigations, fetches) keep the
            folded-base win (#707). */
-        const nestedNav =
-          e.request.mode === "navigate" && reqDest(e.request) !== "document";
         const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
         const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
         if (vb7) {
@@ -6315,7 +6331,7 @@ export function handleFetch(e: FetchEvent): void {
                   ? "html"
                   : hit.status === 200 && isCss(hit)
                     ? "css"
-                    : hit.status === 200 && isJs(hit, dest) && (dest === "script" || dest === "")
+                    : hit.status === 200 && isJs(hit) && (dest === "script" || dest === "")
                       ? "js"
                       : undefined,
               transport: dec.mode,
@@ -6443,7 +6459,7 @@ export function handleFetch(e: FetchEvent): void {
                fresh path, and re-running a text pass over prepended
                engine code is not idempotent by construction. */
             if (
-              isJs(hit, e.request.destination) &&
+              isJs(hit) &&
               (e.request.destination === "script" || e.request.destination === "") &&
               hit.body &&
               !chNative
@@ -7491,7 +7507,7 @@ export function handleFetch(e: FetchEvent): void {
             bytes: Number(resp.headers.get("content-length") ?? -1),
             verdict: plugins?.length ? "pass:" + plugins.length : undefined,
             rtype: classifyRtype(dest, resp.headers.get("content-type") ?? ""),
-            rewritten: DOC_DESTS.has(dest) && isHtml(resp) ? "html" : isCss(resp) ? "css" : isJs(resp, dest) && (dest === "script" || dest === "") ? "js" : undefined,
+            rewritten: DOC_DESTS.has(dest) && isHtml(resp) ? "html" : isCss(resp) ? "css" : isJs(resp) && (dest === "script" || dest === "") ? "js" : undefined,
             transport: dec.mode,
             fallbackReason: reasonOf(dec),
             finalDest,
@@ -7616,7 +7632,7 @@ export function handleFetch(e: FetchEvent): void {
              JS - the branch below stores the transformed copy. */
           const policyNativeJs = dec.mode === "NativeTransit" && dec.reason === "POLICY_NATIVE";
           const scriptServe =
-            JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && !!resp.body && !policyNativeJs && !cdnCgiNative;
+            JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp) && !!resp.body && !policyNativeJs && !cdnCgiNative;
           if (
             e.request.method === "GET" &&
             !workerServe &&
@@ -7930,7 +7946,7 @@ export function handleFetch(e: FetchEvent): void {
              HTML and CSS rewrite by content type with no destination
              gate, JS alone was gated. Inline module scripts are a
              rewriter gap (#36): the parser path, not this seam. */
-          if (JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && resp.body && !policyNativeJs && !cdnCgiNative) {
+          if (JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp) && resp.body && !policyNativeJs && !cdnCgiNative) {
             curStage = "REWRITE_STARTED";
             /* #539: the response's own status class is observe-only
                evidence. An upstream 3xx/4xx/5xx or a challenge-flagged
