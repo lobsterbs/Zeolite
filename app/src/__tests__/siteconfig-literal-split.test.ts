@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
@@ -98,5 +99,16 @@ describe("js-literal-split siteconfig key (#745)", () => {
     state.literalSplit = [];
     await rewriteJsBody("var x = 1;", "https://abs.twimg.com/chunk.js", "https://other.example/");
     expect(state.literalSplit).toEqual([]);
+  });
+});
+
+/* #811 (login.live.com white password page): the key-parse tests
+   above prove the wiring; this pins the shipped production data
+   so the rule cannot silently disappear from siteconfig.kdl. */
+describe("shipped siteconfig.kdl", () => {
+  it("disarms the literal split for login.live.com (#811)", () => {
+    const kdl = readFileSync(new URL("../../public/siteconfig.kdl", import.meta.url), "utf8");
+    const rules = rulesFromNodes(parseKdl(kdl));
+    expect(rules["login.live.com"].literalSplit).toBe("off");
   });
 });

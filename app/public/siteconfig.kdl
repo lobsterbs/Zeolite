@@ -146,3 +146,16 @@ site "x.com" {
   // shell never hydrates). Keep literals whole-token here.
   js-literal-split "off"
 }
+
+site "login.live.com" {
+  // #811: the MSA login doc inline boot script prefix-checks the
+  // brs preload href against ServerData.loader.cdnRoots before it
+  // injects the main bundle. The href side already stays
+  // provider-direct (the html brs special case), but the literal
+  // pass mints the origin-only cdnRoots strings into engine
+  // routes, the check fails, the script throws "Invalid BrsConfig
+  // URL" and the React app never mounts (white page, zero console
+  // errors). The whole-token arm keeps origin-only literals
+  // verbatim; full URLs still route.
+  js-literal-split "off"
+}
