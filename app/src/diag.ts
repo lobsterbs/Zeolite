@@ -95,6 +95,15 @@ export type DiagStage =
      prelude (engine-own zl- and zeolite- prefixed names denied in the
      doc realm). Informational, never a failure point. */
   | "CHALLENGE_FIREWALL"
+  /* #809: the verbatim challenge serve spliced the display-only zone
+     label script after the storage firewall, so the interstitial
+     heading names the challenged host again instead of the engine
+     host. Informational, never a failure point. */
+  | "CHALLENGE_ZONE_LABEL"
+  /* #809: repeated verbatim challenge serves for one host inside the
+     loop window; the detector emits one CHALLENGE warning row per
+     host per window, scoped to the live client. */
+  | "CHALLENGE_LOOP"
   /* #724: a siteconfig literal-rewrite "off" rule skipped the JS
      URL-literal pass on this serve (integrity-checked DATA
      literals). Informational, never a failure point. */
