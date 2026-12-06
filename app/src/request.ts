@@ -7624,12 +7624,16 @@ export function handleFetch(e: FetchEvent): void {
              the reloaded request decodes to the final destination,
              which no longer hops, so this cannot loop. Cross-origin
              and query-only hops keep the in-place serve: the #110
-             context swap already covers them. */
+             context swap already covers them. The destination gate
+             is DOC_DESTS, not "document" alone: in split mode the
+             proxied page loads in a pane iframe, so the navigation
+             destination is "iframe" and a document-only gate never
+             fires (the pin-286 miss). */
           if (
             finalDest &&
             e.request.method === "GET" &&
             e.request.mode === "navigate" &&
-            dest === "document" &&
+            DOC_DESTS.has(dest) &&
             resp.status >= 200 &&
             resp.status < 400 &&
             (isHtml(resp) || respCt === "")
