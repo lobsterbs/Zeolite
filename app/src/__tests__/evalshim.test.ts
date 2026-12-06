@@ -696,6 +696,56 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
     expect(w.__zlAnc).toBe(first);
   });
+
+  /* #714 gsign-b7: a /j/ clean route's NATIVE parent path is the opaque
+     engine token; the real destination path lives in the parent
+     realm's own virtual view (__zl). The stand-in must report the
+     virtual path, never the /j/ route, on every path member. */
+  it("reports the parent virtual view path when __zl is present (no /j/ route leak)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/AbCdEf_route_token";
+    parentLoc.search = "";
+    natParent.__zl = {
+      href: "https://accounts.google.com/v3/signin/identifier?continue=x",
+      pathname: "/v3/signin/identifier",
+      search: "?continue=x",
+      hash: "",
+    };
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.search).toBe("?continue=x");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier?continue=x");
+    expect(loc.origin).toBe("https://accounts.google.com");
+  });
+
+  it("reads the parent __zl lazily at get-time (late parent view install still wins)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    /* no __zl yet: native parent path (fail-closed, pre-view) */
+    expect(loc.pathname).toBe("/j/route_token");
+    /* parent view lands afterwards: get-time read picks it up */
+    natParent.__zl = { href: "https://accounts.google.com/v3/signin/identifier", pathname: "/v3/signin/identifier", search: "", hash: "" };
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier");
+  });
+
+  it("falls back to native parent members when __zl is unreadable or shapeless", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    parentLoc.search = "?native=1";
+    natParent.__zl = { pathname: 42 }; /* no string href: not a view */
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/route_token");
+    expect(loc.search).toBe("?native=1");
+    expect(loc.href).toBe("https://accounts.google.com/j/route_token?native=1");
+  });
 });
 
 describe("applyEvalShim bluetooth lane (#714)", () => {

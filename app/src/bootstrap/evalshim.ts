@@ -95,13 +95,42 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
         return null;
       }
     };
-    const pPath = (): string =>
-      natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
+    /* #714 gsign-b7: the parent's REAL destination path lives in its
+       own virtual view (__zl, seeded from the injected vpath), not on
+       the native parent location - a /j/ clean route's native path is
+       the opaque engine token, which leaked through top/parent path
+       reads in the sentinel realm (https://accounts.google.com/j/<token>
+       where a real frame shows /v3/signin/identifier?...). Read the
+       parent's __zl lazily at get-time (it may install after this
+       realm boots); any unreadable view fails closed to the native
+       parent members, never a fabricated path. */
+    const parentZl = (): Record<string, unknown> | null => {
+      try {
+        const pz = natParent.__zl as Record<string, unknown> | undefined;
+        if (pz && typeof pz.href === "string") return pz;
+      } catch {
+        /* cross-origin or sealed parent: native members below */
+      }
+      return null;
+    };
+    const pPath = (): string => {
+      const pz = parentZl();
+      if (pz) {
+        return (
+          (typeof pz.pathname === "string" ? pz.pathname : natParentLoc.pathname) +
+          (typeof pz.search === "string" ? pz.search : natParentLoc.search) +
+          (typeof pz.hash === "string" ? pz.hash : natParentLoc.hash)
+        );
+      }
+      return natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
+    };
     const hostOf = (vo: string): string => vo.slice(vo.indexOf("//") + 2);
     /* The virtualized parent location: origin members report the
        virtual origin once __zlVO lands, the native parent values
-       before that; path members keep the native parent values
-       (paths are real; hosts are the #418 LegacyUnforgeable class). */
+       before that; path members report the parent's virtual view
+       (the real destination path) when present, else the native
+       parent values (paths are real; hosts are the #418
+       LegacyUnforgeable class). */
     const zlLoc = {
       get href(): string {
         const vo = voOf();
@@ -133,13 +162,16 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
         return c < 0 ? "" : h.slice(c + 1);
       },
       get pathname(): string {
-        return natParentLoc.pathname;
+        const pz = parentZl();
+        return pz && typeof pz.pathname === "string" ? pz.pathname : natParentLoc.pathname;
       },
       get search(): string {
-        return natParentLoc.search;
+        const pz = parentZl();
+        return pz && typeof pz.search === "string" ? pz.search : natParentLoc.search;
       },
       get hash(): string {
-        return natParentLoc.hash;
+        const pz = parentZl();
+        return pz && typeof pz.hash === "string" ? pz.hash : natParentLoc.hash;
       },
       assign(u: string): void {
         natParentLoc.assign(u);
