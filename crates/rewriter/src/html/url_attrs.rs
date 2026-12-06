@@ -142,9 +142,7 @@ pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
 /// candidates. Descriptors after the URL are whitespace-separated
 /// tokens; a descriptor token ending in a comma ends the candidate.
 /// Malformed input degrades exactly the way the browser's own parser
-/// degrades (e.g. `a.png, b.png` yields the candidate `a.png` with the
-/// invalid descriptor `b.png`), because our output is re-parsed by the
-/// same rules.
+/// degrades, because our output is re-parsed by the same rules.
 pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut rest = srcset;
@@ -159,13 +157,14 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
         let tok_end = t.find(|c: char| c.is_ascii_whitespace()).unwrap_or(t.len());
         let mut url = &t[..tok_end];
         rest = &t[tok_end..];
-        // A trailing comma on the URL token separates it from its
-        // descriptors; otherwise a comma right after the whitespace
-        // ends the candidate with no descriptors at all.
+        // Spec: a URL token ending in comma(s) has them all stripped and
+        // the candidate has NO descriptors; the next run starts a new
+        // candidate. Otherwise a comma right after the whitespace ends
+        // the candidate with no descriptors either.
         let mut descs: Vec<&str> = Vec::new();
-        let mut collect_descs = url.ends_with(',');
-        if collect_descs {
-            url = &url[..url.len() - 1];
+        let mut collect_descs = false;
+        if url.ends_with(',') {
+            url = url.trim_end_matches(',');
         } else {
             let u = rest.trim_start();
             if let Some(after) = u.strip_prefix(',') {
@@ -285,9 +284,14 @@ mod tests {
         // No whitespace at all: one candidate whose URL contains a
         // comma (exactly how the browser reads it).
         assert_eq!(rewrite_srcset("a.png,b.png", &enc), "[a.png,b.png]");
-        // Comma then space: spec parity - b.png is consumed as an
-        // (invalid) descriptor of a.png, same as the browser parser.
-        assert_eq!(rewrite_srcset("a.png, b.png", &enc), "[a.png] b.png");
+        // Comma then space: the trailing comma ends a.png with no
+        // descriptors and b.png is its own candidate (WHATWG parse a
+        // srcset attribute, step "url ends with comma").
+        assert_eq!(rewrite_srcset("a.png, b.png", &enc), "[a.png], [b.png]");
+        assert_eq!(
+            rewrite_srcset("a.png,, b.png 2x", &enc),
+            "[a.png], [b.png] 2x"
+        );
         // Multiple descriptors: the spec collects tokens until one
         // ends with a comma, so without a comma this whole tail is
         // (invalid) descriptors of a.png, exactly as a browser reads
