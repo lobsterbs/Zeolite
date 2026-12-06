@@ -62,8 +62,15 @@ import { applyPerfStackShim } from "./perfstack";
    renamer keeps the sentinel flag off (the eval Proxy then passes
    the bytes through in frame mode). Scoped by construction: the
    caller installs it only where the SW marked the bscframe sentinel
-   document, so page realms and non-gated sites never see __zlAnc. */
-function installAncestorStandIn(w: Record<string, unknown>): void {
+   document, so page realms and non-gated sites never see __zlAnc.
+   #714 gsign-b8: the parent's __zl view is not readable cross-frame
+   from the bscframe realm (the pane is cross-origin to it), so the SW
+   delivers the parent's virtual path+query through the init splice
+   (ZL.ancPath, worker-known truth - the parent client's context at
+   serve time). That payload wins over the parent __zl read; both win
+   over the native parent members, which remain the fail-closed
+   fallback. */
+function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): void {
   let zlWin: Record<string, unknown> | undefined;
   try {
     const natParent = w.parent as Record<string, unknown> | undefined;
@@ -113,7 +120,24 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
       }
       return null;
     };
+    /* #714 gsign-b8: the SW-delivered parent virtual path (ZL.ancPath,
+       hostless, parsed once against a dummy origin - only the path
+       members are read, the origin comes from __zlVO). Invalid or
+       absent: null, so every path member falls through to the parent
+       __zl read, then the native parent path (fail-closed). Path
+       precedence: SW payload (worker-known, readable cross-frame) >
+       parent __zl (same-origin readable only) > native. */
+    let swAnc: [string, string, string] | null = null;
+    if (typeof ancPath === "string" && ancPath.startsWith("/")) {
+      try {
+        const u = new NativeURL(ancPath, "https://zl-anc.invalid");
+        swAnc = [u.pathname, u.search, u.hash];
+      } catch {
+        /* unparseable: no payload */
+      }
+    }
     const pPath = (): string => {
+      if (swAnc) return swAnc[0] + swAnc[1] + swAnc[2];
       const pz = parentZl();
       if (pz) {
         return (
@@ -162,14 +186,17 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
         return c < 0 ? "" : h.slice(c + 1);
       },
       get pathname(): string {
+        if (swAnc) return swAnc[0];
         const pz = parentZl();
         return pz && typeof pz.pathname === "string" ? pz.pathname : natParentLoc.pathname;
       },
       get search(): string {
+        if (swAnc) return swAnc[1];
         const pz = parentZl();
         return pz && typeof pz.search === "string" ? pz.search : natParentLoc.search;
       },
       get hash(): string {
+        if (swAnc) return swAnc[2];
         const pz = parentZl();
         return pz && typeof pz.hash === "string" ? pz.hash : natParentLoc.hash;
       },
@@ -232,6 +259,9 @@ export function applyEvalShim(
   evalShimRenamer?: "on" | "off",
   evalRewrite?: "on" | "off",
   evalSentinel?: "on" | "off",
+  /* #714 gsign-b8: the SW-delivered parent virtual path+query (ZL.ancPath),
+     present only on the SW-marked bscframe sentinel document. */
+  ancPath?: string,
 ): void {
   /* site gate: #725 opt-in plus the arm keys. The legacy eval-shim
      key arms every seam page-wide; the split renamer key (#708 run
@@ -543,7 +573,7 @@ export function applyEvalShim(
      defined; without the stand-in those renames fail closed to
      frame mode. window.top/parent are [LegacyUnforgeable], so the
      code rename is the only channel that works. */
-  if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w);
+  if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w, ancPath);
   if (evalProxy !== "on") return;
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {

@@ -131,7 +131,7 @@ export function bscframeDoc(dest: string): boolean {
     bscframe sentinel document only); #726/#708 add the eval-rewrite
     arm key and its bscframe sentinel mark (the AST direct-eval
     call-site wrap lane). */
-export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off", queryRoutesOn = false, evalShimRenamer: "on" | "off" = "off", evalRewrite: "on" | "off" = "off", evalSentinel: "on" | "off" = "off", perfStack: "on" | "off" = "off"): string {
+export function initScript(dest: string, fpScript: string | null, locationOrigin: "native" | "virtual" = "native", evalShim: "on" | "off" = "off", evalProxy: "on" | "off" = "off", queryRoutesOn = false, evalShimRenamer: "on" | "off" = "off", evalRewrite: "on" | "off" = "off", evalSentinel: "on" | "off" = "off", perfStack: "on" | "off" = "off", ancPath = ""): string {
   const virtualPath = vPath(dest);
   let hash = "";
   try {
@@ -150,7 +150,7 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
   /* #725: the origin-reporting mode rides the init only when the
      site opted in; a mode string carries no destination data, so
      the #32 leak property is unchanged. */
-  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; perfStack?: "on" } = {
+  const init: { site: string; vpath: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; perfStack?: "on"; ancPath?: string } = {
     site: siteToken(dest),
     vpath: virtualPath,
   };
@@ -185,6 +185,28 @@ export function initScript(dest: string, fpScript: string | null, locationOrigin
      no destination data, read by the bootstrap's eval shim which
      installs the relabeling seam page-wide for this site. */
   if (perfStack === "on") init.perfStack = "on";
+
+  /* #714 gsign-b8: the SW-side virtual-path channel for the bscframe
+     sentinel realm. The parent pane's virtual path+query (hostless,
+     the same #144 relaxation as vpath - the origin already rides
+     __zlVO) rides the init ONLY on the SW-marked sentinel document of
+     a gated site, so the bootstrap's __zlAnc stand-in can report the
+     parent's real destination path instead of the native /j/ route
+     token (the parent's __zl view is not readable cross-frame from
+     the bscframe realm). A real same-origin child frame reads
+     parent.location natively, so this is the honest shape, scoped by
+     construction: page realms and non-sentinel documents never carry
+     it. Fail-closed: a non-path input is dropped, never guessed. */
+  if ((evalProxy === "on" || evalSentinel === "on") && ancPath.startsWith("/")) {
+    try {
+      /* validate by parsing; cap the payload so a huge query cannot
+         bloat the init splice */
+      const u = new URL(ancPath.slice(0, 4096), "https://zl-anc.invalid");
+      init.ancPath = u.pathname + u.search + u.hash;
+    } catch {
+      /* unparseable: no payload, the stand-in fails closed to native */
+    }
+  }
   return (
     `<script>window.__ZL=${JSON.stringify(init)};</script>` +
     fragmentFix +

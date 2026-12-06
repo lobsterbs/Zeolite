@@ -57,7 +57,7 @@ import { adoptResponse } from "./downloads";
    call sites. */
 import { flatRed, netLogAnnotateRewrite, netLogPush, type NetDetail } from "./netlog";
 import { traceDecision } from "./tracing";
-import { siteToken } from "./pageload";
+import { bscframeDoc, siteToken, vPath as hostlessPath } from "./pageload";
 import { GUEST_FETCH_BODY_MAX, guestDispatchFetchForUrl, guestWireClients, guestWireFetch } from "./kernel/guests/executor";
 
 import { altConfigured, altEndpoint, altRegister, altWispFetch, canReplayAfterFailure, wispTransport } from "./transport";
@@ -2857,6 +2857,36 @@ export async function rehydrateClientContext(
     url: ctx.currentUrl,
   });
   return ctx;
+}
+
+/** #714 gsign-b8: the SW-side virtual-path channel for the /_/bscframe
+    sentinel document. The sentinel realm's parent pane is cross-origin
+    to it, so the bootstrap's __zlAnc stand-in cannot read the parent's
+    __zl view; the worker knows the parent's virtual URL at serve time
+    (the parent client's VirtualContext, the same worker-recovered
+    truth the zl:getVirtualOrigin lane uses - never a page-supplied
+    claim) and hands the hostless path+query (the #144 vpath shape)
+    to the init splice. Parent lookup: the initiating client's own
+    context first, then the #611 referrer-matched window-client scan.
+    Fail-closed: unknown parent returns undefined and the stand-in
+    keeps the native parent path. Scoped: callers invoke this only for
+    the SW-marked bscframe sentinel document of a gated site. */
+async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
+  try {
+    const direct = contextOf(VCTX, e.clientId)?.currentUrl;
+    if (direct) return hostlessPath(direct) || undefined;
+    if (e.request.referrer) {
+      const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "sentinel ancestor parent scan", PRE_DEADLINE_BOUND_MS);
+      const parent = wins?.find((c) => c.url === e.request.referrer);
+      if (parent) {
+        const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+        if (pctx?.currentUrl) return hostlessPath(pctx.currentUrl) || undefined;
+      }
+    }
+  } catch {
+    /* fail closed: no parent context, no payload */
+  }
+  return undefined;
 }
 
 /** Last-resort virtual home for a same-origin path issued by a child realm
@@ -6334,7 +6364,11 @@ export function handleFetch(e: FetchEvent): void {
                 /* #529: join the rewriter's aggregated decisions
                    to the request trace. */
                 (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb), traceId,
-                cosmeticStyle),
+                cosmeticStyle,
+                /* #714 gsign-b8: the sentinel document's parent
+                   virtual path rides the init splice (undefined for
+                   every other document). */
+                bscframeDoc(target) ? await sentinelAncPath(e) : undefined),
                 { status: hit.status, headers: hitHeaders },
               );
             }
@@ -7712,6 +7746,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: the cosmetic <style> rides the init splice. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: the sentinel document's parent
+                     virtual path rides the init splice. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -7737,6 +7774,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: same splice for the sniffed document. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: same init-splice channel for the
+                     sniffed sentinel document. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,

@@ -746,6 +746,63 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     expect(loc.search).toBe("?native=1");
     expect(loc.href).toBe("https://accounts.google.com/j/route_token?native=1");
   });
+
+  /* #714 gsign-b8: the parent's __zl view is NOT readable cross-frame
+     from the bscframe realm, so the SW delivers the parent's virtual
+     path+query through the init splice (ZL.ancPath -> the ancPath
+     argument). The stand-in must report THAT path on every path member
+     and in href, winning over both the unreadable parent __zl and the
+     native /j/ route token; fail-closed to native when absent. */
+  it("reports the SW-delivered parent virtual path (ancPath) over the native /j/ route (#714 b8)", () => {
+    const { w, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/AbCdEf_route_token";
+    parentLoc.search = "";
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/identifier?continue=x&hl=en");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/identifier");
+    expect(loc.search).toBe("?continue=x&hl=en");
+    expect(loc.hash).toBe("");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier?continue=x&hl=en");
+    expect(loc.origin).toBe("https://accounts.google.com");
+    expect(loc.host).toBe("accounts.google.com");
+  });
+
+  it("prefers the SW-delivered ancPath over a readable parent __zl (#714 b8)", () => {
+    const { w, natParent, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    natParent.__zl = { href: "https://accounts.google.com/stale", pathname: "/stale", search: "", hash: "" };
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/challenge/pwd");
+    w.__zlVO = "https://accounts.google.com";
+    const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/v3/signin/challenge/pwd");
+    expect(loc.href).toBe("https://accounts.google.com/v3/signin/challenge/pwd");
+  });
+
+  it("fails closed to the native parent path when ancPath is absent or invalid (#714 b8)", () => {
+    const { w, parentLoc } = makeBscWin();
+    parentLoc.pathname = "/j/route_token";
+    parentLoc.search = "?t=1";
+    /* absent ancPath: the b7 fail-closed behavior */
+    applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
+    w.__zlVO = "https://accounts.google.com";
+    let loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/route_token");
+    expect(loc.href).toBe("https://accounts.google.com/j/route_token?t=1");
+    /* invalid ancPath (not a hostless path): dropped, native fallback */
+    const { w: w3, parentLoc: pl3 } = makeBscWin();
+    pl3.pathname = "/j/tok2";
+    applyEvalShim(w3, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "https://evil.example/x");
+    w3.__zlVO = "https://accounts.google.com";
+    loc = (w3.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
+    expect(loc.pathname).toBe("/j/tok2");
+  });
+
+  it("ignores ancPath outside the sentinel mark (page realm gets no __zlAnc) (#714 b8)", () => {
+    const { w } = makeBscWin();
+    applyEvalShim(w, "virtual", "on", "off", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "/v3/signin/identifier");
+    expect(w.__zlAnc).toBeUndefined();
+  });
 });
 
 describe("applyEvalShim bluetooth lane (#714)", () => {

@@ -237,5 +237,31 @@ describe("bscframe sentinel scope (#708 run 23)", () => {
     expect(initScript(DEST, null, "virtual")).not.toContain("evalShimRenamer");
     expect(initScript(DEST, null, "virtual", "off", "off", false, "off")).not.toContain("evalShimRenamer");
   });
+
+  /* #714 gsign-b8: the SW-side virtual-path channel - the parent
+     pane's virtual path+query rides the init ONLY on the SW-marked
+     bscframe sentinel document, validated as a hostless path. */
+  it("carries ancPath on the marked sentinel document only (#714 b8)", () => {
+    const sentinel = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on", false, "off", "off", "on", "off", "/v3/signin/identifier?continue=x&hl=en#top");
+    expect(sentinel).toContain('"ancPath":"/v3/signin/identifier?continue=x&hl=en#top"');
+    /* evalSentinel mark alone also carries it */
+    const sentinel2 = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "off", "off", false, "off", "on", "on", "off", "/v3/signin/challenge/pwd");
+    expect(sentinel2).toContain('"ancPath":"/v3/signin/challenge/pwd"');
+    /* a page document never carries it, even if a caller passes it */
+    const page = initScript("https://accounts.google.com/v3/signin/identifier", null, "virtual", "on", "off", false, "off", "off", "off", "off", "/v3/signin/identifier");
+    expect(page).not.toContain("ancPath");
+    /* no mark at all: no payload */
+    const plain = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "off", "off", false, "off", "off", "off", "off", "/v3/signin/identifier");
+    expect(plain).not.toContain("ancPath");
+    /* default (no ancPath argument): nothing emitted */
+    expect(initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on")).not.toContain("ancPath");
+  });
+
+  it("drops a non-path ancPath (fail-closed, never guessed) (#714 b8)", () => {
+    const s = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on", false, "off", "off", "on", "off", "https://evil.example/v3/signin/identifier");
+    expect(s).not.toContain("ancPath");
+    const empty = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on", false, "off", "off", "on", "off", "");
+    expect(empty).not.toContain("ancPath");
+  });
 });
 
