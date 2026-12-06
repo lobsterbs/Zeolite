@@ -245,9 +245,31 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
         fetched,
         new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
-      if (!resp || !resp.ok) {
-        /* Sixteenth live escape: an unreachable or erroring config is
-           "unknown", NOT standalone. */
+      if (!resp) {
+        /* Sixteenth live escape: an unreachable config is "unknown",
+           NOT standalone. */
+        splitConfigOutcome = "unknown";
+        return;
+      }
+      /* #790: a definitive 404/405 from the origin server is a
+         standalone ANSWER, not an unreachable config. A bare
+         zeolite-server deployment (and the standalone e2e harness)
+         has no /build route, so the endpoint itself distinguishes the
+         deployment shapes: a split deployment serves /build (the
+         Xylene pin pipeline verifies it on every origin), an origin
+         that answers 404 has no deployment config at all. Treating
+         that 404 as "unknown" fail-closed held every fresh-tab
+         root load on the bounce page and broke the standalone embed
+         client (location-targeting CI red from the sixteenth-escape
+         fix, run 47548587857). Timeouts and 5xx stay "unknown" and
+         keep failing closed. */
+      if (resp.status === 404 || resp.status === 405) {
+        splitConfigOutcome = "standalone";
+        return;
+      }
+      if (!resp.ok) {
+        /* Sixteenth live escape: an erroring config is "unknown",
+           NOT standalone. */
         splitConfigOutcome = "unknown";
         return;
       }
