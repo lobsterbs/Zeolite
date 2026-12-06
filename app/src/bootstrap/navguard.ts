@@ -743,9 +743,21 @@ export function applyNavGuard(
      installs the child-arming getter hooks itself, so arming
      propagates arm-by-arm from any armed realm. Fail closed everywhere:
      native on any error. */
-  const armRwRealm = (w: AnyRecord, engineOrigin: string): void => {
-    if (RW_REALMS.has(w)) return;
+  const armRwRealm = (w0: AnyRecord, engineOrigin: string): void => {
+    /* #789 gen 3: unwrap a #132 postMessage proxy before arming. The
+       proxy get trap hides interface constructors (Document and
+       HTMLIFrameElement read back undefined through it), but it
+       forwards .document, whose defaultView is the raw child window. */
+    let w = w0;
+    try {
+      const dv = w0.document && (w0.document as AnyRecord).defaultView;
+      if (dv && dv !== w0) w = dv as AnyRecord;
+    } catch {
+      /* keep the passed window */
+    }
+    if (RW_REALMS.has(w) || RW_REALMS.has(w0)) return;
     RW_REALMS.add(w);
+    RW_REALMS.add(w0);
     try {
       if (w.top !== w) {
         const D = w.Document as AnyRecord | undefined;
@@ -830,7 +842,12 @@ export function applyNavGuard(
             if (!ing) {
               ing = true;
               try {
-                const cw = this.contentWindow ?? this.contentDocument?.defaultView;
+                /* #789 gen 3: prefer the raw child window via
+                   contentDocument.defaultView; the #132 postMessage
+                   shim contentWindow proxy hides interface
+                   constructors, so arming through it threw before
+                   the write hook landed. */
+                const cw = this.contentDocument?.defaultView ?? this.contentWindow;
                 if (cw) armRwRealm(cw as AnyRecord, engineOrigin);
               } catch {
                 /* cross-origin child: nothing to arm */
@@ -867,7 +884,10 @@ export function applyNavGuard(
        (observed live on about:blank children), so the write hook and
        the child-arming getter hooks still land. Idempotent. */
     try {
-      const cw = el.contentWindow as AnyRecord | undefined;
+      /* #789 gen 3: arm through the raw window, contentDocument
+         defaultView first; el.contentWindow may be the #132
+         postMessage proxy. */
+      const cw = (el.contentDocument?.defaultView ?? el.contentWindow) as AnyRecord | undefined;
       if (cw) armRwRealm(cw, engineOrigin);
     } catch {
       /* cross-origin child: nothing to arm */

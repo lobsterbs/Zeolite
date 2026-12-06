@@ -308,3 +308,77 @@ describe("child-arming chain (#789 follow-up)", () => {
   });
 });
 
+
+describe("proxy-shaped contentWindow (#789 gen 3)", () => {
+  /* The #132 postMessage shim replaces an iframe contentWindow with a
+     proxy whose get trap hides interface constructors: .Document reads
+     back undefined. It still forwards .document, whose defaultView is
+     the raw child window. These tests pin that arming resolves the raw
+     window both when the getter prefers contentDocument.defaultView
+     and when a proxy object itself reaches armRwRealm. */
+  function proxyFor(childWin: Record<string, any>): Record<string, any> {
+    return { document: { defaultView: childWin } };
+  }
+  function protoWith(contentWindow: () => any, contentDocument: () => any) {
+    const proto: Record<string, any> = {};
+    Object.defineProperty(proto, "contentWindow", { configurable: true, enumerable: true, get: contentWindow });
+    Object.defineProperty(proto, "contentDocument", { configurable: true, enumerable: true, get: contentDocument });
+    return proto;
+  }
+  const rwHandler = (c: XCall) =>
+    c.method === "POST" && c.url === RW ? { status: 200, text: sentinel(String(c.body)) } : { status: 404, text: "" };
+
+  it("arms via contentDocument.defaultView when contentWindow is a constructor-hiding proxy", () => {
+    installXHR(rwHandler);
+    const parent = makeWin(true);
+    const child = makeWin(true);
+    child.w.__doc = child.doc;
+    (child.doc as Record<string, any>).defaultView = child.w;
+    const proxy = proxyFor(child.w);
+    expect(proxy.Document).toBeUndefined();
+    const proto = protoWith(() => proxy, () => child.doc);
+    parent.w.HTMLIFrameElement = { prototype: proto };
+    child.w.HTMLIFrameElement = { prototype: protoWith(() => null, () => null) };
+    const el = Object.create(proto) as Record<string, any>;
+    el.addEventListener = () => {};
+    applyNavGuard(parent.w, LOC, ENGINE);
+    expect(el.contentWindow).toBe(proxy);
+    child.doc.proto.write("<script>top.x()</script>");
+    expect(child.doc.written[0].startsWith("<script>try{window.__zlAnc")).toBe(true);
+    expect(child.doc.written[0]).toContain("__zlAnc.x()");
+  });
+
+  it("unwraps a proxy reaching armRwRealm through .document.defaultView when contentDocument is null", () => {
+    installXHR(rwHandler);
+    const parent = makeWin(true);
+    const child = makeWin(true);
+    child.w.__doc = child.doc;
+    const proxy = proxyFor(child.w);
+    const proto = protoWith(() => proxy, () => null);
+    parent.w.HTMLIFrameElement = { prototype: proto };
+    child.w.HTMLIFrameElement = { prototype: protoWith(() => null, () => null) };
+    const el = Object.create(proto) as Record<string, any>;
+    el.addEventListener = () => {};
+    applyNavGuard(parent.w, LOC, ENGINE);
+    el.contentWindow; /* proxy reaches armRwRealm; the unwrap must kick in */
+    child.doc.proto.write("<script>top.y()</script>");
+    expect(child.doc.written[0]).toContain("__zlAnc.y()");
+  });
+
+  it("a contentDocument read arms the child synchronously before a same-task write", () => {
+    installXHR(rwHandler);
+    const parent = makeWin(true);
+    const child = makeWin(true);
+    child.w.__doc = child.doc;
+    (child.doc as Record<string, any>).defaultView = child.w;
+    const proto = protoWith(() => proxyFor(child.w), () => child.doc);
+    parent.w.HTMLIFrameElement = { prototype: proto };
+    child.w.HTMLIFrameElement = { prototype: protoWith(() => null, () => null) };
+    const el = Object.create(proto) as Record<string, any>;
+    el.addEventListener = () => {};
+    applyNavGuard(parent.w, LOC, ENGINE);
+    el.contentDocument; /* the magic-frame read pattern */
+    child.doc.proto.write("<script>top.race()</script>");
+    expect(child.doc.written[0]).toContain("__zlAnc.race()");
+  });
+});
