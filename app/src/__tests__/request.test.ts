@@ -375,6 +375,25 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     }
   });
 
+  it("re-anchors a same-origin path-changing 301 pane (iframe) navigation to the final destination (#787)", async () => {
+    transportMock.queue = [
+      new Response(null, { status: 301, headers: { location: "/MotionMark1.3.2/" } }),
+      new Response("<html></html>", { headers: { "content-type": "text/html" } }),
+    ];
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/MotionMark1.3.2"), "nav-787a-iframe", "navigate", "iframe");
+    handleFetch(ev);
+    const served = await armed[0]!;
+    expect(transportMock.urls).toEqual(["https://site.example/MotionMark1.3.2", "https://site.example/MotionMark1.3.2/"]);
+    expect(served.status).toBe(302);
+    const loc = served.headers.get("location")!;
+    expect(loc).toBeTruthy();
+    if (loc.startsWith("/zlsw/navset?")) {
+      const u = new URL(loc, ORIGIN).searchParams.get("u")!;
+      expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
+    } else {
+      expect(loc).toContain("/MotionMark1.3.2/");
+    }  });
+
   it("keeps the in-place serve for a query-only hop (#787)", async () => {
     transportMock.queue = [
       new Response(null, { status: 302, headers: { location: "https://site.example/page?x=1" } }),
