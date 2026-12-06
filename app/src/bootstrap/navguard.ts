@@ -52,6 +52,28 @@ export const NAVP = "/__zl_prel__";
 export const SWEEP_MAX_ELEMENTS = 8192;
 export const SWEEP_MAX_ROOTS = 64;
 
+/* #789: docwrite sentinel hook. A subframe realm whose native top is
+   cross-origin (the split shell) cannot read top.currentResolve -
+   the LegacyUnforgeable read throws SecurityError and a runner that
+   settles through it hangs forever (the benchmark's magic frame).
+   The hook patches such a realm's Document.prototype.write/writeln
+   to prepend a one-time __zlAnc prelude (the topmost same-origin
+   ancestor, which owns the resolver) and to rewrite each inline or
+   blob:/data: script body through the engine's /zl-rw/ route, where
+   the wasm sentinel renames bare top/parent reads to __zlAnc.
+   http(s) srcs and module/non-JS types stay native; blob:/data: srcs
+   never surface as fetch events, hence the page-side rewrite at
+   document.write time. Fail closed: any XHR error or non-200 answer
+   serves the original chunk. */
+const RW_REALMS = new WeakSet<object>();
+const RW_PRELUDE_DONE = new WeakSet<object>();
+const RW_PRELUDE =
+  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;var o;try{o=p.location.origin}catch(e){break}if(o===location.origin){w=p}else{break}}return w})()}catch(e){}</script>";
+const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const RW_SRC_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const RW_TYPE_RE = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+
+
 /** #101/#109/#157: true when a navigation- or fetch-bound input
     must stay native: engine surfaces and markers, fragments,
     protocol-relative and scheme inputs, empties. Shared by the
@@ -1048,6 +1070,78 @@ export function applyNavGuard(
      constructor on real Chromium windows (verified in headless
      Chromium), so deleting only the unprefixed name left a full
      ICE escape around the engine. */
+  /* #789: docwrite sentinel hook (see the module consts above).
+     Only a subframe realm (w.top !== w) is patched; a top-level
+     realm keeps native write. One patch per realm, one prelude per
+     realm, both fail-closed. */
+  safe(() => {
+    if (w.top === w) return;
+    const realm = w as unknown as AnyRecord;
+    if (RW_REALMS.has(realm)) return;
+    RW_REALMS.add(realm);
+    const D = realm.Document as AnyRecord | undefined;
+    const proto = D && (D.prototype as AnyRecord | undefined);
+    if (!proto) return;
+    const origWrite = proto.write;
+    const origWriteln = proto.writeln;
+    if (typeof origWrite !== "function") return;
+    const XHR = realm.XMLHttpRequest ?? XMLHttpRequest;
+    /* Synchronous XHR from the page realm: the only transport that
+       works inside document.write. Returns null on any failure so
+       the caller fail-closes to the original chunk. */
+    const rwSync = (method: string, url: string, body: string | null): { status: number; text: string } | null => {
+      try {
+        const x = new XHR();
+        x.open(method, url, false);
+        if (body !== null) x.setRequestHeader("Content-Type", "text/plain; charset=utf-8");
+        x.send(body);
+        return { status: x.status, text: x.responseText };
+      } catch {
+        return null;
+      }
+    };
+    const rwEsc = (s: string): string => s.replace(/<\/script/gi, "<\\/script");
+    const rwScript = (m: string, attrs: string, body: string): string => {
+      const srcM = RW_SRC_RE.exec(attrs);
+      const src = srcM ? String(srcM[1] ?? srcM[2] ?? srcM[3] ?? "") : "";
+      if (src) {
+        /* blob:/data: srcs never fire a fetch event, so the SW cannot
+           rewrite them: read the body here and substitute an inline
+           script carrying the /zl-rw/ answer. http(s) and other srcs
+           stay native (the SW already routes their fetches). */
+        if (!/^blob:|^data:/i.test(src)) return m;
+        const got = rwSync("GET", src, null);
+        if (!got || got.status !== 200) return m;
+        const post = rwSync("POST", engineOrigin + "/zl-rw/", got.text);
+        if (!post || post.status !== 200) return m;
+        return "<script>" + rwEsc(post.text) + "</script>";
+      }
+      /* Inline body: module and non-JS types stay native. */
+      const typeM = RW_TYPE_RE.exec(attrs);
+      const type = typeM ? String(typeM[1] ?? typeM[2] ?? typeM[3] ?? "") : "";
+      if (type && !/javascript/i.test(type)) return m;
+      const post = rwSync("POST", engineOrigin + "/zl-rw/", body);
+      if (!post || post.status !== 200) return m;
+      return "<script" + attrs + ">" + rwEsc(post.text) + "</script>";
+    };
+    const rwChunk = (chunk: string): string => {
+      try {
+        return chunk.replace(RW_SCRIPT_RE, (m, attrs, body) => rwScript(m, String(attrs), String(body)));
+      } catch {
+        return chunk;
+      }
+    };
+    const wrap = (orig: (...args: string[]) => void) => function (this: unknown, ...args: string[]) {
+      let pre = "";
+      if (!RW_PRELUDE_DONE.has(realm)) {
+        RW_PRELUDE_DONE.add(realm);
+        pre = RW_PRELUDE;
+      }
+      return orig.call(this, pre + rwChunk(args.join("")));
+    };
+    proto.write = wrap(origWrite);
+    if (typeof origWriteln === "function") proto.writeln = wrap(origWriteln);
+  });
   delete w.RTCPeerConnection;
   delete w.webkitRTCPeerConnection;
 }
