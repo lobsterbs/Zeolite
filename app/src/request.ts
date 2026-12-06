@@ -199,22 +199,21 @@ export function withBodyStallDeadline(
   if (ct.includes("text/event-stream")) return resp;
   const reader = resp.body.getReader();
   let seenByte = false;
+  // #745 pin 285: cancelled is set when the page-facing stream is cancelled (abort or navigation teardown).
+  // A pending pull then resolves done and the old code called controller.close() inside the read-try;
+  // close() throws on a cancelled stream, so the catch reported a close() TypeError as an upstream
+  // mid-stream error and masked the real story (live: activate.json, 9ms after its 200).
+  let cancelled = false;
   const stream = new ReadableStream({
     async pull(controller) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        const chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+        chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
           const deadline = seenByte ? postFirstMs : ms;
           timer = setTimeout(() => reject(new Error("body stall: no bytes for " + deadline + "ms")), deadline);
           reader.read().then(resolve, reject);
         });
-        clearTimeout(timer);
-        if (chunk.done) {
-          controller.close();
-          return;
-        }
-        seenByte = true;
-        controller.enqueue(chunk.value);
       } catch (err) {
         clearTimeout(timer);
         /* The deadline timer rejects with its own message; anything
@@ -236,7 +235,9 @@ export function withBodyStallDeadline(
           stage: "UPSTREAM_RESPONSE",
           message: stalled
             ? "body stall deadline: upstream stopped sending, stream errored for the page"
-            : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
+            : cancelled
+              ? "page cancelled the response body (abort or navigation teardown); upstream read then ended (#745 unmask)"
+              : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
           technicalReason: String(err),
           url,
         });
@@ -245,10 +246,43 @@ export function withBodyStallDeadline(
         } catch {
           /* already gone */
         }
-        controller.error(err);
+        try {
+          controller.error(err);
+        } catch {
+          /* already cancelled */
+        }
+        return;
+      }
+      clearTimeout(timer);
+      // close()/enqueue() stay OUT of the read-catch: a throw here only means the page-facing
+      // stream was already cancelled or errored; reporting it as an upstream error masks the cause.
+      if (chunk.done) {
+        try {
+          controller.close();
+        } catch {
+          /* page-side cancel */
+        }
+        return;
+      }
+      seenByte = true;
+      try {
+        controller.enqueue(chunk.value);
+      } catch {
+        /* page-side cancel */
       }
     },
     cancel() {
+      cancelled = true;
+      DIAG.emit({
+        traceId,
+        requestId: traceId,
+        category: "TRANSPORT",
+        cause: "proxy",
+        severity: "info",
+        stage: "UPSTREAM_RESPONSE",
+        message: "page cancelled the response body (abort or navigation teardown) (#745 unmask)",
+        url,
+      });
       return reader.cancel();
     },
   });
