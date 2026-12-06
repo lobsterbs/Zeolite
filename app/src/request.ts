@@ -495,6 +495,11 @@ function rememberVbase(clientId: string, resultingClientId: string, vbase: strin
   vbaseOfClient.set(id, vbase);
 }
 
+/* Exported for the prel subframe-navigation regression test only. */
+export function setVbaseForTest(clientId: string, vbase: string): void {
+  rememberVbase(clientId, "", vbase);
+}
+
 function pushVbase(clientId: string, resultingClientId: string, vbase: string): void {
   const id = resultingClientId || clientId;
   if (!id) return;
@@ -4118,7 +4123,19 @@ export function handleFetch(e: FetchEvent): void {
            parent-route destination remains the fallback when no
            fold is on record. */
         let effBase7: string | null = null;
-        const vbCid7 = e.resultingClientId || e.clientId || "";
+        /* #792: a prel tail on a NESTED-frame navigation is
+           emitted by the ASSIGNING document (a frame.src write resolves
+           against the parent's base), and the prel URL's parent path
+           already carries that emitter's route, so the target frame's
+           own recorded base must not re-anchor the tail: it nested the
+           tail under the frame's previous directory and browserbench
+           suite iframes 404'd with a doubled path (MotionMark
+           tests/core/tests/core, Speedometer lit-complex/dist/resources).
+           Same-document prels (top-level navigations, fetches) keep the
+           folded-base win (#707). */
+        const nestedNav =
+          e.request.mode === "navigate" && reqDest(e.request) !== "document";
+        const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
         const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
         if (vb7) {
           const vbCtx7 = contextOf(VCTX, e.clientId);
