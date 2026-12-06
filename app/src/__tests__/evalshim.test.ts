@@ -856,3 +856,162 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
     expect(out).toBe("https://engine.example");
   });
 });
+
+/* The eval-rewrite lane publishes a read-only configurable __zlRG stub;
+   tests replace it the way the evalrw warmup does in a live realm. */
+function setRG(w: Record<string, unknown>, rg: (js: string) => string): void {
+  Object.defineProperty(w, "__zlRG", { value: rg, configurable: true });
+}
+
+describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
+  /* Live-measured residual: the BotGuard VM in /_/bscframe mints its
+     ~69KB program with policy.createScript in ANOTHER realm (the
+     sign-in pane's unwrapped factory) and hands eval a TrustedScript,
+     so the eval Proxy's string gate passed it through unrenamed and the
+     VM read the native engine origin. Two scoped fixes: the mint-time
+     rename also arms in the sentinel realm (evalProxy on), and the eval
+     Proxy renames a TrustedScript arg at eval time, re-minting the
+     renamed source through a native identity policy so eval still
+     receives a TrustedScript (CSP-safe). */
+  function makeTTWin() {
+    const minted: unknown[][] = [];
+    const policy = {
+      getName: () => "test-policy",
+      createScript: (...a: unknown[]) => {
+        minted.push(a);
+        return { __trusted: a[0] };
+      },
+    };
+    const htmlPolicy = { createHTML: (s: unknown) => ({ __html: s }) };
+    const w: Record<string, unknown> = {
+      eval: vi.fn((...a: unknown[]) => a[0]),
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      trustedTypes: Object.create({
+        createPolicy: vi.fn((name: string) => (name === "html" ? htmlPolicy : policy)),
+      }),
+    };
+    return { w, minted, policy, htmlPolicy };
+  }
+  /* the sentinel-realm flag combination: page-wide eval-shim off, eval
+     Proxy armed (SW-marked /_/bscframe document only), renamer lanes on */
+  const sentinel = (w: Record<string, unknown>) =>
+    applyEvalShim(w, "virtual", "off", "on", () => Promise.resolve(), "on", "on", "on");
+
+  it("arms the mint-time rename in the bscframe sentinel realm (evalProxy on, page shim off)", () => {
+    const { w, minted } = makeTTWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace("location", "__zl"));
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    const out = p.createScript("location.origin");
+    expect(out).toEqual({ __trusted: "__zl.origin" });
+    expect(minted[0][0]).toBe("__zl.origin");
+  });
+
+  it("sentinel-realm TT lane fails closed before the renamer lands", () => {
+    const { w, minted } = makeTTWin();
+    sentinel(w);
+    const p = (w.trustedTypes as { createPolicy: (n: string, o: unknown) => { createScript: (s: string) => unknown } }).createPolicy("test", {});
+    p.createScript("location.origin");
+    expect(minted[0][0]).toBe("location.origin");
+  });
+
+  it("sentinel-realm TT lane stays off when the eval Proxy is off", () => {
+    const { w } = makeTTWin();
+    const natCP = (w.trustedTypes as { createPolicy: unknown }).createPolicy;
+    applyEvalShim(w, "virtual", "off", "off", () => Promise.resolve(), "on", "on", "on");
+    expect((w.trustedTypes as { createPolicy: unknown }).createPolicy).toBe(natCP);
+  });
+
+  function makeTSWin(opts?: { rejectPolicy?: boolean }) {
+    const calls: unknown[][] = [];
+    const native = vi.fn((...a: unknown[]) => {
+      calls.push(a);
+      return "native-result";
+    });
+    const policies: string[] = [];
+    const trustedTypes = {
+      isScript: (v: unknown) =>
+        typeof v === "object" && v !== null && (v as { __ts?: boolean }).__ts === true,
+      createPolicy: (name: string, _rules: unknown) => {
+        if (opts?.rejectPolicy) throw new TypeError("policy name rejected by CSP");
+        policies.push(name);
+        return { createScript: (s: unknown) => ({ __ts: true, src: s }) };
+      },
+    };
+    const w: Record<string, unknown> = {
+      eval: native,
+      document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
+      trustedTypes,
+    };
+    return { w, calls, native, policies };
+  }
+  const ts = (src: string) => ({ __ts: true, src, toString() { return this.src; } });
+
+  it("eval of a TrustedScript in the sentinel realm re-mints the renamed source", () => {
+    const { w, calls, policies } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    const out = (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    expect(out).toBe("native-result");
+    expect(policies.length).toBe(1); /* one cached identity policy */
+    const got = calls[0][0] as { __ts?: boolean; src?: string };
+    expect(got.__ts).toBe(true); /* eval still receives a TrustedScript */
+    expect(got.src).toBe("__zl.origin"); /* carrying the RENAMED source */
+  });
+
+  it("reuses the cached identity policy across evals", () => {
+    const { w, calls, policies } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.href"));
+    expect(policies.length).toBe(1);
+    expect((calls[1][0] as { src?: string }).src).toBe("__zl.href");
+  });
+
+  it("passes content through unchanged before the wasm renamer lands (identity stub)", () => {
+    const { w, calls } = makeTSWin();
+    sentinel(w);
+    (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
+    const got = calls[0][0] as { __ts?: boolean; src?: string };
+    expect(got.__ts).toBe(true);
+    expect(got.src).toBe("location.origin");
+  });
+
+  it("fails closed when the CSP rejects the re-mint policy name", () => {
+    const { w, calls } = makeTSWin({ rejectPolicy: true });
+    sentinel(w);
+    setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
+    const arg = ts("location.origin");
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    expect(calls[0][0]).toBe(arg); /* original bytes, unchanged */
+  });
+
+  it("passes non-TrustedScript non-string args through untouched", () => {
+    const { w, calls } = makeTSWin();
+    sentinel(w);
+    setRG(w, (js: string) => js);
+    const arg = { plain: 1 };
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    expect(calls[0][0]).toBe(arg);
+  });
+
+  it("keeps the parse-only fallback for a renamed mint that fails to parse", () => {
+    const { w, calls, native } = makeTSWin();
+    sentinel(w);
+    setRG(w, () => "((("); /* renamer output that cannot parse */
+    native.mockImplementation((...a: unknown[]) => {
+      if (a[0] && typeof a[0] === "object" && (a[0] as { src?: string }).src === "(((") {
+        throw new SyntaxError("bad parse");
+      }
+      calls.push(a);
+      return "native-result";
+    });
+    const arg = ts("location.origin");
+    (w.eval as (...a: unknown[]) => unknown)(arg);
+    /* the minted garbage threw SyntaxError once; the proxy then re-ran
+       the ORIGINAL TrustedScript (parse-only rule, never a runtime rerun) */
+    expect(calls.length).toBe(1);
+    expect(calls[0][0]).toBe(arg);
+  });
+});

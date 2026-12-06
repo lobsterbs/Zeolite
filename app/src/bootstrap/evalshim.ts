@@ -354,9 +354,33 @@ export function applyEvalShim(
      lane's contract. Scope-safe (#708 run 23): the rename
      happens at mint time and eval stays native, so direct-eval
      scope is preserved - this seam arms page-wide. */
+  /* #714 gsign-b6: the eval Proxy's TrustedScript re-mint lane needs the
+     NATIVE createPolicy, captured before the TT wrap below shadows it. */
+  let remintCP: ((name: string, rules: unknown) => { createScript?: (s: unknown) => unknown } | undefined) | undefined;
+  try {
+    const tt0 = (w as { trustedTypes?: { createPolicy?: unknown } }).trustedTypes;
+    if (tt0 && typeof tt0.createPolicy === "function") {
+      remintCP = tt0.createPolicy.bind(tt0) as typeof remintCP;
+    }
+  } catch {
+    /* unreadable factory: the re-mint lane fails closed */
+  }
+  let remintPolicy: { createScript: (s: unknown) => unknown } | null | undefined;
   try {
     const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
-    if (pageShim && tt && typeof tt.createPolicy === "function") {
+    /* #714 gsign-b6: the BotGuard VM in the /_/bscframe sentinel realm
+       mints its ~69KB program with policy.createScript and hands eval a
+       TrustedScript (measured live: eval(TrustedScript) in the sentinel
+       realm, never a string). The eval Proxy's string gate passes a
+       TrustedScript through unrenamed, and the page-wide eval-shim key
+       is off for this site, so the mint ran with native engine-origin
+       location reads - the residual rrk=46 token delta. Arm the
+       mint-time rename in the sentinel realm as well (evalProxy installs
+       only in the SW-marked bscframe document, so the scope holds); the
+       rename itself happens at createScript call time, when __zlAnc is
+       already installed, so the sentinel pass applies via the renamer's
+       own realm detection. */
+    if ((pageShim || evalProxy === "on") && tt && typeof tt.createPolicy === "function") {
       const natCP = tt.createPolicy.bind(tt);
       const wrappedCP = new Proxy(tt.createPolicy, {
         apply(_target: unknown, _thisArg: unknown, args: unknown[]) {
@@ -495,7 +519,61 @@ export function applyEvalShim(
         | ((js: string, frame?: boolean, sentinel?: boolean) => string)
         | undefined;
       const s = args[0];
-      if (typeof s !== "string" || typeof rg !== "function") {
+      if (typeof s !== "string") {
+        /* #714 gsign-b6 (measured live): the BotGuard VM in the sentinel
+           realm hands eval a TrustedScript minted in ANOTHER realm (the
+           sign-in pane's unwrapped factory), so the string gate passes it
+           through unrenamed and the VM reads the native engine origin -
+           the residual rrk=46 token delta. Rename at eval time and
+           re-mint the renamed source through a default (identity) policy
+           created from the NATIVE factory in THIS realm, so eval still
+           receives a TrustedScript (CSP require-trusted-types-safe).
+           Fail-closed at every step: not a TrustedScript, no renamer, no
+           factory, a rejected policy name (CSP trusted-types allowlist),
+           or a mint failure all pass the original argument through
+           untouched. */
+        try {
+          const tt = (w as { trustedTypes?: { isScript?: (v: unknown) => boolean } }).trustedTypes;
+          if (
+            tt &&
+            typeof tt.isScript === "function" &&
+            tt.isScript(s) &&
+            typeof rg === "function" &&
+            typeof remintCP === "function"
+          ) {
+            const src = String(s);
+            const renamed = rg(src, frame, w.__zlAnc !== undefined);
+            if (remintPolicy === undefined) {
+              try {
+                /* Chromium gives a policy created with {} NO default
+                   createScript (it throws at mint time), so pass an
+                   explicit identity callback. */
+                const p = remintCP("__zl_rg_" + Math.floor(Math.random() * 1e9).toString(36), {
+                  createScript: (x: unknown) => x,
+                });
+                remintPolicy =
+                  p && typeof p.createScript === "function"
+                    ? (p as { createScript: (s: unknown) => unknown })
+                    : null;
+              } catch {
+                remintPolicy = null; /* policy name rejected: passthrough */
+              }
+            }
+            if (remintPolicy) {
+              const minted = remintPolicy.createScript(renamed);
+              try {
+                return Reflect.apply(target, w, [minted, ...args.slice(1)]);
+              } catch (e) {
+                /* same parse-only fallback contract as the string lane */
+                if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
+                throw e;
+              }
+            }
+          }
+        } catch {}
+        return Reflect.apply(target, w, args);
+      }
+      if (typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
       let renamed: string;
