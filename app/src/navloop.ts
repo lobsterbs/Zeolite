@@ -105,7 +105,7 @@ export function recordNavigationAt(
     stage: "REQUEST_INTERCEPTED",
     message:
       "navigation loop: " + verdict.count + " navigate-mode requests to " + dest +
-      " within " + (Math.round(verdict.spanMs / 100) / 10) + "s across client generations (#745)" + unPart,
+      " within " + (Math.round(verdict.spanMs / 100) / 10) + "s across client generations (#745, destination=" + (destination || "?") + ")" + unPart,
     technicalReason:
       "repeated same-destination navigations; each reload mints a new client id, so earlier rows sit outside the live document's scoped export - this row is scoped to the current client on purpose",
     url: dest,

@@ -142,3 +142,15 @@ describe("navLoopBlockedAt same-client reload loop (#745 follow-up, pin 283)", (
     expect(navLoopBlockedAt("https://x.com/", 3100)).toBe(true);
   });
 });
+
+describe("NAVIGATION row carries request.destination (#745 pin 285)", () => {
+  it("names the iframe destination in the loop row", () => {
+    navLoopResetForTests();
+    recordNavigationAt("https://x.com/", "cd1", 1000, "iframe", "zl-td1");
+    recordNavigationAt("https://x.com/", "cd2", 2000, "iframe", "zl-td2");
+    recordNavigationAt("https://x.com/", "cd3", 3000, "iframe", "zl-td3");
+    const rows = DIAG.eventsSince(0, "cd3").filter((e) => e.category === "NAVIGATION");
+    expect(rows.length).toBe(1);
+    expect(rows[0].message).toContain("destination=iframe");
+  });
+});

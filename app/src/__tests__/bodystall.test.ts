@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withBodyStallDeadline } from "../request";
+import { DIAG } from "../diag";
 
 function stalledBody(): ReadableStream<Uint8Array> {
   return new ReadableStream({
@@ -136,3 +137,26 @@ describe("document stall bound and consumer cancel (#200/#201)", () => {
   });
 });
 
+
+describe("page-cancel vs upstream-error labeling (#745 pin 285)", () => {
+  it("labels a consumer cancel as a page cancel, not an upstream error", async () => {
+    const src = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array([1])); } });
+    const resp = new Response(src, { status: 200, headers: { "content-type": "application/json" } });
+    const wrapped = withBodyStallDeadline(resp, 5000, "t20", "https://api.x.com/1.1/guest/activate.json", 5000);
+    const reader = wrapped.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    await new Promise((r) => setTimeout(r, 40));
+    const rows = DIAG.eventsSince(0).filter((e) => e.traceId === "t20");
+    expect(rows.some((e) => String(e.message).includes("page cancelled the response body"))).toBe(true);
+    expect(rows.some((e) => String(e.message).includes("upstream body errored mid-stream"))).toBe(false);
+  });
+  it("still reports a genuine upstream rejection as an upstream error with its real reason", async () => {
+    const boom = new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("upstream transport error 18 mid-body")); } });
+    const resp = new Response(boom, { status: 200, headers: { "content-type": "application/json" } });
+    const wrapped = withBodyStallDeadline(resp, 5000, "t21", "https://api.x.com/x.json", 5000);
+    await expect(wrapped.text()).rejects.toThrow(/transport error 18/);
+    const rows = DIAG.eventsSince(0).filter((e) => e.traceId === "t21");
+    expect(rows.some((e) => String(e.message).includes("upstream body errored mid-stream") && String(e.technicalReason).includes("transport error 18"))).toBe(true);
+  });
+});
