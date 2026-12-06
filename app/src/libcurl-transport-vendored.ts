@@ -449,6 +449,20 @@ export function epoxyTlsRefusalError(err: unknown): boolean {
   );
 }
 
+/** The effective wire identity for the next client build.
+    #719: an explicitly pinned voice (tlsVoice chromium/firefox/native)
+    wins; the UNPINNED default is the native hello (0), not the UA-synced
+    derivation. The shipped wasm ring build cannot reach real-browser
+    parity (9 of 15 cipher suites, no X25519MLKEM768 key share - a hello
+    no real Chrome sends while claiming a Chrome UA), and until a CI gate
+    byte-proves the wasm wire against the real-browser fixtures the
+    default voice stays native per this issue's acceptance. The
+    UA-synced derivation remains available to the TLS-refusal fallback
+    classifier below. */
+export function effectiveEpoxyIdentity(): number {
+  return epoxyVoiceFallbackArmed ? 0 : epoxyIdentityVoice ?? 0;
+}
+
 /** Pin or unpin the TLS voice. A real change drops the epoxy
     singletons (same shape as setEpoxyUserAgent) so the next init
     rebuilds on the new hello. */
@@ -495,15 +509,12 @@ async function getEpoxy(cfg: { websocket: string }): Promise<EpoxyFetchClient> {
       const options = new mod.EpoxyClientOptions();
       options.wisp_v2 = true;
       if (epoxyUserAgent) options.user_agent = epoxyUserAgent;
-      /* UA-synced TLS voice: the armed profile's UA picks the hello
-         (see the epoxy identity lane comment above); an explicitly
-         pinned voice (setEpoxyIdentityVoice, from the profile's
-         tlsVoice field) wins over the derivation. The effective value
-         is re-read on every rebuild because both setters drop the
+      /* TLS voice: an explicitly pinned voice (setEpoxyIdentityVoice,
+         from the profile's tlsVoice field) wins; the unpinned default
+         is native per #719 (see effectiveEpoxyIdentity). The effective
+         value is re-read on every rebuild because both setters drop the
          singletons on a real change. */
-      options.identity = epoxyVoiceFallbackArmed
-        ? 0
-        : epoxyIdentityVoice ?? epoxyIdentityForUa(epoxyUserAgent);
+      options.identity = effectiveEpoxyIdentity();
       epoxyClient = new mod.EpoxyClient(cfg.websocket, options);
       epoxyHandlers = mod.EpoxyHandlers ?? null;
     })();
@@ -1165,23 +1176,35 @@ const POOLED_IDEMPOTENT = /^(GET|HEAD|OPTIONS|PUT|DELETE|TRACE)$/;
     the body is empty (Microsoft/IIS-class edges answer 411). */
 const BODY_EXPECTING_METHOD = /^(POST|PUT|PATCH|DELETE)$/;
 
-/** #736: the vendored fork drives curl with CURLOPT_CUSTOMREQUEST and
-    only arms CURLOPT_POSTFIELDS when the JS side materialized a
-    non-empty body (vendor javascript/http.js create_options keeps body
-    null for a 0-byte buffer), so an empty-body POST leaves the wire with
-    neither Content-Length nor Transfer-Encoding (curl CLI proof:
-    "curl -X POST" sends no length header, while "curl -X POST -d ''"
-    and an explicit "Content-Length: 0" both send one). Chromium never
-    exposes Content-Length on an intercepted request, so the SW cannot
-    forward it either, and length-requiring origins answer 411 Length
-    Required. Return the ["content-length", "0"] pair to append when the
-    method expects a body, no content-length is already present, the
-    upload seam is not armed (INFILESIZE frames Blob bodies itself), and
-    the body is null or zero-length. Non-empty known bodies are framed
-    by POSTFIELDSIZE already; ReadableStream bodies are materialized by
-    the bundle (framed when non-empty), so both pass through untouched.
-    Pure; unit-gated in __tests__/body-length-header.test.ts. */
-export function emptyBodyLengthHeader(
+/** #736 + wave-4 wire parity: the vendored fork drives curl with
+    CURLOPT_CUSTOMREQUEST and only arms CURLOPT_POSTFIELDS when the JS
+    side materialized a non-empty body (vendor javascript/http.js
+    create_options keeps body null for a 0-byte buffer), so a POST can
+    leave the wire with neither Content-Length nor Transfer-Encoding
+    unless the header is passed explicitly (curl CLI proof: "curl -X
+    POST" sends no length header, while an explicit "Content-Length"
+    is sent verbatim and suppresses curl's own - libcurl never
+    duplicates a custom Content-Length). Direct Chrome sends
+    content-length on every POST (batchexecute carries its byte length),
+    so contentLengthHeader returns the ["content-length", N] pair to
+    append when the method expects a body, no content-length is already
+    present, the upload seam is not armed (INFILESIZE frames Blob bodies
+    itself), and the body length is known at dispatch. Pure; unit-gated
+    in __tests__/body-length-header.test.ts. */
+/** Byte length of a body whose length is known at dispatch time; null
+    for ReadableStream and anything else one-shot. Strings measure UTF-8
+    bytes (the wire form), not UTF-16 code units. */
+function bodyLengthOf(body: BodyInit | null): number | null {
+  if (body == null) return 0;
+  if (typeof body === "string") return new TextEncoder().encode(body).length;
+  if (body instanceof ArrayBuffer) return body.byteLength;
+  if (ArrayBuffer.isView(body)) return body.byteLength;
+  if (body instanceof Blob) return body.size;
+  if (body instanceof URLSearchParams) return body.toString().length;
+  return null; /* ReadableStream and anything else: length unknown here */
+}
+
+export function contentLengthHeader(
   method: string,
   headers: RawHeaders,
   body: BodyInit | null,
@@ -1190,14 +1213,71 @@ export function emptyBodyLengthHeader(
   if (!BODY_EXPECTING_METHOD.test(method.toUpperCase())) return null;
   if (uploadArmed) return null;
   for (const [k] of headers) if (k.toLowerCase() === "content-length") return null;
-  if (body == null) return ["content-length", "0"];
-  if (typeof body === "string") return body.length === 0 ? ["content-length", "0"] : null;
-  if (body instanceof ArrayBuffer) return body.byteLength === 0 ? ["content-length", "0"] : null;
-  if (ArrayBuffer.isView(body)) return body.byteLength === 0 ? ["content-length", "0"] : null;
-  if (body instanceof Blob) return body.size === 0 ? ["content-length", "0"] : null;
-  if (body instanceof URLSearchParams)
-    return body.toString().length === 0 ? ["content-length", "0"] : null;
-  return null; /* ReadableStream and anything else: length unknown here */
+  const len = bodyLengthOf(body);
+  return len === null ? null : ["content-length", String(len)];
+}
+
+/** #736 kept for its existing gate: the zero-length arm only. */
+export function emptyBodyLengthHeader(
+  method: string,
+  headers: RawHeaders,
+  body: BodyInit | null,
+  uploadArmed: boolean,
+): [string, string] | null {
+  const h = contentLengthHeader(method, headers, body, uploadArmed);
+  return h !== null && h[1] === "0" ? h : null;
+}
+
+/* Wave-4 wire parity: Chrome-like emission order for the regular
+   headers - pseudo-headers (":method" etc., added by the wasm curl hop
+   itself) first, then the canonical Chromium request order (direct
+   wire: accept, accept-encoding, content-length, content-type, cookie,
+   origin, priority, referer, sec-ch-ua..., sec-fetch-..., user-agent,
+   x-...), unknown names last in arrival order. Headers#forEach iterates
+   alphabetically, so without this the engine wire order is alphabetical
+   where Chrome's is not. Stable; pure; unit-gated in
+   __tests__/body-length-header.test.ts. */
+const WIRE_HEADER_ORDER = [
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "cache-control",
+  "content-length",
+  "content-type",
+  "cookie",
+  "origin",
+  "priority",
+  "referer",
+  "sec-ch-ua",
+  "sec-ch-ua-mobile",
+  "sec-ch-ua-platform",
+  "sec-ch-ua-arch",
+  "sec-ch-ua-bitness",
+  "sec-ch-ua-form-factors",
+  "sec-ch-ua-full-version",
+  "sec-ch-ua-full-version-list",
+  "sec-ch-ua-model",
+  "sec-ch-ua-platform-version",
+  "sec-ch-ua-wow64",
+  "sec-fetch-site",
+  "sec-fetch-mode",
+  "sec-fetch-dest",
+  "sec-fetch-user",
+  "sec-fetch-storage-access",
+  "upgrade-insecure-requests",
+  "user-agent",
+];
+
+export function orderWireHeaders(headers: RawHeaders): RawHeaders {
+  const rank = (name: string): number => {
+    if (name.startsWith(":")) return -1;
+    const i = WIRE_HEADER_ORDER.indexOf(name.toLowerCase());
+    return i === -1 ? WIRE_HEADER_ORDER.length : i;
+  };
+  return headers
+    .map((pair, i) => ({ pair, i }))
+    .sort((a, b) => rank(a.pair[0]) - rank(b.pair[0]) || a.i - b.i)
+    .map((x) => x.pair);
 }
 
 interface FreshSession {
@@ -1256,11 +1336,14 @@ export async function libcurlRequest(
   const upload = body instanceof Blob && bundleUploadSeam
     ? blobUploadController(body)
     : undefined;
-  /* #736: an empty-body POST/PUT/PATCH/DELETE must still carry a
-     Content-Length on the wire; length-requiring origins answer 411
-     without one. See emptyBodyLengthHeader. */
-  const lenHeader = emptyBodyLengthHeader(method, headers, body, upload !== undefined);
-  const wireHeaders = lenHeader !== null ? [...headers, lenHeader] : headers;
+  /* #736 + wave-4: a POST/PUT/PATCH/DELETE must carry a Content-Length
+     on the wire whenever the body length is known (empty bodies: IIS
+     answers 411 without one; non-empty: direct Chrome sends the byte
+     length, the engine wire did not). See contentLengthHeader. The
+     merged list is then emitted in Chrome-like order, not the
+     alphabetical Headers#forEach order. */
+  const lenHeader = contentLengthHeader(method, headers, body, upload !== undefined);
+  const wireHeaders = orderWireHeaders(lenHeader !== null ? [...headers, lenHeader] : headers);
   const pooled = (c as LibcurlClientLike & { session?: unknown }).session as
     | { close_now?: unknown; options?: Record<string, unknown>; constructor?: unknown }
     | undefined;
@@ -1602,7 +1685,10 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       res = await clientFetch();
     } catch (err) {
       if (epoxyIdentityVoice !== null || epoxyVoiceFallbackArmed || !epoxyTlsRefusalError(err)) throw err;
-      if (epoxyIdentityForUa(epoxyUserAgent) === 0) throw err;
+      /* #719: the unpinned default is already the native hello, so a
+         refusal of it has nothing to fall back to; the lane stays armed
+         only while a derived/shaped voice is effectively on the wire. */
+      if (effectiveEpoxyIdentity() === 0) throw err;
       epoxyVoiceFallbackArmed = true;
       epoxyClient = null;
       epoxyInitPromise = null;
