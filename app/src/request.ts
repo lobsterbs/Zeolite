@@ -42,7 +42,7 @@ import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
 import { DIAG, classifyStageFailure, captureErrorBodyPrefix, redactSecrets, recordUpstreamEmptyAccepted, recordUpstreamStatus, type DiagStage } from "./diag";
-import { recordNavigation } from "./navloop";
+import { navLoopBlocked, navLoopBreakHtml, recordNavigation } from "./navloop";
 import { formatWrbRefusals, isBatchexecuteUrl, parseWrbRefusals } from "./rpcsniff";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "./telemetry-scrub";
 /* #451: per-attempt CAPTCHA tracing rides the existing CHALLENGE emit
@@ -57,7 +57,7 @@ import { adoptResponse } from "./downloads";
    call sites. */
 import { flatRed, netLogAnnotateRewrite, netLogPush, type NetDetail } from "./netlog";
 import { traceDecision } from "./tracing";
-import { siteToken } from "./pageload";
+import { bscframeDoc, siteToken, vPath as hostlessPath } from "./pageload";
 import { GUEST_FETCH_BODY_MAX, guestDispatchFetchForUrl, guestWireClients, guestWireFetch } from "./kernel/guests/executor";
 
 import { altConfigured, altEndpoint, altRegister, altWispFetch, canReplayAfterFailure, wispTransport } from "./transport";
@@ -199,22 +199,21 @@ export function withBodyStallDeadline(
   if (ct.includes("text/event-stream")) return resp;
   const reader = resp.body.getReader();
   let seenByte = false;
+  // #745 pin 285: cancelled is set when the page-facing stream is cancelled (abort or navigation teardown).
+  // A pending pull then resolves done and the old code called controller.close() inside the read-try;
+  // close() throws on a cancelled stream, so the catch reported a close() TypeError as an upstream
+  // mid-stream error and masked the real story (live: activate.json, 9ms after its 200).
+  let cancelled = false;
   const stream = new ReadableStream({
     async pull(controller) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
-        const chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+        chunk = await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
           const deadline = seenByte ? postFirstMs : ms;
           timer = setTimeout(() => reject(new Error("body stall: no bytes for " + deadline + "ms")), deadline);
           reader.read().then(resolve, reject);
         });
-        clearTimeout(timer);
-        if (chunk.done) {
-          controller.close();
-          return;
-        }
-        seenByte = true;
-        controller.enqueue(chunk.value);
       } catch (err) {
         clearTimeout(timer);
         /* The deadline timer rejects with its own message; anything
@@ -236,7 +235,9 @@ export function withBodyStallDeadline(
           stage: "UPSTREAM_RESPONSE",
           message: stalled
             ? "body stall deadline: upstream stopped sending, stream errored for the page"
-            : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
+            : cancelled
+              ? "page cancelled the response body (abort or navigation teardown); upstream read then ended (#745 unmask)"
+              : "upstream body errored mid-stream (surfaces through the body stall wrapper)",
           technicalReason: String(err),
           url,
         });
@@ -245,10 +246,43 @@ export function withBodyStallDeadline(
         } catch {
           /* already gone */
         }
-        controller.error(err);
+        try {
+          controller.error(err);
+        } catch {
+          /* already cancelled */
+        }
+        return;
+      }
+      clearTimeout(timer);
+      // close()/enqueue() stay OUT of the read-catch: a throw here only means the page-facing
+      // stream was already cancelled or errored; reporting it as an upstream error masks the cause.
+      if (chunk.done) {
+        try {
+          controller.close();
+        } catch {
+          /* page-side cancel */
+        }
+        return;
+      }
+      seenByte = true;
+      try {
+        controller.enqueue(chunk.value);
+      } catch {
+        /* page-side cancel */
       }
     },
     cancel() {
+      cancelled = true;
+      DIAG.emit({
+        traceId,
+        requestId: traceId,
+        category: "TRANSPORT",
+        cause: "proxy",
+        severity: "info",
+        stage: "UPSTREAM_RESPONSE",
+        message: "page cancelled the response body (abort or navigation teardown) (#745 unmask)",
+        url,
+      });
       return reader.cancel();
     },
   });
@@ -459,6 +493,11 @@ function rememberVbase(clientId: string, resultingClientId: string, vbase: strin
     if (!oldest.done) vbaseOfClient.delete(oldest.value);
   }
   vbaseOfClient.set(id, vbase);
+}
+
+/* Exported for the prel subframe-navigation regression test only. */
+export function setVbaseForTest(clientId: string, vbase: string): void {
+  rememberVbase(clientId, "", vbase);
 }
 
 function pushVbase(clientId: string, resultingClientId: string, vbase: string): void {
@@ -2361,8 +2400,6 @@ function opacityDowngrade(e: FetchEvent, seam: string, dest: string): void {
   }
   const key = seam + " " + site;
   if (opacityDowngrades.has(key)) return;
-  /* shortcut: clear at the cap, worst case one diag row repeats */
-  if (opacityDowngrades.size >= 1024) opacityDowngrades.clear();
   opacityDowngrades.add(key);
   const tid = DIAG.trace(e.resultingClientId || e.clientId);
   DIAG.emit({
@@ -2825,6 +2862,36 @@ export async function rehydrateClientContext(
     url: ctx.currentUrl,
   });
   return ctx;
+}
+
+/** #714 gsign-b8: the SW-side virtual-path channel for the /_/bscframe
+    sentinel document. The sentinel realm's parent pane is cross-origin
+    to it, so the bootstrap's __zlAnc stand-in cannot read the parent's
+    __zl view; the worker knows the parent's virtual URL at serve time
+    (the parent client's VirtualContext, the same worker-recovered
+    truth the zl:getVirtualOrigin lane uses - never a page-supplied
+    claim) and hands the hostless path+query (the #144 vpath shape)
+    to the init splice. Parent lookup: the initiating client's own
+    context first, then the #611 referrer-matched window-client scan.
+    Fail-closed: unknown parent returns undefined and the stand-in
+    keeps the native parent path. Scoped: callers invoke this only for
+    the SW-marked bscframe sentinel document of a gated site. */
+async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
+  try {
+    const direct = contextOf(VCTX, e.clientId)?.currentUrl;
+    if (direct) return hostlessPath(direct) || undefined;
+    if (e.request.referrer) {
+      const wins = await raceBoot(self.clients.matchAll({ type: "window" }), "sentinel ancestor parent scan", PRE_DEADLINE_BOUND_MS);
+      const parent = wins?.find((c) => c.url === e.request.referrer);
+      if (parent) {
+        const pctx = contextOf(VCTX, parent.id) ?? (await rehydrateClientContext(parent.id));
+        if (pctx?.currentUrl) return hostlessPath(pctx.currentUrl) || undefined;
+      }
+    }
+  } catch {
+    /* fail closed: no parent context, no payload */
+  }
+  return undefined;
 }
 
 /** Last-resort virtual home for a same-origin path issued by a child realm
@@ -3954,6 +4021,13 @@ export function handleFetch(e: FetchEvent): void {
         /* #508-class: a parked parent decodes to nothing; the parked
            URL's own zlNavh names the page's virtual home. */
         /* Stored-handle transport: the handle may live in the nav store. */
+        /* #792: a prel tail on a NESTED-frame navigation is emitted by
+           the ASSIGNING document (a frame.src write resolves against the
+           parent's base), so anchors derived from the TARGET frame's own
+           context or folded base must not win; the prel parent path and
+           its nav-store record name the emitter's route. */
+        const nestedNav =
+          e.request.mode === "navigate" && reqDest(e.request) !== "document";
         const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
         /* #492-class parked parent: the prel request itself carries no
@@ -3970,7 +4044,7 @@ export function handleFetch(e: FetchEvent): void {
             refTok = null;
           }
           navpBase = refTok ? decodeNavHandle(refTok) : null;
-          if (!navpBase) {
+          if (!navpBase && !nestedNav) {
             const ctx = contextOf(VCTX, e.clientId);
             /* the committed context URL carries the full path; the bare origin
                would root-anchor a relative prel body into an upstream 404 */
@@ -4045,6 +4119,19 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
         }
+        /* #792 last resort: a nested-frame navigation whose emitter left
+           no decodable parent record still gets the target frame's own
+           context as the anchor - correct whenever the frame navigates
+           itself, and better than a bare 404 otherwise. */
+        if (!navpBase && nestedNav) {
+          const ctx7 = contextOf(VCTX, e.clientId);
+          navpBase =
+            ctx7 && /^https?:/i.test(ctx7.currentUrl)
+              ? ctx7.currentUrl
+              : ctx7 && /^https?:/i.test(ctx7.targetOrigin)
+                ? ctx7.targetOrigin
+                : null;
+        }
         /* #707: HTML effective-base semantics for RELATIVE prel tails.
            The transform registered the document's folded <base>
            (hostless) for this client while the document streamed, and
@@ -4056,7 +4143,17 @@ export function handleFetch(e: FetchEvent): void {
            parent-route destination remains the fallback when no
            fold is on record. */
         let effBase7: string | null = null;
-        const vbCid7 = e.resultingClientId || e.clientId || "";
+        /* #792: a prel tail on a NESTED-frame navigation is
+           emitted by the ASSIGNING document (a frame.src write resolves
+           against the parent's base), and the prel URL's parent path
+           already carries that emitter's route, so the target frame's
+           own recorded base must not re-anchor the tail: it nested the
+           tail under the frame's previous directory and browserbench
+           suite iframes 404'd with a doubled path (MotionMark
+           tests/core/tests/core, Speedometer lit-complex/dist/resources).
+           Same-document prels (top-level navigations, fetches) keep the
+           folded-base win (#707). */
+        const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
         const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
         if (vb7) {
           const vbCtx7 = contextOf(VCTX, e.clientId);
@@ -5804,8 +5901,36 @@ export function handleFetch(e: FetchEvent): void {
            loop row in its OWN scoped export (the trace carries this
            navigation's client id). */
         if (e.request.mode === "navigate") {
-          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination);
+          recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination, e.request.headers.get("sec-fetch-user") === "?1");
+          /* #745 follow-up: break a self-reloading document loop. Once
+             the detector fires for this destination, further document
+             navigations get the pause interstitial (one-shot manual
+             bypass via zl:navLoopBypass) instead of another upstream
+             proxy of the same document. Pin 284: gate on DOC_DESTS, not
+             destination === "document" - the looping pane is an iframe,
+             whose navigation destination is "iframe", so the document-only
+             gate never fired in the pane (probe24-27: 29 reloads, 0 breaks). */
+          if (DOC_DESTS.has(e.request.destination) && navLoopBlocked(target)) {
+            DIAG.emit({
+              traceId,
+              requestId: traceId,
+              category: "NAVIGATION",
+              severity: "warning",
+              stage: "REQUEST_INTERCEPTED",
+              message:
+                "reload loop broken: served the pause interstitial instead of proxying another navigate to " +
+                target + " (#745 follow-up)",
+              technicalReason:
+                "same-destination navigate-mode requests repeated inside the loop window; the page reloads itself (navigation entry type reload)",
+              url: target,
+            });
+            return new Response(navLoopBreakHtml(target), {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+            });
+          }
         }
+
         /* Issue #34: a foreign-origin request has no engine-local path;
            the full URL is its internal identity (and the netLog path). */
         const internalUrl = foreign ? url.href : url.pathname + url.search;
@@ -6274,7 +6399,11 @@ export function handleFetch(e: FetchEvent): void {
                 /* #529: join the rewriter's aggregated decisions
                    to the request trace. */
                 (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb), traceId,
-                cosmeticStyle),
+                cosmeticStyle,
+                /* #714 gsign-b8: the sentinel document's parent
+                   virtual path rides the init splice (undefined for
+                   every other document). */
+                bscframeDoc(target) ? await sentinelAncPath(e) : undefined),
                 { status: hit.status, headers: hitHeaders },
               );
             }
@@ -7553,6 +7682,65 @@ export function handleFetch(e: FetchEvent): void {
             CAPTCHA_TRACE.observe({ attemptId: ratid, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "pass-challenge re-anchored" });
             return new Response(null, { status: 302, headers: { location: challengeReanchor } });
           }
+          /* #787: a same-origin path-changing hop chain leaves the
+             browser-committed URL on the pre-redirect tail while the
+             served document (and its virtual context, #110) live on
+             the final destination, so page-side relative resolution
+             computes at the wrong base (the MotionMark "start test"
+             404 class). Answer the navigation with one same-origin
+             302 to a fresh handle minted for the final destination,
+             exactly like the prel/marker/context re-anchors above;
+             the reloaded request decodes to the final destination,
+             which no longer hops, so this cannot loop. Cross-origin
+             and query-only hops keep the in-place serve: the #110
+             context swap already covers them. The destination gate
+             is DOC_DESTS, not "document" alone: in split mode the
+             proxied page loads in a pane iframe, so the navigation
+             destination is "iframe" and a document-only gate never
+             fires (the pin-286 miss). */
+          if (
+            finalDest &&
+            e.request.method === "GET" &&
+            e.request.mode === "navigate" &&
+            DOC_DESTS.has(dest) &&
+            resp.status >= 200 &&
+            resp.status < 400 &&
+            (isHtml(resp) || respCt === "")
+          ) {
+            let reanchor = false;
+            try {
+              const from = new URL(target);
+              const to = new URL(finalDest);
+              reanchor = from.origin === to.origin && from.pathname !== to.pathname;
+            } catch {
+              reanchor = false;
+            }
+            if (reanchor) {
+              const navLoc =
+                (queryRoutesEnabled() ? navCommitLocation(finalDest) : null) ??
+                buildNavHandleUrl(finalDest, NAVH_TTL_MS);
+              if (navLoc) {
+                DIAG.stage(traceId, "REDIRECT_REANCHOR", {
+                  url: target,
+                  message: "same-origin path hop; re-anchored to " + finalDest,
+                });
+                netLogPush({
+                  method: e.request.method,
+                  traceId,
+                  path: url.pathname + url.search,
+                  dest: finalDest,
+                  status: 302,
+                  rtype: classifyRtype(reqDest(e.request), ""),
+                  ms: 0,
+                  bytes: 0,
+                  verdict: "engine: navigation re-anchored to the final redirect destination (#787)",
+                  transport: "engine",
+                  detail: { internalUrl: navLoc, ttfb: 0 },
+                });
+                return new Response(null, { status: 302, headers: { location: navLoc } });
+              }
+            }
+          }
           /* dec.mode === "RewriteFallback" keeps the gate in lockstep with the
              planner: a cf-mitigated challenge document (CF_CHALLENGE_VERBATIM)
              or /cdn-cgi/ document serves verbatim, never rewrite-streamed. */
@@ -7593,6 +7781,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: the cosmetic <style> rides the init splice. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: the sentinel document's parent
+                     virtual path rides the init splice. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
@@ -7618,6 +7809,9 @@ export function handleFetch(e: FetchEvent): void {
                   traceId,
                   /* #551: same splice for the sniffed document. */
                   cosmeticStyle,
+                  /* #714 gsign-b8: same init-splice channel for the
+                     sniffed sentinel document. */
+                  bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
                 ),
                 {
                   status: resp.status,
