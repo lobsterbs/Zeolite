@@ -406,7 +406,35 @@ jobs:
           # the synchronous fail-closed __zlRG identity stub plus the
           # bootstrap.ts init wiring ride bootstrap.js; measured
           # 59572, baseline 58944.
-          if [ "$SIZE" -ge 60416 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 60416)"; exit 1; fi
+          # Raised 60416 -> 61440 for the #745 x.com login boot lane:
+          # the EventTarget registration surface and the guest
+          # script-fetch header surgery ride bootstrap.js;
+          # measured 60453.
+          # Raised 61440 -> 66560 for the #714 sign-in realm-leak wave:
+          # bootstrap/perfstack.ts (performance-entry + Error stack
+          # relabeling) plus the locmap/vloc reflection-filter updates
+          # ride bootstrap.js; measured 64998 on the merge ref.
+          # Raised 66560 -> 68608: bootstrap.js grew past the old budget
+          # on main (measured 68055 on c662a5a0, CI run 47529173055); the
+          # growth rides the post-#714 commits (#745 navloop detector,
+          # #299 fifteenth-escape stray-gate wave).
+          # Baseline 66560.
+          # Raised 68608 -> 71680 for the #789 docwrite sentinel hook,
+          # then 71680 -> 72704 for the #789 arm-by-arm follow-up:
+          # armRwRealm additionally installs the contentWindow/
+          # contentDocument child-arming getter hooks (live probe showed
+          # applyNavGuard re-entry bails on about:blank children before
+          # they install); measured 71707 on the local build.
+          # the Document.prototype.write/writeln patch plus the __zlAnc
+          # prelude ride bootstrap.js (bootstrap/navguard.ts); measured
+          # 71058 on the local build with the hook, 69606 without
+          # (delta ~1.4 KiB) on the 76fc434 base.
+          # Baseline 68608.
+          # Raised 72704 -> 73728 for the #745 pin 291 native-fetch
+          # prelude warm (relay.ts captures window.fetch at applyRelay
+          # time, before applyReemit swaps it, plus the page-URL alternate
+          # warm-key lookup); measured 73045 on the local build.
+          if [ "$SIZE" -ge 73728 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 73728)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

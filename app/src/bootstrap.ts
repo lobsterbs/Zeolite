@@ -47,7 +47,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on" } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -107,7 +107,11 @@ applyLocMap(w);
    time, the bootstrap publishes the fail-closed __zlRG stub
    synchronously, and the sentinel mark installs __zlAnc for the
    renamer's bscframe variant. */
-applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer, ZL.evalRewrite, ZL.evalSentinel);
+/* #714 gsign-b8: ZL.ancPath is the SW-delivered parent virtual
+   path+query, present only on the SW-marked bscframe sentinel
+   document of a gated site (see pageload.initScript); the stand-in
+   prefers it over the cross-frame-unreadable parent __zl view. */
+applyEvalShim(w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer, ZL.evalRewrite, ZL.evalSentinel, ZL.ancPath);
 /* #708: runtime script-text virtualization - a program arriving as
    the TEXT of a page-created script element (textContent/text set,
    then appendChild) executed natively through the #726 seams; the

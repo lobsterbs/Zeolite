@@ -35,6 +35,7 @@
 
 
 import { NativeURL } from "./anchorshim";
+import { applyPerfStackShim } from "./perfstack";
 
 /* #714: the frame-ancestor stand-in for the adopted /_/bscframe
    realm. On the split-origin deployment (shell on the embedder
@@ -61,8 +62,15 @@ import { NativeURL } from "./anchorshim";
    renamer keeps the sentinel flag off (the eval Proxy then passes
    the bytes through in frame mode). Scoped by construction: the
    caller installs it only where the SW marked the bscframe sentinel
-   document, so page realms and non-gated sites never see __zlAnc. */
-function installAncestorStandIn(w: Record<string, unknown>): void {
+   document, so page realms and non-gated sites never see __zlAnc.
+   #714 gsign-b8: the parent's __zl view is not readable cross-frame
+   from the bscframe realm (the pane is cross-origin to it), so the SW
+   delivers the parent's virtual path+query through the init splice
+   (ZL.ancPath, worker-known truth - the parent client's context at
+   serve time). That payload wins over the parent __zl read; both win
+   over the native parent members, which remain the fail-closed
+   fallback. */
+function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): void {
   let zlWin: Record<string, unknown> | undefined;
   try {
     const natParent = w.parent as Record<string, unknown> | undefined;
@@ -94,13 +102,59 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
         return null;
       }
     };
-    const pPath = (): string =>
-      natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
+    /* #714 gsign-b7: the parent's REAL destination path lives in its
+       own virtual view (__zl, seeded from the injected vpath), not on
+       the native parent location - a /j/ clean route's native path is
+       the opaque engine token, which leaked through top/parent path
+       reads in the sentinel realm (https://accounts.google.com/j/<token>
+       where a real frame shows /v3/signin/identifier?...). Read the
+       parent's __zl lazily at get-time (it may install after this
+       realm boots); any unreadable view fails closed to the native
+       parent members, never a fabricated path. */
+    const parentZl = (): Record<string, unknown> | null => {
+      try {
+        const pz = natParent.__zl as Record<string, unknown> | undefined;
+        if (pz && typeof pz.href === "string") return pz;
+      } catch {
+        /* cross-origin or sealed parent: native members below */
+      }
+      return null;
+    };
+    /* #714 gsign-b8: the SW-delivered parent virtual path (ZL.ancPath,
+       hostless, parsed once against a dummy origin - only the path
+       members are read, the origin comes from __zlVO). Invalid or
+       absent: null, so every path member falls through to the parent
+       __zl read, then the native parent path (fail-closed). Path
+       precedence: SW payload (worker-known, readable cross-frame) >
+       parent __zl (same-origin readable only) > native. */
+    let swAnc: [string, string, string] | null = null;
+    if (typeof ancPath === "string" && ancPath.startsWith("/")) {
+      try {
+        const u = new NativeURL(ancPath, "https://zl-anc.invalid");
+        swAnc = [u.pathname, u.search, u.hash];
+      } catch {
+        /* unparseable: no payload */
+      }
+    }
+    const pPath = (): string => {
+      if (swAnc) return swAnc[0] + swAnc[1] + swAnc[2];
+      const pz = parentZl();
+      if (pz) {
+        return (
+          (typeof pz.pathname === "string" ? pz.pathname : natParentLoc.pathname) +
+          (typeof pz.search === "string" ? pz.search : natParentLoc.search) +
+          (typeof pz.hash === "string" ? pz.hash : natParentLoc.hash)
+        );
+      }
+      return natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
+    };
     const hostOf = (vo: string): string => vo.slice(vo.indexOf("//") + 2);
     /* The virtualized parent location: origin members report the
        virtual origin once __zlVO lands, the native parent values
-       before that; path members keep the native parent values
-       (paths are real; hosts are the #418 LegacyUnforgeable class). */
+       before that; path members report the parent's virtual view
+       (the real destination path) when present, else the native
+       parent values (paths are real; hosts are the #418
+       LegacyUnforgeable class). */
     const zlLoc = {
       get href(): string {
         const vo = voOf();
@@ -132,13 +186,19 @@ function installAncestorStandIn(w: Record<string, unknown>): void {
         return c < 0 ? "" : h.slice(c + 1);
       },
       get pathname(): string {
-        return natParentLoc.pathname;
+        if (swAnc) return swAnc[0];
+        const pz = parentZl();
+        return pz && typeof pz.pathname === "string" ? pz.pathname : natParentLoc.pathname;
       },
       get search(): string {
-        return natParentLoc.search;
+        if (swAnc) return swAnc[1];
+        const pz = parentZl();
+        return pz && typeof pz.search === "string" ? pz.search : natParentLoc.search;
       },
       get hash(): string {
-        return natParentLoc.hash;
+        if (swAnc) return swAnc[2];
+        const pz = parentZl();
+        return pz && typeof pz.hash === "string" ? pz.hash : natParentLoc.hash;
       },
       assign(u: string): void {
         natParentLoc.assign(u);
@@ -199,6 +259,9 @@ export function applyEvalShim(
   evalShimRenamer?: "on" | "off",
   evalRewrite?: "on" | "off",
   evalSentinel?: "on" | "off",
+  /* #714 gsign-b8: the SW-delivered parent virtual path+query (ZL.ancPath),
+     present only on the SW-marked bscframe sentinel document. */
+  ancPath?: string,
 ): void {
   /* site gate: #725 opt-in plus the arm keys. The legacy eval-shim
      key arms every seam page-wide; the split renamer key (#708 run
@@ -206,6 +269,17 @@ export function applyEvalShim(
      Proxy at the bottom still requires the SW's bscframe-sentinel
      document mark, so a page realm never wraps eval. */
   if (originMode !== "virtual") return;
+  /* #wave2 rows 11/12: the perf/stack relabel seam arms on its own
+     siteconfig key (perf-stack "on"), riding the window.__ZL init mark
+     page-wide for gated sites - independent of the eval lanes below,
+     so it installs even where every eval seam is disarmed. Fail-closed:
+     an unreadable init mark leaves the seam off. */
+  try {
+    const zl = (w as { __ZL?: { perfStack?: string } }).__ZL;
+    if (zl && zl.perfStack === "on") applyPerfStackShim(w);
+  } catch {
+    /* unreadable init: the seam stays off */
+  }
   const pageShim = evalShim === "on";
   /* #726/#708: the eval-rewrite lane (the AST call-site wrap)
      arms the same warmup plus the synchronous __zlRG stub below. */
@@ -342,9 +416,33 @@ export function applyEvalShim(
      lane's contract. Scope-safe (#708 run 23): the rename
      happens at mint time and eval stays native, so direct-eval
      scope is preserved - this seam arms page-wide. */
+  /* #714 gsign-b6: the eval Proxy's TrustedScript re-mint lane needs the
+     NATIVE createPolicy, captured before the TT wrap below shadows it. */
+  let remintCP: ((name: string, rules: unknown) => { createScript?: (s: unknown) => unknown } | undefined) | undefined;
+  try {
+    const tt0 = (w as { trustedTypes?: { createPolicy?: unknown } }).trustedTypes;
+    if (tt0 && typeof tt0.createPolicy === "function") {
+      remintCP = tt0.createPolicy.bind(tt0) as typeof remintCP;
+    }
+  } catch {
+    /* unreadable factory: the re-mint lane fails closed */
+  }
+  let remintPolicy: { createScript: (s: unknown) => unknown } | null | undefined;
   try {
     const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
-    if (pageShim && tt && typeof tt.createPolicy === "function") {
+    /* #714 gsign-b6: the BotGuard VM in the /_/bscframe sentinel realm
+       mints its ~69KB program with policy.createScript and hands eval a
+       TrustedScript (measured live: eval(TrustedScript) in the sentinel
+       realm, never a string). The eval Proxy's string gate passes a
+       TrustedScript through unrenamed, and the page-wide eval-shim key
+       is off for this site, so the mint ran with native engine-origin
+       location reads - the residual rrk=46 token delta. Arm the
+       mint-time rename in the sentinel realm as well (evalProxy installs
+       only in the SW-marked bscframe document, so the scope holds); the
+       rename itself happens at createScript call time, when __zlAnc is
+       already installed, so the sentinel pass applies via the renamer's
+       own realm detection. */
+    if ((pageShim || evalProxy === "on") && tt && typeof tt.createPolicy === "function") {
       const natCP = tt.createPolicy.bind(tt);
       const wrappedCP = new Proxy(tt.createPolicy, {
         apply(_target: unknown, _thisArg: unknown, args: unknown[]) {
@@ -475,7 +573,7 @@ export function applyEvalShim(
      defined; without the stand-in those renames fail closed to
      frame mode. window.top/parent are [LegacyUnforgeable], so the
      code rename is the only channel that works. */
-  if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w);
+  if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w, ancPath);
   if (evalProxy !== "on") return;
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {
@@ -483,7 +581,61 @@ export function applyEvalShim(
         | ((js: string, frame?: boolean, sentinel?: boolean) => string)
         | undefined;
       const s = args[0];
-      if (typeof s !== "string" || typeof rg !== "function") {
+      if (typeof s !== "string") {
+        /* #714 gsign-b6 (measured live): the BotGuard VM in the sentinel
+           realm hands eval a TrustedScript minted in ANOTHER realm (the
+           sign-in pane's unwrapped factory), so the string gate passes it
+           through unrenamed and the VM reads the native engine origin -
+           the residual rrk=46 token delta. Rename at eval time and
+           re-mint the renamed source through a default (identity) policy
+           created from the NATIVE factory in THIS realm, so eval still
+           receives a TrustedScript (CSP require-trusted-types-safe).
+           Fail-closed at every step: not a TrustedScript, no renamer, no
+           factory, a rejected policy name (CSP trusted-types allowlist),
+           or a mint failure all pass the original argument through
+           untouched. */
+        try {
+          const tt = (w as { trustedTypes?: { isScript?: (v: unknown) => boolean } }).trustedTypes;
+          if (
+            tt &&
+            typeof tt.isScript === "function" &&
+            tt.isScript(s) &&
+            typeof rg === "function" &&
+            typeof remintCP === "function"
+          ) {
+            const src = String(s);
+            const renamed = rg(src, frame, w.__zlAnc !== undefined);
+            if (remintPolicy === undefined) {
+              try {
+                /* Chromium gives a policy created with {} NO default
+                   createScript (it throws at mint time), so pass an
+                   explicit identity callback. */
+                const p = remintCP("__zl_rg_" + Math.floor(Math.random() * 1e9).toString(36), {
+                  createScript: (x: unknown) => x,
+                });
+                remintPolicy =
+                  p && typeof p.createScript === "function"
+                    ? (p as { createScript: (s: unknown) => unknown })
+                    : null;
+              } catch {
+                remintPolicy = null; /* policy name rejected: passthrough */
+              }
+            }
+            if (remintPolicy) {
+              const minted = remintPolicy.createScript(renamed);
+              try {
+                return Reflect.apply(target, w, [minted, ...args.slice(1)]);
+              } catch (e) {
+                /* same parse-only fallback contract as the string lane */
+                if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
+                throw e;
+              }
+            }
+          }
+        } catch {}
+        return Reflect.apply(target, w, args);
+      }
+      if (typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
       let renamed: string;
