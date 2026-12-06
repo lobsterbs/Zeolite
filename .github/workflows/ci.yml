@@ -603,7 +603,7 @@ jobs:
             fi
           done
       # Publish the scoreboard as a public page (Phase 4): the latest
-      # JSON + Markdown land on the "scoreboard" branch, force-updated
+      # JSON + Markdown land on the "scoreboard" branch, force-updated
       # so the branch always reflects the newest nightly run.
       - name: Publish scoreboard branch
         if: always()
