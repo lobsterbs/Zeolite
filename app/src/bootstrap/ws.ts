@@ -217,6 +217,9 @@ const disp = (e: Event) => {
            re-minted into a route and never the retargeted destination. */
         url: { value: u.href },
         protocol: { get: () => proto },
+        /* The prototype getter is brand-checked and would throw on this
+           EventTarget; the bridge negotiates no extensions. */
+        extensions: { get: () => "" },
         binaryType: {
           get: () => binType,
           set: (v: string) => {

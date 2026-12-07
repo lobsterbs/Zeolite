@@ -289,6 +289,36 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
 });
 
 
+describe("applyPostMessage options form on the own slot", () => {
+  it("rewrites a foreign options targetOrigin and keeps the transfer list", () => {
+    const { w, calls } = fakeWindow();
+    applyPostMessage(w);
+    const port = { postMessage: () => {} };
+    (w.postMessage as unknown as (m: unknown, o: unknown) => void)(1, {
+      targetOrigin: "https://www.google.com",
+      transfer: [port],
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.t).toEqual({ targetOrigin: "https://engine.example", transfer: [port] });
+  });
+
+  it("drops an options targetOrigin that misses the recipient marker", () => {
+    const { w, calls } = fakeWindow();
+    w.__zlVO = "https://site.example";
+    applyPostMessage(w);
+    (w.postMessage as unknown as (m: unknown, o: unknown) => void)(1, { targetOrigin: "https://other.example" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("leaves star, slash and real-origin options untouched", () => {
+    const { w, calls } = fakeWindow();
+    applyPostMessage(w);
+    const f = w.postMessage as unknown as (m: unknown, o: unknown) => void;
+    for (const t of ["*", "/", "https://engine.example"]) f(1, { targetOrigin: t });
+    expect(calls.map((c) => (c.t as { targetOrigin: string }).targetOrigin)).toEqual(["*", "/", "https://engine.example"]);
+  });
+});
+
 describe("applyPostMessage (#132 own-slot parity drop)", () => {
   it("drops a foreign targetOrigin that does not match the recipient marker", () => {
     const { w, calls } = fakeWindow();

@@ -289,6 +289,30 @@ function proxyOf(
   });
 }
 
+/* Options form postMessage(msg, { targetOrigin, transfer }): the same
+   foreign-origin rewrite as the string forms. Returns the options to
+   deliver with, null to drop (#132 parity, when `vo` is the recipient
+   marker), or undefined when the call needs no rewrite. */
+function rewriteOptions(
+  a2: unknown,
+  real: string,
+  vo?: unknown,
+): AnyRecord | null | undefined {
+  if (!a2 || typeof a2 !== "object" || Array.isArray(a2)) return undefined;
+  const o = a2 as { targetOrigin?: unknown };
+  const t = o.targetOrigin;
+  if (typeof t !== "string" || t === "*" || t === "/" || t === real) return undefined;
+  let want = "";
+  try {
+    want = new NativeURL(t).origin;
+  } catch {
+    want = ""; /* malformed: the native keeps its SyntaxError */
+  }
+  if (!want || want === real) return undefined;
+  if (typeof vo === "string" && vo && want !== vo) return null;
+  return { ...o, targetOrigin: real };
+}
+
 /* #451: a child realm served verbatim (challenge frames carry no
    bootstrap) has no stash, so mintChildProxy keeps it raw - and a raw
    window's native postMessage throws on a foreign (virtual) targetOrigin.
@@ -307,6 +331,11 @@ export function patchRawChildPm(c: AnyRecord, real: string): void {
   const wrapped = function (...args: unknown[]): void {
     const a2 = args[1];
     const a3 = args[2];
+    const ro = rewriteOptions(a2, real);
+    if (ro) {
+      native.call(c, args[0], ro);
+      return;
+    }
     const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;
     if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
       let want = "";
@@ -434,6 +463,12 @@ export function applyPostMessage(w: AnyRecord): void {
   const wrapped = function (...args: unknown[]): void {
     const a2 = args[1];
     const a3 = args[2];
+    const ro = rewriteOptions(a2, real, w.__zlVO);
+    if (ro === null) return;
+    if (ro) {
+      native.call(w, args[0], ro);
+      return;
+    }
     /* Standard order: (msg, targetOrigin, transfer). Legacy WebKit
        order: (msg, transfer, targetOrigin). */
     const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;

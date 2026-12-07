@@ -48,13 +48,14 @@ export function applyCookieStore(
   let cur = "";
   let seq = 0;
   let onchg: ChangeHandler | null = null;
+  const subs = new Set<ChangeHandler>();
   const waiting = new Map<number, (r: { items?: FacadeRecord[] }) => void>();
   const ch = new MessageChannel();
   ctl.postMessage({ type: 'zl:docCookie' }, [ch.port2]);
   const fire = (next: string): void => {
     const prev = cur;
     cur = next;
-    if (onchg === null || prev === next) return;
+    if ((onchg === null && !subs.size) || prev === next) return;
     const of_ = (s: string): Array<[string, string]> =>
       s ? (s.split("; ") as string[]).map((p) => [p.slice(0, p.indexOf("=")), p] as [string, string]) : [];
     const a = of_(prev);
@@ -68,7 +69,10 @@ export function applyCookieStore(
     for (const [n, p] of a) {
       if (!b.some((e) => e[0] === n)) deleted.push({ name: n, value: p.slice(n.length + 1) });
     }
-    if (changed.length || deleted.length) onchg({ type: "change", changed, deleted });
+    if (!changed.length && !deleted.length) return;
+    const ev: ChangeEv = { type: "change", changed, deleted };
+    if (onchg) onchg(ev);
+    for (const h of [...subs]) h(ev);
   };
   ch.port1.onmessage = (ev) => {
     const d = ev.data as { cookie?: string; items?: FacadeRecord[]; rid?: number; ok?: boolean; error?: string };
@@ -106,14 +110,19 @@ export function applyCookieStore(
     sameSite: i.sameSite,
     expires: i.expires,
   });
+  /* get/getAll accept a bare name or an options object ({ name }). */
+  const nameOf = (a: unknown): string | undefined =>
+    typeof a === "string" ? a : a && typeof a === "object" && "name" in a ? String((a as { name: unknown }).name) : undefined;
   return {
     async get(name: unknown): Promise<FacadeRecord | null> {
       const items = (await send({ op: "getAll" })).items ?? [];
-      const n = typeof name === "string" ? name : String((name as { name?: unknown } | null)?.name ?? "");
+      const n = nameOf(name);
       return items.find((i) => i.name === n) ?? null;
     },
-    async getAll(): Promise<FacadeRecord[]> {
-      return ((await send({ op: "getAll" })).items ?? []).map(norm);
+    async getAll(name?: unknown): Promise<FacadeRecord[]> {
+      const n = name === undefined ? undefined : nameOf(name);
+      const items = (await send({ op: "getAll" })).items ?? [];
+      return items.filter((i) => n === undefined || i.name === n).map(norm);
     },
     async set(a: unknown, b?: unknown): Promise<void> {
       const init =
@@ -135,10 +144,10 @@ export function applyCookieStore(
       onchg = typeof h === "function" ? h : null;
     },
     addEventListener(t: string, h: ChangeHandler): void {
-      if (t === "change" && typeof h === "function") onchg = h;
+      if (t === "change" && typeof h === "function") subs.add(h);
     },
-    removeEventListener(_t: string, h: ChangeHandler): void {
-      if (onchg === h) onchg = null;
+    removeEventListener(t: string, h: ChangeHandler): void {
+      if (t === "change") subs.delete(h);
     },
   };
 }

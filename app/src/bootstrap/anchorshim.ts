@@ -391,9 +391,23 @@ export function applyUrlShim(w: Record<string, unknown>): void {
   } as AnyRecord;
   Wrapped.__zlUrlWrap = true;
   const rec = NU as unknown as AnyRecord;
-  for (const k of ["createObjectURL", "revokeObjectURL"]) {
+  /* Every native static rides along (createObjectURL, revokeObjectURL,
+     canParse, and any later addition); parse and canParse are then
+     replaced below so they honor the decoded-route seam too. */
+  for (const k of Object.getOwnPropertyNames(rec)) {
+    if (k === "prototype" || k === "length" || k === "name") continue;
     const fn = rec[k];
     if (typeof fn === "function") Wrapped[k] = fn;
+  }
+  if (typeof rec.canParse === "function") {
+    Wrapped.canParse = function (input: string | URL, base?: string | URL): boolean {
+      try {
+        const s = typeof input === "string" ? input : String(input ?? "");
+        return urlVirtual(s) !== undefined || (rec.canParse as (...a: unknown[]) => boolean).call(NU, input, base);
+      } catch {
+        return false;
+      }
+    };
   }
   if (typeof rec.parse === "function") {
     Wrapped.parse = function (input: string | URL, base?: string | URL): URL | null {

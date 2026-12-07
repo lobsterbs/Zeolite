@@ -120,6 +120,23 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     expect((w.URL as { __zlUrlWrap?: boolean }).__zlUrlWrap).toBe(true);
   });
 
+  it("keeps URL.canParse and every other native static on the wrapper", () => {
+    stubController([], []);
+    const w: Record<string, any> = {
+      document: { readyState: "complete", querySelectorAll: () => [] },
+      location: { href: "https://engine.host/x" },
+      URL,
+    };
+    applyAnchorShim(w);
+    applyUrlShim(w);
+    const U = w.URL as typeof URL;
+    if (typeof URL.canParse !== "function") return; /* Node vintage without canParse */
+    expect(U.canParse("https://a.example/")).toBe(true);
+    expect(U.canParse("nope")).toBe(false);
+    expect(U.canParse("/p", "https://a.example/")).toBe(true);
+    expect(typeof U.createObjectURL).toBe(typeof URL.createObjectURL);
+  });
+
   it("keeps the swshim register native: a memoized script route still registers against the page route (#510 follow-up)", async () => {
     const sent: Array<{ type: string; routes: string[] }> = [];
     const ports: Array<{ postMessage: (p: unknown) => void }> = [];

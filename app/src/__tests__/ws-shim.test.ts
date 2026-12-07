@@ -56,6 +56,17 @@ describe("page WebSocket shim (#54 parity)", () => {
     expect(es.onopen).toBe(h); /* plain data, not a brand-checked accessor */
     await new Promise((r) => setTimeout(r, 0)); /* let the no-controller fail-closed fire contained */
   });
+
+  it("reads extensions without the brand-check throw", async () => {
+    const Real = globalThis.WebSocket;
+    if (!Real) return;
+    vi.stubGlobal("CloseEvent", FakeCloseEvent);
+    const w: Record<string, unknown> = { WebSocket: Real };
+    applyWs(w);
+    const es = new (w.WebSocket as new (u: string) => WebSocket)("wss://relay.example/ws");
+    expect(es.extensions).toBe("");
+    await new Promise((r) => setTimeout(r, 0));
+  });
 });
 
 describe("page WebSocket shim abnormal close (#61)", () => {
