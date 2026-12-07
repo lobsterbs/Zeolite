@@ -416,7 +416,19 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
     } catch {
       pending = true; /* unreadable origin: fail closed */
     }
-    if ((cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
+    /* #813: the network inspector host page (#649) is the one
+       engine-owned surface an operator legitimately opens TOP-LEVEL
+       on the content origin; the absolute split rule folded it to
+       the shell, so the inspector was unreachable in the only
+       deployment shape that needs it. Exempt both mount shapes (the
+       split /zlsw/devtools.html and the root /devtools.html, the two
+       paths cpgate HOST_PATHS classifies); the ladder below passes
+       them via engineOwnedPath and the deep gate disarms under an
+       active embedder, so this branch is the only fold site. Worst
+       case admitted: a pane parking the top window on the redacted,
+       privacy-gated inspector instead of the shell SPA. */
+    const inspectorHostPage = url.pathname === "/zlsw/devtools.html" || url.pathname === "/devtools.html";
+    if (!inspectorHostPage && (cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
   }
   /* 2026-12-03 seventh live escape (Xylene #299): with the gate fully
      disarmed (empty durable store and no registration - every delivery

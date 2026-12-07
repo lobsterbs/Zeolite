@@ -877,6 +877,17 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/guest-host.html", { clientId: "", replacesClientId: "" }))).toBe(true);
   });
 
+  it("passes the inspector host page top-level under a cross-origin embedder (#813: the absolute split fold made the network inspector unreachable)", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
+  });
+
+  it("passes the inspector host page while the durable embedder restore is pending (the fail-closed cold-start window exempts it too)", () => {
+    embedderRestorePendingForTests(true);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
+  });
+
   it("keeps engine-owned paths and POST roots passing for a same-origin embedder (non-split shell unchanged)", () => {
     setEmbedderOrigin(ORIGIN);
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw-register", { clientId: "", replacesClientId: "" }))).toBe(false);
