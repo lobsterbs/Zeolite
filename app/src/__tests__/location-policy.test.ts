@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: c850741e1cec469e7b06318afda96b09e3a6a4ef)import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor, locationPolicy, ruleProfile } from "../siteconfig";

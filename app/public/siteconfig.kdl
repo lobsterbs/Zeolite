@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 9fbd5ec91ae5c1310e79bb9ff6e746bfd7b005fc)// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
+// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
 // Compat-suite failures become rules here, never hardcoded branches.
 
 // #456 Wave 2 / #432: the play2048.co SPA router reads
