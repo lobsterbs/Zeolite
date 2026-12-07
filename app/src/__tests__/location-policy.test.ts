@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+successfully downloaded text file (SHA: c850741e1cec469e7b06318afda96b09e3a6a4ef)import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
-import { rulesFromNodes, ruleFor, locationPolicy } from "../siteconfig";
+import { rulesFromNodes, ruleFor, locationPolicy, ruleProfile } from "../siteconfig";
 
 describe("location rewrite policy (#456)", () => {
   it("preserves legacy behavior unless configured", () => {
@@ -36,6 +36,14 @@ describe("location rewrite policy (#456)", () => {
   expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("virtual");
   expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("virtual");
   expect(ruleFor(rules, "https://x.com/").perfStack).toBe("on");
+  /* #812: the fingerprint arm pins the page identity to the wire
+     persona so the castle token cannot contradict the request. */
+  const xfp = ruleProfile(ruleFor(rules, "https://x.com/"), "epoxy");
+  expect(xfp?.userAgent).toBe("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36");
+  expect(xfp?.platform).toBe("Win32");
+  expect(xfp?.languages).toEqual(["en-US", "en"]);
+  expect(xfp?.webglRenderer).toContain("ANGLE (NVIDIA");
+  expect(ruleProfile(ruleFor(rules, "https://jf.x.com/"), "epoxy")?.userAgent).toBe(xfp?.userAgent);
     expect(locationPolicy(ruleFor(rules, "https://play2048.co/"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     expect(locationPolicy(ruleFor(rules, "https://www.play2048.co/game"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     /* Every other origin keeps the legacy default. */

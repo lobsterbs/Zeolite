@@ -1,4 +1,4 @@
-// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
+successfully downloaded text file (SHA: 9fbd5ec91ae5c1310e79bb9ff6e746bfd7b005fc)// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
 // Compat-suite failures become rules here, never hardcoded branches.
 
 // #456 Wave 2 / #432: the play2048.co SPA router reads
@@ -104,6 +104,24 @@ site "accounts.google.com" {
 }
 
 site "x.com" {
+  // #812 residual: the wire persona (rules UA + derived client
+  // hints) says Windows Chrome 158 while the unprofiled page reports
+  // the native client through navigator and userAgentData; the
+  // castle request token then contradicts the request it rides in
+  // and begin_login answers with the hard reject. The #80 lane pins
+  // the page identity to the same UA string the wire claims:
+  // document script, worker prelude and identity headers all
+  // compile from this arm. Absent fields stay native (timezone,
+  // hardware, screen): only the cross-checkable identity surfaces
+  // are pinned. Keep the host rules UA preset in sync with this
+  // string.
+  fingerprint {
+    userAgent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    languages "en-US" "en"
+    webglVendor "Google Inc. (NVIDIA)"
+    webglRenderer "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 (0x00001f83) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  }
+
   // #745: the keyed literal split routes mint a different string
   // for a JS URL literal than the html attribute pass mints for the
   // same destination; the boot loader compares the two and never
