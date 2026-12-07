@@ -128,6 +128,15 @@ site "x.com" {
   // x.com-shaped names (wave2 rows 11/12, the arm accounts.google.com
   // ships).
   perf-stack "on"
+  // #812: the castle SDK's frame check reads window['top'] through a
+  // computed string-constant key (Ez=`top`; window.self===window[Ez]),
+  // so the textual frame-buster pass cannot fold it and window.top is
+  // [LegacyUnforgeable] (no runtime lie possible). The pane is framed,
+  // the check reports framed, and the request token carries that into
+  // the begin_login reject. antiframe-computed folds the computed read
+  // to window (sole-assignment proof, fail-open) before the
+  // frame-buster pass, so the check reports the top-level identity.
+  antiframe-computed "on"
 }
 
 site "creepjs.org" {

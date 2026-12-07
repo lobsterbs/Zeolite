@@ -142,6 +142,15 @@ pub struct Rewriter {
     /// set_literal_split(false) keeps literals in the whole-token
     /// route form so both passes emit the identical string.
     literal_split: bool,
+    /// #812: per-site opt-in (siteconfig 'antiframe-computed'): fold
+    /// computed frame-key reads (window[IDENT] where IDENT is
+    /// provably the sole-assignment constant 'top') to window before
+    /// the antiframe pass. The castle SDK's frame check reads
+    /// window['top'] through a computed string constant, which no
+    /// text fold sees and no runtime patch can lie about
+    /// ([LegacyUnforgeable]). Default off keeps every body
+    /// byte-identical.
+    antiframe_computed: bool,
 }
 
 impl Rewriter {
@@ -171,6 +180,7 @@ impl Rewriter {
             literal_unescape: false,
             eval_rewrite: false,
             literal_split: true,
+            antiframe_computed: false,
         }
     }
 
@@ -216,6 +226,14 @@ impl Rewriter {
     /// the #112/#732 split behavior (TikTok module federation).
     pub fn set_literal_split(&mut self, on: bool) {
         self.literal_split = on;
+    }
+
+    /// #812: per-site opt-in (siteconfig `antiframe-computed`): fold
+    /// computed window['top'] reads (sole-assignment string-constant
+    /// proof, fail-open) to window before the antiframe pass. Default
+    /// off keeps every body byte-identical.
+    pub fn set_antiframe_computed(&mut self, on: bool) {
+        self.antiframe_computed = on;
     }
 
     /// #529: opt-in token-level decision tracing for this instance.
@@ -969,7 +987,11 @@ impl Rewriter {
         } else {
             self.turbopack_base_body(&rewritten)
         };
-        let neutral = crate::js::antiframe(&rewritten);
+        let neutral = if self.antiframe_computed {
+            crate::js::antiframe(&crate::js::antiframe_computed(&rewritten))
+        } else {
+            crate::js::antiframe(&rewritten)
+        };
         // #525: import.meta.url reads see the module's virtual URL.
         let with_meta = self.meta_body(&neutral);
         // #235: location reads rename to the virtual location global
@@ -1419,7 +1441,11 @@ impl Rewriter {
                             } else {
                                 self.turbopack_base_body(&rewritten)
                             };
-                            let neutral = crate::js::antiframe(&rewritten);
+                            let neutral = if self.antiframe_computed {
+                                crate::js::antiframe(&crate::js::antiframe_computed(&rewritten))
+                            } else {
+                                crate::js::antiframe(&rewritten)
+                            };
                             if self.tracing() && neutral != rewritten {
                                 self.trace_rec("antiframe", "neutralized");
                             }
@@ -5353,6 +5379,30 @@ document.write('<script src=x></script>');
             out
         );
         assert!(out.contains("</scripts"), "string intact: {}", out);
+    }
+
+    /// #812: the per-site antiframe-computed arm folds the castle
+    /// SDK's computed window['top'] frame check through the
+    /// rewrite_js_body seam; the default keeps the read native.
+    #[test]
+    fn antiframe_computed_arm_folds_castle_frame_check() {
+        let mut r = Rewriter::new(cfg());
+        r.set_base("https://x.com/");
+        r.set_antiframe_computed(true);
+        let out = r.rewrite_js_body(
+            "Ez=`top`;Iae=function(){try{return d(v,typeof window,J,B,N,T)&&window.self===window[Ez]}catch{return DE}}",
+        );
+        assert!(out.contains("self===self"), "frame check folds: {out}");
+        assert!(!out.contains("window[Ez]"), "frame check folds: {out}");
+        let mut off = Rewriter::new(cfg());
+        off.set_base("https://x.com/");
+        let plain = off.rewrite_js_body(
+            "Ez=`top`;Iae=function(){try{return d(v,typeof window,J,B,N,T)&&window.self===window[Ez]}catch{return DE}}",
+        );
+        assert!(
+            plain.contains("window[Ez]"),
+            "default keeps the read: {plain}"
+        );
     }
 
     #[test]

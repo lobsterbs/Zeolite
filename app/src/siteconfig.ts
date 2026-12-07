@@ -84,6 +84,15 @@ export interface SiteRule {
       boot loader injects its entry bundle only on that match).
       Default "on" keeps the #112/#732 split forms. */
   literalSplit?: "on" | "off";
+  /** #812: "on" folds computed frame-key reads in this site's script
+      bodies: window[IDENT] where IDENT is a string constant assigned
+      'top' exactly once (never compound-assigned or destructured)
+      provably reads the frame key, so it rewrites to window before
+      the frame-buster pass (the castle SDK checks
+      window.self === window['top'] through a computed constant;
+      window.top is [LegacyUnforgeable], so no runtime patch can
+      lie). Default "off" keeps bodies byte-identical. */
+  antiframeComputed?: "on" | "off";
   /** #724: "off" skips the JS URL-literal pass entirely for this
       host's script bodies (both serve seams in request.ts): the
       specifier, frame-buster/globals passes and every runtime seam
@@ -231,6 +240,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "js-literal-split") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalSplit = mode;
+      }
+      else if (child.name === "antiframe-computed") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.antiframeComputed = mode;
       }
       else if (child.name === "literal-rewrite") {
         const mode = child.args[0];
