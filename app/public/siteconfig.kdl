@@ -110,6 +110,24 @@ site "x.com" {
   // injects the entry bundle when they differ (black screen, login
   // shell never hydrates). Keep literals whole-token here.
   js-literal-split "off"
+  // #812: x.com begin_login (jf.x.com onboarding) returns the jetfuel
+  // hard reject (Sorry, something is not right. Please try using a
+  // different method to sign up.) while ScramJet on the same egress IP
+  // and transport lands the captcha tier; the only page-environment
+  // channel in the POST body is the castle request token, and the
+  // SDK location reads resolve to __zl, whose origin members report
+  // the engine origin without this key (probe818: the pane realm reads
+  // lobsterbrowse-content-*.onrender.com). location-origin virtual
+  // makes the __zl origin members report the realm true upstream
+  // origin (https://x.com, worker-delivered #130 marker, fail-closed),
+  // the same #725 lane accounts.google.com ships for BotGuard.
+  location-origin "virtual"
+  // #812: the castle SDK also collects performance.getEntriesByType
+  // names; perf-stack relabels engine-route entry names and Error
+  // stack script URLs to the realm virtual URLs so the token carries
+  // x.com-shaped names (wave2 rows 11/12, the arm accounts.google.com
+  // ships).
+  perf-stack "on"
 }
 
 site "creepjs.org" {
@@ -136,15 +154,6 @@ site "creepjs.org" {
 // (poki-sdk.js loads) instead of "category".
 site "poki.com" {
   location-origin "virtual"
-}
-
-site "x.com" {
-  // #745: the keyed literal split routes mint a different string
-  // for a JS URL literal than the html attribute pass mints for the
-  // same destination; the boot loader compares the two and never
-  // injects the entry bundle when they differ (black screen, login
-  // shell never hydrates). Keep literals whole-token here.
-  js-literal-split "off"
 }
 
 site "login.live.com" {
