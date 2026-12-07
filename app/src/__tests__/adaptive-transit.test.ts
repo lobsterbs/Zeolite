@@ -62,6 +62,23 @@ describe("adaptive response planner (#487 phase 1)", () => {
     expect(noOverride.evidence).toBe("response-content-type");
   });
 
+  it("plans fetch-destination JS like the raw empty destination, including policy demotion (#808)", () => {
+    const override = { id: "fetch-native", route: "native" };
+    for (const dest of ["", "empty"]) {
+      const plan = planResponseTransit(baseline, "text/javascript", dest, site, override);
+      expect(plan.decision).toEqual({ mode: "NativeTransit", reason: "POLICY_NATIVE", ruleId: "fetch-native" });
+      expect(plan.strategy).toBe("native");
+      expect(plan.evidence).toBe("manual-policy");
+      const noOverride = planResponseTransit(baseline, "text/javascript", dest, site);
+      expect(noOverride.decision).toEqual({ mode: "RewriteFallback", reason: "JS_LITERAL_REWRITE_REQUIRED" });
+      expect(noOverride.strategy).toBe("full");
+    }
+    const json = planResponseTransit(baseline, "application/json", "empty", site, override);
+    expect(json.decision).toEqual(baseline);
+    const worker = planResponseTransit(baseline, "text/javascript", "worker", site, override);
+    expect(worker.decision.reason).toBe("JS_LITERAL_REWRITE_REQUIRED");
+  });
+
   it("keeps CDN-CGI byte-sensitive responses native on cached and fresh paths", () => {
     for (const dest of ["document", "script", "style"]) {
       const initial = decideTransport("https://host.example/cdn-cgi/challenge-platform/start", dest);

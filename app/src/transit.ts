@@ -231,6 +231,49 @@ export function relabelChallengeZone(html: string): string {
     .replace(/\b(cZone\s*:\s*)"[^"]*"/g, "$1location.hostname");
 }
 
+/* #809 (CHALLENGE_ZONE_LABEL): the #685 relabel points cZone at
+   location.hostname so the orchestrator's hostname gate passes on
+   the /j/ realm, but the interstitial heading and the tab title
+   render cZone, so the wall reads "Performing security verification"
+   for the engine host instead of the challenged site (live:
+   claude.ai, pin 301). Display-only repair, spliced with the #694
+   firewall prelude: a MutationObserver rewrites text nodes whose
+   exact trimmed text is location.hostname back to the challenged
+   host, so the wall names the site again. Exact-match only, ES5, no
+   challenge logic touched - the widget still runs and must still be
+   satisfied. */
+export function challengeZoneLabelScript(zoneHost: string): string {
+  return [
+    "(function(){",
+    "var h=" + JSON.stringify(zoneHost) + ";",
+    "function fix(n){",
+    "if(n.nodeType!==3){return;}",
+    "var t=n.nodeValue.replace(/^\\s+|\\s+$/g,\"\");",
+    "if(t===location.hostname){n.nodeValue=h;}",
+    "}",
+    "function walk(r){",
+    "var w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT,null,false);",
+    "while(w.nextNode()){fix(w.currentNode);}",
+    "}",
+    "try{walk(document);}catch(e){}",
+    "if(window.MutationObserver){",
+    "var o=new MutationObserver(function(ms){",
+    "for(var i=0;i<ms.length;i++){",
+    "var m=ms[i];",
+    "if(m.type===\"characterData\"){fix(m.target);continue;}",
+    "for(var j=0;j<m.addedNodes.length;j++){",
+    "var n=m.addedNodes[j];",
+    "if(n.nodeType===3){fix(n);}",
+    "else if(n.nodeType===1){try{walk(n);}catch(e){}}",
+    "}",
+    "}",
+    "});",
+    "o.observe(document.documentElement||document,{childList:true,subtree:true,characterData:true});",
+    "}",
+    "})();",
+  ].join("");
+}
+
 /* #694: the verbatim serve skips the per-site bootstrap (#171 scoping),
    so a challenge-flagged doc's inline scripts would otherwise read the
    engine origin's own storage raw: the jar (indexedDB zl-extensions), the
@@ -290,9 +333,13 @@ function openTagEnd(html: string, name: string): number {
 }
 
 /* Spliced into every verbatim challenge serve; the tag prefers the head
-   open tag so the firewall runs before the doc's own scripts. */
-export function spliceChallengeFirewall(html: string): string {
-  const tag = "<script>" + CHALLENGE_FIREWALL_SCRIPT + "</script>";
+   open tag so the firewall runs before the doc's own scripts. #809: a
+   challenged host splices the display-only zone label right after the
+   firewall, so the wall heading names the site, not the engine host. */
+export function spliceChallengeFirewall(html: string, zoneHost?: string): string {
+  const tag =
+    "<script>" + CHALLENGE_FIREWALL_SCRIPT + "</script>" +
+    (zoneHost ? "<script>" + challengeZoneLabelScript(zoneHost) + "</script>" : "");
   for (const name of ["head", "html"]) {
     const end = openTagEnd(html, name);
     if (end >= 0) return html.slice(0, end) + tag + html.slice(end);
@@ -400,10 +447,16 @@ export function planResponseTransit(
   override: BehaviorOverride | null = null,
   respHeaders?: { get(name: string): string | null },
 ): AdaptiveTransitPlan {
-  let decision = refineWithContent(initial, contentType, dest);
+  /* #808: reqDest reports fetch/XHR as "empty" (the sec-fetch-dest
+     header spelling) while the serve-time transform gate reads the
+     spec-raw "" from request.destination. Plan against the raw
+     spelling so the JS classification and the policy demotion below
+     see the same destination the transform gate sees. */
+  const destKey = dest.toLowerCase() === "empty" ? "" : dest;
+  let decision = refineWithContent(initial, contentType, destKey);
   let evidence: AdaptiveEvidence = initial.mode === "RewriteFallback" && initial.reason === "POLICY_REWRITE"
     ? "manual-policy"
-    : DOC_DESTS.has(dest.toLowerCase()) ? "request-destination"
+    : DOC_DESTS.has(destKey.toLowerCase()) ? "request-destination"
     : decision.mode === "RewriteFallback" ? "response-content-type"
     : "default";
 
@@ -414,7 +467,7 @@ export function planResponseTransit(
     decision.mode === "RewriteFallback" &&
     decision.reason === "JS_LITERAL_REWRITE_REQUIRED" &&
     override?.route === "native" &&
-    (dest === "script" || dest === "")
+    (destKey === "script" || destKey === "")
   ) {
     decision = { mode: "NativeTransit", reason: "POLICY_NATIVE", ruleId: override.id };
     evidence = "manual-policy";

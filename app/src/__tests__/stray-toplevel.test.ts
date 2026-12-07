@@ -941,6 +941,24 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
     expect(getEmbedderOrigin()).toBe("");
   });
 
+  it("treats a definitive 404 from the origin server as a standalone answer (#790: a bare zeolite-server deployment - and the standalone e2e harness - has no /build route; the fail-closed oracle held every fresh-tab root load on the bounce page and broke the standalone embed client, CI red from the sixteenth-escape fix, run 47548587857)", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("fetch", async () => new Response("not found", { status: 404 }));
+    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-404", referrer: "" });
+    expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
+    expect(getEmbedderOrigin()).toBe("");
+  });
+
+  it("keeps a 5xx config answer failing closed (#790: only a definitive no-endpoint answer is standalone; a broken split origin must never fail open)", async () => {
+    splitConfigSeedDeepForTests(300);
+    vi.stubGlobal("fetch", async () => new Response("boom", { status: 503 }));
+    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-503", referrer: "" });
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
+  });
+
   it("fails CLOSED when the config is unreachable even on the deep budget (sixteenth live escape, live pin 277: ambiguous is not standalone - a cold origin server outlasting the budget must never serve a top-level load at the content root)", async () => {
     splitConfigSeedDeepForTests(150);
     vi.stubGlobal("fetch", async () => new Promise<Response>(() => {})); /* never settles */

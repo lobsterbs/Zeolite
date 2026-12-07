@@ -52,6 +52,19 @@ rule "gapi-native" priority=10 {
   reason "#154: gapi origin-pinning sanity rejects route-token literals"
 }
 
+// #808: benchmark harnesses on browserbench.org fetch JS bundles as
+// text and eval them under byte-exact output validation (JetStream3
+// web-ssr validates rendered HTML length and hash). The serve-time JS
+// literal pass mints route tokens into fetched bodies and changes the
+// bytes, so fetch-destination JS on this host serves native.
+// Script-src bodies keep the full pass (types "fetch" only).
+rule "browserbench-fetch-native" priority=10 {
+  match host="browserbench.org"
+  types "fetch"
+  route "native"
+  reason "#808: eval'd benchmark bundles validate output byte-exactly; minted route tokens change the bytes"
+}
+
 // #168: brave search's bot wall is the inverse of the #149 set: it
 // refuses the embedder relay transport class (the PoW interstitial
 // never completes) and accepts the engine's own wasm wisp ClientHello

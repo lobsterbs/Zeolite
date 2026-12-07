@@ -615,6 +615,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       (w.sessionStorage as Storage | undefined)?.setItem(RL_KEY, JSON.stringify({ v, t }));
     } catch { /* sandboxed: guard disabled */ }
   };
+  /* #745 follow-up: arm the guard at document boot. x-web's second,
+     hydration-time entry injection names the ORIGINAL module URL while
+     the stylesheet watchdog's injection rides the engine-rewritten
+     route, so the browser module map cannot dedup the two loads: the
+     parasite second boot always evaluates its gate after hydration
+     deleted $_TSR, concludes "not hydrated" and reloads the unchanged
+     URL once per load - a reload that can never fix anything, because
+     the reloaded document repeats the identical cycle. Arming at boot
+     pauses that first script reload too; manual F5 stays native, and a
+     script reload after the window still goes through once (the guard
+     entry is rewritten at that point). */
+  writeReloadGuard(cur, Date.now());
+
   const zl = {
     get href(): string {
       return vOrigin() + cur;

@@ -656,25 +656,26 @@ describe("applyVloc script-reload guard (#745 pin 286)", () => {
     } as unknown as Storage;
     return { ...base, reloads: () => reloads, store: m };
   }
-  it("allows the first script reload and pauses a same-URL repeat inside the window", () => {
+  it("arms at boot: a same-URL script reload inside the window is paused, first reload included (#745 follow-up)", () => {
     const { w, reloads } = makeWinSs(ENGINE + ENTRY);
     applyVloc(w, "/");
     const l = zl(w) as unknown as { reload(): void };
     l.reload();
-    expect(reloads()).toBe(1);
+    expect(reloads()).toBe(0);
     l.reload();
-    expect(reloads()).toBe(1);
+    expect(reloads()).toBe(0);
   });
-  it("allows a reload when the virtual URL differs from the guarded one", () => {
-    const store = new Map<string, string>();
-    const a = makeWinSs(ENGINE + ENTRY, store);
-    applyVloc(a.w, "/");
-    (zl(a.w) as unknown as { reload(): void }).reload();
-    expect(a.reloads()).toBe(1);
-    const b = makeWinSs(ENGINE + ENTRY, store);
-    applyVloc(b.w, "/other");
-    (zl(b.w) as unknown as { reload(): void }).reload();
-    expect(b.reloads()).toBe(1);
+  it("allows a reload when the virtual URL moved since boot (SPA nav)", () => {
+    const { w, reloads } = makeWinSs(ENGINE + ENTRY);
+    applyVloc(w, "/");
+    const hist = w.history as unknown as {
+      pushState(s: unknown, t: string, u?: string | null): void;
+    };
+    hist.pushState({}, "", ENGINE + "/other");
+    (zl(w) as unknown as { reload(): void }).reload();
+    expect(reloads()).toBe(1);
+    (zl(w) as unknown as { reload(): void }).reload();
+    expect(reloads()).toBe(1);
   });
   it("passes reloads through when storage is unavailable (sandboxed)", () => {
     const { w } = makeWin(ENGINE + ENTRY);

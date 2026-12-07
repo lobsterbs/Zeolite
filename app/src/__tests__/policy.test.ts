@@ -257,6 +257,15 @@ describe("shipped policy.kdl", () => {
     expect(policyMatch(p, "https://search.brave.com/api/suggest?q=x", "fetch")).toMatchObject({ id: "brave-wisp", route: "wisp" });
   });
 
+  /* #808: fetch-destination JS on browserbench.org demotes native so
+     eval'd benchmark bundles keep their exact bytes; script-src on
+     the same host keeps the full literal pass. */
+  it("demotes fetch-destination JS on browserbench.org native (#808)", () => {
+    expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/web-ssr/dist/bundle.min.js", "fetch")).toMatchObject({ id: "browserbench-fetch-native", route: "native" });
+    expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/JetStreamDriver.js", "script")?.id ?? null).not.toBe("browserbench-fetch-native");
+    expect(behaviorMatch(p, "https://example.com/app.js", "fetch")?.id ?? null).not.toBe("browserbench-fetch-native");
+  });
+
   /* 2026-11-22 epoxy switch: the wave-17 match-less default-relay is
      deleted from the shipped file (the LB deployments announce a
      public wisp endpoint now). Unrouted hosts take the engine's
