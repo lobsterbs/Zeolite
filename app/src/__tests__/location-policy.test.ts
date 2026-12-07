@@ -31,12 +31,17 @@ describe("location rewrite policy (#456)", () => {
     /* #745: the x.com row carries only the literal-split opt-out. */
     expect(ruleFor(rules, "https://x.com/").literalSplit).toBe("off");
     expect(ruleFor(rules, "https://x.com/").evalShim).toBeUndefined();
+  /* #812: x.com ships virtual-origin reporting + perf-stack for
+     the castle request-token lane (the begin_login hard reject). */
+  expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("virtual");
+  expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("virtual");
+  expect(ruleFor(rules, "https://x.com/").perfStack).toBe("on");
     expect(locationPolicy(ruleFor(rules, "https://play2048.co/"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     expect(locationPolicy(ruleFor(rules, "https://www.play2048.co/game"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     /* Every other origin keeps the legacy default. */
     expect(locationPolicy(ruleFor(rules, "https://example.com/")).mode).toBe("legacy");
     /* #725: virtual-origin reporting ships for the Google sign-in
-       origin only. */
+       and x.com origins. */
     expect(ruleFor(rules, "https://accounts.google.com/").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://www.accounts.google.com/signin").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://play2048.co/").locationOrigin).toBeUndefined();
