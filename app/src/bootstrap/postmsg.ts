@@ -273,9 +273,13 @@ function proxyOf(
       if (p === "postMessage") return pm;
       const d = Reflect.getOwnPropertyDescriptor(t, p);
       const v = Reflect.get(t, p, t);
-      return !d || !d.configurable || typeof v !== "function"
-        ? v
-        : (v as (...a: unknown[]) => unknown).bind(t);
+      if (typeof v !== "function") return v;
+      /* Inherited natives brand-check their receiver, and this proxy is not
+         a Window: an unbound EventTarget method called through it threw
+         "Illegal invocation" and every guard attachment on a contentWindow
+         read failed silently (navguard's click/auxclick, mint's pagehide).
+         Own non-configurable functions keep raw identity. */
+      return d && !d.configurable ? v : (v as (...a: unknown[]) => unknown).bind(t);
     },
     /* #745 pin 288: forward sets with the TARGET as receiver, mirroring
        the get trap's Reflect.get(t, p, t). The default proxy set uses

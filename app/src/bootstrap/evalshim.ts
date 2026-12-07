@@ -250,6 +250,14 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
   }
 }
 
+/* The identifier surface the renamer rewrites. A program that names
+   none of these renames to itself, so every lane can skip the wasm
+   parse entirely: BotGuard's VM evals small snippets in a tight loop
+   and the per-eval parse is what starves its sampler. Shared so the
+   eval lane and the Function lane cannot drift apart. */
+const RENAME_TOKENS =
+  /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
+
 export function applyEvalShim(
   w: Record<string, unknown>,
   originMode?: "virtual" | "native",
@@ -428,6 +436,11 @@ export function applyEvalShim(
     /* unreadable factory: the re-mint lane fails closed */
   }
   let remintPolicy: { createScript: (s: unknown) => unknown } | null | undefined;
+  /* Policy names only need to be unique per document, and every other name
+     source here is unsafe: Math.floor(...).toString(36) throws "requires that
+     'this' be a Number" in this realm, which left remintPolicy null and sent
+     every VM TrustedScript through unrenamed. */
+  let remintSeq = 0;
   try {
     const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
     /* #714 gsign-b6: the BotGuard VM in the /_/bscframe sentinel realm
@@ -506,13 +519,11 @@ export function applyEvalShim(
   try {
     const natF = w.Function as ((...a: unknown[]) => unknown) | undefined;
     if (pageShim && typeof natF === "function") {
-      const shadowTokens =
-        /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
       const renameFArgs = (args: unknown[]): unknown[] => {
         const rg = w.__zlRG as ((js: string, frame?: boolean) => string) | undefined;
         if (typeof rg !== "function") return args;
         for (let i = 0; i + 1 < args.length; i++) {
-          if (typeof args[i] !== "string" || shadowTokens.test(args[i] as string)) {
+          if (typeof args[i] !== "string" || RENAME_TOKENS.test(args[i] as string)) {
             return args; /* a shadowing parameter list stays native */
           }
         }
@@ -610,7 +621,7 @@ export function applyEvalShim(
                 /* Chromium gives a policy created with {} NO default
                    createScript (it throws at mint time), so pass an
                    explicit identity callback. */
-                const p = remintCP("__zl_rg_" + Math.floor(Math.random() * 1e9).toString(36), {
+                const p = remintCP("__zl_rg_" + ++remintSeq, {
                   createScript: (x: unknown) => x,
                 });
                 remintPolicy =
@@ -638,6 +649,12 @@ export function applyEvalShim(
       if (typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
+      /* Hot path: nothing to rename, so hand the native bytes straight
+         through instead of paying a wasm parse. Semantically identical
+         (the renamer only substitutes the identifiers above) and it is
+         the difference between a snippet eval costing microseconds or
+         milliseconds. */
+      if (!RENAME_TOKENS.test(s)) return Reflect.apply(target, w, args);
       let renamed: string;
       try {
         /* fail-closed on the stand-in: without __zlAnc the sentinel
