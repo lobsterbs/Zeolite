@@ -54,7 +54,7 @@ import { messageListener } from "./control";
 /* The respondWith seam records an escaped engine rejection as a
    RUNTIME diagnostic instead of letting it vanish as a silent
    browser network error. */
-import { DIAG } from "./diag";
+import { DIAG, installWorkerErrorTrap } from "./diag";
 /* #711 C0: the event-loop lag sampler - started at eval so every
    worker boot resets the ring with the generation. */
 import { startLoopLag } from "./looplag";
@@ -153,6 +153,11 @@ console.info(
     "/____/\\___/\\____/_/_/\\__/\\___/",
 );
 console.info("[Zeolite] runtime " + ZEOLITE_VERSION);
+/* A worker restart re-evaluates this module, wiping the in-memory ring;
+   this row is the first event of the new one, so a restart is visible
+   in an export instead of inferred from a gap. */
+DIAG.emit({ category: "SERVICE_WORKER", severity: "info", message: "engine worker started, runtime " + ZEOLITE_VERSION });
+installWorkerErrorTrap(self);
 
 self.addEventListener("install", (e) => {
   /* Prewarm: instantiate the rewriter wasm during install, not on the

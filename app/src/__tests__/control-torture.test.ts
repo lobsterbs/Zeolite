@@ -1089,6 +1089,35 @@ describe("D15. zl:mint and zl:spa404", () => {
   });
 });
 
+describe("D15b. zl:pageError", () => {
+  it("records the sender's own script error, clipped, cause unknown", async () => {
+    const ev = pageEvent("https://pe.example", { type: "zl:pageError", k: "error", m: "x".repeat(900), at: "https://pe.example/a.js:3:9", st: "TypeError: y\n at z" });
+    await handleControlEvent(ev.ev, mkDeps());
+    const id = (ev.ev as unknown as { source: { id: string } }).source.id;
+    const rows = DIAG.eventsSince(0, id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ category: "RUNTIME", severity: "error", cause: "unknown", stage: "SCRIPT_EXECUTION", clientId: id });
+    expect(rows[0].message.length).toBeLessThan(400);
+    expect(rows[0].message).toMatch(/^page script error: x+ \[page-reported\]$/);
+    expect(rows[0].technicalReason).toBe("https://pe.example/a.js:3:9");
+    expect(ev.posted).toEqual([]);
+  });
+
+  it("budgets one document, ignores non-string fields, and never touches another client", async () => {
+    const first = pageEvent("https://pe.example", { type: "zl:pageError", k: "rejection", m: 7, st: { a: 1 } });
+    await handleControlEvent(first.ev, mkDeps());
+    const id = (first.ev as unknown as { source: { id: string } }).source.id;
+    for (let i = 0; i < 60; i++) {
+      const again = mkEvent((first.ev as unknown as { source: { url: string } }).source.url, { type: "zl:pageError", m: "flood " + i }, { sourceId: id });
+      await handleControlEvent(again.ev, mkDeps());
+    }
+    const rows = DIAG.eventsSince(0, id);
+    expect(rows).toHaveLength(40);
+    expect(rows[0].message).toBe("page unhandled rejection: no message [page-reported]");
+    expect(rows[0].stack).toBeUndefined();
+  });
+});
+
 /* ---- E. zl:find (the whole block was dark) -------------------------- */
 
 describe("E. zl:find", () => {

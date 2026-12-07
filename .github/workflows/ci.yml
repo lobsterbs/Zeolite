@@ -434,7 +434,12 @@ jobs:
           # prelude warm (relay.ts captures window.fetch at applyRelay
           # time, before applyReemit swaps it, plus the page-URL alternate
           # warm-key lookup); measured 73045 on the local build.
-          if [ "$SIZE" -ge 73728 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 73728)"; exit 1; fi
+          # Raised 73728 -> 74240 for the page-error reporter
+          # (bootstrap/pageerr.ts: window error + unhandledrejection ->
+          # zl:pageError, so an uncaught script error on a proxied page
+          # reaches the engine diagnostics ring); measured 74000 on the
+          # local build.
+          if [ "$SIZE" -ge 74240 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 74240)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
