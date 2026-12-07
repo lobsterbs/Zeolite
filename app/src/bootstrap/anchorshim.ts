@@ -400,14 +400,8 @@ export function applyUrlShim(w: Record<string, unknown>): void {
     if (typeof fn === "function") Wrapped[k] = fn;
   }
   if (typeof rec.canParse === "function") {
-    Wrapped.canParse = function (input: string | URL, base?: string | URL): boolean {
-      try {
-        const s = typeof input === "string" ? input : String(input ?? "");
-        return urlVirtual(s) !== undefined || (rec.canParse as (...a: unknown[]) => boolean).call(NU, input, base);
-      } catch {
-        return false;
-      }
-    };
+    Wrapped.canParse = (input: string | URL, base?: string | URL): boolean =>
+      urlVirtual(String(input ?? "")) !== undefined || rec.canParse(input, base);
   }
   if (typeof rec.parse === "function") {
     Wrapped.parse = function (input: string | URL, base?: string | URL): URL | null {
