@@ -123,6 +123,12 @@ interface JsRewriter {
       constant proof) to window before the frame-buster pass.
       Optional: older wasm keeps the reads native. */
   set_antiframe_computed?(on: boolean): void;
+  /* #819: arm speculative-prefetch collection for this instance;
+     optional: older wasm collects nothing. */
+  set_prefetch_collect?(on: boolean): void;
+  /* #819: drain collected [route, dest-kind] JSON pairs; "[]" when
+     nothing was collected. */
+  take_prefetch_urls?(): string;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -359,6 +365,10 @@ export function rewriteStream(
      __zlAnc stand-in reports the real destination path. initScript
      gates it on the sentinel mark itself; undefined everywhere else. */
   ancPath?: string,
+  /* #819: optional sink for speculative subresource prefetch: fed
+     [engineRoute, destKind] pairs as the rewriter emits them while a
+     document streams (see prefetch.ts and the request.ts seam). */
+  onPrefetch?: (items: Array<[string, string]>) => void,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
@@ -428,13 +438,26 @@ export function rewriteStream(
            synchronous block as the call - no await between - so another
            request's rewrite can never observe a stale value. */
         const metaDest = rule.importMetaOrigin === "virtual" ? destOriginOf(base) : null;
+        /* #819: drain collected subresource routes after every wasm
+           pass so the prefetch sink fires while the document streams; a
+           malformed drain never breaks the serve. */
+        const drainPrefetch = (): void => {
+          if (!onPrefetch) return;
+          const raw = rw.take_prefetch_urls?.();
+          if (!raw || raw === "[]") return;
+          try {
+            const items = JSON.parse(raw) as unknown;
+            if (Array.isArray(items) && items.length) onPrefetch(items as Array<[string, string]>);
+          } catch { /* a prefetch drain never breaks the stream */ }
+        };
+        if (onPrefetch) rw.set_prefetch_collect?.(true);
         const proc = (s: string): string => {
           const armed = callSetImportMetaDest(mod, metaDest);
-          try { return rw.process(s); } finally { if (armed) callSetImportMetaDest(mod, null); }
+          try { const out = rw.process(s); drainPrefetch(); return out; } finally { if (armed) callSetImportMetaDest(mod, null); }
         };
         const fin = (): string => {
           const armed = callSetImportMetaDest(mod, metaDest);
-          try { return rw.finish(); } finally { if (armed) callSetImportMetaDest(mod, null); }
+          try { const out = rw.finish(); drainPrefetch(); return out; } finally { if (armed) callSetImportMetaDest(mod, null); }
         };
         /* #618: the document's own host relaxes the #449 literal
            skip for this rewriter instance (inline scripts included). */
