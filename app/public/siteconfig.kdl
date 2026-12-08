@@ -137,6 +137,13 @@ site "x.com" {
   // to window (sole-assignment proof, fail-open) before the
   // frame-buster pass, so the check reports the top-level identity.
   antiframe-computed "on"
+  // #812: begin_login now passes, and the next step is the jetfuel
+  // passkey component, whose ceremony for rpId x.com always throws
+  // SecurityError in the pane (real origin is the engine origin). That
+  // routes to its popup bridge and onError and resets the form. The
+  // hook turns that one error into the NotAllowedError a dismissed
+  // prompt gives, so the flow falls through to the password step.
+  inject "/hooks/x-passkey.js"
 }
 
 site "creepjs.org" {
