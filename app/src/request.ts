@@ -6696,7 +6696,9 @@ export function handleFetch(e: FetchEvent): void {
                 literalOut = null;
               } else {
                 try {
-                  src = await rewriteJsBody(src, cacheRewriteBase(hit, target), initiator, recaptchaReleaseScript(target));
+                  /* #714 gsign-b11: the fresh path's twin of the frame
+                     arm (the owning client's subframe context stamp). */
+                  src = await rewriteJsBody(src, cacheRewriteBase(hit, target), initiator, recaptchaReleaseScript(target), !!contextOf(VCTX, e.clientId)?.subframe);
                   literalOut = src;
                 } catch (err) {
                   /* A wasm load failure must not break the hit: the
@@ -7950,6 +7952,10 @@ export function handleFetch(e: FetchEvent): void {
                   /* #819: speculative subresource prefetch off the live
                      document stream. */
                   (items) => prefetchSinkFor(e, initiator).push(items),
+                  /* #714 gsign-b11: a framed document keeps top/parent
+                     location reads native (the renamed symbol read on a
+                     cross-origin embedder Window throws SecurityError). */
+                  e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
                   status: resp.status,
@@ -7981,6 +7987,9 @@ export function handleFetch(e: FetchEvent): void {
                   /* #819: speculative subresource prefetch off the sniffed
                      document stream. */
                   (items) => prefetchSinkFor(e, initiator).push(items),
+                  /* #714 gsign-b11: same frame-mode arm for the sniffed
+                     document. */
+                  e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
                   status: resp.status,
@@ -8204,7 +8213,10 @@ export function handleFetch(e: FetchEvent): void {
               literalOut = null;
             } else {
               try {
-                src = await rewriteJsBody(src, target, initiator, recaptchaReleaseScript(target));
+                /* #714 gsign-b11: the owning client's context knows the
+                   frame-ness (a subframe context = top/parent reads stay
+                   native in the globals pass). */
+                src = await rewriteJsBody(src, target, initiator, recaptchaReleaseScript(target), !!ctx?.subframe);
                 literalOut = src;
               } catch (err) {
                 literalOut = null;
