@@ -118,6 +118,22 @@ describe("upstream 4xx/5xx surfaces in the diagnostics ring through handleFetch 
     expect(served.status).toBe(200);
     expect(DIAG.eventsSince(before).filter((e) => e.message.includes("#734"))).toHaveLength(0);
   });
+
+  it("the UPSTREAM_RESPONSE row carries the response shape from a fixed allowlist, never other headers (#812)", async () => {
+    transportMock.queue = [
+      new Response("x".repeat(281), {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8", "content-length": "281", "x-jf-tag": "AgE", "set-cookie": "sid=never-log-this", "x-secret": "never-log-this" },
+      }),
+    ];
+    const before = DIAG.snapshot(0).lastSeq;
+    const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy("https://jf.example/actions/begin_login"), "up-4", "empty");
+    handleFetch(ev);
+    await armed[0]!;
+    const row = DIAG.eventsSince(before).find((e) => e.stage === "UPSTREAM_RESPONSE" && e.message.startsWith("upstream status 200"));
+    expect(row?.message).toBe("upstream status 200 (text/plain, length 281, jf-tag AgE)");
+    expect(JSON.stringify(DIAG.eventsSince(before))).not.toContain("never-log-this");
+  });
 });
 
 describe("upstream 202 with an empty body surfaces distinctly (#742)", () => {
