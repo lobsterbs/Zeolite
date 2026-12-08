@@ -670,6 +670,17 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(body).not.toContain("location.reload");
   });
 
+  it("ships a bounce page whose inline script parses (a lone missing paren stranded every stray load)", async () => {
+    establishContext(VCTX, "pane-9", PAGE, "window", false, true, false);
+    windowClients = [shellClient(ORIGIN + "/")];
+    const h = buildQueryHandleUrl(PAGE)!;
+    const ev = mkEvent(ORIGIN + "/", { clientId: "pane-9", resultingClientId: "", referrer: ORIGIN + h });
+    const body = await (await recaptureStrayTopLevel(ev)).text();
+    const inline = body.match(/<script>([\s\S]*?)<\/script>/);
+    expect(inline).not.toBeNull();
+    expect(() => new Function(inline![1])).not.toThrow();
+  });
+
   it("keeps the scope-root fold when the boot page refuses or stays silent", async () => {
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: false })];
     let ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
@@ -875,6 +886,17 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   it("recaptures /guest-host.html top-level under a cross-origin embedder", () => {
     setEmbedderOrigin("https://app.example");
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/guest-host.html", { clientId: "", replacesClientId: "" }))).toBe(true);
+  });
+
+  it("passes the inspector host page top-level under a cross-origin embedder (#813: the absolute split fold made the network inspector unreachable)", () => {
+    setEmbedderOrigin("https://app.example");
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
+  });
+
+  it("passes the inspector host page while the durable embedder restore is pending (the fail-closed cold-start window exempts it too)", () => {
+    embedderRestorePendingForTests(true);
+    expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
   });
 
   it("keeps engine-owned paths and POST roots passing for a same-origin embedder (non-split shell unchanged)", () => {

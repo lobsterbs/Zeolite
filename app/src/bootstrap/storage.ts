@@ -21,6 +21,20 @@ export function applyStorage(
   w: Record<string, unknown>,
   P: string,
 ): ScopedStorages {
+/* The platform exposes these globals as [SameObject] accessors on the
+   Window surface; a plain data property is a shape no real window has,
+   and a reader that pulls .get off the own descriptor then receives
+   undefined (measured: the BotGuard VM's own decode dies on exactly
+   such a receive). Install accessor-shaped, value identical. */
+function asAccessor(w: Record<string, unknown>, name: string, value: unknown): void {
+  Object.defineProperty(w, name, {
+    get: () => value,
+    set: () => {},
+    configurable: true,
+    enumerable: true,
+  });
+}
+
   const st: ScopedStorages = { installed: true };
   const pre = (n: string) => P + n;
 /* One scanner for clear/key/length: keeps the scoped Storage cheap
@@ -88,7 +102,7 @@ function siteKeys(store: Storage): string[] {
      },
  }) as Storage;
  try {
- Object.defineProperty(w, name, { value: scoped, configurable: true });
+ asAccessor(w, name, scoped);
  } catch {
  /* read-only context: storage then stays unscoped */
  st.installed = false;
@@ -152,7 +166,7 @@ function siteKeys(store: Storage): string[] {
  shim.cmp = (a: unknown, b: unknown) => CMP(a, b);
  }
  try {
- Object.defineProperty(w, "indexedDB", { value: shim, configurable: true });
+ asAccessor(w, "indexedDB", shim);
  } catch {
  /* #262: a failed install must not look like scoped storage:
     the page keeps native unscoped IndexedDB, so isolation is
@@ -193,7 +207,7 @@ function siteKeys(store: Storage): string[] {
  },
  };
  try {
- Object.defineProperty(w, "caches", { value: shim, configurable: true });
+ asAccessor(w, "caches", shim);
  } catch {
  /* #262: same honest-failure rule as IndexedDB above. */
  st.installed = false;

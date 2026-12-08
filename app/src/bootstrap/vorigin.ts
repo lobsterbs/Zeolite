@@ -58,6 +58,18 @@ function noteFrameVO(keys: unknown, vo: unknown, voRoute: unknown): void {
 export function applyVirtualOrigin(w: Record<string, unknown>): void {
   const ctl = swc();
   if (!ctl) return;
+  /* #714 gsign-b10: raw-frame mode (siteconfig raw-frame-identity) keeps
+     ev.source the real window: the contentWindow getter returns raw in
+     this mode too, so the raw identity comparison holds natively and
+     the minted-proxy replacement below must not run (it would flip the
+     identity back to proxy-vs-raw). Origin relabeling and the raw
+     sender's postMessage patch stay active. */
+  let rawIdentity = false;
+  try {
+    rawIdentity = (w as { __ZL?: { rawFrame?: string } }).__ZL?.rawFrame === "on";
+  } catch {
+    rawIdentity = false;
+  }
   let real = "";
   try {
     real = (w.location as Location | undefined)?.origin ?? "";
@@ -110,21 +122,26 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
        (the widget timed out on exactly that loop). Strangers stay
        raw. */
     const src = e.source;
+    /* #451: patch a stashless same-origin sender's postMessage slot so
+       page replies to ev.source deliver instead of throwing on the
+       virtual targetOrigin. */
     if (src && typeof src === "object" && (src as object) !== (w as object)) {
-      /* #451: patch a stashless same-origin sender's postMessage slot so
-         page replies to ev.source deliver instead of throwing on the
-         virtual targetOrigin. */
       try {
         if (typeof (src as Record<string, unknown>).__zlNativePM !== "function") {
           patchRawChildPm(src as Record<string, unknown>, real);
         }
       } catch { /* cross-origin: skip */ }
-      const px = childProxyByFrame(w, real, src);
-      if (px) {
-        try {
-          Object.defineProperty(e, "source", { get: () => px, configurable: true });
-        } catch {
-          /* not redefinable: the listener sees the raw window */
+      /* #714 gsign-b10: raw-frame mode keeps ev.source the real window
+         (contentWindow is raw too, so the identity holds natively);
+         skip the proxy mint and the replacement. */
+      if (!rawIdentity) {
+        const px = childProxyByFrame(w, real, src);
+        if (px) {
+          try {
+            Object.defineProperty(e, "source", { get: () => px, configurable: true });
+          } catch {
+            /* not redefinable: the listener sees the raw window */
+          }
         }
       }
     }
@@ -179,13 +196,17 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
         }
         /* #451: present the sole stashless child proxy as ev.source so the
            widget's ev.source === contentWindow check passes (both sides
-           come from the same proxy cache). */
-        const spx = onlyStashlessProxy(real);
-        if (spx) {
-          try {
-            Object.defineProperty(e, "source", { get: () => spx, configurable: true });
-          } catch {
-            /* not redefinable: the listener sees the raw window */
+           come from the same proxy cache). #714 gsign-b10: raw-frame
+           mode keeps the raw window - the contentWindow getter is raw
+           there, so the raw comparison holds natively. */
+        if (!rawIdentity) {
+          const spx = onlyStashlessProxy(real);
+          if (spx) {
+            try {
+              Object.defineProperty(e, "source", { get: () => spx, configurable: true });
+            } catch {
+              /* not redefinable: the listener sees the raw window */
+            }
           }
         }
       }

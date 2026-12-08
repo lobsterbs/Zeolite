@@ -84,6 +84,15 @@ export interface SiteRule {
       boot loader injects its entry bundle only on that match).
       Default "on" keeps the #112/#732 split forms. */
   literalSplit?: "on" | "off";
+  /** #812: "on" folds computed frame-key reads in this site's script
+      bodies: window[IDENT] where IDENT is a string constant assigned
+      'top' exactly once (never compound-assigned or destructured)
+      provably reads the frame key, so it rewrites to window before
+      the frame-buster pass (the castle SDK checks
+      window.self === window['top'] through a computed constant;
+      window.top is [LegacyUnforgeable], so no runtime patch can
+      lie). Default "off" keeps bodies byte-identical. */
+  antiframeComputed?: "on" | "off";
   /** #724: "off" skips the JS URL-literal pass entirely for this
       host's script bodies (both serve seams in request.ts): the
       specifier, frame-buster/globals passes and every runtime seam
@@ -92,6 +101,19 @@ export interface SiteRule {
       literal URLs (creepjs.org's partner dataset); the default "on"
       keeps the literal pass for every other origin. */
   literalRewrite?: "on" | "off";
+  /** #714 gsign-b10 (ScramJet raw-identity parity): "on" hands the
+      page REAL cross-frame objects - contentWindow returns the raw
+      child window (its own postMessage slot patched for the
+      virtual-targetOrigin rewrite) and window.parent stays native -
+      and the vorigin relabel stops replacing ev.source with the
+      minted child proxy. BotGuard's frame-graph identity checks
+      (ev.source === contentWindow, parent/self chains, function
+      identity through the frame) then run against native objects,
+      which is the ScramJet final state their May 2026 botguard fix
+      converged on (their 9763d2a removed the proxy-era hacks).
+      Default "off" keeps the #132/#451 proxy-cache identity for
+      every other origin. */
+  rawFrame?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -232,9 +254,17 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalSplit = mode;
       }
+      else if (child.name === "antiframe-computed") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.antiframeComputed = mode;
+      }
       else if (child.name === "literal-rewrite") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalRewrite = mode;
+      }
+      else if (child.name === "raw-frame-identity") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.rawFrame = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;

@@ -65,6 +65,105 @@ pub fn antiframe(js: &str) -> String {
     antiframe_scan(&s)
 }
 
+/// #812: computed frame-key reads fold too. The castle SDK's frame
+/// check reads window['top'] through a computed string constant
+/// (Ez=`top`; ... window.self===window[Ez]), so the textual antiframe
+/// pass cannot see the framing signal, and window.top is
+/// [LegacyUnforgeable]: no runtime patch can lie about it. The only
+/// defeat is serve-time: when a body assigns the string constant
+/// 'top' to IDENT exactly once (any quote style) and never
+/// reassigns it, every computed read window[IDENT] provably reads
+/// the frame key, so it folds to window, the identity a top-level
+/// render gives. Run BEFORE antiframe: the folded read then lands
+/// in the comparison fold (window.self===window -> self===self ->
+/// true). Anything less provable fails open: the body serves
+/// byte-identical.
+pub fn antiframe_computed(js: &str) -> String {
+    // #664-class gate: the proof scan needs a 'top' string literal
+    // and a computed access; absent either, the pass is an identity
+    // replace on every other origin's bodies.
+    if !js.contains("top") || !js.contains('[') {
+        return js.to_string();
+    }
+    let mut s = js.to_string();
+    for ident in top_key_idents(js) {
+        s = replace_bound(&s, &format!("window[{ident}]"), "window");
+    }
+    s
+}
+
+/// The idents this body provably keys 'top' with: an IDENT='top'
+/// assignment (single- or double-quoted, or backtick) whose ident is
+/// a standalone variable (a member write x.IDENT= is not) and passes
+/// sole_assignment.
+fn top_key_idents(js: &str) -> Vec<String> {
+    let b = js.as_bytes();
+    let mut cands: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i + 5 < b.len() {
+        // IDENT='top' / IDENT="top" / IDENT=`top`: the char before
+        // '=' must end an identifier (so ==, >= never match).
+        if i > 0
+            && is_ident(b[i - 1])
+            && b[i] == b'='
+            && matches!(b[i + 1], b'\'' | b'"' | b'`')
+            && &b[i + 2..i + 5] == b"top"
+            && b[i + 5] == b[i + 1]
+        {
+            let mut st = i - 1;
+            while st > 0 && is_ident(b[st - 1]) {
+                st -= 1;
+            }
+            if is_ident(b[st]) && (st == 0 || b[st - 1] != b'.') {
+                let ident = js[st..i].to_string();
+                if !cands.contains(&ident) {
+                    cands.push(ident);
+                }
+            }
+        }
+        i += 1;
+    }
+    cands.retain(|ident| sole_assignment(b, ident));
+    cands
+}
+
+/// IDENT is provably the constant 'top' only when the whole body
+/// plain-assigns it exactly once (the assignment the scan found),
+/// never compound-assigns it (+= and friends could change the value
+/// before the read) and never reassigns it through destructuring or
+/// shorthand ({IDENT}=x, {IDENT}). Member occurrences (x.IDENT) are
+/// not this variable and do not count.
+fn sole_assignment(b: &[u8], ident: &str) -> bool {
+    let id = ident.as_bytes();
+    let mut count = 0;
+    let mut i = 0;
+    while i + id.len() <= b.len() {
+        if &b[i..i + id.len()] == id {
+            let boundary_before = i == 0 || (!is_ident(b[i - 1]) && b[i - 1] != b'.');
+            let after = b.get(i + id.len()).copied();
+            let boundary_after = after.is_none_or(|c| !is_ident(c));
+            if boundary_before && boundary_after {
+                match after {
+                    // Plain = (not ==): the one assignment.
+                    Some(b'=') if b.get(i + id.len() + 1) != Some(&b'=') => count += 1,
+                    // Compound assignment can change the value: ban.
+                    Some(c)
+                        if matches!(c, b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^')
+                            && b.get(i + id.len() + 1) == Some(&b'=') =>
+                    {
+                        return false;
+                    }
+                    // Destructuring/shorthand reassignment: ban.
+                    Some(b'}') => return false,
+                    _ => {}
+                }
+            }
+        }
+        i += 1;
+    }
+    count == 1
+}
+
 /// Cheap necessary condition for any comparison fold above: some
 /// `==` or `!=` has one of the four window words ending right before
 /// it (one optional space) and one starting right after it. One scan
@@ -539,7 +638,7 @@ mod tests {
     /// A private name `#parent` is a class member, never the global
     /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
     /// `this.#self !== self` made the whole module a SyntaxError.
-    use super::antiframe;
+    use super::{antiframe, antiframe_computed};
     use std::time::Instant;
 
     #[test]
@@ -761,5 +860,71 @@ mod tests {
             elapsed.as_secs() < 10,
             "antiframe on a 2 MB pattern-free body took {elapsed:?} (#664 regression)"
         );
+    }
+
+    /// #812: the castle SDK frame check reads window['top'] through a
+    /// computed string constant; the sole-assignment proof folds the
+    /// computed read to window, and the follow-up antiframe pass then
+    /// folds the comparison to the top-level identity.
+    #[test]
+    fn computed_top_key_folds_to_window() {
+        let src = "Ez=`top`;Iae=function(){try{return d(v,typeof window,J,B,N,T)&&window.self===window[Ez]}catch{return DE}}";
+        let out = antiframe_computed(src);
+        assert!(out.contains("window.self===window"), "folded read: {out}");
+        assert!(!out.contains("window[Ez]"), "folded read: {out}");
+        let folded = antiframe(&out);
+        assert!(folded.contains("self===self"), "comparison folds: {folded}");
+    }
+
+    /// #812: single- and double-quoted constants fold the same way.
+    #[test]
+    fn computed_top_key_quote_forms() {
+        for q in ["'", "\""] {
+            let src = format!("var Ez={q}top{q};window.self===window[Ez]");
+            let out = antiframe_computed(&src);
+            assert!(out.contains("window.self===window"), "quote {q}: {out}");
+        }
+    }
+
+    /// #812: two plain assignments (the value is not provably 'top'
+    /// at the read) fail open.
+    #[test]
+    fn computed_top_key_two_assignments_fail_open() {
+        let src = "Ez=`top`;Ez=`parent`;window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+    }
+
+    /// #812: a compound assignment can change the value before the
+    /// read: fail open.
+    #[test]
+    fn computed_top_key_compound_assignment_fails_open() {
+        let src = "Ez=`top`;Ez+=`x`;window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+    }
+
+    /// #812: a member assignment (x.Ez) is not this variable; the
+    /// computed read keeps its runtime value: fail open.
+    #[test]
+    fn computed_top_key_member_assignment_fails_open() {
+        let src = "x.Ez=`top`;window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+    }
+
+    /// #812: a destructuring/shorthand reassignment ({Ez}=x) can
+    /// change the value: fail open.
+    #[test]
+    fn computed_top_key_destructuring_fails_open() {
+        let src = "var {Ez}=x;Ez=`top`;window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+    }
+
+    /// #812: a computed read with no constant behind it (and a body
+    /// with no 'top' constant at all) is an identity replace.
+    #[test]
+    fn computed_top_key_absent_is_identity() {
+        let src = "window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+        let plain = "var a=1,b='stop',c='topo';";
+        assert_eq!(antiframe_computed(plain), plain);
     }
 }

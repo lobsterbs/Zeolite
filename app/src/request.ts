@@ -7147,7 +7147,21 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
 
-          DIAG.stage(traceId, "UPSTREAM_RESPONSE", { url: hopUrl, message: "upstream status " + resp.status });
+          /* Response shape only (type, declared length, jetfuel tags):
+             a 200 that is a 281-byte jetfuel reject and a 200 that is a
+             real flow step look identical by status alone (#812). Fixed
+             allowlist, never a cookie or an arbitrary header. */
+          const shape = ["content-type", "content-length", "x-jf-tag", "x-jf-presentation"]
+            .map((n) => {
+              const v = resp.headers.get(n);
+              return v ? (n === "content-type" ? v.split(";")[0] : n.replace(/^content-/, "").replace(/^x-/, "") + " " + v).slice(0, 60) : "";
+            })
+            .filter(Boolean)
+            .join(", ");
+          DIAG.stage(traceId, "UPSTREAM_RESPONSE", {
+            url: hopUrl,
+            message: "upstream status " + resp.status + (shape ? " (" + shape + ")" : ""),
+          });
           /* #745 pin 277: a slow upstream answer is a reload-driver
              candidate (a site boot watchdog fires on it), so ring it
              with the elapsed dispatch-to-response time; the trace

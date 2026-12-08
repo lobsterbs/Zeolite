@@ -88,6 +88,14 @@ impl JsRewriter {
         self.inner.set_literal_split(on);
     }
 
+    /// #812: per-site antiframe-computed arm (siteconfig
+    /// 'antiframe-computed'): fold computed window['top'] reads to
+    /// window before the frame-buster pass.
+    #[wasm_bindgen(js_name = "set_antiframe_computed")]
+    pub fn set_antiframe_computed(&mut self, on: bool) {
+        self.inner.set_antiframe_computed(on);
+    }
+
     pub fn rewrite_script(&self, source: String) -> String {
         self.inner.rewrite_js_body(&source)
     }

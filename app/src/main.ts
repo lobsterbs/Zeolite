@@ -11,6 +11,21 @@ const frame = document.getElementById("zl-frame") as HTMLIFrameElement;
 
 const target = new URLSearchParams(location.search).get("url");
 
+/* The account host must own the tab. window.top/parent/frameElement are
+   [LegacyUnforgeable]: a framed document can never look top-level, and
+   Google's BotGuard reads exactly those (its framedness test is
+   `window.location != window.parent.location`). Frames work for everything
+   else; here the proxied page becomes the top document instead. */
+const TOP_LEVEL_HOSTS = ["accounts.google.com"];
+function wantsTopLevel(u: string): boolean {
+  try {
+    const h = new URL(u).hostname.toLowerCase();
+    return TOP_LEVEL_HOSTS.some((x) => h === x || h.endsWith("." + x));
+  } catch {
+    return false;
+  }
+}
+
 /* #121 refresh-spam rule: a first-ever load on this origin has no
    controller yet, so the page must reload ONCE for the SW to take
    control. The boot key in sessionStorage caps that at one attempt
@@ -72,7 +87,14 @@ if (!target) {
        unreachable worker fails visibly here instead of silently
        committing a legacy route. */
     try {
-      frame.src = await engine.navigateOpaque(target);
+      const route = await engine.navigateOpaque(target);
+      if (wantsTopLevel(target)) {
+        // Same tab, same engine, one navigation: the destination document
+        // itself becomes the top document.
+        location.assign(route);
+        return;
+      }
+      frame.src = route;
     } catch (err) {
       frame.style.display = "none";
       status.style.display = "block";

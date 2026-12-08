@@ -119,6 +119,10 @@ interface JsRewriter {
   /** #745: false keeps JS URL literals whole-token, string-identical
       with the html attribute routes. */
   set_literal_split?(on: boolean): void;
+  /** #812: fold computed window['top'] reads (sole-assignment
+      constant proof) to window before the frame-buster pass.
+      Optional: older wasm keeps the reads native. */
+  set_antiframe_computed?(on: boolean): void;
 }
 interface JsCssRewriter {
   process(chunk: string): string;
@@ -398,7 +402,7 @@ export function rewriteStream(
            __zlAnc stand-in (the AST wrap itself arms every realm
            of the site; the sentinel mark only picks the renamer
            variant). */
-        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath) + cosmeticStyle : "";
+        const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath, rule.rawFrame) + cosmeticStyle : "";
         /* #531: scan only document-shaped rewrites; a fetch/XHR HTML
            body (injectInit=false) is programmatic data, never a
            document with subresource integrity metadata. */
@@ -449,6 +453,12 @@ export function rewriteStream(
            before injecting its entry bundle); older wasm without the
            setter keeps the splits: fail-safe. */
         if (rule.literalSplit === "off") rw.set_literal_split?.(false);
+        /* #812: the site rule arms the computed frame-key fold (the
+           castle SDK reads window['top'] through a computed string
+           constant; the textual pass cannot see it and window.top is
+           [LegacyUnforgeable], so the fold must happen serve-side).
+           Older wasm without the setter keeps the reads: fail-safe. */
+        if (rule.antiframeComputed === "on") rw.set_antiframe_computed?.(true);
         /* #529: opt-in token-level decision tracing; off by default
            the wasm instance records and allocates nothing. */
         if (tracingEnabled()) rw.set_trace?.(true);
@@ -883,6 +893,10 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
   /* #745: the same owner-page rule opts this one-shot pass out of
      the literal split forms; older wasm keeps the splits. */
   if (ownerRule.literalSplit === "off") rw.set_literal_split?.(false);
+  /* #812: the same owner-page rule arms the computed frame-key fold
+     here too (the castle SDK chunk is a cross-host script owned by
+     the page); older wasm keeps the reads native. */
+  if (ownerRule.antiframeComputed === "on") rw.set_antiframe_computed?.(true);
   try {
     const rs = rw.rewrite_script;
     let out: string;

@@ -36,6 +36,8 @@ describe("location rewrite policy (#456)", () => {
   expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("virtual");
   expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("virtual");
   expect(ruleFor(rules, "https://x.com/").perfStack).toBe("on");
+  /* #812: the computed frame-key fold arms the x.com row too. */
+  expect(ruleFor(rules, "https://x.com/").antiframeComputed).toBe("on");
     expect(locationPolicy(ruleFor(rules, "https://play2048.co/"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     expect(locationPolicy(ruleFor(rules, "https://www.play2048.co/game"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     /* Every other origin keeps the legacy default. */
