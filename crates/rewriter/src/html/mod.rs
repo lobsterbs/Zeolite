@@ -1790,7 +1790,7 @@ impl Rewriter {
                                 if !engine_local {
                                     let dest = self.cfg.unwrap_engine_route(&abs).unwrap_or(abs);
                                     if let Some(seg) = last_path_segment(&dest) {
-                                        if !e.contains(seg) {
+                                        if !route_visible_tail(&self.cfg, &e).contains(seg) {
                                             e.push('#');
                                             e.push_str(seg);
                                         }
@@ -1891,6 +1891,25 @@ impl Rewriter {
 
 /// stripped ("https://c.com/a/b/sdk.js?v=2" -> "sdk.js"). None when
 /// the root (no segment to expose).
+/// The visible path tail of a minted route: everything after the
+/// opaque token. Split routes carry the verbatim destination path
+/// there; whole-token routes have none (#839).
+fn route_visible_tail<'a>(cfg: &RewriteConfig, route: &'a str) -> &'a str {
+    let prefix_len = match &cfg.codec {
+        crate::encode::Codec::Base64Url { prefix } => prefix.len(),
+        crate::encode::Codec::Keyed { prefix, .. } => prefix.len(),
+        crate::encode::Codec::PathMirror => 3, // "/m/"
+    };
+    let start = cfg.origin.len() + prefix_len;
+    if route.len() <= start {
+        return "";
+    }
+    match route[start..].find('/') {
+        Some(i) => &route[start + i..],
+        None => "",
+    }
+}
+
 fn last_path_segment(abs: &str) -> Option<&str> {
     let bare = abs.split(['#', '?']).next().unwrap_or(abs);
     let auth = bare.find("://")? + 3;
@@ -4861,6 +4880,41 @@ document.write('<script src=x></script>');
 
     /// chunk promises on the RAW src attribute (Next.js turbopack
     /// registration) fail the equality on the appended fragment.
+    /// #839: the filename-fragment containment check runs against
+    /// the visible path tail, not the whole route. "a" occurs inside
+    /// the opaque token by chance, so the old whole-route check
+    /// skipped the fragment; the tail is empty, so it is appended.
+    #[test]
+    fn opaque_script_src_short_filename_gains_fragment() {
+        let mut r = Rewriter::new(cfg());
+        r.set_base("https://site.example/");
+        let out = format!(
+            "{}{}",
+            r.process(r#"<script src="https://cdn.example/a"></script>"#),
+            r.finish()
+        );
+        let qa = cfg().encode_url("https://cdn.example/a");
+        assert!(
+            out.contains(&format!("src=\"{}#a\"", qa)),
+            "short filename over an opaque route: {}",
+            out
+        );
+    }
+
+    /// #839: unit pin for the visible-tail extraction.
+    #[test]
+    fn route_visible_tail_units() {
+        let c = keyed_cfg();
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(
+            &core::array::from_fn(|i| i as u8),
+            b"https://cdn.example",
+        ));
+        let split = format!("/zl/{token}/a/b.js");
+        assert_eq!(route_visible_tail(&c, &split), "/a/b.js");
+        let opaque = format!("/zl/{token}");
+        assert_eq!(route_visible_tail(&c, &opaque), "");
+    }
+
     #[test]
     fn keyed_split_script_src_gains_no_fragment() {
         let c = keyed_cfg();
