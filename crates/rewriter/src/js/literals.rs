@@ -307,7 +307,10 @@ fn peek_specifier(
             p += 1;
         }
     }
-    if p >= b.len() || (b[p] != b'"' && b[p] != b'\'') {
+    // #838: a backtick template specifier is accepted too; it routes
+    // only when substitution-free (find_literal_end bails on a
+    // ${ substitution, so dynamic templates return None here).
+    if p >= b.len() || (b[p] != b'"' && b[p] != b'\'' && b[p] != b'`') {
         return None;
     }
     let q = b[p] as char;
@@ -988,6 +991,18 @@ mod tests {
         assert!(out.contains(r#""[../b.js]""#), "{}", out);
         assert!(out.contains(r#""[/root.js]""#), "{}", out);
         assert!(out.contains(r"'[https://cdn.example.com/m.js]'"), "{}", out);
+    }
+
+    /// #838: a no-substitution template-literal dynamic import is
+    /// statically known and routes like a quoted specifier; one with
+    /// a substitution stays verbatim.
+    #[test]
+    fn template_literal_dynamic_import_routes() {
+        let js = "import(`./chunk.js`); import(`https://cdn.example.com/m.js`); import(`./dyn-${{n}.js`);";
+        let out = rewrite_script(js, &|u| format!("[{}]", u));
+        assert!(out.contains("`[./chunk.js]`"), "{out}");
+        assert!(out.contains("`[https://cdn.example.com/m.js]`"), "{out}");
+        assert!(out.contains("`./dyn-${{n}.js`"), "{out}");
     }
 
     #[test]
