@@ -1053,7 +1053,7 @@ impl Rewriter {
     }
 
     /// One-shot external-script body pass (#46): URL-literal rewriting
-    /// plus frame-buster neutralization â the same pipeline inline
+    /// plus frame-buster neutralization — the same pipeline inline
     /// serve seam instead; `self.base` is the script's own URL.
     pub fn rewrite_js_body(&self, js: &str) -> String {
         if !self.cfg.rewrite_js_literals {
@@ -1095,7 +1095,9 @@ impl Rewriter {
     }
 
     /// #525: replace import.meta.url reads with the module's virtual
+    /// URL literal. External bodies carry the script's own URL as the
     /// base; inline modules use the document URL (doc_base, captured
+    /// before any <base href> folds it — import.meta is the module
     /// URL, never the folded base).
     fn meta_body(&self, js: &str) -> String {
         if !self.cfg.rewrite_js_literals || !js.contains("import.meta") {
@@ -5276,11 +5278,11 @@ document.write('<script src=x></script>');
         // panic the wasm call.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
-        let a = r.process("<!-- â¬");
+        let a = r.process("<!-- €");
         let b = r.process(" mid");
         let c = r.process("dle --> tail");
         let out = format!("{}{}{}", a, b, c);
-        assert_eq!(out, "<!-- â¬ middle --> tail");
+        assert_eq!(out, "<!-- € middle --> tail");
     }
 
     #[test]
