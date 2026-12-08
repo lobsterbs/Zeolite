@@ -6,6 +6,7 @@ import {
   parseCookieDate,
   cookieHeaderFor,
   cookiesResetForTests,
+  cookiesSetEngineHostForTests,
   documentCookieRead,
   documentCookieWrite,
   jarHeaders,
@@ -598,3 +599,46 @@ describe("RFC 6265bis cookie prefixes and Secure origin (#191)", () => {
     expect(r[0].stored).toBe(true);
   });
 });
+
+describe("engine-host Domain normalization (#812)", () => {
+  it("a Domain scoping the engine host stores host-only on the page origin", () => {
+    cookiesSetEngineHostForTests("engine.onrender.test");
+    const r = documentCookieWrite("https://x.example/", "c=v; Domain=engine.onrender.test; Path=/");
+    expect(r.stored).toBe(true);
+    expect(r.cookie?.hostOnly).toBe(true);
+    expect(r.cookie?.domain).toBe("x.example");
+    expect(cookieHeaderFor("https://x.example/")).toBe("c=v");
+  });
+
+  it("a parent Domain of the engine host normalizes too", () => {
+    cookiesSetEngineHostForTests("engine.onrender.test");
+    const r = documentCookieWrite("https://x.example/", "c=v; Domain=onrender.test; Path=/");
+    expect(r.stored).toBe(true);
+    expect(r.cookie?.hostOnly).toBe(true);
+    expect(cookieHeaderFor("https://x.example/")).toBe("c=v");
+  });
+
+  it("a Domain scoping the page origin is untouched", () => {
+    cookiesSetEngineHostForTests("engine.onrender.test");
+    const r = documentCookieWrite("https://x.example/", "c=v; Domain=x.example; Path=/");
+    expect(r.stored).toBe(true);
+    expect(r.cookie?.hostOnly).toBe(false);
+    expect(cookieHeaderFor("https://www.x.example/")).toBe("c=v");
+  });
+
+  it("a Domain scoping neither host is still rejected", () => {
+    cookiesSetEngineHostForTests("engine.onrender.test");
+    const r = documentCookieWrite("https://x.example/", "c=v; Domain=other.example; Path=/");
+    expect(r.stored).toBe(false);
+    expect(r.rejected).toBe("domain");
+    expect(cookieHeaderFor("https://x.example/")).toBeNull();
+  });
+
+  it("without a known engine host nothing changes", () => {
+    cookiesSetEngineHostForTests("");
+    const r = documentCookieWrite("https://x.example/", "c=v; Domain=engine.onrender.test; Path=/");
+    expect(r.stored).toBe(false);
+    expect(r.rejected).toBe("domain");
+  });
+});
+

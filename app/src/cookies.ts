@@ -1535,6 +1535,48 @@ export function cookieStoreOp(
   return { items: documentCookieItems(pageUrl, clientId), view: documentCookieRead(pageUrl, clientId) };
 }
 
+/* #812: a page script can compute the ENGINE's serving host (the
+   real origin the document was served from) instead of the virtual
+   page origin - an SDK reading an unrenamed hostname seam does
+   exactly this - and then scopes its write Domain= to that host.
+   Admission is keyed by the page URL, so such a write is rejected
+   ("domain does not scope response host") and the script observes
+   its own write fail, a failure mode a direct visit never produces.
+   Normalize instead of rejecting: when the Domain scopes the
+   engine's serving host (and not the page origin, which admits
+   unchanged), the attribute is dropped and the cookie is stored
+   host-only on the page origin - the exact cookie a direct visit
+   keeps. */
+let engineHostForTests: string | null = null;
+
+function engineServingHost(): string {
+  if (engineHostForTests !== null) return engineHostForTests;
+  try {
+    return String(self.location.hostname).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function normalizeEngineScopedDomain(pageUrl: string, cookie: string): string {
+  const m = /;\s*domain=([^\s;]+)/i.exec(cookie);
+  if (!m) return cookie;
+  const d = m[1].toLowerCase().replace(/^\./, "");
+  const page = parseUrl(pageUrl);
+  const pageHost = page ? page.host.toLowerCase() : "";
+  /* A Domain that scopes the page origin admits unchanged. */
+  if (pageHost && (pageHost === d || pageHost.endsWith("." + d))) return cookie;
+  const host = engineServingHost();
+  if (!host || (host !== d && !host.endsWith("." + d))) return cookie;
+  DIAG.emit({
+    category: "COOKIE",
+    cause: "proxy",
+    severity: "info",
+    message: "document.cookie Domain=" + d + " scopes the engine host; stored host-only on the page origin (#812)",
+  });
+  return cookie.replace(/;\s*domain=[^\s;]+/i, "");
+}
+
 /** document.cookie write (RFC 6265 5.6): admission against the page
     URL. A script cannot mint an HttpOnly cookie, so the attribute is
     stripped before admission (spec: ignore it). */
@@ -1547,7 +1589,7 @@ export function documentCookieWrite(pageUrl: string, cookie: string, clientId?: 
     const eq = pair.indexOf("=");
     return { name: eq > 0 ? pair.slice(0, eq).trim() : pair, stored: false, deleted: false, rejected: "unbound-client" };
   }
-  return admitCookie(pageUrl, cookie.replace(/;\s*httponly\b/gi, ""), true, namespaceForClient(clientId));
+  return admitCookie(pageUrl, normalizeEngineScopedDomain(pageUrl, cookie).replace(/;\s*httponly\b/gi, ""), true, namespaceForClient(clientId));
 }
 
 /** #49 (browser.cookies.remove): delete cookie identities from every
@@ -2153,6 +2195,12 @@ export function jarClear(): void {
   runPersist().catch(persistDiag);
 }
 
+/** Tests only: pin the engine serving host for the #812 Domain
+    normalization (node has no self.location). */
+export function cookiesSetEngineHostForTests(h: string | null): void {
+  engineHostForTests = h;
+}
+
 /** Tests only: drop all state (pending persist timer included). */
 export function cookiesResetForTests(): void {
   if (saveTimer !== null) {
@@ -2162,6 +2210,7 @@ export function cookiesResetForTests(): void {
   if (wasmCore) wasmCore.clearAll();
   wasmCore = null;
   jars.clear();
+  engineHostForTests = null;
   registry.clear();
   originById.clear();
   sameSitePolicy = "off";
