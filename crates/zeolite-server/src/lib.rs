@@ -2405,8 +2405,8 @@ mod tests {
         assert!(hex_decode("zz").is_none());
 
         // old str-sliced version panicked on a split UTF-8 sequence.
-        assert!(hex_decode("Â£Â£").is_none());
-        assert!(hex_decode("ð¦").is_none());
+        assert!(hex_decode("££").is_none());
+        assert!(hex_decode("🦀").is_none());
     }
 
     #[test]
