@@ -83,4 +83,34 @@ describe("siteconfig wave2 keys", () => {
     vi.doUnmock("../seam");
     vi.unstubAllGlobals();
   });
+
+  /* #812: the seam wasm's siteconfig parser predates antiframe-computed
+     (runtime conviction 2026-12-08: the wasm JSON omits the key, the
+     arm never arms, the castle chunk serves raw). siteRules() must
+     merge it in from the TS parse like the other wave2 keys. */
+  it("merges antiframe-computed from the TS parse when the seam wasm omits it", async () => {
+    vi.resetModules();
+    vi.doMock("../seam", () => ({
+      activeSeam: () => ({
+        parseSiteconfigKdl: (body: string) => {
+          /* the wasm JSON knows the old keys, not antiframe-computed */
+          const ts = rulesFromNodes(parseKdl(body));
+          const out: Record<string, Record<string, unknown>> = {};
+          for (const k of Object.keys(ts)) {
+            const { antiframeComputed, ...rest } = ts[k] as Record<string, unknown>;
+            void antiframeComputed;
+            out[k] = rest;
+          }
+          return JSON.stringify(out);
+        },
+      }),
+    }));
+    const kdl = 'site "x.com" {\n  antiframe-computed "on"\n}';
+    vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, text: async () => kdl }));
+    const mod = await import("../siteconfig");
+    const r = await mod.siteRules();
+    expect(r["x.com"].antiframeComputed).toBe("on");
+    vi.doUnmock("../seam");
+    vi.unstubAllGlobals();
+  });
 });

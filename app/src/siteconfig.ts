@@ -158,7 +158,7 @@ export function siteRules(): Promise<SiteRules> {
           if (j === null) throw new Error("siteconfig kdl parse failed");
           result = JSON.parse(j) as SiteRules;
           /* #wave2: keys the seam wasm's parser predates
-             (import-meta-origin, perf-stack) are merged in from the TS
+             (import-meta-origin, perf-stack, antiframe-computed) are merged in from the TS
              parse, so a gated site's arm keys reach the SW serve path
              even when the wasm JSON omits them. One-time per SW
              lifetime; unknown-to-wasm keys only. */
@@ -169,6 +169,7 @@ export function siteRules(): Promise<SiteRules> {
             if (r.importMetaOrigin === undefined && t.importMetaOrigin !== undefined) r.importMetaOrigin = t.importMetaOrigin;
             if (r.perfStack === undefined && t.perfStack !== undefined) r.perfStack = t.perfStack;
             if (r.literalRewrite === undefined && t.literalRewrite !== undefined) r.literalRewrite = t.literalRewrite;
+            if (r.antiframeComputed === undefined && t.antiframeComputed !== undefined) r.antiframeComputed = t.antiframeComputed;
           }
         } else {
           result = rulesFromNodes(parseKdl(body));
