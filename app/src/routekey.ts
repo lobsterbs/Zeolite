@@ -112,15 +112,25 @@ export async function loadRouteHistory(): Promise<Uint8Array[] | null> {
     keeps the legacy codec then. */
 export async function saveRouteKey(bytes: Uint8Array): Promise<void> {
   const db = await openDb();
-  let hist: Uint8Array[] = [];
-  if (bytes instanceof Uint8Array && bytes.byteLength === 16) {
-    const raw = await getBytesRetry(db, HIST_ID);
-    if (Array.isArray(raw)) {
-      hist = raw.filter((k): k is Uint8Array => k instanceof Uint8Array && k.byteLength === 16);
-    }
-    if (hist[0] !== bytes) hist.unshift(bytes);
-    if (hist.length > KEY_HISTORY_LIMIT) hist.length = KEY_HISTORY_LIMIT;
-  }
-  await putBytes(db, KEY_ID, bytes);
-  await putBytes(db, HIST_ID, hist);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const getReq = store.get(HIST_ID);
+    getReq.onsuccess = () => {
+      let hist: Uint8Array[] = [];
+      const raw = getReq.result;
+      if (Array.isArray(raw)) {
+        hist = raw.filter((k): k is Uint8Array => k instanceof Uint8Array && k.byteLength === 16);
+      }
+      if (bytes instanceof Uint8Array && bytes.byteLength === 16) {
+        if (hist[0] !== bytes) hist.unshift(bytes);
+        if (hist.length > KEY_HISTORY_LIMIT) hist.length = KEY_HISTORY_LIMIT;
+      }
+      store.put(hist, HIST_ID);
+    };
+    store.put(bytes, KEY_ID);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("zl-route put failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("zl-route put aborted")) ;
+  });
 }
