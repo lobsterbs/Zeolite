@@ -451,7 +451,10 @@ jobs:
           # Raised 75776 -> 76288 for the #825 per-shim install guard
           # (runShim try/catch + zl:shimError DIAG row in control.ts);
           # measured 75889 locally.
-          if [ "$SIZE" -ge 76288 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 76288)"; exit 1; fi
+          # Raised 76288 -> 76800 for the #833 controllerchange recapture
+          # in swshim.ts (__zlSwCtl follows the live worker across
+          # engine update swaps); measured 76296 locally.
+          if [ "$SIZE" -ge 76800 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 76800)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

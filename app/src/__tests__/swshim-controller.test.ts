@@ -69,3 +69,53 @@ describe("swshim controller virtualization (#708)", () => {
     expect(f.scriptURL).toContain("https://accounts.google.com/");
   });
 });
+
+describe("#833: controllerchange recapture", () => {
+  it("follows a simulated worker swap: __zlSwCtl and swc() track the live controller", () => {
+    let live: unknown = { postMessage: () => undefined, tag: "v1" };
+    const listeners: Array<() => void> = [];
+    class FakeContainer {
+      get controller() {
+        return live;
+      }
+      addEventListener(_t: string, l: () => void) {
+        listeners.push(l);
+      }
+    }
+    const c = new FakeContainer() as unknown as Record<string, unknown>;
+    swShimApply(c, mkStore(), () => "https://accounts.google.com/x", { engineOrigin: ENGINE });
+    const g = globalThis as unknown as Record<string, unknown>;
+    expect(g.__zlSwCtl).toBe(live);
+    expect((g.__zlSwCtl as { tag: string }).tag).toBe("v1");
+    expect(swc()).toBe(live);
+    expect(listeners.length).toBe(1);
+    /* the update poll swap: a new worker claims the client */
+    live = { postMessage: () => undefined, tag: "v2" };
+    for (const l of listeners) l();
+    expect((g.__zlSwCtl as { tag: string }).tag).toBe("v2");
+    expect(swc()).toBe(live);
+    /* the page-facing getter still virtualizes to null, the engine seam follows the swap */
+    expect(c.controller).toBeNull();
+    expect(swc()).toBe(live);
+  });
+
+  it("keeps the old handle when the swap reads no worker", () => {
+    let live: unknown = { postMessage: () => undefined };
+    const listeners: Array<() => void> = [];
+    class FakeContainer {
+      get controller() {
+        return live;
+      }
+      addEventListener(_t: string, l: () => void) {
+        listeners.push(l);
+      }
+    }
+    const c = new FakeContainer() as unknown as Record<string, unknown>;
+    swShimApply(c, mkStore(), () => "https://accounts.google.com/x", { engineOrigin: ENGINE });
+    const g = globalThis as unknown as Record<string, unknown>;
+    const before = g.__zlSwCtl;
+    live = null;
+    for (const l of listeners) l();
+    expect(g.__zlSwCtl).toBe(before);
+  });
+});

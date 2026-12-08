@@ -400,6 +400,44 @@ export function swShimApply(
   } catch {
     guestCtl = null;
   }
+  /* #833: save the native controller reader BEFORE the shadow below
+     installs an own getter - after shadowing, c.controller is the
+     shim's own getter, so the controllerchange recapture must go
+     through the prototype's native descriptor (a real browser keeps
+     controller on ServiceWorkerContainer.prototype). The engine
+     update poll swaps workers (skipWaiting + clients.claim); on
+     controllerchange re-capture so __zlSwCtl and the guest forward
+     follow the live worker instead of posting to the dead one. */
+  /* a real browser keeps controller on the container prototype, one hop up */
+  const pd = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c) ?? {}, "controller");
+  const nativeCtlGet: (() => unknown) | undefined = pd && typeof pd.get === "function" ? () => pd.get!.call(c) : undefined;
+  const recapture = (): void => {
+    try {
+      const live = nativeCtlGet ? nativeCtlGet() : c.controller;
+      guestCtl = live && typeof (live as { postMessage?: unknown }).postMessage === "function"
+        ? (live as { postMessage(m: unknown): void })
+        : null;
+      if (guestCtl) {
+        try {
+          Object.defineProperty(globalThis, "__zlSwCtl", {
+            configurable: true,
+            writable: true,
+            enumerable: false,
+            value: guestCtl,
+          });
+        } catch {
+          /* keep the old handle */
+        }
+      }
+    } catch {
+      /* container unreadable: keep the old handle */
+    }
+  };
+  try {
+    (c as { addEventListener?: (t: string, l: () => void) => void }).addEventListener?.("controllerchange", recapture);
+  } catch {
+    /* no event target: the one-shot capture stands */
+  }
   /* #708: controller was the last native engine-origin leak on this
      container: a virtualized page reading
      navigator.serviceWorker.controller got the engine worker (scriptURL
@@ -430,11 +468,13 @@ export function swShimApply(
         configurable: true,
         get: () => {
           const eo = deps && deps.engineOrigin;
-          if (!eo) return guestCtl;
+          /* #833: read the live native worker, not the stale capture */
+          const live = nativeCtlGet ? nativeCtlGet() : guestCtl;
+          if (!eo) return live;
           const b = shimPageBase(pageUrl);
           const o = originOf(b);
           if (o && o !== eo) return null;
-          return guestCtl;
+          return live;
         },
       });
     } catch {
