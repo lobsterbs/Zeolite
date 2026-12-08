@@ -30,6 +30,10 @@ export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
   /* A proxied page reports its own script errors; the worker clips
      every field, budgets per document, and attributes to the sender. */
   "zl:pageError",
+  /* #825: the bootstrap reports a shim that threw during install;
+     the worker clips the name/message, budgets per document, and
+     attributes to the sender, exactly like zl:pageError. */
+  "zl:shimError",
   "zl:docCookie",
   "zl:wsOpen",
   "zl:ext",

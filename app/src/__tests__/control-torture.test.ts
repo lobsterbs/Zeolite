@@ -1506,3 +1506,17 @@ describe("#745 guest seams derive the page from serve-time truth", () => {
     expect(reply.error).toMatch(/verified page and a script URL/);
   });
 });
+
+describe("D15c. zl:shimError (#825)", () => {
+  it("records a bootstrap shim install failure naming the shim, clipped and budgeted", async () => {
+    const ev = pageEvent("https://shim.example", { type: "zl:shimError", n: "vloc", m: "Error: sealed" + "x".repeat(500) });
+    await handleControlEvent(ev.ev, mkDeps());
+    const id = (ev.ev as unknown as { source: { id: string } }).source.id;
+    const rows = DIAG.eventsSince(0, id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ category: "RUNTIME", severity: "error", cause: "failure", stage: "RUNTIME_INJECTION", clientId: id });
+    expect(rows[0].message).toBe("bootstrap shim install failed: vloc");
+    expect(rows[0].technicalReason).toBe("Error: sealed" + "x".repeat(300 - 13));
+    expect(ev.posted).toEqual([]);
+  });
+});

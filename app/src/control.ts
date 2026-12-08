@@ -128,6 +128,7 @@ export interface ControlMessage {
     | "zl:navHandle"
     | "zl:navRecord"
     | "zl:pageError"
+    | "zl:shimError"
     | "zl:rules"
     | "zl:jarProfile"
     | "zl:siteRoute"
@@ -161,6 +162,7 @@ export interface ControlMessage {
     | "zl:spa404"
     | "zl:navRecord"
     | "zl:pageError"
+    | "zl:shimError"
     | "zl:dlIntent"
     | "zl:getVirtualOrigin"
     | "zl:embedderOrigin"
@@ -1494,6 +1496,26 @@ case "zl:tracing":
       });
       break;
     }
+    case "zl:shimError": {
+      /* #825: a bootstrap shim threw during install; the page keeps
+         running with the remaining shims and the failure is recorded,
+         never silent. Page-untrusted sender, own client only, budgeted
+         like page errors. */
+      if (!sourceClientId || !allowPageError(sourceClientId)) break;
+      const se = msg as { n?: unknown; m?: unknown };
+      const n = typeof se.n === "string" ? se.n.slice(0, 64) : "?";
+      const m = typeof se.m === "string" ? se.m.slice(0, 300) : "unknown";
+      DIAG.emit({
+        clientId: sourceClientId,
+        category: "RUNTIME",
+        cause: "failure",
+        severity: "error",
+        stage: "RUNTIME_INJECTION",
+        message: "bootstrap shim install failed: " + n,
+        technicalReason: m,
+      });
+      break;
+    }
     case "zl:spa404": {
       /* #456 gate 4: the page-side own-404 watcher report (injected
          by the init script). The sender's own client route is the
@@ -2198,7 +2220,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 

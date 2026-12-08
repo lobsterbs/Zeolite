@@ -206,8 +206,8 @@ describe("applyAnchorShim wiring (#180)", () => {
 
 describe("install ordering (#180)", () => {
   it("bootstrap installs the nav guard before the anchor shim", () => {
-    const a = bootSrc.indexOf("applyNavGuard(");
-    const b = bootSrc.indexOf("applyAnchorShim(");
+    const a = bootSrc.indexOf("applyNavGuard");
+    const b = bootSrc.indexOf("applyAnchorShim");
     expect(a).toBeGreaterThanOrEqual(0);
     expect(b).toBeGreaterThan(a);
   });
