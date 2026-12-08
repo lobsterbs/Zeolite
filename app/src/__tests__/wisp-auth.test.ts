@@ -361,6 +361,88 @@ describe("wisp auth socket wrapper (#496)", () => {
     ).toHaveLength(0);
   });
 
+
+  it("stress: many streams, random chunk arrival, no lost grants or stalls (#829)", () => {
+    const { g, sent } = fakeGlobal();
+    configureWispAuth("ws://127.0.0.1:6002/wisp/", "ada", "pw");
+    const sock = new g.WebSocket("ws://127.0.0.1:6002/wisp/") as unknown as FakeSock;
+    sock.send(v1Connect());
+    sock.dispatch(infoFrame([]));
+    sock.dispatch(continueFrame());
+
+    let seed = 0x829;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x80000000;
+    };
+    const frame = (t: number, id: number, extra?: number[]): ArrayBuffer => {
+      const out = new Uint8Array([t, 0, 0, 0, 0].concat(extra ?? []));
+      new DataView(out.buffer).setUint32(1, id, true);
+      return out.buffer;
+    };
+    const grantsFor = (id: number): number =>
+      sent.filter(
+        (f): f is Uint8Array =>
+          f instanceof Uint8Array &&
+          f.length === 9 &&
+          f[0] === 0x03 &&
+          new DataView(f.buffer).getUint32(1, true) === id,
+      ).length;
+
+    const STREAMS = 24;
+    const HALF = WISP_GRANT_PACKETS / 2;
+    interface M { has: boolean; n: number; grants: number }
+    const model = new Map<number, M>();
+    for (let id = 1; id <= STREAMS; id++) model.set(id, { has: false, n: 0, grants: 0 });
+
+    /* mirrors maybeGrant exactly: the model must match the emitted grants */
+    const apply = (t: number, id: number, extra?: number[]): void => {
+      sock.dispatch(frame(t, id, extra));
+      if (id === 0) return;
+      const m = model.get(id) as M;
+      if (t === 0x04) {
+        m.has = false;
+        m.n = 0;
+        return;
+      }
+      if (t !== 0x02 && t !== 0x03) return;
+      if (!m.has) {
+        m.has = true;
+        m.n = 0;
+        m.grants += 1;
+        return;
+      }
+      if (t === 0x03) return;
+      m.n += 1;
+      if (m.n >= HALF) {
+        m.n = 0;
+        m.grants += 1;
+      }
+    };
+
+    const OPS = 2000;
+    for (let i = 0; i < OPS; i++) {
+      const id = 1 + Math.floor(rnd() * STREAMS);
+      const op = rnd();
+      if (op < 0.7) apply(0x02, id, [0x41]);
+      else if (op < 0.85) apply(0x03, id, [128, 0, 0, 0]);
+      else apply(0x04, id, [0x02]);
+      if (i % 97 === 0) sock.dispatch(frame(0x03, 0, [128, 0, 0, 0]));
+      if (i % 89 === 0) sock.dispatch(frame(0x02, 0, [0x41]));
+    }
+    for (let id = 1; id <= STREAMS; id++) {
+      expect(grantsFor(id)).toBe((model.get(id) as M).grants);
+    }
+    expect(grantsFor(0)).toBe(0);
+
+    /* re-grant at the half window, then stream-id reuse after close */
+    for (let i = 0; i < HALF + 5; i++) apply(0x02, 1, [0x41]);
+    expect(grantsFor(1)).toBe((model.get(1) as M).grants);
+    apply(0x04, 1, [0x02]);
+    apply(0x02, 1, [0x41]);
+    expect(grantsFor(1)).toBe((model.get(1) as M).grants);
+  });
+
   it("is idempotent per global", () => {
     const { g } = fakeGlobal();
     const first = g.WebSocket;

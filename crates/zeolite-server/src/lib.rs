@@ -44,6 +44,7 @@ type WsTx = mpsc::Sender<Message>;
 /// out of credits.
 #[derive(Default)]
 pub struct Window {
+    /// #829: the single lock guarding this stream's credit counter.
     credits: Mutex<u32>,
     notified: Notify,
 }
@@ -1252,6 +1253,9 @@ fn auth_ok(shared: &Shared, verified: bool) -> AuthState {
 struct Session {
     shared: Arc<Shared>,
     ws_tx: WsTx,
+    /// #829: mutated only by the wisp_session task (single guard); credit
+    /// accounting lives behind each entry's Window mutex and is never
+    /// locked together with the map.
     streams: std::collections::HashMap<u32, StreamEntry>,
     next_sweep: Instant,
 }
@@ -3857,5 +3861,153 @@ mod tests {
         assert_eq!(cfg.password.unwrap().0, "ada");
         let cfg = Config::from_kdl("auth {\n  user \"ada\"\n  password \"pw\"\n}").unwrap();
         assert_eq!(cfg.password.unwrap().0, "ada");
+    }
+
+    /// #829: stress the credit-window update path as the session loop drives
+    /// it: one task owns the stream map, each stream's Window has its own
+    /// mutex, grants land only on streams still in the map, and a waiter must
+    /// wake within its deadline whenever credit arrives. No stream may stall
+    /// past its deadline and the final drain must account for every granted
+    /// credit exactly (no lost updates).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn credit_windows_stress_many_streams_random_arrival_no_stalls() {
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+        use std::collections::HashMap;
+
+        const STREAMS: u32 = 32;
+        const OPS: usize = 2000;
+        const GRANT: u32 = 512;
+        const STALL: Duration = Duration::from_secs(5);
+
+        let map: Arc<Mutex<HashMap<u32, Arc<Window>>>> = Arc::new(Mutex::new(HashMap::new()));
+        for id in 1..=STREAMS {
+            map.lock().unwrap().insert(id, Arc::new(Window::default()));
+        }
+        let final_phase = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (done_tx, mut done_rx) = mpsc::channel::<(u32, bool, u64, u64)>(STREAMS as usize + 1);
+
+        let mut relays = Vec::new();
+        for id in 1..=STREAMS {
+            let map = map.clone();
+            let final_phase = final_phase.clone();
+            let done_tx = done_tx.clone();
+            relays.push(tokio::spawn(async move {
+                let mut stalled = false;
+                loop {
+                    let w = { map.lock().unwrap().get(&id).cloned() };
+                    let Some(w) = w else {
+                        let _ = done_tx.send((id, stalled, 0, 0)).await;
+                        return;
+                    };
+                    if final_phase.load(Ordering::SeqCst) {
+                        // No more grants after the flag: the window value is
+                        // stable, drain it exactly. A lost wakeup shows up as
+                        // a stall here.
+                        let target = w.get() as u64;
+                        let mut taken = 0u64;
+                        while taken < target {
+                            if w.get() == 0 || !w.take() {
+                                let woke = tokio::time::timeout(STALL, w.notified.notified())
+                                    .await
+                                    .is_ok();
+                                if !woke {
+                                    stalled = true;
+                                    break;
+                                }
+                            } else {
+                                taken += 1;
+                            }
+                        }
+                        let _ = done_tx.send((id, stalled, taken, target)).await;
+                        return;
+                    }
+                    if w.get() == 0 {
+                        let woke = tokio::time::timeout(STALL, w.notified.notified())
+                            .await
+                            .is_ok();
+                        if !woke {
+                            let cur = { map.lock().unwrap().get(&id).cloned() };
+                            match cur {
+                                Some(c) if Arc::ptr_eq(&c, &w) && c.get() == 0 => {
+                                    stalled = true;
+                                    let _ = done_tx.send((id, stalled, 0, 0)).await;
+                                    return;
+                                }
+                                _ => {}
+                            }
+                        }
+                        continue;
+                    }
+                    let _ = w.take();
+                    tokio::task::yield_now().await;
+                }
+            }));
+        }
+        drop(done_tx);
+
+        let session_map = map.clone();
+        let session_final = final_phase.clone();
+        let session = tokio::spawn(async move {
+            let mut rng = StdRng::seed_from_u64(0x829_0001);
+            let mut closed = 0u64;
+            for _ in 0..OPS {
+                let id = rng.gen_range(1..=STREAMS);
+                if rng.gen_range(0..10) < 3 {
+                    if session_map.lock().unwrap().remove(&id).is_some() {
+                        closed += 1;
+                    }
+                } else {
+                    let w = { session_map.lock().unwrap().get(&id).cloned() };
+                    if let Some(w) = w {
+                        w.grant(GRANT);
+                    }
+                }
+                if rng.gen_range(0..4) == 0 {
+                    tokio::task::yield_now().await;
+                }
+            }
+            let open: Vec<u32> = session_map.lock().unwrap().keys().copied().collect();
+            for id in &open {
+                let w = { session_map.lock().unwrap().get(id).cloned() };
+                if let Some(w) = w {
+                    w.grant(GRANT);
+                }
+            }
+            session_final.store(true, Ordering::SeqCst);
+            (open, closed)
+        });
+
+        let watchdog = tokio::time::timeout(Duration::from_secs(60), async move {
+            let (open, closed) = session.await.unwrap();
+            assert!(closed > 0, "stress run must exercise stream-map removal");
+            let mut reports: HashMap<u32, (bool, u64, u64)> = HashMap::new();
+            for _ in 0..STREAMS {
+                let (id, stalled, taken, target) =
+                    tokio::time::timeout(Duration::from_secs(10), done_rx.recv())
+                        .await
+                        .expect("watchdog: missing relay report")
+                        .expect("done channel closed early");
+                reports.insert(id, (stalled, taken, target));
+            }
+            for r in &relays {
+                r.abort();
+            }
+            (open, reports)
+        })
+        .await
+        .expect("stress test wedged past the watchdog");
+        let (open, reports) = watchdog;
+        let open_set: std::collections::HashSet<u32> = open.into_iter().collect();
+        for id in 1..=STREAMS {
+            let (stalled, taken, target) = reports[&id];
+            assert!(!stalled, "stream {id} stalled past its deadline");
+            if open_set.contains(&id) {
+                assert_eq!(
+                    taken, target,
+                    "stream {id} lost credit updates: drained {taken} of {target}"
+                );
+            }
+        }
     }
 }

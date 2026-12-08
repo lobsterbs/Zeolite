@@ -233,6 +233,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
     private rewrote = false;
     private held: Uint8Array[] = [];
     
+    /* #829: single guard: only the synchronous message handler mutates this map. */
     private credits = new Map<number, number>();
     private timer: ReturnType<typeof setTimeout> | null = null;
     constructor(url: string | URL, protocols?: string | string[]) {
