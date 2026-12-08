@@ -587,18 +587,17 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   }
 
   /* The location-like view the #235 renames read. */
-  /* #745 pin 286: script-reload guard. A proxied page boot check can
-     reload the same virtual URL on every load when its SSR bootstrap
-     marker is not recognized through the proxy (observed live: x.com
-     "x-web:bootstrap-reload" guard clears its sessionStorage marker
-     before re-reading it, so every load reloads once and the SW
-     navloop breaker parks the pane on the interstitial). The first
-     script reload of a URL still goes through; a repeat of the SAME
-     virtual URL inside RL_WINDOW_MS is paused at this renamed-reload
-     seam. The guard rides sessionStorage so it survives the reload it
-     gates; a user F5 uses native location.reload, which is never
-     renamed, so manual reloads are untouched. Sandboxed realms skip
-     the guard and keep the SW breaker as the only backstop. */
+  /* #745 pin 286 + #830: reload guard. The guard rides sessionStorage
+     so it survives the reload it gates; a user F5 uses native
+     location.reload, which is never renamed, so manual reloads are
+     untouched. #830: only ENGINE self-reloads are paused at this seam
+     (a one-shot __zlSelfReload flag set by engine code, see reload()):
+     a repeat of the SAME virtual URL inside RL_WINDOW_MS is paused.
+     Page-initiated reloads are never paused here - a paused reload is
+     invisible (the warn fires before the shell console hook attaches),
+     so it dead-ended legitimate pages; script reload LOOPS stay the SW
+     navloop breaker's job. Sandboxed realms skip the guard and keep
+     the SW breaker as the only backstop. */
   const RL_KEY = "zl:reload-guard";
   const RL_WINDOW_MS = 15_000;
   const readReloadGuard = (): { v: string; t: number } | null => {
@@ -619,12 +618,13 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
      hydration-time entry injection names the ORIGINAL module URL while
      the stylesheet watchdog's injection rides the engine-rewritten
      route, so the browser module map cannot dedup the two loads: the
-     parasite second boot always evaluates its gate after hydration
-     deleted $_TSR, concludes "not hydrated" and reloads the unchanged
-     URL once per load - a reload that can never fix anything, because
-     the reloaded document repeats the identical cycle. Arming at boot
-     pauses that first script reload too; manual F5 stays native, and a
-     script reload after the window still goes through once (the guard
+     parasite second boot concludes "not hydrated" and reloads the
+     unchanged URL once per load. #830: that script reload is page
+     class and is no longer paused at this seam; the SW navloop
+     breaker owns script reload loops. The boot arm still gates
+     engine self-reloads (the __zlSelfReload flag in reload()): a
+     flagged reload of the unchanged URL inside the window is paused,
+     and a flagged reload after the window goes through once (the
      entry is rewritten at that point). */
   writeReloadGuard(cur, Date.now());
 
@@ -715,15 +715,21 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       go(u, true);
     },
     reload(): void {
-      /* #745 pin 286: pause a script-initiated reload of an unchanged
-         virtual URL inside the guard window (see readReloadGuard). */
-      const g = readReloadGuard();
-      const now = Date.now();
-      if (g !== null && g.v === cur && now - g.t >= 0 && now - g.t < RL_WINDOW_MS) {
-        try { console.warn("[zl] script reload of unchanged URL paused (#745)"); } catch { /* sealed console */ }
-        return;
+      /* #830: the guard only gates ENGINE self-reloads. Engine code
+         marks its own reload by setting __zlSelfReload on the window
+         right before calling; the flag is one-shot and consumed here.
+         A page-initiated reload is never paused at this seam. */
+      const self = (w as Record<string, unknown>).__zlSelfReload === true;
+      if (self) {
+        try { delete (w as Record<string, unknown>).__zlSelfReload; } catch { /* sealed realm */ }
+        const g = readReloadGuard();
+        const now = Date.now();
+        if (g !== null && g.v === cur && now - g.t >= 0 && now - g.t < RL_WINDOW_MS) {
+          try { console.warn("[zl] engine self-reload of unchanged URL paused (#830)"); } catch { /* sealed console */ }
+          return;
+        }
       }
-      writeReloadGuard(cur, now);
+      writeReloadGuard(cur, Date.now());
       nat.reload();
     },
     toString(): string {

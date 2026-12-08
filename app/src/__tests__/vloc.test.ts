@@ -636,7 +636,7 @@ describe("virtual location identity (#726 residual wave)", () => {
   });
 });
 
-describe("applyVloc script-reload guard (#745 pin 286)", () => {
+describe("applyVloc reload guard (#745 pin 286, #830 page-vs-self split)", () => {
   function makeWinSs(href: string, store?: Map<string, string>) {
     const base = makeWin(href);
     let reloads = 0;
@@ -656,24 +656,45 @@ describe("applyVloc script-reload guard (#745 pin 286)", () => {
     } as unknown as Storage;
     return { ...base, reloads: () => reloads, store: m };
   }
-  it("arms at boot: a same-URL script reload inside the window is paused, first reload included (#745 follow-up)", () => {
+  it("does not pause a page-initiated reload inside the window (#830)", () => {
     const { w, reloads } = makeWinSs(ENGINE + ENTRY);
     applyVloc(w, "/");
     const l = zl(w) as unknown as { reload(): void };
     l.reload();
-    expect(reloads()).toBe(0);
+    l.reload();
+    expect(reloads()).toBe(2);
+  });
+  it("pauses an engine self-reload of the same URL inside the window; the flag is one-shot (#830)", () => {
+    const { w, reloads } = makeWinSs(ENGINE + ENTRY);
+    applyVloc(w, "/");
+    const l = zl(w) as unknown as { reload(): void };
+    (w as Record<string, unknown>).__zlSelfReload = true;
     l.reload();
     expect(reloads()).toBe(0);
+    /* the flag is consumed: the next reload is page-class again */
+    l.reload();
+    expect(reloads()).toBe(1);
+    /* a re-armed self-reload of the unchanged URL is still inside the window */
+    (w as Record<string, unknown>).__zlSelfReload = true;
+    l.reload();
+    expect(reloads()).toBe(1);
   });
-  it("allows a reload when the virtual URL moved since boot (SPA nav)", () => {
+  it("lets a flagged self-reload through once the window has expired (#830)", () => {
+    const { w, reloads, store } = makeWinSs(ENGINE + ENTRY);
+    applyVloc(w, "/");
+    store.set("zl:reload-guard", JSON.stringify({ v: "/", t: Date.now() - 16_000 }));
+    (w as Record<string, unknown>).__zlSelfReload = true;
+    (zl(w) as unknown as { reload(): void }).reload();
+    expect(reloads()).toBe(1);
+  });
+  it("allows a flagged self-reload when the virtual URL moved since boot (SPA nav)", () => {
     const { w, reloads } = makeWinSs(ENGINE + ENTRY);
     applyVloc(w, "/");
     const hist = w.history as unknown as {
       pushState(s: unknown, t: string, u?: string | null): void;
     };
     hist.pushState({}, "", ENGINE + "/other");
-    (zl(w) as unknown as { reload(): void }).reload();
-    expect(reloads()).toBe(1);
+    (w as Record<string, unknown>).__zlSelfReload = true;
     (zl(w) as unknown as { reload(): void }).reload();
     expect(reloads()).toBe(1);
   });
