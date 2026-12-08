@@ -137,6 +137,7 @@ export interface ControlMessage {
     | "zl:tracing"
     | "zl:getTracing"
     | "zl:wsOpen"
+    | "zl:wantLazy"
     | "zl:docCookie"
     | "zl:cosmeticTokens"
     | "zl:spa404"
@@ -302,6 +303,15 @@ function loadFinderSource(): Promise<string | null> {
 }
 
 
+let lazyShimSource: Promise<string | null> | null = null;
+function loadLazyShimSource(): Promise<string | null> {
+  lazyShimSource ??= fetch(new URL("lazy-shims.js", self.location.href))
+    .then((r) => (r.ok ? r.text() : null))
+    .catch(() => null);
+  return lazyShimSource;
+}
+
+
 function senderOrigin(e: ExtendableMessageEvent): string | null {
   const client = e.source;
   if (client && "url" in client) {
@@ -445,6 +455,27 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
     case "zl:captchaTrace":
       reply({ ok: false, error: "host-only diagnostic preflight required" });
       break;
+    case "zl:wantLazy": {
+      /* #821: a proxied page asks for an on-demand shim payload; answer
+         with the code so bootstrap/lazy.ts can eval + install it. */
+      const name = (msg as unknown as { name?: unknown }).name;
+      if (typeof name !== "string" || !/^[a-z]{2,24}$/.test(name) || !senderIsProxiedPage(e)) {
+        reply({ ok: false, error: "bad zl:wantLazy" });
+        break;
+      }
+      const code = await loadLazyShimSource();
+      if (code === null) {
+        reply({ ok: false, error: "lazy shim bundle unavailable" });
+        break;
+      }
+      try {
+        sourceClient?.postMessage({ type: "zl:lazy", name, code });
+        reply({ ok: true });
+      } catch {
+        reply({ ok: false, error: "post failed" });
+      }
+      break;
+    }
     case "zl:relayRegister": {
       
       const rp = e.ports[0];
@@ -1646,7 +1677,7 @@ export async function handleControlEvent(
 
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister", "zl:wantLazy",
 ]);
 
 
