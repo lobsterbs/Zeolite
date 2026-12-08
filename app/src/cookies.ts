@@ -227,6 +227,54 @@ const jars = new Map<string, Cookie[]>();
 
 let wasmCore: CookiesWasmCore | null = null;
 
+/* ---- #834: per-origin jar mutation chains ---------------------------
+   The jar (TS map or wasm registry) is one shared structure sharded
+   into per-origin buckets. Admission seams are synchronous, so two
+   origins' writes cannot interleave mid-call; these chains turn that
+   into an enforced order instead of an accident. Every admission
+   registers on its origin's chain while still executing synchronously
+   (the sync seams keep their signatures); whole-jar operations
+   (restore in jarLoad, cutover in initCookiesWasm) drain every chain
+   before replacing registry state, then run under the global key. */
+const jarChains = new Map<string, Promise<unknown>>();
+const JAR_CHAIN_GLOBAL = "\u0000jar";
+
+/** Run fn synchronously, recording it on key's promise chain so
+    withWholeJar drains it. Re-throws fn's error synchronously. */
+function onJarChain<T>(key: string, fn: () => T): T {
+  const prev = jarChains.get(key) ?? Promise.resolve();
+  let out!: T;
+  let err: unknown;
+  let threw = false;
+  try {
+    out = fn();
+  } catch (e) {
+    threw = true;
+    err = e;
+  }
+  jarChains.set(key, prev.then(() => undefined, () => undefined).then(() => {
+    if (threw) throw err;
+  }));
+  if (threw) throw err;
+  return out;
+}
+
+/** Per-origin serialization entry for async jar work (exported for tests). */
+export function withJarChain<T>(key: string, fn: () => T): Promise<T> {
+  const prev = jarChains.get(key) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  jarChains.set(key, run.then(() => undefined, () => undefined));
+  return run;
+}
+
+/** Whole-jar registry replacement: drains every per-origin chain
+    first, then runs under the global key so later admissions order
+    after it. */
+async function withWholeJar<T>(fn: () => T): Promise<T> {
+  await Promise.all([...jarChains.values()].map((p) => p.catch(() => undefined)));
+  return withJarChain(JAR_CHAIN_GLOBAL, fn);
+}
+
 /** Wasm store outcome (storeBatch element): the SetCookieResult
     shape plus the admission sweep's evicted cookies. */
 interface WasmOutcome {
@@ -275,8 +323,12 @@ export async function initCookiesWasm(): Promise<void> {
       return true;
     }
   });
-  migrateJarsIntoWasm(core);
-  wasmCore = core;
+  /* #834: the cutover replaces shared registry state, so it runs
+     under the global jar chain after every in-flight admission. */
+  await withWholeJar(() => {
+    migrateJarsIntoWasm(core);
+    wasmCore = core;
+  });
 }
 
 /* ---- jar profiles (host app, zl:jarProfile) --------------------------
@@ -1359,7 +1411,18 @@ export function applySetCookie(responseUrl: string, headers: Headers, clientId?:
   /* #366: the shared unbound namespace admits nothing, so unrelated
      unattributable clients can never observe each other's cookies. */
   if (namespaceForClient(clientId) === UNBOUND_GLOBAL_NAMESPACE) return [];
-  return list.map((h) => admitCookie(responseUrl, h, false, namespaceForClient(clientId)));
+  /* #834: the admission batch registers on the response origin's jar
+     chain (still executed synchronously, so this seam keeps its sync
+     signature); whole-jar ops drain these chains before they replace
+     registry state. */
+  const originKey = (() => {
+    try {
+      return new URL(responseUrl).origin;
+    } catch {
+      return responseUrl;
+    }
+  })();
+  return onJarChain(originKey, () => list.map((h) => admitCookie(responseUrl, h, false, namespaceForClient(clientId))));
 }
 
 /** Assemble the Cookie header value for a request URL, or null when
@@ -1589,7 +1652,14 @@ export function documentCookieWrite(pageUrl: string, cookie: string, clientId?: 
     const eq = pair.indexOf("=");
     return { name: eq > 0 ? pair.slice(0, eq).trim() : pair, stored: false, deleted: false, rejected: "unbound-client" };
   }
-  return admitCookie(pageUrl, normalizeEngineScopedDomain(pageUrl, cookie).replace(/;\s*httponly\b/gi, ""), true, namespaceForClient(clientId));
+  const pageOriginKey = (() => {
+    try {
+      return new URL(pageUrl).origin;
+    } catch {
+      return pageUrl;
+    }
+  })();
+  return onJarChain(pageOriginKey, () => admitCookie(pageUrl, normalizeEngineScopedDomain(pageUrl, cookie).replace(/;\s*httponly\b/gi, ""), true, namespaceForClient(clientId)));
 }
 
 /** #49 (browser.cookies.remove): delete cookie identities from every
@@ -1981,16 +2051,20 @@ function isStoredCookie(c: unknown): c is Cookie {
 /** Restore the persisted jar (SW activate). Storage failures mean an
     in-memory jar, never an engine failure. */
 export async function jarLoad(): Promise<void> {
-  /* #614: a restore that lands after the cutover wipes the wasm
-     registry first (jarLoad replaces the WHOLE jar state, session
-     namespaces included) and hands the restored records back at the
-     end; before the cutover the records simply sit in the TS map the
-     cutover migrates. */
-  if (wasmCore) wasmCore.clearAll();
+  /* #614/#834: a restore that lands after the cutover replaces the
+     WHOLE wasm jar state (session namespaces included), but does so
+     atomically at the end, after storage was read - and namespaces
+     admitted while the read was in flight are merged back over the
+     restored snapshot, so the restore can never wipe a concurrent
+     set-cookie admission. Before the cutover the records simply sit
+     in the TS map the cutover migrates. */
   try {
     const db = await openDb();
     const rec = (await idbGet(db, STORE_COOKIES, "jar")) as Array<[string, Cookie[]]> | undefined;
     const ids = (await idbGet(db, STORE_COOKIES, "origins")) as Array<[string, string]> | undefined;
+    /* #834: buckets admitted while the storage read was in flight
+       stay live; the restored snapshot fills the rest. */
+    const liveTs = new Map(jars);
     jars.clear();
     originById.clear();
     if (Array.isArray(ids)) {
@@ -2061,7 +2135,22 @@ export async function jarLoad(): Promise<void> {
         }
       }
     }
-    if (wasmCore) migrateJarsIntoWasm(wasmCore);
+    for (const [k, v] of liveTs) if (!jars.has(k)) jars.set(k, v);
+    const core = wasmCore;
+    if (core) {
+      /* #834: replace the wasm registry atomically under the global
+         jar chain, merging the live namespaces back over the restored
+         snapshot (live wins on conflicts) instead of wiping them. */
+      await withWholeJar(() => {
+        const live = core.exportAll();
+        core.clearAll();
+        migrateJarsIntoWasm(core);
+        const liveNs = JSON.parse(live) as Record<string, Array<[string, Cookie[]]>>;
+        for (const [ns, entries] of Object.entries(liveNs)) {
+          if (entries.length) core.mergeNs(ns, JSON.stringify(entries), "keep-newest");
+        }
+      });
+    }
   } catch {
     /* storage unavailable: the jar stays in memory */
   }
@@ -2225,6 +2314,7 @@ export function cookiesResetForTests(): void {
   profileRestoreFailed = false;
   globalProfileAssigned = false;
   assignedRoots.clear();
+  jarChains.clear();
 }
 
 /* #52 detect-only: recognize an Anubis pass-challenge endpoint so the
