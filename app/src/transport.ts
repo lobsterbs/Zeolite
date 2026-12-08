@@ -113,6 +113,7 @@ async function sharedCurlReset(gen: number): Promise<void> {
       zlCurlReset();
       curlReady = null; // force re-init inside the next ensureCurl()
       curlGeneration++;
+      connectClassClear();
       await ensureCurl();
     } finally {
       curlResetInflight = null;
@@ -223,6 +224,34 @@ function stallClear(): void {
   cooldownUntil = 0;
 }
 
+/* #823: connect-class failure window. */
+const CONNECT_CLASS_WINDOW_MS = 10_000;
+const CONNECT_CLASS_DEAD_THRESHOLD = 3;
+let connectClassGraceMs = 500;
+const connectClassTimes: number[] = [];
+
+function recordConnectClass(): number {
+  const now = Date.now();
+  connectClassTimes.push(now);
+  while (connectClassTimes.length > 0 && now - connectClassTimes[0] > CONNECT_CLASS_WINDOW_MS) connectClassTimes.shift();
+  return connectClassTimes.length;
+}
+
+function connectClassCount(): number {
+  const now = Date.now();
+  while (connectClassTimes.length > 0 && now - connectClassTimes[0] > CONNECT_CLASS_WINDOW_MS) connectClassTimes.shift();
+  return connectClassTimes.length;
+}
+
+function connectClassClear(): void {
+  connectClassTimes.length = 0;
+}
+
+/** Test seam for the grace window (production 500ms). */
+export function connectClassGraceForTests(ms: number): void {
+  connectClassGraceMs = ms;
+}
+
 let WISP_DISPATCH_WAIT_BUDGET_MS = 10_000;
 const WISP_DISPATCH_CONCURRENCY = 128;
 let dispatchInFlight = 0;
@@ -289,6 +318,8 @@ export function transportResetForTests(deadlineMs: number, dispatchWaitBudgetMs?
   
   curlGeneration = 0;
   curlResetInflight = null;
+  connectClassTimes.length = 0;
+  connectClassGraceMs = 500;
   deferredCurlResetGen = null;
   altGeneration = 0;
   deferredAltResetGen = null;
@@ -499,6 +530,7 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         succeeded = true;
         
         stallClear();
+        connectClassClear();
         return resp;
       } finally {
         finishWispMetric(started, succeeded);
@@ -523,19 +555,36 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         scheduleCurlResetWhenIdle(curlGen);
         throw err;
       }
-      if (deliveryCause(err) instanceof WispStallError) recordStall();
-      DIAG.emit({
-        category: "TRANSPORT",
-        severity: "error",
-        message:
-          deliveryCause(err) instanceof WispStallError
+      const cause = deliveryCause(err);
+      const isStall = cause instanceof WispStallError;
+      if (isStall) recordStall(); else recordConnectClass();
+      /* #823: grace window before reset when concurrent. */
+      let isolate = false;
+      if (!isStall && loadInflight() > 1) {
+        await new Promise((r) => setTimeout(r, connectClassGraceMs));
+        isolate = connectClassCount() < CONNECT_CLASS_DEAD_THRESHOLD && curlGeneration === curlGen;
+      }
+      if (isolate) {
+        DIAG.emit({
+          category: "TRANSPORT",
+          severity: "info",
+          message: "connect-class failure isolated to this stream (" + connectClassCount() + " in the window); retrying once on the same client, no shared reset (#823)",
+          technicalReason: String(err),
+          url: dest,
+        });
+      } else {
+        DIAG.emit({
+          category: "TRANSPORT",
+          severity: "error",
+          message: isStall
             ? "transport stall: no first byte within " + WISP_TTFB_DEADLINE_MS + "ms; reset, retrying once"
             : "transport failure; reset, retrying once on a fresh connection",
-        technicalReason: String(err),
-        url: primaryWispUrl(),
-      });
-      
-      await sharedCurlReset(curlGen);
+          technicalReason: String(err),
+          url: primaryWispUrl(),
+        });
+        /* #415: one shared reset per generation. */
+        await sharedCurlReset(curlGen);
+      }
       
       if (transportCooling() && relayAvailable()) {
         const rr = await cooldownRelayFetch(dest, init, traceId);
@@ -559,7 +608,7 @@ async function wispFetch(dest: string, init?: RequestInit, traceId?: string, opt
         }
       } catch (err2) {
         
-        if (deliveryCause(err2) instanceof WispStallError) recordStall();
+        if (deliveryCause(err2) instanceof WispStallError) recordStall(); else recordConnectClass();
         throw err2;
       }
     } finally {

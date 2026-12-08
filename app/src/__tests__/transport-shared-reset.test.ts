@@ -30,7 +30,7 @@ vi.mock("../libcurl-transport-vendored", () => ({
   openWebSocket: () => ({}) as unknown,
 }));
 
-import { transportResetForTests, wispTransport } from "../transport";
+import { connectClassGraceForTests, transportResetForTests, wispTransport } from "../transport";
 
 beforeEach(() => {
   h.calls = 0;
@@ -38,6 +38,7 @@ beforeEach(() => {
   h.mode = "fail-until-reset";
   h.pending.length = 0;
   transportResetForTests(500);
+  connectClassGraceForTests(5);
 });
 
 describe("shared reset+re-init (#415)", () => {
@@ -53,29 +54,32 @@ describe("shared reset+re-init (#415)", () => {
     expect(h.resets).toBe(1);
   });
 
-  it("a late failure from the old generation does not reset the fresh client", async () => {
+  it("#823: one concurrent connect-class failure stays isolated; the threshold then proves the connection dead", async () => {
     h.mode = "manual";
     const a = wispTransport.fetch("https://a.example/a");
     const b = wispTransport.fetch("https://a.example/b");
-    /* both first attempts are pending on the mock */
-    for (let i = 0; i < 50 && h.pending.length < 2; i++) {
-      await new Promise((r) => setTimeout(r, 1));
-    }
-    h.pending[0].reject(new Error("websocket did not open"));
-    /* A's retry resolves on the fresh client */
+    const c = wispTransport.fetch("https://a.example/c");
     for (let i = 0; i < 50 && h.pending.length < 3; i++) {
       await new Promise((r) => setTimeout(r, 1));
     }
-    h.pending[2].resolve(new Response("a", { status: 200 }));
-    expect((await a).status).toBe(200);
-    expect(h.resets).toBe(1);
-    
-    h.pending[1].reject(new Error("websocket did not open"));
+    /* only A fails: it retries on the SAME client, no shared reset */
+    h.pending[0].reject(new Error("websocket did not open"));
     for (let i = 0; i < 50 && h.pending.length < 4; i++) {
       await new Promise((r) => setTimeout(r, 1));
     }
-    h.pending[3].resolve(new Response("b", { status: 200 }));
+    h.pending[3].resolve(new Response("a", { status: 200 }));
+    expect((await a).status).toBe(200);
+    expect(h.resets).toBe(0);
+    /* B and C fail too: one shared reset serves both retries */
+    h.pending[1].reject(new Error("websocket did not open"));
+    h.pending[2].reject(new Error("websocket did not open"));
+    for (let i = 0; i < 50 && h.pending.length < 6; i++) {
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    h.pending[4].resolve(new Response("b", { status: 200 }));
+    h.pending[5].resolve(new Response("c", { status: 200 }));
     expect((await b).status).toBe(200);
+    expect((await c).status).toBe(200);
     expect(h.resets).toBe(1);
   });
 });
