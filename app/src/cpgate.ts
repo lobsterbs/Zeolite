@@ -36,6 +36,8 @@ export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
   "zl:cosmeticTokens",
   
   "zl:dlIntent",
+  /* #821: pages ask for on-demand shim payloads. */
+  "zl:wantLazy",
 ]);
 
 
