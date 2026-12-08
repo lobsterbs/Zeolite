@@ -382,3 +382,80 @@ describe("proxy-shaped contentWindow (#789 gen 3)", () => {
     expect(child.doc.written[0]).toContain("__zlAnc.race()");
   });
 });
+
+describe("docwrite prelude installs __zl (#840)", () => {
+  /* #840: prelude must define __zl for renamed location reads. */
+  function preludeBody(): string {
+    installXHR(() => ({ status: 200, text: "" }));
+    const { w, doc } = makeWin(true);
+    applyNavGuard(w, LOC, ENGINE);
+    doc.proto.write("<p>x</p>");
+    const m = /^<script>([\s\S]*?)<\/script>/.exec(doc.written[0]);
+    expect(m).toBeTruthy();
+    return m![1];
+  }
+  const run = (body: string, win: Record<string, any>) => new Function("window", body)(win);
+
+  it("the emitted prelude contains the __zl install", () => {
+    const pre = preludeBody();
+    expect(pre).toContain("if(!window.__zl)");
+    expect(pre).toMatch(/window\.__zl\s*=\s*\(a&&a\.__zl\)\|\|window\.location/);
+  });
+
+  it("installs the topmost same-origin ancestor's vloc as __zl", () => {
+    const vloc = { href: "https://browserbench.org/JetStream3.0/" };
+    const parent: Record<string, any> = { document: {}, __zl: vloc };
+    parent.parent = parent;
+    const win: Record<string, any> = { location: { href: LOC }, parent };
+    run(preludeBody(), win);
+    expect(win.__zlAnc).toBe(parent);
+    expect(win.__zl).toBe(vloc);
+  });
+
+  it("falls back to the realm's own location when no ancestor has __zl", () => {
+    const parent: Record<string, any> = { document: {} };
+    parent.parent = parent;
+    const win: Record<string, any> = { location: { href: LOC }, parent };
+    run(preludeBody(), win);
+    expect(win.__zl).toBe(win.location);
+  });
+
+  it("a broken ancestor walk still installs __zl (separate try block)", () => {
+    const win: Record<string, any> = { location: { href: LOC } };
+    Object.defineProperty(win, "parent", {
+      get() {
+        throw new Error("cross-origin");
+      },
+    });
+    run(preludeBody(), win);
+    expect(win.__zl).toBe(win.location);
+  });
+
+  it("does not clobber a realm that already has the engine vloc", () => {
+    const own = { href: "https://engine.host/vloc" };
+    const parent: Record<string, any> = { document: {}, __zl: { href: "ancestor" } };
+    parent.parent = parent;
+    const win: Record<string, any> = { location: { href: LOC }, parent, __zl: own };
+    run(preludeBody(), win);
+    expect(win.__zl).toBe(own);
+  });
+
+  it("a sentinel-renamed location read finds its definition end to end", () => {
+    /* renamed read plus defining prelude must both land */
+    installXHR((c) =>
+      c.method === "POST" && c.url === RW
+        ? { status: 200, text: String(c.body).replace(/\blocation\./g, "__zl.") }
+        : { status: 404, text: "" },
+    );
+    const { w, doc } = makeWin(true);
+    applyNavGuard(w, LOC, ENGINE);
+    doc.proto.write("<script>var u = location.href;</script>");
+    const out = doc.written[0];
+    expect(out).toContain("var u = __zl.href;");
+    const m = /^<script>([\s\S]*?)<\/script>/.exec(out);
+    expect(m).toBeTruthy();
+    const win: Record<string, any> = { location: { href: LOC } };
+    expect(() => new Function("window", m![1])(win)).not.toThrow();
+    expect(win.__zl).toBe(win.location);
+  });
+});

@@ -19,8 +19,9 @@ export const SWEEP_MAX_ROOTS = 64;
 
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
+/* #840: also define __zl for sentinel-renamed location reads. */
 const RW_PRELUDE =
-  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}return w})()}catch(e){}</script>";
+  "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}return w})()}catch(e){}try{if(!window.__zl){var a=window.__zlAnc;window.__zl=(a&&a.__zl)||window.location}}catch(e){}</script>";
 const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const RW_SRC_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const RW_TYPE_RE = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
