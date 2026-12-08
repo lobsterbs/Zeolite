@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* zl:reloadBypass (#211, LobsterBrowse): the embedder's
-   Reload-and-bypass-cache arms a one-shot page-cache bypass consumed
-   by the next DOCUMENT GET. A subresource GET never consumes it, an
-   armed document fetch skips the page-cache lookup entirely, and the
-   flag never survives the document fetch. */
+
 
 const transportMock = vi.hoisted(() => ({ calls: 0, urls: [] as string[] }));
 const cacheMock = vi.hoisted(() => ({ lookups: [] as string[] }));
@@ -111,14 +107,14 @@ describe("zl:reloadBypass (#211, LB)", () => {
   it("a document GET consumes the armed bypass and skips the cache; a subresource GET does neither", async () => {
     const route = ORIGIN + (buildQueryHandleUrl("https://s.example/p?q=1") as string);
     setReloadBypass(true);
-    /* armed + subresource: cache-first still runs, the flag survives */
+    
     const sub = mkEvent(route, "no-cors", "script");
     handleFetch(sub.ev);
     await sub.armed[0]!;
     const afterSub = cacheMock.lookups.length;
     expect(afterSub).toBeGreaterThan(0);
     expect(reloadBypassArmed()).toBe(true);
-    /* armed + document: no cache lookup, the flag is consumed */
+    
     const doc = mkEvent(route, "navigate", "document");
     handleFetch(doc.ev);
     await doc.armed[0]!;

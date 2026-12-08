@@ -8,9 +8,7 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* A plain in-memory extension set wired as the DNR provider, so the
-   matcher tests exercise exactly the view control.ts wires in
-   production (enabled state, host permissions, declared rulesets). */
+
 interface FakeExt {
   id: string;
   hosts: string[];
@@ -35,7 +33,7 @@ function wireFake(): void {
     })),
   );
 }
-/** The same view the manager singleton yields in production. */
+
 function wireManager(m: ExtensionManager): void {
   DNR.setPermProvider(() =>
     m.list().map((rec) => ({
@@ -201,7 +199,7 @@ describe("declarativeNetRequest allowAllRequests (#521 slice 3)", () => {
     for (let i = 0; i < 257; i++) {
       await DNR.decideRequestVerdict(facts("https://arm" + i + ".net/"));
     }
-    /* the first origin was dropped: its subresource is blocked again */
+    
     expect(
       await DNR.decideRequestVerdict(facts("https://first.net/x.js", { type: "script", initiator: "https://arm0.net/" })),
     ).toEqual({ kind: "block" });

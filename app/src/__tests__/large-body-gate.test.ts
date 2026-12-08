@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeLargeBodyGate, withLargeBodyGate } from "../request";
 
-/* #730 tiktok-class burst cuts: the live first load cut seven large
-   JS bundles (261-733 KB) mid-transfer while they all pulled through
-   the one wisp transport socket; the midbody retry recovered them,
-   and this gate makes the burst never form. The oracle is the slot
-   state machine driven by injected sleeps and releases - no timers,
-   no wall-clock. */
+
 
 const BIG = 500 * 1024;
 const never = (): Promise<void> => new Promise<void>(() => undefined);
@@ -73,7 +68,7 @@ describe("makeLargeBodyGate (#730 large-body burst gate)", () => {
     const gate = makeLargeBodyGate(1, 100 * 1024, 60_000, never);
     const t1 = await gate.acquire(BIG);
     t1();
-    t1(); /* the second call must not free a phantom slot */
+    t1(); 
     const t2 = await gate.acquire(BIG);
     let third: (() => void) | null = null;
     const p3 = gate.acquire(BIG).then((t) => {

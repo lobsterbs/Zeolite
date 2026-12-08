@@ -1,11 +1,4 @@
-/* #520 slice: browser.bookmarks over the persisted per-extension tree.
-   Firefox semantics from the @types/firefox-webext-browser 143.0.1
-   signatures: create defaults (Other Bookmarks folder, empty title,
-   url => bookmark / no url => folder / separator), leaf-only remove,
-   single-notification removeTree, cycle-safe move with onMoved for
-   reorders, title/url-only update (url on bookmarks only), word-based
-   search with verbatim url/title object filters, and the four
-   permanent roots. Persistence follows the #594 alarms pattern. */
+
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -22,10 +15,7 @@ const EXT2 = "other@example";
 
 describe("bookmarks registry (#520)", () => {
   beforeEach(() => {
-    /* hydrate stays off for the mutation tests: pre-hydration writes
-       are by design no-ops, so every test starts from an empty tree.
-       The persistence test hydrates explicitly, like the alarms
-       suite does. */
+    
     BOOKMARKS.resetForTests();
   });
 
@@ -114,7 +104,7 @@ describe("bookmarks registry (#520)", () => {
     void folder;
   });
 
-  /* ---- get / getChildren / getRecent / getSubTree ------------------- */
+  
 
   it("get resolves single ids and id lists, and rejects unknown ids", async () => {
     const a = await BOOKMARKS.create(EXT, { title: "a", url: "https://a.example/" });

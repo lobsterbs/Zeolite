@@ -1,11 +1,4 @@
-/* Signed-module lifecycle (#542): install, revoke and list for
-   origin-local first-party module records, persisted in the extension
-   IDB (modules store). Everything fails closed with a reason string
-   and bounded diagnostics: a module with an invalid signature, a
-   signer-key conflict, an engine-range miss or an undeclared grant
-   is rejected and retains no state. Revocation is a state flag (the
-   record stays for forensics); key revocation quarantines every
-   module of that signer. */
+
 
 import { DIAG } from "../diag";
 import { idbGet, idbGetAllKeys, idbPut, openDb, STORE_MODULES } from "../extensions/idb";
@@ -30,8 +23,7 @@ export interface ModuleRecord {
 
 type KeyRevocation = { keyRevoked: true };
 
-/** Narrowing helper: the store also holds quarantine marker records
-    (signer-key:<id>); real module records never carry keyRevoked. */
+
 function isKeyRevocation(r: ModuleRecord | KeyRevocation): r is KeyRevocation {
   return (r as KeyRevocation).keyRevoked === true;
 }
@@ -47,11 +39,7 @@ export type InstallResult =
   | { ok: true; record: ModuleRecord; updated: boolean }
   | { ok: false; reason: string };
 
-/** Install (host-driven): validate, range-check, verify the Ed25519
-    signature against the compiled-in keys, then persist. The same
-    signature twice is an idempotent success; a verified update from
-    the same signer replaces the record; any other id collision
-    fails closed. */
+
 export async function install(input: {
   manifest: unknown;
   sig?: unknown;
@@ -63,8 +51,7 @@ export async function install(input: {
   if (typeof input.sig !== "string" || !SIG_RE.test(input.sig)) {
     return { ok: false, reason: "bad signature encoding" };
   }
-  /* Cheap range check first: a module for another engine line is
-     rejected before any crypto runs. */
+  
   if (!engineAccepts(manifest.engine, engineVersionTriple())) {
     return { ok: false, reason: "engine range rejects module" };
   }
@@ -101,8 +88,7 @@ export async function install(input: {
   const prior = existing && !isKeyRevocation(existing) ? existing : undefined;
   if (prior) {
     if (prior.keyId !== record.keyId) {
-      /* Uncovered by tests (needs two trusted signer keys): a
-         different signer for a live id is a hard conflict. */
+      
       return { ok: false, reason: "module id already held by another signer" };
     }
     if (prior.sigHex === record.sigHex) return { ok: true, record, updated: false };
@@ -126,8 +112,7 @@ async function isKeyRevoked(db: IDBDatabase, keyId: string): Promise<boolean> {
   return rec !== undefined;
 }
 
-/** Revoke one module: its hooks unbind at the next boot and its
-    retained record is quarantine-flagged, not deleted. */
+
 export async function revoke(id: string): Promise<{ ok: boolean; reason?: string }> {
   if (typeof id !== "string" || id.length === 0 || id.startsWith("signer-key:")) {
     return { ok: false, reason: "bad module id" };
@@ -147,8 +132,7 @@ export async function revoke(id: string): Promise<{ ok: boolean; reason?: string
   return { ok: true };
 }
 
-/** Revoke a signer key: quarantines every module that key signed and
-    refuses future installs from it (fleet-wide kill on next boot). */
+
 export async function revokeKey(keyId: string): Promise<{ ok: boolean; count: number }> {
   if (typeof keyId !== "string" || keyId.length === 0) return { ok: false, count: 0 };
   const db = await openDb();

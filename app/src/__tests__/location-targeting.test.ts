@@ -1,10 +1,4 @@
-/* #456 gate 4 regression tests: the automatic #432-class targeting
-   needs corroborated evidence (page-side not-found reports on >= 2
-   distinct loads AND observed location-read rewrites), an explicit
-   siteconfig rule always wins, the store stays bounded and
-   hostname-only, TTL-stale evidence never targets, the host kill
-   switch restores the legacy pass, and the injected watcher rides
-   the init script without ever carrying the destination. */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,9 +27,7 @@ const markOrigin = () => {
 describe("automatic location targeting (#456 gate 4)", () => {
   beforeEach(() => {
     locationTargetReset();
-    /* The pristine default is hybrid ON (operator flip 2026-11-01,
-       #456); auto-targeting semantics are observable only with the
-       global flag deselected. */
+    
     selectExperimental({ hybridLocation: false });
   });
   afterEach(() => {
@@ -45,8 +37,7 @@ describe("automatic location targeting (#456 gate 4)", () => {
   });
 
   it("never targets on reports without location reads, or reads without reports", () => {
-    /* A generic not-found view without location-reading scripts is
-       not the #432 class: no mark even across two distinct loads. */
+    
     recordSpa404Report("https://spa.example/", "client-a");
     recordSpa404Report("https://spa.example/", "client-b");
     expect(resolveLocationPolicy("https://spa.example/", {}).mode).toBe("legacy");
@@ -63,20 +54,12 @@ describe("automatic location targeting (#456 gate 4)", () => {
     expect(resolveLocationPolicy("https://spa.example/app", {}).mode).toBe("legacy");
     recordSpa404Report("https://spa.example/app", "client-b");
     expect(resolveLocationPolicy("https://spa.example/app", {})).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
-    /* The mark is per-host: a subdomain does not inherit it. */
+    
     expect(resolveLocationPolicy("https://sub.spa.example/", {}).mode).toBe("legacy");
   });
 
   it("#663/#696: the hybrid pass covers duck.ai; the AST bound now sits below the buffering cap", () => {
-    /* duck.ai: the 2.45 MiB entry bundle reached the rewriter (under
-       the 8 MiB JS_BODY_CAP) but the hybrid location pass size-capped
-       at 512 KiB, so window.location.origin stayed native, leaked the
-       engine origin into the x-vqd-hash-1 header, and Duck's edge
-       rejected the chat. #696: the pass must still cover duck.ai, but
-       the AST bound is deliberately 4 MiB (measured 8 MiB parse: ~850 ms
-       plus a ~145 MiB retained wasm tank), BELOW JS_BODY_CAP: bodies
-       4-8 MiB still buffer and run the literal passes, the AST pass
-       size-caps on them, and the runtime seams own the residual. */
+    
     selectExperimental({ hybridLocation: true });
     const policy = resolveLocationPolicy("https://duck.ai/", {});
     expect(policy.mode).toBe("hybrid");
@@ -86,9 +69,7 @@ describe("automatic location targeting (#456 gate 4)", () => {
   });
 
   it("the host hybridLocation selection promotes unlisted origins; explicit rules still win", () => {
-    /* #456: zl:config experimental hybridLocation (default ON since
-       the 2026-11-01 operator flip) takes the bounded hybrid pass
-       for every origin without an explicit siteconfig rule. */
+    
     selectExperimental({ hybridLocation: true });
     expect(resolveLocationPolicy("https://plain.example/", {})).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     const rules = rulesFromNodes(parseKdl('site "plain.example" { location-rewrite "off" }'));

@@ -2,19 +2,12 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #745 follow-up breaker: the navloop ring is module-global, so reset it
-   before every test like the other worker-global rings. */
+
 beforeEach(() => {
   navLoopResetForTests();
 });
 
-/* The request lifecycle moved out of sw.ts (issue #82): the engine
-   module no longer registers the service worker, so its seams are
-   directly importable under vitest (the entrypoint stays
-   unimportable here by design: its module body wires the worker).
-   The transport module is mocked the way control.test.ts mocks it:
-   the vendored libcurl bundle is a browser/wasm artifact, and these
-   tests pin classification and pass-through, not transport. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -24,8 +17,7 @@ const transportMock = vi.hoisted(() => ({
   inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,
 }));
 
-/* The transport fetch is controllable: the stale-cache tests gate the
-   upstream round trip and count calls (dedup coverage). */
+
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: {
@@ -33,7 +25,7 @@ vi.mock("../transport", () => ({
     fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {
       transportMock.calls++;
       transportMock.urls.push(url);
-      /* snapshot: the hop loop mutates one shared Headers object across hops (the cross-origin Authorization drop), so a live reference would show hop N state at hop 0 */
+      
       transportMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);
       if (transportMock.gate) await transportMock.gate;
       const queued = transportMock.queue.shift();
@@ -154,8 +146,7 @@ describe("withDeadline (#107)", () => {
 });
 
 describe("pageCacheMatch stale-while-revalidate dedup", () => {
-  /* A Map-backed cache bucket: pageCacheMatch only needs
-     open/match/put/delete/keys on the one bucket. */
+  
   const pagesStub = (urls: string[]) => {
     const store = new Map(urls.map((u) => [u, staleEntry()] as const));
     const cache = {
@@ -167,8 +158,7 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
     return { open: async () => cache };
   };
 
-  /* No cache-control header: the default 10-minute TTL applies, so a
-     cached-at 20 minutes old is stale. */
+  
   const staleEntry = (): Response =>
     new Response("<html></html>", {
       headers: {
@@ -201,7 +191,7 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
       kept.push(p);
     });
     expect(hit?.status).toBe(200);
-    /* the refresh rides waitUntil, it must not block the response */
+    
     expect(kept.length).toBe(1);
     await vi.waitFor(() => expect(transportMock.calls).toBe(1));
   });
@@ -251,19 +241,12 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
     });
     expect(hit?.status).toBe(200);
     await Promise.all(kept);
-    /* the http: redirect target is upgraded before the next hop, like
-       the live path */
+    
     expect(transportMock.urls[base + 1]).toBe("https://tracker.example/x");
   });
 });
 
-/* #110: a navigation the hop chain redirects must leave the client's
-   virtual context on the final destination, or every relative URL the
-   page builds resolves against the pre-redirect origin (google.com vs
-   www.google.com: the apex 404s /async/hpba where www serves the AI
-   Mode panel batch). Plain-object requests/events like the pass-through
-   tests above: mode "navigate" is constructor-illegal on a node Request,
-   and the navigation path reads FetchEvent fields only. */
+
 describe("redirect finalization updates the client virtual context (#110)", () => {
   const ORIGIN = "https://w.example.org";
 
@@ -298,7 +281,7 @@ describe("redirect finalization updates the client virtual context (#110)", () =
       registration: { scope: ORIGIN + "/" },
       clients: { get: async () => null },
     });
-    /* no cache storage: the cache-first lookup misses, the store warns once */
+    
     vi.stubGlobal("caches", {
       open: async () => {
         throw new Error("no cache storage");
@@ -364,9 +347,7 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     expect(loc).toBeTruthy();
-    /* stored-handle transport: the navset mint route carries the clean
-       tail; the NAVH path form carries it visibly. Either way the
-       re-anchored document owns the slashed final path. */
+    
     if (loc.startsWith("/zlsw/navset?")) {
       const u = new URL(loc, ORIGIN).searchParams.get("u")!;
       expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
@@ -420,10 +401,7 @@ describe("redirect finalization updates the client virtual context (#110)", () =
 });
 
 
-/* 2026-10-14 report: the hop chain buffers a stream body once before
-   the loop, so 307/308 (and any body-carrying hop) replay it; the
-   remaining one-shot case is an announced Content-Length over the
-   cap, which surfaces the redirect to the page per spec. */
+
 describe("redirect body replay (307/308, cap, Authorization)", () => {
   const ORIGIN = "https://w.example.org";
 
@@ -563,9 +541,7 @@ describe("redirect body replay (307/308, cap, Authorization)", () => {
   });
 });
 
-/* Storage Access Headers ship in Chrome 133: the persona claim decides
-   whether Sec-Fetch-Storage-Access rides a credentialed cross-site
-   fetch (the physical browser's value is never forwarded). */
+
 describe("Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)", () => {
   const UA149 =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
@@ -614,10 +590,7 @@ describe("Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)", () => {
   });
 });
 
-/* #186: the engine-side hop chain runs the request gates for every
-   hop target, not only the first. #194: a cross-origin hop drops the
-   page-minted Referer and the headers injected for the previous
-   host. */
+
 describe("redirect hop gates and cross-origin header scoping (#186, #194)", () => {
   const ORIGIN = "https://w.example.org";
 
@@ -753,11 +726,7 @@ describe("redirect hop gates and cross-origin header scoping (#186, #194)", () =
 });
 
 
-/* 2026-10-16 live strand (Brave Ask): a JS-literal mint encodes the
-   full destination - query inside the token. The Ask SPA then does a
-   query-only relative navigation ("?q=..."), so the route search must
-   REPLACE the token-encoded query (browser "?x" resolution), never
-   concatenate it ("...?a=1?b=2" strands the new question upstream). */
+
 describe("route search joins a token-encoded query (Brave Ask / MSAL strands)", () => {
   const ORIGIN = "https://w.example.org";
 
@@ -860,8 +829,7 @@ describe("route search joins a token-encoded query (Brave Ask / MSAL strands)", 
   });
 });
 
-/* #366: the prune matchAll must count worker and shared-worker clients,
-   or their jar-root bindings are pruned every 128 fetches. */
+
 describe("jar client prune options (#366)", () => {
   const ORIGIN = "https://pr.example";
 
@@ -878,17 +846,14 @@ describe("jar client prune options (#366)", () => {
         },
       },
     });
-    /* scheduleJarClientPrune fires every 128th call; the module counter
-       is shared with the tests above, so drive a full window. */
+    
     for (let i = 0; i < 128; i++) scheduleJarClientPrune();
     await new Promise((r) => setTimeout(r, 0));
     expect(seen).toEqual({ includeUncontrolled: true, type: "all" });
   });
 });
 
-/* #389: a route-shaped same-origin path nothing decodes must be
-   answered by the engine, never passed to the origin: LB answers a
-   /zl/ hit with a misleading 503 "Engine offline". */
+
 describe("escape seam fails closed on route-shaped paths (#389)", () => {
   const ORIGIN = "https://esc.example";
 
@@ -947,15 +912,7 @@ describe("escape seam fails closed on route-shaped paths (#389)", () => {
   });
 });
 
-/* Wave 46 follow-up (the split-origin URL-bar strand): a legacy
-   /zl/<b64u> route minted under a prefix this worker has not
-   configured (LB split mode: the app worker owns /zl/, the
-   content worker keeps its own prefix) reaches the escape seam,
-   where the settled client context used to resolve the ROUTE PATH
-   against the previous page's virtual origin - a guaranteed
-   upstream 404 for every URL-bar navigation once the previous
-   page had settled. The legacy decode wins ahead of the context
-   recovery; genuine escaped relative paths are untouched. */
+
 describe("split-origin legacy routes decode ahead of the context recovery", () => {
   const ORIGIN = "https://esc46.example";
 
@@ -1014,9 +971,7 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     const { ev, armed } = mkEvent(ORIGIN + "/dir/img.png", "esc-46b");
     handleFetch(ev);
     const served = await armed[0]!;
-    /* #511 + stored-handle transport: a bare-path GET navigation with a settled
-       context answers the navset mint route now; the SW then lands the
-       clean tail + nav-store record. No token in a committed URL. */
+    
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
@@ -1025,10 +980,7 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
   });
 });
 
-/* #525 computed-sink suite fallout: the physical browser's hop-by-hop
-   tokens (h2c upgrade on engine-origin navigations) must never be
-   replayed upstream; strict origins answer a replayed Upgrade with a
-   destroyed socket and the page dies as an empty-reply 502. */
+
 describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
   const req = (headers: Record<string, string>) =>
     ({
@@ -1087,9 +1039,7 @@ describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
   });
 
   it("forwards the page-set Google RPC headers unmodified (x-same-domain, x-goog-ext-*)", () => {
-    /* The batchexecute XHR sets x-same-domain and x-goog-ext-*-jspb on
-       the request; the wire must carry them upstream byte-identical,
-       never stripped or renamed. */
+    
     const out = forwardedHeaders(
       req({
         "content-type": "application/x-www-form-urlencoded;charset=utf-8",
@@ -1103,8 +1053,7 @@ describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
     expect(out.get("x-same-domain")).toBe("1");
     expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
     expect(out.get("x-goog-ext-391502476-jspb")).toBe('["S255301260:1796329993570435"]');
-    /* a cross-origin hop strips only engine-injected keys, never the
-       page-set RPC headers */
+    
     stripCrossOriginHopHeaders(out, ["x-zl-sri"]);
     expect(out.get("x-same-domain")).toBe("1");
     expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
@@ -1115,9 +1064,7 @@ describe("pageCacheStore keepView strips internal headers (#632)", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("serves the page a copy free of x-zl-vary while the stored entry keeps them", async () => {
-    /* #632: storeVaryMeta decorates the shared headers object with the
-       internal x-zl-vary bookkeeping; the keepView fork must not hand
-       those to the page (#338), while the stored entry keeps them. */
+    
     const g = globalThis as Record<string, unknown>;
     const hadSelf = "self" in g;
     const prevSelf = g.self;
@@ -1162,10 +1109,7 @@ describe("pageCacheStore keepView strips internal headers (#632)", () => {
   });
 });
 
-/* Wave-4 wire parity: the engine-built header set must match the direct
-   Chrome wire shape - accept-encoding on every request, priority on
-   navigations ("u=0, i") and XHR/fetch ("u=1, i"), and no Accept-Language
-   the physical request did not carry. */
+
 describe("forwardedHeaders wave-4 wire parity", () => {
   const UA124 =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -1218,10 +1162,7 @@ describe("forwardedHeaders wave-4 wire parity", () => {
 });
 
 
-/* #745 pin 284: the reload-spamming pane is an iframe, so its navigation
-   destination is "iframe", not "document". The breaker gate must cover
-   every DOC_DESTS entry; probe24-27 on pin 283 showed 29 pane reloads and
-   0 breaks because the document-only gate never matched in the pane. */
+
 describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () => {
   const ORIGIN = "https://w.example.org";
   const mkNav = (target: string, destination: string, clientId: string) => {
@@ -1273,8 +1214,7 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
       const resp = await armed[0];
       bodies.push(await resp.text());
     }
-    /* the breaker records the current navigation first, so the 3rd
-       same-dest navigate is already blocked: 2 proxied, then interstitial */
+    
     expect(transportMock.calls).toBe(2);
     expect(bodies[2]).toContain("Reload loop paused");
     expect(bodies[3]).toContain("Reload loop paused");

@@ -1,15 +1,4 @@
-/* Epoxy adapter pure-surface tests (issue #64 slice 2): the
-   rawHeaders pair conversion (the set-cookie gap: Response construction
-   drops set-cookie past the fetch-spec forbidden-header filter, so the
-   cookie jar reads the pairs the adapter rebuilds), the fetch-option
-   parity (redirect "manual": epoxy follows redirects by default and the
-   SW hop-follower owns redirect mapping), and the sync WsHandle bridge
-   over epoxy's async connect_websocket: EpoxyHandlers ctor order, send
-   buffering until the socket resolves, close-before-open delivery,
-   close-code mapping (clean close 1000, error-then-close 1006: epoxy
-   surfaces no peer close code), and the payload conversions. The real
-   bundle round-trip is gated separately by the transport workflow
-   (suite/epoxy-diag.mjs); these pin the adapter's own logic. */
+
 
 import { describe, it, expect } from "vitest";
 import {
@@ -21,8 +10,7 @@ import {
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-/* The EpoxyHandlers ctor order under test: (onopen, onclose, onerror,
-   onmessage) - it differs from libcurl's connect(). */
+
 class FakeHandlers {
   onopen: () => void;
   onclose: () => void;
@@ -220,7 +208,7 @@ describe("epoxyWsHandle", () => {
     handle.close(3001, "early");
     d.resolve(sock);
     await flush();
-    expect(sock.closes).toEqual([[1000, ""]]); // clean close; the requested code does not cross the pending connect
+    expect(sock.closes).toEqual([[1000, ""]]); 
     expect(sock.sends).toEqual([]);
   });
 

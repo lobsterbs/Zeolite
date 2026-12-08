@@ -1,12 +1,4 @@
-/* Boot binding seam (#542): which compiled-in plugin names belong to
-   signed modules, and how an installed, granted record promotes them.
-   The service worker cannot late-load code, so the code identity is a
-   static import (the build registry); what the module system adds is
-   attribution, permission gating, revocation and install state. A
-   claimed name that is not installed+granted+verified fails closed
-   (null) and never falls back to the static registry: an unverified
-   compiled-in module must not run just because it exists in the
-   bundle. Unclaimed names keep the legacy static path unchanged. */
+
 
 import { DIAG } from "../diag";
 import { ZEOLITE_VERSION } from "../swstate";
@@ -16,8 +8,7 @@ import { installedRecords, type ModuleRecord } from "./registry";
 import { engineAccepts } from "./schema";
 import { SIGNER_KEYS, verifyWithKeys } from "./verify";
 
-/* siteconfig plugin name -> module id. The sample observer is the
-   first signed bundle (docs/plugin-modules-design.md step 2). */
+
 export const MODULE_IDENTITIES: Record<string, string> = {
   "sample-observer": "im.zeolite.sample-observer",
 };
@@ -36,9 +27,7 @@ function engineVersionTriple(): [number, number, number] {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
 }
 
-/** The capability-wrapped hook set for a bound module: contexts arrive
-    frozen, hook throws are isolated, and onRequest return values are
-    honored only under an explicit modify:requests grant. */
+
 function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
   const hooks: PluginHooks = {};
   const granted = new Set(record.granted);
@@ -54,8 +43,7 @@ function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
       });
       try {
         const out = inner.onRequest!(frozen);
-        /* Header edits are a separate capability: without
-           modify:requests the return value is dropped, not an error. */
+        
         return canModify ? out : undefined;
       } catch {
         warnOnce("module-hook-failed:" + record.id, "module hook failed: " + record.id, "RUNTIME");
@@ -81,10 +69,7 @@ function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
   return hooks;
 }
 
-/** Boot pass (sw.ts initReady): re-verify every installed record
-    against the stored canonical bytes (storage tamper defense) and
-    bind the verified, granted modules. Per-record failures are ONE
-    bounded diagnostic each; the boot itself never fails. */
+
 export async function bindInstalledModules(): Promise<void> {
   const records = await installedRecords();
   for (const record of records) {
@@ -128,10 +113,7 @@ export async function bindInstalledModules(): Promise<void> {
   }
 }
 
-/** plugins.ts seam: undefined = name is not module-claimed (legacy
-    path unchanged); an object = the verified, granted hook set; null
-    = claimed but not installable right now (fail closed, ONE bounded
-    diagnostic per name per boot). */
+
 export function boundModuleHooks(name: string): PluginHooks | null | undefined {
   if (!(name in MODULE_IDENTITIES)) return undefined;
   if (bound.has(name)) return bound.get(name);

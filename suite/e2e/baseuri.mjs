@@ -1,9 +1,4 @@
-/* Real Chromium + generated WASM document.baseURI fixture (#532).
-   Checks the rewrite pass and the effective-base export against the
-   direct (unproxied) control, not the full SW/transport pipeline:
-   the page-side view contract is unit-gated in vloc.test.ts, the
-   delivery seam in transform.test.ts. Usage after wasm-pack build:
-   node suite/e2e/baseuri.mjs */
+
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -31,8 +26,7 @@ try {
   const result = await page.evaluate(async () => {
     const mod = await import("/rewriter_wasm.js"); await mod.default();
     const BASE = "https://page.example/dir/page.html";
-    /* The page-side virtual view: host opaque (engine origin), real
-       base path visible - the #144 relaxation. */
+    
     globalThis.__zl = {
       href: "https://engine.host/dir/page.html",
       baseURI: "https://engine.host/dir/assets/",
@@ -71,16 +65,14 @@ try {
       update: run("document.baseURI++;"),
       shadow: run("(function(document){ return document.baseURI; })"),
     };
-    /* Script-created URLs: relative resolution against the virtual
-       base must agree with the direct control resolution. */
+    
     const resolveProxied = new URL("img/x.png", globalThis.__zl.baseURI).href;
     const resolveDirect = new URL("img/x.png", "https://page.example/dir/assets/").href;
     /* Dynamic base change: the view moves, resolution follows. */
     globalThis.__zl.baseURI = "https://engine.host/other/";
     const dynamicProxied = new URL("img/x.png", ev("document.baseURI")).href;
     const dynamicDirect = new URL("img/x.png", "https://page.example/other/").href;
-    /* The rewriter-side export: the folded absolute base after the
-       first <base href>, None before any base, first base only. */
+    
     const r1 = rw();
     const before = r1.take_base();
     r1.process('<head><title>t</title>');
@@ -89,9 +81,7 @@ try {
     const folded = r1.take_base();
     const afterSecond = r1.take_base();
     r1.finish(); r1.free();
-    /* Nested documents: the srcdoc sub-rewrite renames the read too
-       (the runtime installs the faithful about: view there; unit
-       gated in vloc.test.ts, so pin the rewrite property here). */
+    
     const r2 = rw();
     const nested = r2.process('<iframe srcdoc="<script>var b = document.baseURI;</script>"></iframe>');
     r2.finish(); r2.free();
@@ -123,20 +113,18 @@ try {
   assert.equal(result.nativeForms.del, "delete document.baseURI;");
   assert.equal(result.nativeForms.update, "document.baseURI++;");
   assert.ok(result.nativeForms.shadow.includes("document.baseURI"), result.nativeForms.shadow);
-  /* Direct-vs-proxied resolution agreement (path equality; the host
-     is opaque by design, the resolution semantics must agree). */
+  
   assert.equal(new URL(result.resolveProxied).pathname, new URL(result.resolveDirect).pathname);
   assert.equal(new URL(result.dynamicProxied).pathname, new URL(result.dynamicDirect).pathname);
-  /* The folded base export: first base only, absolute, None before. */
+  
   assert.equal(result.before, undefined);
   assert.equal(result.midBase, undefined);
   assert.equal(result.folded, "https://page.example/dir/assets/");
   assert.equal(result.afterSecond, "https://page.example/dir/assets/");
-  /* Nested srcdoc renames; the off policy keeps native reads. */
+  
   assert.equal(result.nested, true);
   assert.equal(result.nestedKeepsNative, true);
-  /* off policy: the native read stays native (the fixture page
-     own URL; no base element). */
+  
   assert.equal(result.off, result.nativeBase);
   console.log("PASS baseuri: Chromium + WASM document.URL/documentURI/baseURI renames, resolution parity, folded base export");
 } finally {

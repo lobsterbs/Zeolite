@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { b64uDecode, b64uEncode } from "../codec";
 
-/* #423: the TS mirror of the Rust rewriter gate. The base64url
-   decoder accepts exactly one encoding per byte string: impossible
-   lengths (len % 4 === 1) and non-zero trailing bits are rejected
-   instead of silently accepting alias encodings. */
+
 
 describe("b64uDecode canonical-only (#423)", () => {
   it("rejects impossible lengths and non-zero trailing bits", () => {

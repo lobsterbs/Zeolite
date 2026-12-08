@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hideInitMark } from "../bootstrap/siteid";
 
-/* #812 de-tell: the init mark must not appear in window
-   enumeration, matching a real page realm. */
+
 
 describe("hideInitMark (#812)", () => {
   it("re-installs an enumerable mark non-enumerable", () => {

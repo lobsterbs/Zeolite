@@ -5,9 +5,7 @@ import { onVlocChange } from "../bootstrap/vloc";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-/* Fake realm: a native location over a mutable href, a history
-   that rewrites the href like the browser does, and listener
-   storage the tests fire by hand. */
+
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -105,8 +103,7 @@ describe("applyVloc (#236)", () => {
   });
 
   it("reads the real path on a NAVH handle whose destination query carries the param name (#411)", () => {
-    /* the query arm is presence-only in the page realm; it must never
-       win on a route-shaped pathname (the opaque route leak class) */
+    
     const { w } = makeWin(ENGINE + "/__zl_navh__/TOKEN123/real/path?zlNavh=impostor");
     applyVloc(w);
     expect(zl(w).pathname).toBe("/real/path");
@@ -121,10 +118,7 @@ describe("applyVloc (#236)", () => {
   });
 
   it("re-commits a // virtual path escaped in query mode (#410)", () => {
-    /* a raw "//" path on the committed URL would resolve
-       protocol-relative; the anchor seam re-escapes it. The virtual
-       view keeps the page's own re-emitted form until the next
-       fromNative sync; the committed URL is the contract. */
+    
     const { w, state } = makeWin(ENGINE + "/%2Fp?q=1&zlNavh=TOKEN123");
     applyVloc(w);
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
@@ -268,7 +262,7 @@ describe("applyVloc (#236)", () => {
     expect(l.ancestorOrigins.length).toBe(0);
     expect(l.ancestorOrigins.item(0)).toBe(null);
     expect(l.ancestorOrigins.contains(ENGINE)).toBe(false);
-    // the native accessor returns the same object on every read.
+    
     expect(l.ancestorOrigins).toBe(l.ancestorOrigins);
   });
 });
@@ -312,9 +306,7 @@ describe("carried tokens strip on re-anchor, never stack (#558 residual)", () =>
 
 describe("query-shape re-emissions decode; the token never enters the view (#728)", () => {
   it("pushState of the page's own committed URL keeps the token out of the view", () => {
-    /* The live capture shape: a bare native read hands the page the
-       committed query URL with the token, the page stamps its own
-       cache-buster on it and pushes it back. */
+    
     const { w } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
     applyVloc(w, "/");
     const seen: string[] = [];
@@ -335,7 +327,7 @@ describe("query-shape re-emissions decode; the token never enters the view (#728
     h.replaceState({}, "", "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
     const zl = w.__zl as { href: string };
     expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true");
-    /* The re-anchor keeps exactly one token on the committed URL. */
+    
     expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
   });
 
@@ -352,7 +344,7 @@ describe("query-shape re-emissions decode; the token never enters the view (#728
     expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en#step2");
     expect(seen).toEqual(["/ServiceLogin?hl=en#step2"]);
     expect(seen.every((v) => !v.includes("zlNavh"))).toBe(true);
-    /* The wire re-anchor still carries exactly one live token (#558). */
+    
     expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
     expect(state.href.match(/zlNavh/g)?.length).toBe(1);
   });
@@ -395,7 +387,7 @@ describe("onVlocChange (#107 phase 2)", () => {
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
     h.pushState({}, "", "/next?q=1");
     expect(seen).toEqual(["/next?q=1"]);
-    /* popstate back on the re-anchored URL decodes a real path: fires. */
+    
     fire("popstate");
     expect(seen).toEqual(["/next?q=1", "/next?q=1"]);
   });
@@ -443,9 +435,7 @@ describe("location member writes reach the view (#182)", () => {
   });
 });
 
-/* #532: the virtual document.baseURI view. A fake DOM supplies the
-   first <base href> raw attribute; the fake serviceWorker listener
-   store lets tests deliver the worker zl:vbase message. */
+
 describe("__zl.baseURI (#532)", () => {
   type BaseEl = { href: string; getAttribute(n: string): string | null };
   const setup = (hrefs: string[], vbase?: string) => {
@@ -484,7 +474,7 @@ describe("__zl.baseURI (#532)", () => {
   it("captures the served raw href at delivery, then follows page rewrites", () => {
     const { read, bases } = setup(["/j/opaque"], "/assets/dir/");
     expect(read()).toBe(ENGINE + "/assets/dir/");
-    /* the page rewrites the href: the delivered value stops applying */
+    
     bases[0].href = "/x/y/";
     expect(read()).toBe(ENGINE + "/x/y/");
   });
@@ -513,7 +503,7 @@ describe("__zl.baseURI (#532)", () => {
     const { read, bases, swListeners } = setup(["/j/opaque"], "/assets/dir/");
     bases[0].href = "/page-set/";
     expect(read()).toBe(ENGINE + "/page-set/");
-    /* a late delivery after the page rewrite never resurrects the old base */
+    
     for (const f of swListeners) f({ data: { type: "zl:vbase", vbase: "/late/" } });
     expect(read()).toBe(ENGINE + "/page-set/");
   });
@@ -524,14 +514,11 @@ describe("about: nested documents (#532)", () => {
     const { w, state } = makeWin("about:srcdoc");
     applyVloc(w);
     const l = w.__zl as { href: string; baseURI: string; toString(): string; assign(u: string): void };
-    /* a direct srcdoc document reads about:srcdoc for href,
-       document.URL and baseURI alike */
+    
     expect(l.href).toBe("about:srcdoc");
     expect(l.baseURI).toBe("about:srcdoc");
     expect(l.toString()).toBe("about:srcdoc");
-    /* navigations pass through natively: no entry route exists
-       (an absolute input; the URL parser cannot resolve a
-       relative against an about: base) */
+    
     l.assign("https://other.example/x");
     expect(state.href).toBe("https://other.example/x");
   });
@@ -609,8 +596,7 @@ describe("origin reporting (#725)", () => {
     w.__zlVO = "https://accounts.google.com";
     const l = w.__zl as { assign(u: string): void };
     l.assign("/next");
-    /* the committed URL stays an engine-local re-anchor: the #157
-       re-anchor class never reads the virtual origin members */
+    
     expect(state.href.startsWith(ENGINE + "/")).toBe(true);
     expect(state.href).not.toContain("accounts.google.com");
   });
@@ -671,10 +657,10 @@ describe("applyVloc reload guard (#745 pin 286, #830 page-vs-self split)", () =>
     (w as Record<string, unknown>).__zlSelfReload = true;
     l.reload();
     expect(reloads()).toBe(0);
-    /* the flag is consumed: the next reload is page-class again */
+    
     l.reload();
     expect(reloads()).toBe(1);
-    /* a re-armed self-reload of the unchanged URL is still inside the window */
+    
     (w as Record<string, unknown>).__zlSelfReload = true;
     l.reload();
     expect(reloads()).toBe(1);

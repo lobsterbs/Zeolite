@@ -3,15 +3,7 @@ import { relayRegister } from "../relayfetch";
 import { relayWsFactory } from "../ws-relay";
 import type { PortLike } from "../wsbridge";
 
-/* #511: pins the WebSocket-over-relay frame contract. The factory
-   emits typed zl:ws* frames on the registered relay port, maps relay
-   frames back to WsFactory handler calls with native payload parity
-   (text stays text, binary arrives as a Blob), keeps the conn live
-   across a client close until the handshake completes (the echoed
-   close or the bounded fallback), and fails honestly when the channel
-   is dead. The old code had NO relay path at all: every page
-   WebSocket rode the wisp transport, which is auth-refused on relay
-   deployments, so these frames did not exist. */
+
 
 class FakePort implements PortLike {
   posted: unknown[] = [];
@@ -71,7 +63,7 @@ describe("relay ws factory (#511)", () => {
     expect(closeFrame.type).toBe("zl:wsClose");
     expect(closeFrame.rid).toBe(open.rid);
     expect(closeFrame.code).toBe(1000);
-    /* native parity: close() itself must not fire the close event */
+    
     expect(h.onclose).not.toHaveBeenCalled();
     port.deliver({ type: "zl:wsClose", rid: open.rid, code: 1000, reason: "" });
     expect(h.onclose).toHaveBeenCalledWith(1000, "");
@@ -129,11 +121,11 @@ describe("relay ws factory (#511)", () => {
       const rid = (port.posted[0] as { rid: number }).rid;
       port.deliver({ type: "zl:wsOpen", rid, protocol: "" });
       handle.close(1000, "done");
-      /* native parity: the close event does not fire on close() itself */
+      
       expect(h.onclose).not.toHaveBeenCalled();
       vi.advanceTimersByTime(5000);
       expect(h.onclose).toHaveBeenCalledWith(1000, "done");
-      /* a late echo after the fallback does not double-fire */
+      
       port.deliver({ type: "zl:wsClose", rid, code: 1000, reason: "" });
       expect(h.onclose).toHaveBeenCalledTimes(1);
     } finally {

@@ -1,19 +1,5 @@
-/* Extension runtime e2e: install the repo test extensions plus
-   crafted fixtures through the real engine SW control plane, then
-   prove function on real proxied sites: content-script injection,
-   storage round-trip, messaging round-trip, extension pages, context
-   menus, lifecycle, and the host-only install gate. Env style mirrors
-   interaction-crawl.mjs: ZL_ENGINE (default http://127.0.0.1:6003),
-   ZL_BIN, ZL_STATIC (default ../../app/dist), ZL_FIXROOT, ZL_OUT,
-   ZL_SRVLOG. Run from a directory with playwright in node_modules. */
-/* w15 extension check: install many extensions through the real
-   engine SW control plane (zl:installExtFiles from the controlled host
-   page), verify listing/permissions, then prove function on real
-   proxied sites: content-script injection, messaging round-trip,
-   storage round-trip, extension pages (options/popup), context menus,
-   enable/disable, uninstall, and the host-only install gate.
-   Port 6003 (the crawl owns 6002). Fixtures: the 10 repo test
-   extensions plus 3 crafted realistic ones. */
+
+
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, writeFileSync, openSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +132,7 @@ async function main() {
   const ctx = await browser.newContext();
   host = await ctx.newPage();
 
-  /* Host page: an embed loads the engine and registers the SW. */
+  
   await check('host: embed page is SW-controlled (control plane available)', async () => {
     await host.goto(ENGINE + '/?url=' + encodeURIComponent('https://example.com'), { waitUntil: 'domcontentloaded', timeout: 30000 });
     const fr = await contentFrame(host, 30000);
@@ -156,7 +142,7 @@ async function main() {
     return 'frame ' + fr.url().slice(0, 40);
   });
 
-  /* Install the 10 repo fixtures + 3 crafted extensions. */
+  
   const installed = [];
   const fixtureDirs = readdirSync(FIXROOT).filter(d => { try { return statSync(FIXROOT + '/' + d).isDirectory(); } catch { return false; } });
   await check('install: all ' + (fixtureDirs.length + Object.keys(CRAFTED).length) + ' extensions accepted (zl:installExtFiles)', async () => {
@@ -205,11 +191,7 @@ async function main() {
     return blob.slice(0, 200);
   });
 
-  /* Function on real proxied sites: TOP-LEVEL navigation via
-     zl:navHandle (LobsterBrowse's production path). The embed page's
-     subframe is deliberately NOT used here: non-all_frames content
-     scripts must not run in subframes, so the old subframe-based
-     checks could never pass by design. */
+  
   let pg = null, fr = null;
   await check('content-script: repo fixture injects its runtime id on a real proxied page', async () => {
     const h = await ctl({ type: 'zl:navHandle', dest: 'https://example.com/' });
@@ -399,14 +381,14 @@ async function main() {
       }
       throw new Error('no row matched: ' + label);
     };
-    /* UI tab sync: exactly the zl:tabs control message the host sends. */
+    
     const syn = await ctl({ type: 'zl:tabs', tabs: [{ id: TAB, index: 0, url: 'https://example.com/', title: 'Example', active: true }] });
     if (!syn.ok) throw new Error('zl:tabs sync failed: ' + JSON.stringify(syn));
-    /* A relative in-page fetch goes through the adapter and must report the synced tab. */
+    
     await fr.evaluate('fetch("probe-wrtab.txt").catch(function () { return 0; })');
     const row1 = await waitRow(o => o.rows.filter(r => r.type === 'xmlhttprequest').pop(), 'xmlhttprequest');
     if (row1.tabId !== TAB) throw new Error('subresource tabId: ' + JSON.stringify(row1));
-    /* A fresh top-level navigation to the tab's exact URL attributes itself. */
+    
     const h = await ctl({ type: 'zl:navHandle', dest: 'https://example.com/' });
     if (!h.ok) throw new Error('navHandle failed: ' + JSON.stringify(h));
     const pgw = await ctx.newPage();
@@ -415,7 +397,7 @@ async function main() {
     const row2 = await waitRow(o => o.rows.filter(r => r.type === 'main_frame').pop(), 'main_frame');
     if (row2.tabId !== TAB) throw new Error('main_frame tabId: ' + JSON.stringify(row2));
     if (row2.frameId !== 0 || row2.parentFrameId !== -1) throw new Error('main_frame frame markers: ' + JSON.stringify(row2));
-    /* Honesty: once the tab points elsewhere, the same request reports -1, never a stale id. */
+    
     const syn2 = await ctl({ type: 'zl:tabs', tabs: [{ id: TAB, index: 0, url: 'https://elsewhere.example/', title: 'Else', active: true }] });
     if (!syn2.ok) throw new Error('zl:tabs resync failed');
     await fr.evaluate('fetch("probe-wrtab.txt").catch(function () { return 0; })');

@@ -132,8 +132,7 @@ describe("bootInstalled (install into a live worker)", () => {
   });
 });
 
-/* runtime.onSuspend: dispatched by idleTerminate just before a
-   service-worker background is torn down. */
+
 describe("runtime.onSuspend", () => {
   it("fires to the worker's listeners just before idle teardown", async () => {
     await extensions.startup();
@@ -148,7 +147,7 @@ describe("runtime.onSuspend", () => {
     rt.onSuspend.addListener(() => { flags.push("ok"); });
     rt.onSuspend.addListener(() => { throw new Error("bad listener"); });
     idleTerminate(id);
-    /* A throwing listener must not block the others or the teardown. */
+    
     expect(flags).toEqual(["ok"]);
     expect(extensions.get(id)?.state).toBe("installed");
     await expect(MESSENGER.sendMessage(id, bgSender(id), "ping")).rejects.toThrow(
@@ -168,8 +167,7 @@ describe("runtime.onSuspend", () => {
     expect(typeof rt.onSuspend.addListener).toBe("function");
     let fired = false;
     rt.onSuspend.addListener(() => { fired = true; });
-    /* A script background is never in the running-SW set, so
-       idleTerminate is a no-op for it and onSuspend never fires. */
+    
     idleTerminate(id);
     expect(fired).toBe(false);
     expect(extensions.get(id)?.state).toBe("running");

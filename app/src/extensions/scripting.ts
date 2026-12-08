@@ -1,32 +1,4 @@
-/* Zeolite extension subsystem: browser.scripting.
 
-   executeScript/insertCSS read the files out of the extension's own
-   package (server side) and push the code to the target page over
-   the SW->page channel. The page-side listener (LISTENER_SOURCE,
-   served at /zl-cs/__scripting.js and injected by the rewriter
-   whenever any enabled extension holds the scripting permission)
-   verifies it is the intended target page, then runs the code in a
-   Function scope with the same content-script API surface.
-
-   #517: the listener authenticates its zl:ext posts with the same
-   per-client single-use channel secret the bridge uses (#336); it
-   is served per client, so the secret never reaches page scripts.
-
-   Permission model: "scripting" plus a host permission for the
-   target tab's URL, enforced HERE. The page listener trusts only
-   the service worker (ev.source === controller) but cannot
-   re-verify host permissions, so this check is the boundary.
-
-   #517: executeScript gains Firefox's func injection and result
-   capture. The SW transfers one end of a MessageChannel with the
-   injection; the page answers exactly once with an InjectionResult
-   per executed unit (the func's return value, or the script's
-   completion value, or an error entry - errors are results, as in
-   Firefox). A page with no scripting listener (about:blank-class
-   destinations, or no controller) rejects with an honest error after
-   the 30s window instead of pretending the script ran. Frame
-   targeting and non-page worlds are rejected honestly: injected
-   code runs in the page world, in the main frame. */
 
 import { extensions } from "./manager";
 import { recordI18n, substituteCss } from "./i18n";
@@ -34,13 +6,7 @@ import { TABS } from "./tabs";
 import { hostPatternsMatch } from "./permissions";
 import type { ExtensionId, ExtensionRecord } from "./types";
 
-/** Structured-clone validation for func args (Firefox rejects
-    non-cloneable args with a TypeError). The SW->page channel is
-    structured-clone based, so the engine's cloneable set is the real
-    one: primitives (NaN/Infinity included), plain arrays and plain
-    objects. Functions, symbols, undefined, bigint and cycles are not
-    cloneable - a JSON round-trip would silently turn functions into
-    null, which is exactly the kind of quiet lie this engine avoids. */
+
 function assertCloneable(v: unknown, seen: WeakSet<object>): void {
   if (v === null) return;
   const t = typeof v;
@@ -68,18 +34,17 @@ function assertCloneable(v: unknown, seen: WeakSet<object>): void {
 export interface ScriptingInjection {
   target: { tabId: number; allFrames?: boolean; frameIds?: number[] };
   files?: string[];
-  /** #517: a real function (serialized with String()) or its source. */
+  
   func?: unknown;
   /** #517: structured-cloneable arguments for func (JSON subset). */
   args?: unknown[];
   /** Accepted; delivery timing follows the SW->page channel. */
   injectImmediately?: boolean;
-  /** Only the page world exists here, which is Firefox's "MAIN". */
+  
   world?: string;
 }
 
-/** Firefox's InjectionResult: one entry per executed unit, errors as
-    entries rather than rejections. */
+
 export interface InjectionResult {
   result?: unknown;
   error?: string;
@@ -92,8 +57,7 @@ export interface ScriptingMessage {
   dest: string;
   js: string[];
   css: string[];
-  /* #519: the removal arm; exact-content matches from the
-     style record this listener created for this extension. */
+  
   removeCss?: string[];
   /* #517: func injection and the results handshake. */
   func?: string;
@@ -101,8 +65,7 @@ export interface ScriptingMessage {
   wantResult: boolean;
 }
 
-/** The 30s answer window matches the page-side extension messaging
-    timeout; a silent page is an error, not a fake success. */
+
 const REPLY_TIMEOUT_MS = 30000;
 
 export class ScriptingHost {
@@ -138,9 +101,7 @@ export class ScriptingHost {
     return out;
   }
 
-  /** Send the injection and await the page's one-shot results reply.
-      The reply port travels with the message; an unanswered port
-      rejects after the window instead of faking results. */
+  
   private runWithResults(msg: ScriptingMessage): Promise<InjectionResult[]> {
     if (!this.dispatch) {
       return Promise.reject(new Error("zeolite: scripting dispatch is not wired"));
@@ -200,8 +161,7 @@ export class ScriptingHost {
           throw new Error("zeolite: scripting.executeScript: args must be an array");
         }
         for (const x of inj.args) assertCloneable(x, new WeakSet());
-        /* The channel to the page is structured-clone based, so the
-           original values (NaN/Infinity included) travel untouched. */
+        
         argsValue = inj.args;
       }
     }
@@ -226,18 +186,12 @@ export class ScriptingHost {
       throw new Error("zeolite: scripting.insertCSS does not run scripts");
     }
     const css = await this.readFiles(ext.id, inj.files ?? []);
-    /* #523: insertCSS files are locale-substituted CSS (Firefox's
-       __MSG_ semantics, MDN locale-dependent CSS); executeScript
-       files stay untouched, as in Firefox. */
+    
     const res = await recordI18n(ext, (p) => extensions.getResource(ext.id, p, { fromWeb: false }));
     this.dispatch?.({ type: "zl:scripting", extId: ext.id, dest, js: [], css: css.map((c) => substituteCss(c, res)), wantResult: false }, null);
   }
 
-  /* #519: the removal arm. Firefox keys the removed-stylesheet
-     record on content: the exact substituted string insertCSS
-     pushed is the one whose listener-created styles go. Mirrors
-     insertCSS's gates and fire-and-forget delivery (MDN resolves
-     with no arguments). */
+  
   async removeCSS(ext: ExtensionRecord, inj: ScriptingInjection): Promise<void> {
     const dest = this.check(ext, inj?.target?.tabId);
     if (inj?.func !== undefined) {
@@ -257,11 +211,7 @@ export class ScriptingHost {
     this.dispatch?.(msg, null);
   }
 
-  /* #519: the MV2 tabs.executeScript/insertCSS leg. Same page channel
-     as the scripting namespace, but Firefox permissioned the legacy
-     forms on the tab's host grant alone: no "scripting" permission,
-     and no activeTab concept exists in the engine, so this check
-     stops at the host boundary. */
+  
   private checkLegacy(ext: ExtensionRecord, tabId: number): string {
     const tab = TABS.get(tabId);
     if (!tab) throw new Error("Invalid tab ID: " + tabId);
@@ -271,14 +221,10 @@ export class ScriptingHost {
     return tab.url;
   }
 
-  /** Legacy details: {code?, file?}, already validated by the mount
-      (runtime.ts). The raw per-unit results come back; the map to
-      Firefox's results array and the error rejection happen at the
-      mount, because only the mount knows which MDN shape applies. */
+  
   async legacyExecute(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<InjectionResult[]> {
     const dest = this.checkLegacy(ext, tabId);
-    /* Firefox's ext-tabs-base.js pushes code before file; the page
-       listener emits one result per injected unit. */
+    
     const js: string[] = [];
     if (opts.code !== undefined) js.push(opts.code);
     if (opts.file !== undefined) js.push(...(await this.readFiles(ext.id, [opts.file])));
@@ -286,9 +232,7 @@ export class ScriptingHost {
     return this.runWithResults(msg);
   }
 
-  /** Legacy details: {code?, file?}, validated by the mount; the
-      delivery follows the channel exactly like scripting.insertCSS
-      (fire and forget, no result handshake, locale-substituted CSS). */
+  
   async legacyInsertCss(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<void> {
     const dest = this.checkLegacy(ext, tabId);
     const css: string[] = [];
@@ -308,9 +252,7 @@ export class ScriptingHost {
     );
   }
 
-  /* #519: the legacy removal leg; the exact string legacyInsertCss
-     substituted is the removal record (code before file, the same
-     order the insertion used). */
+  
   async legacyRemoveCss(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<void> {
     const dest = this.checkLegacy(ext, tabId);
     const css: string[] = [];
@@ -331,14 +273,7 @@ export class ScriptingHost {
     );
   }
 
-  /* #523: devtools.inspectedWindow.eval rides the same channel and the
-     SAME checks as executeScript: the scripting permission plus a host
-     permission for the inspected tab (stricter than Firefox, which
-     requires neither, because the engine's page-execution primitive is
-     the scripting listener). The expression's completion value is the
-     result; evalInFunction evaluates the expression AS a function
-     (Firefox's option). A page exception rejects with Firefox's
-     "Exception: " text. */
+  
   async evalExpression(ext: ExtensionRecord, tabId: number, expr: string, evalInFunction: boolean): Promise<unknown> {
     if (typeof expr !== "string" || expr.trim() === "") {
       throw new Error("zeolite: inspectedWindow.eval requires an expression string");
@@ -357,18 +292,7 @@ export class ScriptingHost {
 
 export const SCRIPTING = new ScriptingHost();
 
-/* Page-side listener: injected once per document when any enabled
-   extension holds the scripting permission. It accepts messages
-   only from the controlling service worker and only for its own
-   page destination. #517: when the injection carries a reply port,
-   the listener answers exactly once with one InjectionResult per
-   executed unit - the func's return value or the file's completion
-   value (eval's completion value), errors as entries.
-   #519: every <style> the listener appends is tagged with the
-   data-zl-css = <extId> record; a removeCss message drops the
-   listener-created styles of that extension whose content matches
-   exactly (Firefox keys the inserted-stylesheet record on
-   content), never page-native styles or another extension's. */
+
 export const LISTENER_SOURCE = [
   "(function (auth) {",
   "  \"use strict\";",

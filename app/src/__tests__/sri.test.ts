@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-/* #531 acceptance: unit coverage for the engine-side subresource
-   integrity layer - metadata parsing, byte verification, entity
-   decoding, the incremental document scanner, the per-client
-   expectation registry, and the blocked-response envelope. */
+
 
 import {
   SRI_CLIENTS_CAP,
@@ -242,9 +239,7 @@ describe("sriBlockedResponse (#531)", () => {
   });
 });
 
-/* #622: the attribute extractor must bind the integrity hash to the
-   real src or href, never a longer attribute name written earlier in
-   the tag (a lazy-loader data-src must not shadow src). */
+
 describe("sriScanner attribute shadowing (#622)", () => {
   it("binds the integrity hash to the real src, not data-src", async () => {
     const noted: Array<[string, string]> = [];

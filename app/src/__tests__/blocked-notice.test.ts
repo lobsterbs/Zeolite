@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blockedPageNotice } from "../request";
 
-/* #643: the engine posts one zl:blockedNotice per (client, destination)
-   so a blocked endpoint retry storm reads as a deliberate engine
-   decision, not a dead worker. The deliver seam is injected: these
-   units prove the dedupe, the bound and the message shape, never a
-   real client lookup. */
+
 
 describe("blockedPageNotice (#643)", () => {
   it("delivers once per (client, destination), with the honest message shape", () => {
@@ -46,7 +42,7 @@ describe("blockedPageNotice (#643)", () => {
       expect(blockedPageNotice("bn-cap", "https://cap.test/" + i, "rules", deliver)).toBe(true);
     }
     expect(emitted).toBe(300);
-    /* the first destination was evicted at the bound: it notifies again */
+    
     expect(blockedPageNotice("bn-cap", "https://cap.test/0", "rules", deliver)).toBe(true);
     expect(emitted).toBe(301);
   });

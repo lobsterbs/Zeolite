@@ -1,6 +1,4 @@
-/* Real Chromium + generated WASM policy fixture. This checks source policy
-   semantics, not live-site compatibility or the full SW/transport pipeline.
-   Usage after wasm-pack build: node suite/e2e/location-policy.mjs */
+
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";

@@ -1,6 +1,6 @@
 //! wisp-core: clean-room implementation of the Wisp v2.1 protocol.
 //!
-//! Wisp multiplexes many TCP/UDP sockets over a single WebSocket connection.
+
 //! Spec (CC BY 4.0) by ading2210 / Mercury Workshop:
 //! https://github.com/MercuryWorkshop/wisp-protocol
 

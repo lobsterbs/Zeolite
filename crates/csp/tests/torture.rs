@@ -1,11 +1,4 @@
-/* #615: row-for-row port of the vitest corpus:
-app/src/__tests__/csp-translation.test.ts and the pure layers of
-app/src/__tests__/csp-enforce.test.ts. The corpus IS the spec: a
-diff against the TS oracle is a bug in this port, never a
-behavior change. Not ported: applyExperimentalCsp (header
-application stays TS) and the per-client registry lifecycle
-(memory-only worker state stays TS); the gate cases drive the
-pure decision with a local map instead. */
+
 
 use std::collections::BTreeMap;
 
@@ -654,9 +647,7 @@ fn marker_carries_whitelisted_names_only() {
     );
 }
 
-/* CSP3 scheme-part matching: a source scheme admits its secure
-upgrades, and ws/wss sources reach plain fetches. The engine used to
-match the scheme exactly and drop ws/wss tokens, a false block. */
+
 fn blocked_by(policy: &str, doc: &str, dest: &str, url: &str) -> bool {
     let plan = plan_engine(policy, doc);
     gate_decision(Some(&plan), dest, url).blocked

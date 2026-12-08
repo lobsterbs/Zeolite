@@ -1,16 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Injector phase 2 (query-shape committed routes, config-gated): with
-   the host's queryRoutes opt-in, zl:navHandle mints the opaque
-   initial-navigation token into the query string, so the committed
-   URL is <real path>?<real query>&zlNavh=<token>. window.location is
-   LegacyUnforgeable, so only the committed-URL shape fixes pathname
-   reads; these tests pin the differential contract (the committed
-   URL parses natively exactly like the destination), the fail-closed
-   seams (garbage tokens, engine-path collisions), the sender gate,
-   the config-gated mint, the vloc history virtualization and the
-   fetch-handler navigation arms. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -56,11 +47,7 @@ import {
   setScheme,
 } from "../codec";
 
-/* Stored-handle transport (#714 run-25 conviction): behind the queryRoutes
-   opt-in the mint returns the navset route /zlsw/navset?h=<token>&u=
-   <b64u clean tail>, and the SW answers it with a 302 to the clean tail
-   plus a nav-store record instead of a tokened URL. Decode a minted
-   navset URL. */
+
 function navsetTail(url: string, origin: string): { token: string; tail: string } | null {
   const u = new URL(url, origin);
   if (u.pathname !== "/zlsw/navset") return null;
@@ -102,9 +89,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  /* the module-eval routeRestore can replace the key set after this
-     file first awaits (a fresh idb mints a new key), so let it settle
-     BEFORE the key is set: the token must decode on every test. */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -119,7 +104,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  /* no cache storage: the cache-first lookup misses, the store warns once */
+  
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -132,10 +117,7 @@ afterEach(() => {
 });
 
 describe("query-route codec (Injector phase 2)", () => {
-  /* Differential corpus: plain, deep, query forms, percent-encoded
-     params (byte fidelity vs URLSearchParams re-encoding), unicode
-     paths, hashes. The hash rides the committed URL only; the decoded
-     destination keeps none (matching buildNavHandleUrl). */
+  
   const CORPUS = [
     ["https://search.brave.com/search?q=what+is+a+hurricane", "https://search.brave.com/search?q=what+is+a+hurricane"],
     ["https://example.com/", "https://example.com/"],
@@ -153,11 +135,9 @@ describe("query-route codec (Injector phase 2)", () => {
       expect(committed).toBeTruthy();
       const cu = new URL(committed, ORIGIN);
       const du = new URL(dest);
-      /* THE point of the shape: the native pathname read is the real
-         destination path, with no shim in the path. */
+      
       expect(cu.pathname).toBe(du.pathname);
-      /* the search minus the token component is byte-identical to
-         the destination search (raw strip, no re-encode) */
+      
       const stripped = queryHandleToken(cu.search);
       expect(stripped).not.toBeNull();
       const cleaned = cu.search
@@ -168,9 +148,7 @@ describe("query-route codec (Injector phase 2)", () => {
       expect(cleaned).toBe(du.search.replace(/^[?]/, ""));
       /* the hash rides the committed URL natively */
       expect(cu.hash).toBe(du.hash);
-      /* decode round-trip: the token payload is the byte-exact
-         network target (fragment-free); the page-visible read joins
-         the committed fragment (#543) */
+      
       expect(decodeQueryHandle(cu)?.destination).toBe(expectedDest);
       expect(decodeClientUrl(cu)).toBe(expectedDest + du.hash);
     }
@@ -186,8 +164,7 @@ describe("query-route codec (Injector phase 2)", () => {
   it("never decodes a route-shaped pathname: the path arm owns it (Google /zl/ 404 class)", () => {
     const committed = buildQueryHandleUrl("https://www.google.com/search?q=1")!;
     const token = queryHandleToken(new URL(committed, ORIGIN).search)!;
-    /* a live, MAC-valid token copied by page JS onto engine-owned
-       pathnames (subresource and navigation URLs the page builds) */
+    
     const SHAPED = [
       "/j/" + "a".repeat(40),
       "/__zl_navh__/" + "a".repeat(40),
@@ -201,7 +178,7 @@ describe("query-route codec (Injector phase 2)", () => {
     for (const path of SHAPED) {
       expect(decodeQueryHandle(new URL(path + "?x=1&zlNavh=" + token, ORIGIN))).toBeNull();
     }
-    /* the ordinary contract is unchanged on a page pathname */
+    
     expect(decodeQueryHandle(new URL(committed, ORIGIN))?.destination).toBe(
       "https://www.google.com/search?q=1",
     );
@@ -211,17 +188,15 @@ describe("query-route codec (Injector phase 2)", () => {
     const garbage = new URL("/search?q=1&zlNavh=notatoken", ORIGIN);
     expect(queryHandleToken(garbage.search)).toBe("notatoken");
     expect(decodeQueryHandle(garbage)).toBeNull();
-    /* not an engine path either: the shared client decode is null,
-       never a guess */
+    
     expect(decodeClientUrl(garbage)).toBeNull();
 
     const expired = buildQueryHandleUrl("https://example.com/e?k=1", -1)!;
     const expiredUrl = new URL(expired, ORIGIN);
     expect(decodeQueryHandle(expiredUrl)).toBeNull();
     expect(decodeClientUrl(expiredUrl)).toBeNull();
-    /* the #385 recovery arm still sees the verified expiry */
-    /* the query token's payload names the origin only; the committed
-       path and query carry the real tail */
+    
+    
     expect(decodeExpiredNavHandle(queryHandleToken(expiredUrl.search)!)?.destination).toBe(
       "https://example.com",
     );
@@ -250,8 +225,7 @@ describe("sender gate (cpgate) query-shape arms", () => {
     expect(senderIsProxiedPath("/whatever", "?zlNavh=anything")).toBe(true);
     expect(senderIsProxiedPath("/whatever", "")).toBe(false);
     expect(senderIsProxiedPath("/j/abc")).toBe(true);
-    /* a host pathname with the token is NOT a host page: the engine
-       never mints the param for host pages, so presence fails closed */
+    
     expect(senderIsHostPage(ORIGIN + "/?zlNavh=t", ORIGIN)).toBe(false);
     expect(senderIsHostPage(ORIGIN + "/index.html?zlNavh=t", ORIGIN)).toBe(false);
     /* unchanged host classifications */
@@ -302,8 +276,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:navHandle" } as unknown as ControlMessage), after.reply),
     );
     const url = (after.replies[0] as { url: string }).url;
-    /* cookie transport: the navset mint route, token in h, clean tail
-       (no token in the committed URL) in u */
+    
     const ns = navsetTail(url, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://s.example");
@@ -316,8 +289,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:ping" } as unknown as ControlMessage), ping.reply),
     );
     expect((ping.replies[0] as { queryRoutes?: boolean }).queryRoutes).toBe(true);
-    /* imageLazy parity with the zl:config ack (the LB debug readout
-       reads ping). */
+    
     expect((ping.replies[0] as { imageLazy?: boolean }).imageLazy).toBe(true);
   });
 
@@ -335,12 +307,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
     expect((nav.replies[0] as { url: string }).url.startsWith("/__zl_navh__/")).toBe(true);
   });
 
-  /* #511 absolute-write seam: the same opt-in gates zl:mint, the verb
-     the bootstrap nav guard uses for absolute location/href writes. A
-     pathname-routed SPA (Blooket /:gameId/play/:playerId) commits the
-     minted route as its location; the query shape keeps
-     location.pathname the real path, the path form left it opaque
-     (/zl/<keyed>) and the SPA fell into its catch-all. */
+  
   it("mints the query shape only behind the queryRoutes opt-in (zl:mint)", async () => {
     const before = mkReplies();
     await dispatchCore(
@@ -379,9 +346,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       { type: "zl:mint", dest: "https://b.example/6ae3/play/42" } as unknown as ControlMessage,
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), re.reply),
     );
-    /* a nav-less mint feeds fetch/beacon/XHR re-emission: the opaque
-       path form keeps the real path and query out of the browser-
-       visible request records, so queryRoutes must not reshape it */
+    
     expect((re.replies[0] as { route: string }).route.startsWith("/j/")).toBe(true);
   });
 
@@ -397,7 +362,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), frag.reply),
     );
     const route = (frag.replies[0] as { route: string }).route;
-    /* the fragment rides inside the navset tail (u), never as a token */
+    
     const ns = navsetTail(route, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
@@ -437,8 +402,7 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* cookie transport: the re-mint 302s to the navset route; the origin
-       server lands the clean tail + HttpOnly cookie on the next hop */
+    
     const ns = navsetTail(loc, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://www.google.com");
@@ -470,9 +434,7 @@ describe("query-route navigation (handleFetch arms)", () => {
   });
 
   it("a keyed engine route with a copied zlNavh param serves the keyed destination (Google /zl/ 404)", async () => {
-    /* the page was committed query-shape, so its JS copies the
-       live zlNavh onto every URL it builds - including keyed
-       in-page routes. The path arm must own the request. */
+    
     const committed = buildQueryHandleUrl("https://www.google.com/search?q=1")!;
     const token = queryHandleToken(new URL(committed, ORIGIN).search)!;
     const keyed = encodeDest("https://www.google.com/gen_204?atyp=i&zx=1");
@@ -493,8 +455,7 @@ describe("query-route navigation (handleFetch arms)", () => {
     const { ev, armed } = mkEvent(ORIGIN + "/j/" + "a".repeat(40) + "?zlNavh=zzz", "navigate", "document");
     handleFetch(ev);
     const served = await armed[0]!;
-    /* the ordinary chain keeps the engine-route verdict: a garbage
-       param never widens or strands the route classification */
+    
     expect(served.status).toBe(404);
   });
 });
@@ -557,7 +518,7 @@ describe("vloc query-shape history virtualization", () => {
     );
     const href = (w.location as { href: string }).href;
     expect(href).toBe(ORIGIN + "/conv/42?x=1&zlNavh=tok123");
-    /* native fidelity: the committed pathname IS the real path */
+    
     expect(new URL(href).pathname).toBe("/conv/42");
     const zl = w.__zl as { search: string };
     expect(zl.search).toBe("?x=1");
@@ -609,8 +570,7 @@ describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () =
     handleFetch(first.ev);
     await first.armed[0]!;
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
-    /* a brand-new page: different clientId, no context - the global
-       path record still resolves the clean URL */
+    
     const ev2 = {
       request: { url: ORIGIN + "/deep?q=2", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
       clientId: "c-999",
@@ -658,15 +618,14 @@ describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () =
   it("codec: cleanCommitTail strips engine tokens; decodeCommittedHandle fail-closes", () => {
     const live = buildQueryHandleUrl("https://s.example/p?a=1")!;
     const tok = queryHandleToken(new URL(live, ORIGIN).search)!;
-    /* a destination that rode through a decode carries the old token;
-       the clean tail strips it */
+    
     const dest = "https://s.example/p?a=1&zlNavh=" + tok;
     expect(cleanCommitTail(dest)).toBe("/p?a=1");
     const good = encodeNavHandle("https://s.example", NAVH_TTL_MS);
     const u = new URL(ORIGIN + "/p?a=1");
     expect(decodeCommittedHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
     expect(decodeCommittedHandle(u, "garbage")).toBeNull();
-    /* an expired stored token does not serve (committed decode live-only) */
+    
     const exp = encodeNavHandle("https://s.example", -1)!;
     expect(decodeCommittedHandle(u, exp)).toBeNull();
     expect(decodeCommittedHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");

@@ -1,14 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* #466: cache refreshes (stale-while-revalidate) and no-cache
-   revalidations must admit their Set-Cookie into the requesting
-   client's jar, the same seam the live path uses, and must read the
-   jar through the same client context. The transport is mocked; the
-   node environment provides neither caches nor self, so both are
-   stubbed per test (pagecache.test.ts idiom). Set-Cookie rides the
-   transport rawHeaders expando (jarHeaders) because Response
-   construction drops set-cookie in the browser. */
+
 
 const { transport } = vi.hoisted(() => ({ transport: { handler: async (_h?: Headers, _d?: string): Promise<Response> => new Response("fresh") } }));
 
@@ -73,8 +66,7 @@ describe("page-cache refresh cookie admission (#466)", () => {
     if (!hit) throw new Error("expected the stale copy to be served");
     await kept[0];
     expect(cookieHeaderFor("https://e.example/p", { clientId: "clientA" })).toContain("sid=rot");
-    /* #179: the refresh just admitted a jar cookie for this target, so
-       the shared page cache refuses to store the credential-bearing view */
+    
     expect(puts.length).toBe(0);
   });
 
@@ -122,8 +114,7 @@ describe("page-cache refresh cookie admission (#466)", () => {
     expect(cookieHeaderFor("https://s.example/x", { clientId: "clientD" })).toContain("sid=s");
     /* the default jar never sees the session cookie */
     expect(cookieHeaderFor("https://s.example/x")).toBeNull();
-    /* This view carries session credentials and must not enter the shared
-       page cache, even though the default cookie jar remains empty. */
+    
     expect(puts.length).toBe(0);
   });
 });

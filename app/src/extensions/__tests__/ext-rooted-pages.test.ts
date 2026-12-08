@@ -17,12 +17,10 @@ const enc = new TextEncoder();
 
 const PAGE_HTML = "<html><head><title>opts</title></head><body>options</body></html>";
 
-/* Install ids derive from manifest bytes, so each install needs a
-   unique manifest. */
+
 let seq = 0;
 
-/* Options-page fixture: the manifest must DECLARE the options page
-   for zl:openExtPage to resolve it. */
+
 async function optsPageExt(): Promise<ExtensionRecord> {
   await extensions.startup();
   const manifest = {
@@ -57,7 +55,7 @@ describe("rooted extension pages (#560)", () => {
     expect(served.status).toBe(200);
     const body = await served.text();
     expect(body).toContain('<base href="' + EXT_ROUTE + rec.id + '/">');
-    /* The base tag must precede the page bridge script. */
+    
     expect(body.indexOf('<base href=')).toBeLessThan(body.indexOf("__page.js"));
     expect(body).toContain("options");
     expect(pageClientOf("rc1")).toBe(rec.id);
@@ -76,7 +74,7 @@ describe("rooted extension pages (#560)", () => {
     const rec = await optsPageExt();
     const garbage = rootedUrl(rec.id, "/options.html", "deadbeef");
     expect(rootedPageGrant(garbage.req, garbage.url, undefined)).toBeNull();
-    /* A token minted for a different path does not grant this page. */
+    
     const crossPath = rootedUrl(rec.id, "/options.html", mintPageToken(rec.id, "/other.html"));
     expect(rootedPageGrant(crossPath.req, crossPath.url, undefined)).toBeNull();
   });
@@ -127,12 +125,7 @@ describe("rooted extension pages (#560)", () => {
   });
 });
 
-/* Fragment-link guard: the #560 base tag must not turn fragment-only
-   hrefs into tab-leaving navigations to the package root. Rooted
-   extension pages reproduce the reported defect exactly (the served
-   page's own UI is full of href="#" anchors), so the guard's
-   real-origin replay semantics get a behavior-level test here, driven
-   through the real PAGE_BRIDGE_SOURCE in a DOM-free sandbox. */
+
 describe("fragment-link guard (rooted extension pages)", () => {
   type ClickH = (ev: {
     defaultPrevented: boolean;
@@ -202,8 +195,7 @@ describe("fragment-link guard (rooted extension pages)", () => {
     const sandbox = install(ROOTED);
     expect(sandbox.handler).not.toBeNull();
     const r = click(sandbox.handler!, "#");
-    /* The default must be suppressed: the resolved package-root
-       navigation never leaves through the browser. */
+    
     expect(r.prevented).toBe(true);
     expect(sandbox.hashReplays).toEqual([""]);
     expect(sandbox.scrolls).toEqual([0, 0]);
@@ -214,15 +206,14 @@ describe("fragment-link guard (rooted extension pages)", () => {
 
   it("leaves same-document and non-fragment hrefs to the browser", () => {
     const sandbox = install(ROOTED);
-    /* A package-served page (base equals the document URL): the
-       browser's own same-document navigation is correct. */
+    
     const r1 = click(sandbox.handler!, "options.html?q=1#x");
     expect(r1.prevented).toBe(false);
     expect(sandbox.hashReplays).toEqual([]);
     const r2 = click(sandbox.handler!, "");
     expect(r2.prevented).toBe(false);
     const r3 = click(sandbox.handler!, "#locked");
-    /* Rewritten onto the document hash, like a real origin. */
+    
     expect(r3.prevented).toBe(true);
     expect(sandbox.hashReplays).toEqual(["locked"]);
   });

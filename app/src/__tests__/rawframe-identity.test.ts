@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyPostMessage } from "../bootstrap/postmsg";
 
-/* #714 gsign-b10: raw-frame-identity mode. contentWindow stays the real
-   child window (its own postMessage slot patched for the virtual
-   targetOrigin) and window.parent stays native. The botguard frame-graph
-   identity checks (ev.source === contentWindow) then compare native
-   objects on both sides. */
+
 
 function fakeParent(origin = "https://engine.example") {
   const pmCalls: { m: unknown; t: unknown; n: number }[] = [];
@@ -66,7 +62,7 @@ describe("raw-frame identity (#714 gsign-b10)", () => {
     const proto = (w.HTMLIFrameElement as { prototype: Record<string, unknown> }).prototype as Record<string, unknown>;
   const getter = Object.getOwnPropertyDescriptor(proto, "contentWindow")!.get as (this: unknown) => unknown;
     getter.call({ contentWindow: childWin } as unknown);
-    // The raw window's own slot is now patched: a foreign targetOrigin rewrites.
+    
     (childWin.postMessage as unknown as (m: unknown, t: unknown) => void)("m", "https://accounts.google.com");
     expect(childPmCalls).toHaveLength(1);
     expect(childPmCalls[0].t).toBe("https://engine.example");

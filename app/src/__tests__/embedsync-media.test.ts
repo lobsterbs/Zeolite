@@ -6,10 +6,7 @@ const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 const EMBEDDER = "https://app.example";
 
-/* Fake media element: pause/play are recorded and flip paused like
-   the real element, so the resume filter (only what the handler
-   itself paused) is driven through the handler state, not mocks
-   of its internals. */
+
 function makeMedia(playing: boolean, ended = false) {
   return {
     paused: !playing,
@@ -21,8 +18,7 @@ function makeMedia(playing: boolean, ended = false) {
   };
 }
 
-/* The embedsync.test.ts makeWin shape plus a document whose
-   querySelectorAll answers the fake media elements. */
+
 function makeWin(href: string, medias: unknown[]) {
   const state = { href };
   const nat = {

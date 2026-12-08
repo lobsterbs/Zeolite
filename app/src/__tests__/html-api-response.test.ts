@@ -10,8 +10,7 @@ vi.mock("../transport", () => ({
     fetch: async (_url: string, init?: { headers?: Headers }) => { seam.fetches++; seam.inits.push(init?.headers); return seam.queue.shift()!; },
   },
 }));
-/* Exercise the request lifecycle without a browser WASM loader. API
-   data must never call the document transformer; document loads must. */
+
 vi.mock("../transform", async () => {
   const { docKind, jsBody } = await import("../transit");
   return {
@@ -98,9 +97,7 @@ describe("HTML-typed API payloads (#414)", () => {
 
   it("retains document rewriting for all document-loading destinations", async () => {
     for (const destination of DOC_DESTS) {
-      /* #745 pin 284: every destination repeats the same target here, so
-         reset the navloop ring per iteration to keep the breaker out of
-         this classification test. */
+      
       navLoopResetForTests();
       seam.queue.push(new Response("<html><a href='/'>home</a></html>", {
         headers: { "content-type": "text/html" },
@@ -113,11 +110,7 @@ describe("HTML-typed API payloads (#414)", () => {
 
 describe("query-shape initiator decode (the claude.ai Referer class, #414 reopen)", () => {
   it("restores the Referer for a fetch whose client URL is a query-shape route", async () => {
-    /* The initiator fallback used decodePath on the client URL pathname;
-       since pin 115 the default client shape is a query handle, so the
-       decode nulls, virtualRefererFallback receives no initiator and the
-       Referer is omitted upstream with a TRANSPORT warning. decodeClientUrl
-       resolves every committed route shape. */
+    
     await routeReady;
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     const page = "https://page.example/dir/page";
@@ -145,9 +138,7 @@ describe("query-shape initiator decode (the claude.ai Referer class, #414 reopen
   });
 });
 
-/* #745 pin 284: the navloop ring is module-global; reset it like the
-   other worker-global rings so repeated same-dest navigations in these
-   tests do not trip the reload-loop breaker. */
+
 beforeEach(() => {
   navLoopResetForTests();
 });

@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DIAG } from "../diag";
 import { frameStreamBody, TRANSPORT_BODY_BOUND } from "../transport-body";
 
-/* #745 follow-up red-proof: on the default wisp path an unannounced
-   stream body reached the vendored request with no content-length and
-   was framed bodyless, so length-requiring upstreams (x.com guest
-   activate.json) never answered and the page reloaded in a loop. The
-   transport seam now buffers such a body and sets content-length. */
+
 
 function streamOf(chunks: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();

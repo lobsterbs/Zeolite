@@ -3,20 +3,20 @@
 //! string/number/keyword args, name=value props, { children }
 //! blocks, semicolons, // line comments and nested block
 //! comments. Unsupported KDL features (raw and multiline strings,
-//! line continuations) fail with a line number instead of being
+
 //! silently misparsed, and errors carry the same
 //! "kdl: line N: msg" text the TS parser throws.
 //!
 //! #616 hardening: MAX_SOURCE_BYTES, MAX_NODES and MAX_DEPTH bound
-//! hostile input (the TS recursion on nested blocks would overflow
-//! the stack on deep nesting; here it fails with a line number).
+
+
 
 use std::fmt;
 
 use crate::{MAX_DEPTH, MAX_NODES, MAX_SOURCE_BYTES};
 
 /// One scalar: string, number, keyword or bareword (barewords
-/// parse as strings, exactly like the TS parser returns them).
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum KdlValue {
     Str(String),
@@ -27,7 +27,7 @@ pub enum KdlValue {
 
 /// One node: name, positional args, name=value props, child nodes.
 /// props keeps insertion order; the prop() lookup resolves
-/// duplicates the way the TS Record assignment does (last wins).
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct KdlNode {
     pub name: String,
@@ -92,7 +92,7 @@ fn is_ident_char(b: u8) -> bool {
     is_ident_start(b) || is_digit(b)
 }
 
-/// Character at the cursor for error text; "end of input" at EOF.
+
 fn char_at(c: &Cursor) -> String {
     match c.src.get(c.pos..).and_then(|s| s.chars().next()) {
         Some(ch) => format!("{:?}", ch),
@@ -131,7 +131,7 @@ fn skip_block_comment(c: &mut Cursor) -> Result<(), ParseError> {
     Ok(())
 }
 
-/// In-line gaps: spaces plus block comments. Stops at newlines and
+
 /// line comments; both terminate the current node.
 fn skip_gap(c: &mut Cursor) -> Result<(), ParseError> {
     loop {
@@ -262,8 +262,8 @@ fn parse_number(c: &mut Cursor) -> Result<f64, ParseError> {
     Ok(n)
 }
 
-/// #631: a keyword must end at a delimiter, mirroring parseNumber;
-/// startsWith alone would split #truexyz into true plus a stray
+
+
 /// bareword and silently misparse configs.
 fn keyword(c: &mut Cursor, word: &str) -> Result<bool, ParseError> {
     if !c.src[c.pos..].starts_with(word) {
@@ -403,7 +403,7 @@ fn parse_children(c: &mut Cursor, depth: usize) -> Result<Vec<KdlNode>, ParseErr
     }
 }
 
-/// Parse a KDL v2-subset document into nodes. Errors carry a line
+
 /// number on malformed input; unsupported syntax fails loudly.
 pub fn parse_kdl(source: &str) -> Result<Vec<KdlNode>, ParseError> {
     if source.len() > MAX_SOURCE_BYTES {

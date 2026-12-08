@@ -2,16 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-/* #745 (x.com black screen): the keyed literal split routes mint a
-   different string for a JS URL literal than the html attribute pass
-   mints for the same destination, and the boot loader compares the
-   two before injecting its entry bundle. This pins the siteconfig key
-   parse, the wasm wiring on both serve paths, and the
-   split-by-default boundary (TikTok #732 must not regress).
 
-   The Rust behavior lives in crates/rewriter (html/mod.rs
-   enc_final) and the browser E2E marker is the next live run's
-   hydrated x.com login shell. */
 
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,
@@ -102,9 +93,7 @@ describe("js-literal-split siteconfig key (#745)", () => {
   });
 });
 
-/* #811 (login.live.com white password page): the key-parse tests
-   above prove the wiring; this pins the shipped production data
-   so the rule cannot silently disappear from siteconfig.kdl. */
+
 describe("shipped siteconfig.kdl", () => {
   it("disarms the literal split for login.live.com (#811)", () => {
     const kdl = readFileSync(new URL("../../public/siteconfig.kdl", import.meta.url), "utf8");

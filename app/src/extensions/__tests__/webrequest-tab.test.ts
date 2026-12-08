@@ -1,6 +1,4 @@
-/* #702: webRequest request-to-tab attribution. The registry's
-   details must carry the honest tab id the engine resolved: a
-   real UI tab id on an exact destination match, -1 otherwise. */
+
 import { describe, expect, it } from "vitest";
 import { TABS } from "../tabs";
 import { WEBREQ, wrTabFor, type WrDetails } from "../webrequest";

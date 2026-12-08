@@ -1,41 +1,4 @@
-/* Tier 2 DOM inspection bridge, engine half (#550 ships 1+2).
 
-   The devtools page (a host page) authorizes an inspection session for
-   one live proxied client; the SW relays snapshot / computed-styles /
-   console / highlight / storage requests to that page's bootstrap
-   bridge over the standard SW->client message path (the same one
-   zl:scripting and zl:findLoad use) and answers the devtools caller
-   with the bridge's serialized reply. The SW never touches page DOM;
-   the bridge never sends DOM objects (plain data only).
-
-   Authorization: default OFF. A session exists only after
-   zl:domInspect {op:"authorize"} from a host-page sender names a live
-   proxied client AND the client's bridge answers the authorize
-   handshake. The bridge itself is not part of the bootstrap: the
-   authorize message carries the compiled dominspect.js source (the
-   finder.js shipping pattern), the page's loader evaluates it once,
-   and the handshake reply pins the generation. Teardown: explicit revoke, navigation (a new document
-   realm starts unauthorized and its generation differs), client
-   death (the next request fails the live check) and worker restart
-   (memory-only state).
-
-   Ship 2: the authorize message optionally carries storage:true (the
-   host page's explicit storage-view grant); only a session authorized
-   with that grant relays storage requests, and the bridge refuses
-   them again independently (defense in depth). The highlight op needs
-   no grant: it draws the overlay in the inspected page itself and
-   returns no content. Strict privacy mode (zl:privacy, privacy.ts)
-   refuses the whole zl:domInspect surface before this module is ever
-   reached.
-
-   Generation stamp (netlog's stampNetGeneration pattern, page-side):
-   the bridge stamps one per document realm; the session pins the
-   generation seen at authorize, and any reply whose generation
-   differs is stale - discarded, never forwarded.
-
-   Redaction: every string the bridge returns passes redactSecrets
-   here before it reaches the devtools page (the bridge applies a
-   compact mirror of the same patterns; this side is authoritative). */
 
 import { redactSecrets } from "./diag";
 import { senderIsProxiedPath } from "./cpgate";
@@ -53,25 +16,18 @@ export interface DomInspectSession {
 
 export type DomInspectOp = "snapshot" | "styles" | "console" | "highlight" | "storage";
 
-/* Bounded: a handful of concurrently inspected documents; the oldest
-   session silently expires past the cap (authorize again to renew). */
+
 const SESSION_CAP = 8;
 const sessions = new Map<string, DomInspectSession>();
 
-/** Console reply cap: the bridge already bounds its ring; the engine
-    refuses to forward anything larger (defense in depth). */
+
 const CONSOLE_ENTRIES_CAP = 128;
-/** Storage reply cap: same contract for each store view. */
+
 const STORAGE_ENTRIES_CAP = 128;
 /** Longest string forwarded per reply field. */
 const FIELD_CAP = 2000;
 
-/* The compiled page-side bridge ships on demand (the finder.js
-   pattern, #29): fetched once per SW instance - worker-own fetches
-   never re-enter this fetch handler - and attached to the authorize
-   ctl message, because the loader evaluates code only when a message
-   carries it. An unavailable bundle answers authorize honestly
-   instead of pretending the bridge exists. */
+
 let inspectorSource: Promise<string | null> | null = null;
 function loadInspectorSource(): Promise<string | null> {
   inspectorSource ??= fetch(new URL("dominspect.js", self.location.href))
@@ -84,9 +40,7 @@ export function domInspectSession(clientId: string): DomInspectSession | null {
   return sessions.get(clientId) ?? null;
 }
 
-/** A live client whose URL is a proxied page on this origin, or null.
-    Host pages (devtools, adapter) are NOT inspectable targets - and
-    they are the senders, never the targets. */
+
 async function liveProxiedClient(clientId: string): Promise<Client | null> {
   if (typeof clientId !== "string" || clientId.length < 1 || clientId.length > 256) return null;
   let client: Client | undefined;
@@ -137,14 +91,7 @@ function relayOnce(
   });
 }
 
-/** Authorize an inspection session: the host already passed the
-    host-only gate; the target must be a live proxied client whose
-    bridge answers the handshake. The optional storage grant travels in
-    the SAME authorize message (a second authorize without it re-runs
-    the handshake and drops the grant), so the page bridge and the
-    engine session can never disagree about it. Returns the pinned
-    page generation on success so the caller (devtools) can discard
-    stale replies. */
+
 export async function domInspectAuthorize(
   clientId: string,
   timeoutMs = 3000,
@@ -164,8 +111,7 @@ export async function domInspectAuthorize(
     timeoutMs,
   );
   if (!handshake || handshake.ok !== true || typeof handshake.gen !== "number") {
-    /* The page answered nothing: no bootstrap bridge (old document,
-       guest realm, or a page that never loaded the new bundle). */
+    
     return { ok: false, error: "bridge did not answer the authorize handshake" };
   }
   sessions.delete(clientId); /* re-authorize refreshes in place */
@@ -182,8 +128,7 @@ export async function domInspectAuthorize(
   return { ok: true, gen: handshake.gen as number };
 }
 
-/** Revoke: drop the session and tell the bridge to tear down (console
-    patch restored, ring, snapshot cache and highlight dropped). */
+
 export function domInspectRevoke(clientId: string): boolean {
   const had = sessions.delete(clientId);
   if (had) {
@@ -194,9 +139,7 @@ export function domInspectRevoke(clientId: string): boolean {
   return had;
 }
 
-/* The authoritative string gate: redact, then cap. Non-string leaves
-   pass untouched (the bridge sends primitives only; anything else is
-   dropped by the shape checks below). */
+
 function gate(s: string): string {
   return redactSecrets(s).slice(0, FIELD_CAP);
 }
@@ -233,12 +176,7 @@ function storageViewOk(v: unknown): boolean {
   return true;
 }
 
-/** Relay one inspection request to the authorized client. The reply's
-    generation must match the session's pinned page generation - a
-    mismatch means the document navigated and the reply describes a
-    realm nobody authorized. The storage op additionally requires the
-    session's storage grant; the highlight op may arrive without a
-    nodeId, which the bridge reads as clear. */
+
 export async function domInspectRequest(
   clientId: string,
   op: DomInspectOp,
@@ -260,8 +198,7 @@ export async function domInspectRequest(
     return { ok: false, error: raw && typeof raw.error === "string" ? raw.error : "bridge did not answer" };
   }
   if (raw.gen !== session.gen) {
-    /* Stale generation: the inspected document was replaced. The
-       session dies here too - authorize again for the new document. */
+    
     sessions.delete(clientId);
     return { ok: false, stale: true, error: "stale document generation; authorize again" };
   }
@@ -274,7 +211,7 @@ export async function domInspectRequest(
   return gateReply(raw);
 }
 
-/** Tests only: drop every session and the cached bundle source. */
+
 export function domInspectResetForTests(): void {
   sessions.clear();
   inspectorSource = null;

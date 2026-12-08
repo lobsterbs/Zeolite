@@ -1,10 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* A classic <script src> runs whatever its MIME (misconfigured hosts
-   send text/plain, octet-stream or nothing), so the body must get the
-   same serve-time transform as a javascript one. A plain fetch() of
-   text/plain stays data. Drives the REAL handleFetch. */
+
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {

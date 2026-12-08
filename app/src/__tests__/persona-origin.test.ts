@@ -2,12 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualPersonaIframeOrigin } from "../request";
 
-/* The Persona KYC widget seam (#605, the #112 co= class): the KYC
-   Links integration builds bridge.withpersona.com/widget with an
-   iframe-origin= parameter from window.location.origin
-   (LegacyUnforgeable), so a virtualized page names the engine origin
-   and Persona's per-template Domain Manager allowlist refuses the
-   embed (X-Frame-Options deny). */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://www.example.com/verify";
 

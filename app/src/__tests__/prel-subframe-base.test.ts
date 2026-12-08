@@ -2,15 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #792: a relative prel tail on a NESTED-frame navigation
-   (frame.src written by the parent) must anchor on the emitting
-   document's route - the prel URL's parent path / the source
-   client's context - not on the target frame's own recorded
-   effective base. The frame's base is its PREVIOUS document's
-   directory, so the old code nested the tail under it and
-   browserbench suite iframes committed doubled paths that 404'd
-   (MotionMark tests/core/tests/core/canvas-stage.html,
-   Speedometer .../lit-complex/dist/resources/newssite/...). */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -96,8 +88,7 @@ beforeEach(async () => {
 
 describe("relative prel tail on a nested-frame navigation anchors on the emitter route", () => {
   it("does not re-anchor an iframe prel tail on the target frame's own base (doubled-path 404 class)", async () => {
-    /* source client is the parent (context = the entry); the target
-       frame's folded base is its PREVIOUS document (lit-complex) */
+    
     establishContext(VCTX, "parent-1", ENTRY);
     setVbaseForTest("frame-1-new", FRAME_DIR + "index.html");
     const { ev, armed } = mkEvent(prelUrl, "navigate", "iframe", "parent-1", "frame-1-new");
@@ -120,7 +111,7 @@ describe("relative prel tail on a nested-frame navigation anchors on the emitter
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     const u = new URL(loc, ORIGIN).searchParams.get("u")!;
-    /* the fold is the document's effective base: the tail joins its directory */
+    
     expect(b64uDecodeText(u)).toBe(FRAME_DIR + TAIL);
     expect(transportMock.calls).toBe(0);
   });
@@ -140,9 +131,7 @@ describe("relative prel tail on a nested-frame navigation anchors on the emitter
 
 describe("live shape: nested-frame prel with the target frame as clientId (#792 ctx/vbase gate)", () => {
   it("anchors on the emitter entry from the nav-store record, not the frame's own context or vbase", async () => {
-    /* live shape: e.clientId names the TARGET frame; its context and
-       folded base are its PREVIOUS document (lit-complex). The entry
-       record lives in the nav store under the parent path. */
+    
     establishContext(VCTX, "frame-1", FRAME_DOC);
     setVbaseForTest("frame-1-new", FRAME_DIR + "index.html");
     const token = encodeNavHandle(ENTRY, NAVH_TTL_MS)!;

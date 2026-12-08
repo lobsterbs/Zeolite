@@ -7,9 +7,7 @@ import {
   type GuestSpawnMessage,
 } from "../kernel/guests/executor";
 
-/* #576: a confirmed spawn settles its caller on real kernel truth:
-   the reply rides zl:guestSpawned / zl:guestSpawnFailed / the reap
-   deadline, never a spawn-request acknowledgment. */
+
 
 class FakePort implements GuestPortLike {
   sent: unknown[] = [];

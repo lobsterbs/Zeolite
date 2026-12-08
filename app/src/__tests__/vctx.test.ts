@@ -18,9 +18,7 @@ describe("VirtualContext routing (issue #33)", () => {
   });
 
   it("resolves a directory-relative tail against the document URL, not the origin root", () => {
-    /* Bug-scout regression: a missed relative URL from a document in a
-       subdirectory (/a/b/page.html referencing img/x.png) used to be
-       force-prefixed "/" and resolved to /img/x.png. */
+    
     const m = new Map<string, VirtualContext>();
     establishContext(m, "d", "https://s.example/dir/page.html");
     expect(resolveRelative(m, "d", "img/x.png")).toBe("https://s.example/dir/img/x.png");
@@ -96,8 +94,7 @@ describe("VirtualContext routing (issue #33)", () => {
 });
 
 describe("Virtual context rehydration (issue #535)", () => {
-  /* Stand-in for the engine's decodeClientUrl: /j/<rest> routes decode,
-     everything else (blob: workers, landing pages) rejects. */
+  
   const dec = (u: URL) =>
     u.pathname.startsWith("/j/")
       ? "https://site.example/" + u.pathname.slice(3)
@@ -118,7 +115,7 @@ describe("Virtual context rehydration (issue #535)", () => {
       currentUrl: "https://site.example/dir/page.html",
       clientKind: "window",
     });
-    /* The recovered context resolves relative tails like a live one. */
+    
     expect(resolveRelative(m, "c1", "sub/pixel.png")).toBe(
       "https://site.example/dir/sub/pixel.png",
     );
@@ -186,7 +183,7 @@ describe("unambiguousWindowContext (CF challenge realm fallback, #687)", () => {
     establishContext(m, "tab-b", "https://example.com/");
     establishContext(m, "tab-a", "https://en.wikipedia.org/");
     expect(unambiguousWindowContext(m)).toBeUndefined();
-    /* same after the other tab navigates elsewhere: still two origins */
+    
     establishContext(m, "tab-b", "https://example.com/other");
     expect(unambiguousWindowContext(m)).toBeUndefined();
     /* and even if a third same-origin-as-A tab appears */

@@ -1,16 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
-/* #558/#561: a registered relay port can outlive its embedder. A
-   top-level escape (the accounts.google.com ServiceLogin frame-bust
-   class) destroys the register page, so the fetch parks on the full
-   header deadline with no host page left to ever answer. The stale
-   probe looks for any live host client once, past
-   RELAY_STALE_PROBE_MS with no first frame: none means channel death,
-   so the port is dropped (relayAvailable goes false, the next fetch
-   takes the re-register path) and the wedged fetch resolves null so
-   idempotent callers fall back. A live host client, or a newer
-   registration, must never be clobbered by the probe. Fresh module
-   state per test via vi.resetModules. */
+
 
 describe("relay stale-port probe (#558/#561)", () => {
   let relayRegister: (p: MessagePort, credits?: unknown) => void;
@@ -77,7 +67,7 @@ describe("relay stale-port probe (#558/#561)", () => {
     const portA = new FakePort() as unknown as MessagePort;
     relayRegister(portA);
     const pA = relayFetch("https://www.google.com/", { method: "GET", headers: new Headers() }, "t3");
-    /* a newer registration owns the channel while fetch A is pending */
+    
     relayRegister(new FakePort() as unknown as MessagePort);
     await vi.advanceTimersByTimeAsync(7_500);
     expect(relayAvailable()).toBe(true);

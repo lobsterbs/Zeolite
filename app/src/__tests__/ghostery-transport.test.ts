@@ -2,10 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import swSrc from "../sw.ts?raw";
 import requestSrc from "../request.ts?raw";
 
-/* #381: Ghostery's list fetches ride the transport decision
-   (upstreamFetch, relay included) instead of the raw wisp lambda
-   that is auth-refused on relay-only embedders; a failed list
-   load emits a TRANSPORT diag row instead of failing silently. */
+
 
 vi.mock("@ghostery/adblocker", () => ({
   FiltersEngine: {
@@ -77,8 +74,7 @@ describe("ghostery list transport (#381)", () => {
     streamAlive("https://page.example/doc.html");
     streamDone("https://page.example/doc.html");
     expect(ghosteryBlock(LIST_URL, "script")).toBeNull();
-    /* #577: the idle-gated kick needs two consecutive quiet
-       samples 250ms apart, so the first load starts at ~250ms. */
+    
     await new Promise<void>((r) => setTimeout(r, 300));
     const pending = ghosteryLoadInProgress();
     if (pending) await pending;

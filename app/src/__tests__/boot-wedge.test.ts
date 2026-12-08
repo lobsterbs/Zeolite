@@ -1,16 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Wave-32 wedge class (ai117 churn probe): the fetch handler awaits
-   browser API calls (clients.get, caches.delete, caches.open/match)
-   BEFORE the navigation deadline arms. A call that never settles wedged
-   the request with no bound at all: the reload never committed, and a
-   hung UI-asset request parked the tab empty (the grey-screen class).
-   Each such await now rides raceBoot (#249): past PRE_DEADLINE_BOUND_MS
-   the fetch proceeds on the same degraded path an exception already
-   takes, and DIAG names the wedged step. Real timers, not fake ones:
-   the bound is 1.5s per step and the regression IS the wall-clock
-   settle (the pre-fix handler never answered at all). */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -66,9 +57,7 @@ let rootRecoveryStartedWhileLegacyCleanupPending = false;
 beforeEach(async () => {
   legacyCacheDeleteStarted = false;
   rootRecoveryStartedWhileLegacyCleanupPending = false;
-  /* settle the module-eval route restore first, then pin the route key
-     (a fresh idb mints its own key; the encoded route must decode with
-     THIS key - see prel-nav-clean.test.ts). */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i + 32)));
@@ -102,8 +91,7 @@ describe("pre-deadline awaits are bounded (wave-32 wedge class)", () => {
     async () => {
       const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(DEST));
       handleFetch(ev);
-      /* The cache cleanup remains unresolved when client-root recovery
-         begins, proving independent gates overlap without a clock bound. */
+      
       const served = await armed[0]!;
 
       expect(legacyCacheDeleteStarted).toBe(true);
@@ -124,8 +112,7 @@ describe("pre-deadline awaits are bounded (wave-32 wedge class)", () => {
       });
       const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(DEST));
       handleFetch(ev);
-      /* the hung cache match reads as a miss past its bound; the live
-         path owns the request */
+      
       const served = await armed[0]!;
 
       expect(served.status).toBe(200);

@@ -9,13 +9,7 @@ import {
 } from "../codec";
 import { virtualDisqusPageUrl } from "../request";
 
-/* The Disqus embed t_u=/t_i= seam (#565, the #112 co= class): the
-   Universal Embed Code loader names the page URL from the document
-   URL (LegacyUnforgeable), so the iframe request carries the engine
-   origin and Disqus rejects it against the forum's Trusted Domains
-   ("We were unable to load Disqus"). Pass-through cases first; the
-   referrer rows pin every route family the engine serves documents
-   from, mirroring ogs-origin.test.ts. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const embed = (tu: string, ti?: string) =>
   "https://disqus.com/embed/comments/?base=default&f=someforum&t_u=" +
@@ -101,9 +95,7 @@ describe("virtualDisqusPageUrl (#565 disqus class)", () => {
 
   it("rewrites through an expired query-shape referrer (#634 arm A mirror)", () => {
     setRouteKey(KEY);
-    /* referrerPageUrl already recovers an expired nav-handle path
-       referrer (#633); the query shape had no expired arm, so the
-       same parked page lost the Disqus rewrite too. */
+    
     const h = buildQueryHandleUrl(PAGE, -1);
     expect(h).not.toBeNull();
     const inUrl = embed(ENGINE + encodeDest(PAGE));

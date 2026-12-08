@@ -2,10 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forwardedHeaders } from "../request";
 import { PROXY_INJECTED_HEADERS, acceptChHintsFor, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders } from "../origin";
 
-/* 2026-10-14 report: Sec-Fetch headers are BUILT from the virtual
-   facts, never copied from the engine request. The exact sets a real
-   browser sends, including the first-navigation set that used to be
-   silence. */
+
 
 describe("secFetchHeaders", () => {
   it("first navigation without initiator: none/navigate/document/?1 + UIR", () => {
@@ -132,7 +129,7 @@ describe("applyChUa", () => {
     applyChUa(h, CHROME_WIN);
     expect(h.get("sec-ch-ua")).toContain('"Chromium";v="124"');
     expect(h.get("sec-ch-ua")).toContain('"Google Chrome";v="124"');
-    // Grease brand + list order are the exact strings Chrome 124
+    
     // sends (derived from the Chromium major, not hardcoded).
     expect(h.get("sec-ch-ua")).toBe(
       '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
@@ -187,8 +184,7 @@ describe("applyChUa", () => {
 
 
 describe("forwardedHeaders strips proxy-injected hop headers (#160)", () => {
-  /* forwardedHeaders resolves the virtual referrer against
-     self.location.origin; the node test env has no self. */
+  
   const prevSelf = (globalThis as Record<string, unknown>).self;
   beforeAll(() => {
     (globalThis as Record<string, unknown>).self = {
@@ -219,9 +215,7 @@ describe("forwardedHeaders strips proxy-injected hop headers (#160)", () => {
     for (const h of PROXY_INJECTED_HEADERS) {
       expect(out.get(h)).toBeNull();
     }
-    /* Sec-Fetch is never copied from the engine request: the input's
-       "same-origin" value must not survive, and with no initiator
-       the rebuilt set for a cors request stays omitted. */
+    
     expect(out.get("sec-fetch-site")).toBeNull();
     /* The rest of the client surface passes through. */
     expect(out.get("user-agent")).toContain("Chrome/");
@@ -255,10 +249,7 @@ describe("acceptLanguageValue", () => {
   });
 });
 
-/* #714 suspect H: the wire seam synthesizes the high-entropy sec-ch-ua*
-   hints an upstream origin opted into via Accept-CH, because the
-   browser only sends those to origins it has seen the opt-in from and
-   the engine origin is fresh. */
+
 describe("Accept-CH opt-in registry (#714)", () => {
   it("records only sec-ch-ua* hints, matched by host with dot-suffix", () => {
     noteUpstreamAcceptCh("https://ch714-a.example/signin", new Headers({
@@ -319,7 +310,7 @@ describe("applyAcceptedChUa (#714)", () => {
     expect(h.get("sec-ch-ua-model")).toBe('""');
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
     expect(h.get("sec-ch-ua-wow64")).toBe("?0");
-    // Chromium 159 wire form: the bare JSON string, not a list (CDP-verified)
+    
     expect(h.get("sec-ch-ua-form-factors")).toBe('"Desktop"');
     // the low-entropy trio the browser already sent is untouched
     expect(h.get("sec-ch-ua-mobile")).toBe("?0");
@@ -335,7 +326,7 @@ describe("applyAcceptedChUa (#714)", () => {
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
     expect(h.get("sec-ch-ua-model")).toBe('""');
     expect(h.get("sec-ch-ua-wow64")).toBe("?0");
-    // the wire UA itself carries the full build, so the list derives from it
+    
     expect(h.get("sec-ch-ua-full-version-list")).toBe(
       '"Chromium";v="124.0.0.0", "Google Chrome";v="124.0.0.0", "Not-A.Brand";v="99.0.0.0"',
     );
@@ -344,7 +335,7 @@ describe("applyAcceptedChUa (#714)", () => {
   it("native identity without a physical reader falls back to the derived path", async () => {
     noteUpstreamAcceptCh("https://ch714-fallback.example/", GOOGLE_ACCEPT_CH);
     const h = new Headers({ "sec-ch-ua-platform": '"Windows"' });
-    // reader that throws: derived path must still fill the family
+    
     await applyAcceptedChUa(h, "https://ch714-fallback.example/x", CHROME_WIN, true, async () => { throw new Error("no uad"); });
     expect(h.get("sec-ch-ua-arch")).toBe('"x86"');
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
@@ -360,8 +351,7 @@ describe("applyAcceptedChUa (#714)", () => {
   });
 });
 
-/* #714 suspect F: the Glif flow header on the sign-in batchexecute -
-   wire-verified to move MI613e past the [13] generic refusal. */
+
 describe("applyGlifFlowHeader (#714)", () => {
   it("sets the Glif flow header on an accounts.google.com batchexecute when absent", () => {
     const h = new Headers();

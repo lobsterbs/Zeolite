@@ -1,21 +1,10 @@
-/* #577: the lazy list-load kick defers to the first transport-idle
-   gap so a wedged list origin cannot cost the triggering request its
-   first-byte deadline. The loadstate counter is the real one the
-   transport seam feeds, and streamAlive/streamDone are the real
-   pair the body pumps feed, so the gate runs end to end; the list
-   fetch hangs like a filtered network so the in-progress promise is
-   observable without racing a completing load. The kick needs two
-   consecutive quiet samples a poll interval apart and the first
-   proxied body settled, so the timings below allow the confirm
-   poll to run. */
+
 
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@ghostery/adblocker", () => ({
   FiltersEngine: {
-    /* the arm's own guarded list fetches call the configured
-       fetcher, so a hanging test fetch keeps the load observably
-       in progress before parse is ever reached */
+    
     parse: async () => {
       return {
         getFilters: () => ({ networkFilters: new Array(1200), cosmeticFilters: [] }),
@@ -39,8 +28,7 @@ async function fresh(): Promise<{ ghostery: typeof import("../ghostery"); loadst
   };
 }
 
-/* The first proxied body having settled; the real pair the body
-   pumps call, so the gate sees a genuinely served page. */
+
 function settle(s: Streams): void {
   s.streamAlive("https://page.example/doc.html");
   s.streamDone("https://page.example/doc.html");
@@ -52,8 +40,7 @@ describe("ghostery idle-gated list load (#577)", () => {
     ghostery.configureGhostery(() => new Promise<Response>(() => {}));
     expect(ghostery.ghosteryBlock("https://page.example/x.js", "script")).toBeNull();
     await tick(700);
-    /* every counter reads zero in the boot window; only a settled
-       body proves a page was served and the kick may start */
+    
     expect(ghostery.ghosteryLoadInProgress()).toBeNull();
     settle(streams);
     await tick(700);
@@ -110,13 +97,11 @@ describe("ghostery idle-gated list load (#577)", () => {
     const streams2 = await import("../streams-alive");
     const fresh2 = await import("../ghostery");
     fresh2.configureGhostery(() => Promise.reject(new Error("unreachable")));
-    /* a fresh module pair: the gate sees a settled body again */
+    
     settle(streams2);
     expect(fresh2.ghosteryBlock("https://page.example/x.js", "script")).toBeNull();
     await tick(300);
-    /* the load ran and failed; the backoff keeps a re-kick from
-       firing while the cooldown holds (second block, quiet, still
-       no new load) */
+    
     expect(fresh2.ghosteryLoadInProgress()).toBeNull();
     fresh2.ghosteryBlock("https://page.example/y.js", "script");
     await tick(700);

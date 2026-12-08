@@ -10,15 +10,12 @@ import {
 } from "../cookies";
 import { openDb, idbGet, idbPut, STORE_COOKIES } from "../extensions/idb";
 
-/* #270: the site/origin hash used double-precision multiplication,
-   which collided for distinct origins (both hashed to "sgb2js"),
-   merging two virtual sites into one storage scope. */
+
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
-/* The OLD (colliding) implementation, kept here to build
-   pre-migration records in tests. */
+
 function fnv1aLegacy(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {

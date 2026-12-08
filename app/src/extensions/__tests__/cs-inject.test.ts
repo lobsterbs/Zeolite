@@ -5,9 +5,7 @@ import { csInjectUrls } from "../../request";
 
 const enc = new TextEncoder();
 
-/* Non-all_frames cs package matching everything: the exact spec class
-   that never ran in a host-app-embedded browsing pane before the
-   parent-aware frame classification. */
+
 function pkg(name: string, allFrames: boolean): Map<string, Uint8Array> {
   const manifest: Record<string, unknown> = {
     manifest_version: 2,

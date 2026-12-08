@@ -1,4 +1,4 @@
-/* #415: stale peer failures must not invalidate a replacement. */
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   primaryResets: 0, altResets: 0, inits: 0,

@@ -161,10 +161,7 @@ describe("relay evidence and failure cleanup (#454)", () => {
 
 });
 
-/* #501: the relay endpoint can now prove a rejection happened before
-   any upstream dispatch (x-zl-delivery evidence rides zl:relayError);
-   such a failure is definitely-not-delivered, so even a POST may be
-   replayed on the fallback transport instead of failing terminally. */
+
 describe("pre-dispatch relay evidence (#501)", () => {
   it("lets a POST fall back when the relay proves pre-dispatch", async () => {
     const port = reg();

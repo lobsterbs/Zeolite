@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyEvalShim } from "../bootstrap/evalshim";
 
-/* Fake realm: a native eval that records its calls, an optional
-   currentScript src, and an injectable module loader. */
+
 function makeWin(src?: string) {
   const calls: unknown[][] = [];
   const native = vi.fn((...a: unknown[]) => {
@@ -98,14 +97,7 @@ describe("applyEvalShim (#726)", () => {
   });
 
   it("passes TrustedScript-wrapped programs through native, unrenamed (#726 live-source survey)", () => {
-    /* Chromium's eval UNWRAPS TrustedScript arguments (verified
-       in-browser against a created policy), and the live sign-in
-       loader arms that path: its capability probe
-       t.eval(K.createScript(V)) === 1 succeeds on Chrome, so
-       the loader's realm-eval programs arrive as TrustedScript
-       objects, not strings. Native eval returns a non-string
-       argument unchanged, so the passthrough IS the real-browser
-       outcome: the renamer never sees these programs. */
+    
     const w: Record<string, unknown> = {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
@@ -124,19 +116,12 @@ describe("applyEvalShim (#726)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     applyEvalShim(w, "virtual", "on", "on", vi.fn(() => Promise.resolve()));
     expect((w.eval as { name?: string }).name).toBe(native.name);
-    /* Function.prototype.toString on a callable Proxy is V8's
-       "function () { [native code] }", while native eval reads
-       "function eval() { [native code] }": a toString probe CAN
-       tell the substitution. The lane's documented structural
-       ceiling (evalshim.ts honest limits), pinned here so a
-       regression in the shape surfaces. */
+    
     expect(String(w.eval)).toBe("function () { [native code] }");
   });
 
   it("propagates a runtime throw from the renamed program without re-running the original (#726 run 16)", () => {
-    /* The run-16 degenerate-attestation class: the old catch retried
-       the ORIGINAL bytes whenever the renamed program threw at
-       runtime, so a side-effecting program executed twice. */
+    
     const w: Record<string, unknown> = {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
@@ -180,12 +165,11 @@ describe("applyEvalShim (#726)", () => {
       (w.eval as (s: string) => unknown)("top.location");
       return rg.mock.calls[0];
     };
-    /* a top realm (w === w.top) renames in top mode; page realms
-       never carry the sentinel flag (no __zlAnc stand-in) */
+    
     expect(probe((w) => w)).toEqual(["top.location", false, false]);
-    /* a subframe realm (w !== w.top) renames in frame mode */
+    
     expect(probe(() => ({}))).toEqual(["top.location", true, false]);
-    /* an absent top read keeps top mode, the pre-run-17 rename set */
+    
     expect(probe(() => undefined)).toEqual(["top.location", false, false]);
   });
 
@@ -200,11 +184,7 @@ describe("applyEvalShim (#726)", () => {
 
 
 describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
-  /* The DeepWiki conviction: Chromium exposes trustedTypes in the
-     gated realm, so a TT-gated loader mints its realm-eval program
-     with policy.createScript and hands eval a TrustedScript - the
-     string lane never fires. The seam must rename at createScript
-     time, before the native mint. */
+  
   function makeTTWin() {
     const minted: unknown[][] = [];
     const policy = {
@@ -214,12 +194,7 @@ describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
         return { __trusted: a[0] };
       },
     };
-    /* Browser shape: createPolicy lives on the factory PROTOTYPE
-       (TrustedTypePolicyFactory.prototype), so the seam's own-property
-       shadow is genuinely fresh and non-enumerable - the fixture must
-       mirror that or the enumerability assert is dishonest
-       (defineProperty leaves an existing own property's unspecified
-       attributes unchanged). */
+    
     const htmlPolicy = { createHTML: (s: unknown) => ({ __html: s }) };
     const w: Record<string, unknown> = {
       eval: vi.fn((...a: unknown[]) => a[0]),
@@ -319,12 +294,7 @@ describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
 
 
 describe("applyEvalShim Function seam and renamer preload (#726 run 20)", () => {
-  /* The Function lane and the mint race: new Function(...) is the
-     one remaining string-execution intrinsic the run-19 seam did
-     not cover, and the renamer's wasm init is a three-fetch chain
-     (evalrw.js -> rewriter_wasm.js -> rewriter_wasm_bg.wasm) that a
-     fast loader mint can beat; the seam renames single-program
-     Function calls and preloads the wasm bytes in parallel. */
+  
   function makeFunWin() {
     const built: unknown[][] = [];
     const nativeFun = vi.fn(function zlNat(...a: unknown[]) {
@@ -537,14 +507,7 @@ describe("applyEvalShim per-seam split (#708 run 28)", () => {
 });
 
 
-/* #714: the frame-ancestor stand-in in the bscframe sentinel realm.
-   Live evidence: window.top/parent are [LegacyUnforgeable] own
-   accessors in Chromium (defineProperty on them THROWS - the
-   window-surface approach is dead there), so the stand-in is a plain
-   __zlAnc property and the sentinel-mode renamer (the wasm
-   rewriteGlobalsSentinel pass) points the VM's bare top/parent reads
-   at it. The run-30 probe measured the throw inside the adopted
-   realm while ScramJet's accepted single-origin realm never throws. */
+
 function makeBscWin() {
   const calls: unknown[][] = [];
   const native = vi.fn((...a: unknown[]) => {
@@ -595,13 +558,11 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     const load = vi.fn(() => Promise.resolve());
     applyEvalShim(w, "virtual", "off", "on", load, "on");
     const anc = w.__zlAnc as Record<string, unknown>;
-    /* the run-16 frame lie must not return: the stand-in's location
-       is a separate object from the realm's own location view, and
-       the stand-in is a separate object from the realm's window */
+    
     expect(anc.location).not.toBe(w.location);
     expect(anc.location).not.toBe(w.__zl);
     expect(anc).not.toBe(w);
-    /* top === parent (one shared stand-in, like a direct-child frame) */
+    
     expect(anc.top).toBe(anc.parent);
   });
 
@@ -697,10 +658,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     expect(w.__zlAnc).toBe(first);
   });
 
-  /* #714 gsign-b7: a /j/ clean route's NATIVE parent path is the opaque
-     engine token; the real destination path lives in the parent
-     realm's own virtual view (__zl). The stand-in must report the
-     virtual path, never the /j/ route, on every path member. */
+  
   it("reports the parent virtual view path when __zl is present (no /j/ route leak)", () => {
     const { w, natParent, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/AbCdEf_route_token";
@@ -728,7 +686,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
     /* no __zl yet: native parent path (fail-closed, pre-view) */
     expect(loc.pathname).toBe("/j/route_token");
-    /* parent view lands afterwards: get-time read picks it up */
+    
     natParent.__zl = { href: "https://accounts.google.com/v3/signin/identifier", pathname: "/v3/signin/identifier", search: "", hash: "" };
     expect(loc.pathname).toBe("/v3/signin/identifier");
     expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier");
@@ -747,12 +705,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     expect(loc.href).toBe("https://accounts.google.com/j/route_token?native=1");
   });
 
-  /* #714 gsign-b8: the parent's __zl view is NOT readable cross-frame
-     from the bscframe realm, so the SW delivers the parent's virtual
-     path+query through the init splice (ZL.ancPath -> the ancPath
-     argument). The stand-in must report THAT path on every path member
-     and in href, winning over both the unreadable parent __zl and the
-     native /j/ route token; fail-closed to native when absent. */
+  
   it("reports the SW-delivered parent virtual path (ancPath) over the native /j/ route (#714 b8)", () => {
     const { w, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/AbCdEf_route_token";
@@ -789,7 +742,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     let loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
     expect(loc.pathname).toBe("/j/route_token");
     expect(loc.href).toBe("https://accounts.google.com/j/route_token?t=1");
-    /* invalid ancPath (not a hostless path): dropped, native fallback */
+    
     const { w: w3, parentLoc: pl3 } = makeBscWin();
     pl3.pathname = "/j/tok2";
     applyEvalShim(w3, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "https://evil.example/x");
@@ -855,15 +808,14 @@ describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     const load = vi.fn(() => Promise.resolve());
     applyEvalShim(w, "virtual", "off", "off", load, "off", "on");
-    /* the stub exists BEFORE the warmup resolves: the AST-wrapped
-       call sites never see a missing binding. */
+    
     const rg = w.__zlRG as (a: unknown) => unknown;
     expect(typeof rg).toBe("function");
     /* identity: every input passes through unchanged */
     const obj = { program: "location.origin" };
     expect(rg(obj)).toBe(obj);
     expect(rg("location.origin")).toBe("location.origin");
-    /* the eval binding stays native: the lane never wraps it */
+    
     expect(w.eval).toBe(native);
     expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
   });
@@ -881,8 +833,7 @@ describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
   });
 
   it("installs the __zlAnc stand-in on the sentinel mark without the Proxy", () => {
-    /* the stand-in needs a readable native parent (fail-closed),
-       so the bscframe-shaped realm, not the bare makeWin one. */
+    
     const { w, native } = makeBscWin();
     applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "off", "on", "on");
     expect(w.__zlAnc).toBeDefined();
@@ -891,16 +842,9 @@ describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
   });
 });
 
-/* #726 (issue #726): the acceptance trio for the armed eval Proxy in
-   the gated /_/bscframe sentinel realm, run against a REAL eval (the
-   Proxy's Reflect.apply is an indirect eval, so the renamed program
-   reads the test realm's global scope): an eval'd string with a bare
-   location read reports the virtual origin (accounts.google.com),
-   the proxy key "off" keeps native behavior, and a non-gated realm
-   (location-origin "native") is untouched. */
+
 describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => {
-  /* reading the intrinsic off the global and calling it through the
-     alias is an indirect eval (global scope), no comma operator */
+  
   const indirect = globalThis.eval as (s: string) => unknown;
   let savedZl: unknown;
   beforeEach(() => {
@@ -916,9 +860,7 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
     else (globalThis as Record<string, unknown>).__zl = savedZl;
     vi.unstubAllGlobals();
   });
-  /* A realm whose native eval really executes and records the bytes
-     it received, so the rename is asserted on the wire, not just the
-     result. */
+  
   function makeRealWin() {
     const seen: string[] = [];
     const rec = (s: string) => {
@@ -964,22 +906,13 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
   });
 });
 
-/* The eval-rewrite lane publishes a read-only configurable __zlRG stub;
-   tests replace it the way the evalrw warmup does in a live realm. */
+
 function setRG(w: Record<string, unknown>, rg: (js: string) => string): void {
   Object.defineProperty(w, "__zlRG", { value: rg, configurable: true });
 }
 
 describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
-  /* Live-measured residual: the BotGuard VM in /_/bscframe mints its
-     ~69KB program with policy.createScript in ANOTHER realm (the
-     sign-in pane's unwrapped factory) and hands eval a TrustedScript,
-     so the eval Proxy's string gate passed it through unrenamed and the
-     VM read the native engine origin. Two scoped fixes: the mint-time
-     rename also arms in the sentinel realm (evalProxy on), and the eval
-     Proxy renames a TrustedScript arg at eval time, re-minting the
-     renamed source through a native identity policy so eval still
-     receives a TrustedScript (CSP-safe). */
+  
   function makeTTWin() {
     const minted: unknown[][] = [];
     const policy = {
@@ -999,8 +932,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     };
     return { w, minted, policy, htmlPolicy };
   }
-  /* the sentinel-realm flag combination: page-wide eval-shim off, eval
-     Proxy armed (SW-marked /_/bscframe document only), renamer lanes on */
+  
   const sentinel = (w: Record<string, unknown>) =>
     applyEvalShim(w, "virtual", "off", "on", () => Promise.resolve(), "on", "on", "on");
 
@@ -1116,8 +1048,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     });
     const arg = ts("location.origin");
     (w.eval as (...a: unknown[]) => unknown)(arg);
-    /* the minted garbage threw SyntaxError once; the proxy then re-ran
-       the ORIGINAL TrustedScript (parse-only rule, never a runtime rerun) */
+    
     expect(calls.length).toBe(1);
     expect(calls[0][0]).toBe(arg);
   });

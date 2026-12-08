@@ -2,13 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #792 live-sequence regression: entry navset, then TWO nested-frame
-   prels emitted by the runner. The second prel arrives with e.clientId
-   naming the TARGET frame whose context is its PREVIOUS document
-   (multiply.html); live Chrome behavior. The tail must still anchor on
-   the entry route carried by the prel parent path / nav-store record,
-   not on the frame's own context or folded base (the doubled-path 404
-   class: MotionMark tests/core/tests/core/canvas-stage.html). */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -121,9 +115,7 @@ describe("live sequence: entry navset then two nested-frame prels (#792)", () =>
 describe("expired entry record (#792 NAVH_TTL_MS = 120s)", () => {
   it("still anchors a nested-frame prel on the expired-but-MAC-verified entry record", async () => {
     establishContext(VCTX, "pane", ENTRY);
-    /* entry token minted already expired: live decodes fail, the
-       #633 expired recovery must still name the emitter route so the
-       tail does not fall through to the target frame's context. */
+    
     navPut("pane", new URL(ORIGIN + "/MotionMark1.3.2/"), {
       token: encodeNavHandle(ENTRY, -60000)!,
       exp: Date.now() - 60000,

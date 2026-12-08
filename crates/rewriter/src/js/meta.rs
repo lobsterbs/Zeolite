@@ -1,16 +1,16 @@
 //! #525: import.meta.url string-value virtualization for module
 //! bodies. Through the engine a module's import.meta.url is the
-//! opaque engine route (token path), so pages doing string surgery
-//! on it (startsWith checks, splitting off the file name, comparing
+
+
 //! against a known URL) break while relative RESOLUTION still
-//! works. This AST pass replaces import.meta.url READS with a string
-//! literal of the module's virtual URL: the engine origin carrying
+
+
 //! the real path/query/fragment, the same host-opaque shape the
 //! virtual location view serves (#32/#144 contract). Direct control
-//! value parity holds for the path; the host stays opaque by
+
 //! design, exactly like __zl.href.
 //!
-//! Bounded v1 limits (honest, same style as the globals pass):
+
 //! - import.meta.resolve stays native: bare-specifier resolution is
 //!   the import-map question (#554), never a URL fold.
 //! - Aliasing (const m = import.meta; m.url) and destructuring
@@ -18,7 +18,7 @@
 //!   through a binding this pass does not track.
 //! - Writes/deletes/update targets stay native (the literal is not
 //!   assignable, and import.meta.url is frozen anyway).
-//! - Spaced token forms (import . meta) miss the fast path and stay
+
 //!   native; broken JS and oversized bodies return unchanged.
 
 use std::collections::HashSet;
@@ -33,34 +33,33 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-/// Same parse bound as the globals pass: huge bodies skip the AST.
+
 pub const MAX_BYTES: usize = crate::js::globals::MAX_BYTES;
 
 /// #wave2 row 10: destination-origin override for gated sites
 /// (siteconfig `import-meta-origin "virtual"`). The serve caller
 /// computes the engine-origin virtual URL (host-opaque #32 contract);
-/// a gated site instead wants the DESTINATION origin carrying the same
+
 /// path/query/fragment, so import.meta.url no longer names the engine
 /// host. The SW sets this synchronously immediately before each
-/// rewriter call that can reach this pass (JS is single-threaded, no
-/// await between set and use, so no cross-request bleed) and clears it
+
+
 /// after; None restores the engine-origin default. Invalid values are
 /// dropped at set time - fail-closed to the default.
 static IMPORT_META_DEST: Mutex<Option<String>> = Mutex::new(None);
 
-/// wasm export for the SW serve seam: arm/disarm the destination-origin
+
 /// override around one synchronous rewriter call.
 #[wasm_bindgen(js_name = "setImportMetaDest")]
 pub fn set_import_meta_dest(dest: Option<String>) {
     let Ok(mut g) = IMPORT_META_DEST.lock() else {
         return;
     };
-    /* An ORIGIN is the expected value (no path required, unlike the
-    module virtual URL): any absolute http(s) authority passes. */
+    
     *g = dest.filter(|d| is_http_origin(d));
 }
 
-/// Absolute http(s) authority: scheme plus a non-empty host with no
+
 /// whitespace or quote bytes (an origin string from URL.origin).
 fn is_http_origin(u: &str) -> bool {
     let Some(rest) = u
@@ -77,7 +76,7 @@ fn is_http_origin(u: &str) -> bool {
 }
 
 /// The URL the import.meta.url literal should carry: the destination
-/// origin over the virtual URL's path when the override is armed, else
+
 /// the virtual URL unchanged.
 fn effective_virtual_url(virtual_url: &str) -> String {
     let Ok(g) = IMPORT_META_DEST.lock() else {
@@ -89,8 +88,8 @@ fn effective_virtual_url(virtual_url: &str) -> String {
     }
 }
 
-/// Swap the authority of an absolute http(s) URL for dest, keeping the
-/// path/query/fragment. dest is validated as an absolute http(s) URL by
+
+
 /// the setter; a malformed virtual_url falls back to itself.
 fn replace_origin(virtual_url: &str, dest: &str) -> String {
     let Some(se) = virtual_url.find("://") else {
@@ -136,8 +135,8 @@ fn is_absolute_http(u: &str) -> bool {
         && u.find("://").is_some_and(|i| u[i + 3..].contains('/'))
 }
 
-/// Parse and collect the (start, end) byte spans of import.meta.url
-/// reads, or None when the body parses as neither module nor script.
+
+
 fn collect(js: &str) -> Option<Vec<(usize, usize)>> {
     let allocator = Allocator::default();
     let module = SourceType::default().with_module(true);
@@ -212,9 +211,9 @@ impl<'a> Visit<'a> for Walker {
     }
 }
 
-/// A double-quoted JS string literal. Built with from_u32 chars so
-/// no escaped-literal source bytes can drift from the emitted bytes
-/// (a literal quote or backslash in a module URL must never break
+
+
+
 /// the rewritten body).
 fn string_literal(url: &str) -> String {
     let bs = char::from_u32(92).unwrap();
@@ -388,12 +387,7 @@ mod tests {
         assert_eq!(out, format!("export const u={}.split('/').pop();", vl()));
     }
 
-    /* #wave2 row 10: destination-origin override (siteconfig
-    import-meta-origin "virtual"). The SW arms the override around
-    one synchronous rewriter call; the module lock serializes these
-    tests so the global cannot race. Each armed test clears the
-    override BEFORE asserting, so a failed assert cannot leave the
-    global armed for the next test. */
+    
     static SERIAL: Mutex<()> = Mutex::new(());
 
     fn dest_lit() -> String {

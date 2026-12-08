@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* window.open(url, "_top" | "_parent") from an embedded realm must
-   reach the embedder through the same handoff as a target=_top
-   anchor (#558). Driving the original open on the named window
-   navigated the embedder's own document to a content-origin URL. */
+
 const embedPopup = vi.fn();
 vi.mock("../bootstrap/embedsync", () => ({ embedPopup, popupFacade: () => null }));
 

@@ -2,14 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyEmbedSync, embedPopup, popupFacade } from "../bootstrap/embedsync";
 import { applyNavGuard } from "../bootstrap/navguard";
 
-/* #553 slice 2: embedded window.open keeps its synchronous return
-   contract with a limited facade instead of null - only when the
-   popup was really routed to the embedder. Ops correlate by an
-   opaque per-open pid; the host's lb:popupState reports flip
-   closed; close/focus/postMessage ride lb:popupClose/popupFocus/
-   popupMessage. A fail-closed embedder still swallows and answers
-   null, and facades minted before the fail-closed verdict flip
-   closed honestly, native blocked-popup observables. */
+
 
 const ENGINE = "https://engine.host";
 const ENTRY = ENGINE + "/j/abc";

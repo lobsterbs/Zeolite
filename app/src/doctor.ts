@@ -1,7 +1,4 @@
-/* Zeolite Doctor (#495): host-only, read-only diagnostic facts.
-   No worker globals, transport initialization, credential access or
-   arbitrary network probes live in this module. The caller supplies
-   evidence from observed runtime state. Unknown != healthy. */
+
 
 export type DoctorStatus = "pass" | "warn" | "fail" | "unknown" | "skipped";
 export type DoctorBoot = "ready" | "failed" | "timeout";
@@ -13,7 +10,7 @@ export interface DoctorCheck {
   remedy?: string;
 }
 export interface DoctorReport {
-  /** Request completed; not proof that the environment is healthy. */
+  
   ok: boolean;
   /** null means unverified/partial; false means confirmed failed checks. */
   healthy: boolean | null;
@@ -38,13 +35,9 @@ export interface DoctorEvidence {
   policy: DoctorConfigState;
   rules: DoctorConfigState;
   siteconfig: DoctorConfigState;
-  /** Explicit selected-client verification supplied by the host-only
-      control plane. Undefined means the host did not request a client check. */
+  
   clientControl?: "pass" | "fail" | "unknown";
-  /** #609: route-key custody the worker can mint with: "keyed"
-      means an active route key (opaque routes), "legacy" means
-      no key (browser-decodable compat routes). Undefined = not
-      observed; Unknown != healthy. */
+  
   routeCustody?: "keyed" | "legacy";
 }
 type Asset = {
@@ -59,32 +52,21 @@ const ASSETS: readonly Asset[] = [
   { name: "codec", path: "codec.js", mime: "script", resolve: "sibling" },
   { name: "worker-prelude", path: "worker-prelude.js", mime: "script", resolve: "sibling" },
   { name: "rewriter-wasm", path: "rewriter_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  /* The seam wasm asset is REQUIRED at the sibling location: its
-     TS fallbacks absorb a runtime absence silently, so the doctor
-     is the only honest probe for a broken deployment. */
+  
   { name: "seam-wasm", path: "seam_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  /* #613: same contract for the adblock engine - its TS fallback
-     absorbs a missing wasm silently (matching just stays on
-     @ghostery/adblocker), so the doctor is the only honest probe. */
+  
   { name: "adblock-wasm", path: "adblock_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  /* #614: same contract for the cookie jar wasm - its TS fallback
-     absorbs a missing wasm silently (the jar stays on the TS body),
-     so the doctor is the only honest probe. */
+  
   { name: "cookies-wasm", path: "cookies_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  /* #551 second slice: the compiled page cosmetic runtime, spliced
-     inline into proxied documents. The SW fetches it once per worker
-     and a missing artifact degrades to static-only cosmetics, so the
-     doctor is the only honest probe for a broken build. */
+  
   { name: "cosmetics-runtime", path: "cosmetics-runtime.js", mime: "script", resolve: "sibling" },
-  /* Integration-guide contract: transport bundles live at the origin
-     root even when the Service Worker itself is mounted below /zlsw/. */
+  
   { name: "libcurl", path: "libcurl/index.mjs", mime: "script", resolve: "root" },
   { name: "epoxy-js", path: "epoxy/epoxy.js", mime: "script", resolve: "root" },
   { name: "epoxy-wasm", path: "epoxy/epoxy.wasm", mime: "wasm", resolve: "root" },
 ];
 
-/** Outcome uses fixed human-readable labels; no raw secret-bearing URLs,
-    error messages, request bodies, or credentials are copied into output. */
+
 export function buildDoctor(e: DoctorEvidence, assetChecks: DoctorCheck[] = []): DoctorReport {
   const checks: DoctorCheck[] = [
     { code: "worker.running", status: "pass", summary: "Zeolite worker answered the doctor request" },
@@ -117,10 +99,7 @@ export function buildDoctor(e: DoctorEvidence, assetChecks: DoctorCheck[] = []):
     { code: "transport.wisp-endpoint", status: "unknown", summary: "Endpoint was not inspected" },
     { code: "transport.wisp-auth", status: "unknown", summary: "Authentication handshake result cannot be inferred from endpoint configuration",
       remedy: "Use an explicitly authorized WISP handshake fixture to verify authentication" },
-    /* #609: the custody fact an operator needs beside the strict
-       toggle: a strict deployment with legacy custody refuses
-       mints (keyless), a compat deployment with legacy custody
-       leaks destinations into every minted route. */
+    
     { code: "route.custody",
       status: e.routeCustody === "keyed" ? "pass" : e.routeCustody === "legacy" ? "warn" : "unknown",
       summary: e.routeCustody === "keyed" ? "Route key active: routes mint keyed opaque tokens" :
@@ -219,9 +198,7 @@ function safeUrl(v: string | undefined): string | null {
   }
 }
 
-/** Only static same-origin worker-sibling assets. Caller must be the
-    verified host and explicitly set probeAssets=true. No user-supplied
-    URLs, remote WISP probe, header credentials or KDL fetch. */
+
 let activeAssetProbe: Promise<DoctorCheck[]> | null = null;
 export async function probeDoctorAssets(
   scriptUrl: string,
@@ -293,9 +270,7 @@ async function probeDoctorAssetsOnce(
     }
   }));
 
-  /* The worker script's own response has two integration-specific
-     requirements from docs/integration-guide.md. Inspect them only
-     when the explicit active probe was requested. */
+  
   const swUrl = new URL(base.href);
   const swResultIndex = ASSETS.findIndex(a => a.name === "service-worker");
   const swAsset = swResultIndex >= 0 ? assetChecks[swResultIndex] : undefined;
@@ -356,8 +331,7 @@ async function probeDoctorAssetsOnce(
         remedy: "Serve the worker with Cache-Control: no-cache to avoid stale pinned worker bytes",
       };
     } catch {
-      /* The asset result already records reachability; preserve these
-         header-specific checks as unknown rather than duplicating it. */
+      
     } finally {
       clearTimeout(timer);
     }
@@ -365,8 +339,7 @@ async function probeDoctorAssetsOnce(
   return [...assetChecks, allowedCheck, cacheCheck];
 }
 
-/** Small deadline independent of transport startup; failed initialization
-    must still yield a doctor report rather than wedge the caller. */
+
 export async function observeDoctorBoot(ready: Promise<unknown>, deadlineMs = 750): Promise<DoctorBoot> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -379,9 +352,7 @@ export async function observeDoctorBoot(ready: Promise<unknown>, deadlineMs = 75
   }
 }
 
-/** V1 KDL report, deliberately no raw addresses or arbitrary diagnostic
-    strings. Reuse this typed check collection with the shared #494
-    diagnostic exporter when that schema becomes available. */
+
 export function doctorKdl(report: DoctorReport): string {
   const q = (value: string) =>
     JSON.stringify(value.replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, "\uFFFD"));

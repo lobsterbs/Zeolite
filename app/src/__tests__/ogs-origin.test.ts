@@ -9,11 +9,7 @@ import {
 } from "../codec";
 import { virtualOgsOrigin } from "../request";
 
-/* The Google apps widget origin= seam (#112 co= class): page JS
-   builds origin= from window.location.origin (LegacyUnforgeable),
-   so the widget names the engine origin and Google never renders
-   it. Pass-through cases first; the referrer its below pin every
-   route family the engine serves documents from. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (origin: string) =>
   "https://ogs.google.com/widget/app/so?eom=1&awwd=1&origin=" +
@@ -61,7 +57,7 @@ describe("virtualOgsOrigin (#112 ogs class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/search";
     expect(virtualOgsOrigin(widget(ENGINE), ref, ENGINE))
       .toBe(widget("https://www.google.com"));
@@ -88,13 +84,7 @@ describe("virtualOgsOrigin (#112 ogs class)", () => {
     expect(virtualOgsOrigin(inUrl, "", ENGINE)).toBe(inUrl);
   });
 
-  /* #703 wild reopen: the injector appends the page's zlNavh query
-     handle to the engine-origin URL page JS builds, so the widget URL
-     itself carries the MAC-verified page origin while the referrer is
-     the strict-policy origin form and the client context is absent
-     (or engine-shaped). The repair reads the riding token and strips
-     it before upstream; no token or a non-verifying token fails
-     closed. */
+  
   it("repairs origin= from a zlNavh handle riding the widget URL (#703 wild)", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;

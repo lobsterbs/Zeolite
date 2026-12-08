@@ -4,8 +4,7 @@ import { extensions } from "../manager";
 
 const enc = new TextEncoder();
 
-/* #524: MV3 web_accessible_resources extension_ids scoping. The gate
-   is exercised at the getResource boundary the serve path uses. */
+
 
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>([
@@ -45,7 +44,7 @@ describe("web_accessible_resources extension_ids (#524)", () => {
         fromExtensionId: aId,
       }),
     ).not.toBeNull();
-    /* An unlisted extension and a no-identity page fail closed. */
+    
     expect(
       await extensions.getResource(bId, "/pub/shared.js", {
         fromWeb: true,

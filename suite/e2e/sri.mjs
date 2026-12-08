@@ -1,21 +1,4 @@
-/* Issue #531 (#549 child): real-Chromium acceptance for engine-side
-   subresource integrity. The Rust rewriter drops browser-facing
-   integrity attributes (transformed bytes can never match an
-   upstream hash), so the engine itself must verify: document serves
-   scan script/link integrity metadata into a per-client registry,
-   fresh script/stylesheet subresources verify over RAW upstream
-   bytes before any transform, and blocked bodies never reach the
-   page. This suite proves the chain in a genuine browser against a
-   loopback fixture whose hashes are computed over the exact served
-   bytes: valid SRI loads proxied and direct, a tampered upstream
-   body is blocked in BOTH modes, an unsupported algorithm falls
-   back to the compatibility serve (pinned, honest divergence from
-   the browser's fail-closed native behavior), a redirect hashes the
-   FINAL body, and a second navigation re-serves the cached document
-   and still loads the verified script. Ports 6028/7130 never
-   collide with e2e.mjs (6002/7101), blob-workers (6034/7134) or
-   the vctx-restart suite, and never with the parallel agents'
-   engine instances on this host. */
+
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,7 +14,7 @@ const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
 const FX = "http://127.0.0.1:" + FX_PORT;
 const VIRTUAL_PAGE = FX + "/sri/page.html";
 
-/* Fixture bodies: exact bytes the hashes are computed over. */
+
 const APP_JS = "window.__ZL_SRI_APP = 1;";
 const TAMPER_SERVED = "window.__ZL_SRI_TAMPER = 1;";
 const TAMPER_HASHED = "window.__ZL_SRI_TAMPER = 'something-else';";
@@ -46,8 +29,7 @@ function sha384(body) {
 const INTEGRITY = {
   app: sha384(APP_JS),
   tamper: sha384(TAMPER_HASHED),
-  /* md5 digests are 16 bytes = 24 base64 chars; Chromium does not
-     support md5 for SRI and fails the load closed. */
+  
   md5: "md5-" + createHash("md5").update(MD5_JS).digest("base64"),
   redir: sha384(FINAL_JS),
   css: sha384(STYLE_CSS),
@@ -92,8 +74,7 @@ function engineTail() {
   return engineErr.slice(-20).join("").slice(0, 2500);
 }
 
-/* Poll the frame until every document flag settles (each script
-   either ran or errored) or the cap expires. */
+
 async function settle(frame) {
   for (let i = 0; i < 60; i++) {
     const st = await frame.evaluate(() => ({
@@ -202,8 +183,7 @@ async function main() {
     return "ok";
   });
 
-  /* --- second navigation: the document comes from the page cache,
-     the doc serve repopulates the registry, the script still runs --- */
+  
   await sleep(2000);
   const ppage2 = await pctx.newPage();
   await ppage2.goto(ENGINE + "/?url=" + encodeURIComponent(VIRTUAL_PAGE));
@@ -221,7 +201,7 @@ async function main() {
   });
   await pctx.close();
 
-  /* --- direct mode: native Chromium SRI, no engine --- */
+  
   const dctx = await browser.newContext();
   const dpage = await dctx.newPage();
   await dpage.goto(FX + "/sri/page.html");
@@ -244,10 +224,7 @@ async function main() {
     return "blocked";
   });
   await check("direct: an unsupported algorithm is ignored natively (parity with the engine fallback)", () => {
-    /* Chromium skips tokens with unknown algorithms and, with no
-       valid candidate left, ignores the attribute entirely - the
-       same compatibility serve the engine records as
-       skipped:unsupported-algorithm. No divergence. */
+    
     if (direct.md5 !== 1) throw new Error("md5 blocked natively: " + direct.md5);
     return "served (parity)";
   });

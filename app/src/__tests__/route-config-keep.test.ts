@@ -7,8 +7,7 @@ vi.mock("../transport", () => ({
   altRegister: () => {},
   altConfig: () => {},
   altConfigured: () => false,
-  /* persistRoute reads these; the mock must answer them or the
-     silent storage catch swallows the TypeError. */
+  
   altEndpoint: () => null,
   primaryWispOverrideValue: () => null,
 }));
@@ -21,12 +20,7 @@ import { handleControlEvent, type ControlMessage } from "../control";
 import { persistRoute } from "../request";
 import { setQueryRoutes } from "../swstate";
 
-/* #633: the route shape must survive both a prefix-less config push
-   (the old unconditional "/j/" default poisoned the persisted
-   record, so every later idle-killed worker restored /j/ under
-   pages still holding routes minted with the deployment prefix -
-   the orphaned-route ERR_FAILED storm) and a worker re-evaluation
-   (the query-shape flag now persists with the rest of the shape). */
+
 
 const mkEvent = (sourceUrl: string, msg: ControlMessage) => {
   const posted: unknown[] = [];

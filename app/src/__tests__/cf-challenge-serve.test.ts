@@ -3,34 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 import { challengeLoopResetForTests } from "../challengeloop";
 
-/* #745 follow-up breaker: the navloop ring is module-global, so reset it
-   before every test like the other worker-global rings (#809: the
-   challenge-loop ring likewise). */
+
 beforeEach(() => {
   navLoopResetForTests();
   challengeLoopResetForTests();
 });
 
-/* CF managed-challenge serving contracts (live repro: rumble.com,
-   4chan.org interstitials corrupted by rewrite; discord.com/login
-   challenge script MIME-blocked). Two defects pinned here:
 
-   D1: a cf-mitigated: challenge response must serve VERBATIM (the
-   NativeReason CF_CHALLENGE_VERBATIM existed in the taxonomy but no
-   code path emitted it, so interstitials got DOCUMENT_REWRITE_REQUIRED
-   and the bootstrap splice). Planner-level + handleFetch-level.
-   #694 hardened the trust: the flag only demotes together with the
-   Cloudflare edge cf-ray stamp, and the verbatim serve additionally
-   carries the storage-firewall prelude (engine-own zl- and zeolite-
-   prefixed names denied); a spoof falls back to the rewrite pipe.
-
-   D2: a root-relative site path (/cdn-cgi/... challenge script) issued
-   by a context-less child realm of a proxied page (blob: challenge
-   iframe/worker - no decodable client URL, opaque referrer) used to hit
-   the #101 passthrough, whose origin-server 404 carries no content-type
-   + nosniff and MIME-blocks the script. It must resolve against the
-   most recent live window context; the host shell (top-level, non-engine
-   path) must keep the passthrough so /main.js etc. still serve from dist. */
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -226,8 +205,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(403);
     const body = await served.text();
-    /* the whole verbatim contract reduces to: original bytes plus the
-       firewall prelude, and nothing else */
+    
     expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML, "site.example"));
     expect(body).toContain(CHALLENGE_FIREWALL_SCRIPT);
     expect(body).toContain(challengeZoneLabelScript("site.example"));
@@ -264,14 +242,14 @@ describe("D1/D2: handleFetch serving (integration)", () => {
   });
 
   it("D2: resolves a context-less child realm's root-relative /cdn-cgi/ script against the open proxied page", async () => {
-    /* establish the proxied page's context with a document navigation */
+    
     transportMock.queue.push(new Response("<!DOCTYPE html><html><head></head><body>ok</body></html>", { status: 200, headers: { "content-type": "text/html" } }));
     const nav = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "navigate", "document", "", "doc-1", "doc-1");
     handleFetch(nav.ev);
     await nav.armed[0]!;
     expect(VCTX.has("doc-1")).toBe(true);
 
-    /* a blob: challenge iframe (nested window, opaque URL) asks for the CF script */
+    
     clientsMap["blob-1"] = { type: "window", url: "blob:" + ORIGIN + "/9f2c-uuid", frameType: "nested" };
     transportMock.queue.push(new Response("window._cf_chl_opt={};", { status: 200, headers: { "content-type": "application/javascript" } }));
     const scriptUrl = ORIGIN + "/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1";
@@ -281,8 +259,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const served = await sub.armed[0]!;
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("window._cf_chl_opt={};");
-    /* the decisive signal: the request rode the engine transport to the
-       page's virtual origin, not the origin-server passthrough */
+    
     expect(transportMock.urls.some((u) => u === "https://site.example/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1")).toBe(true);
   });
 
@@ -296,8 +273,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const sub = mkEvent(ORIGIN + "/main.js", "no-cors", "script", ORIGIN + "/?url=https%3A%2F%2Fsite.example%2F", "shell-1");
     handleFetch(sub.ev);
     const served = await sub.armed[0]!;
-    /* passthrough happened: the browser-side fetch served the dist asset,
-       the engine transport never saw the path */
+    
     expect(await served.text()).toBe("shell-asset");
     expect(transportMock.urls.some((u) => u.includes("site.example/main.js"))).toBe(false);
   });
@@ -312,16 +288,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
   });
 });
 
-/* D3 (CF_CHALLENGE_ZONE_RELABEL, #685 follow-up): the managed-challenge
-   orchestrator (chl_page/v1) gates the Turnstile mount on
-   `location.hostname === _cf_chl_opt.cZone`; served on the opaque /j/
-   realm the frame hostname is the engine host, so a site-host cZone never
-   matches and the widget dies on "Unable to connect to the website"
-   before any challenges.cloudflare.com request (live: rumble.com,
-   dash.cloudflare.com @2c1799b). The engine relabels ONLY the inline
-   `cZone: '<host>'` literal to `cZone: location.hostname` in
-   cf-mitigated challenge documents - everything else stays byte-verbatim,
-   and nothing about the challenge is solved or bypassed. */
+
 
 describe("D3: relabelChallengeZone (unit)", () => {
   it("relabels a single-quoted inline cZone and leaves every other byte alone", () => {
@@ -420,10 +387,10 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     const body = await served.text();
     expect(body).toContain("cZone: location.hostname");
     expect(body).not.toContain("cZone: 'site.example'");
-    /* every byte is untouched except the #694 firewall prelude */
+    
     expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML_ZONE.replace("cZone: 'site.example'", "cZone: location.hostname"), "site.example"));
     expect(body).not.toContain("__ZL");
-    /* the stale upstream content-length must not survive a changed body */
+    
     expect(served.headers.get("content-length")).toBeNull();
   });
 
@@ -446,16 +413,12 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     handleFetch(ev);
     const served = await armed[0]!;
     const body = await served.text();
-    /* ordinary docs go through the rewrite stream; the cZone literal must
-       not be relabeled by the challenge path */
+    
     expect(body).not.toContain("cZone: location.hostname");
   });
 });
 
-/* #694: the storage-firewall prelude riding every verbatim challenge
-   serve. Contract: engine-own zl- and zeolite- prefixed names are denied
-   and hidden from the doc realm; every other name passes through
-   untouched (a genuine CF challenge never opens engine-own names). */
+
 describe("#694: the challenge storage firewall denies engine-own names in the doc realm", () => {
   const run = (w: unknown) => void new Function("window", CHALLENGE_FIREWALL_SCRIPT)(w);
 
@@ -536,12 +499,7 @@ describe("spliceChallengeFirewall tag matching", () => {
   });
 });
 
-/* #809: the display-only zone label. The #685 relabel points cZone at
-   location.hostname so the orchestrator's hostname gate passes, but
-   the heading and the tab title render cZone, so the wall named the
-   engine host. The label script rewrites text nodes whose exact
-   trimmed text is location.hostname back to the challenged host -
-   display only, the challenge logic is untouched. */
+
 describe("D4: challenge zone label (#809)", () => {
   const LABEL = challengeZoneLabelScript("site.example");
 

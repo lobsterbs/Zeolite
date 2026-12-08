@@ -2,9 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { ASSET_BUCKET, PAGE_BUCKET, pageCacheClear, pageCacheMatch, pageCacheStore } from "../request";
 
-/* #688: static subresources ride their own persistent bucket with the
-   asset budget; navigations keep the page bucket. These tests pin the
-   routing seam, the per-bucket budgets, and the shared clears. */
+
 
 type Store = Map<string, Response>;
 const pages = new Map() as Store;
@@ -48,8 +46,7 @@ function setup(): void {
   };
 }
 
-/* Node cannot construct navigate-mode Requests; the fake mirrors the
-   fields pageCacheStore/pageCacheMatch read. */
+
 function navReq(url: string): Request {
   return { url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request;
 }
@@ -81,10 +78,7 @@ describe("asset bucket routing and budgets (#688)", () => {
   it("evicts asset entries only within the asset byte budget", async () => {
     setup();
     expect(await pageCacheStore(navReq("https://site.example/keep-page"), new Response("p", { headers: imm }))).not.toBeNull();
-    /* seed fleet sized off the live budgets: per-entry bytes must stay within
-       the store bound (the index validator rejects anything larger), so the
-       fleet count grows to cross the total cap until exactly the two oldest
-       evict, whatever the caps later become */
+    
     const seedBytes = ASSET_BUCKET.storeMax;
     const seedCount = Math.ceil(ASSET_BUCKET.totalMax / seedBytes) + 2;
     for (let i = 0; i < seedCount; i++) {

@@ -37,10 +37,7 @@ describe("location policy transform wiring", () => {
     expect(state.freed).toBe(1);
   });
   it("keeps legacy mode when the initiating page is unknown", async () => {
-    /* #456 operator flip 2026-11-01: the pristine default is hybrid
-       ON; deselect so this test keeps pinning the unknown-initiator
-       invariant - the page.example rule must NOT be guessed from the
-       resource URL, and the flag-off fallback stays legacy. */
+    
     selectExperimental({ hybridLocation: false });
     await rewriteJsBody("location.pathname", "https://page.example/code.js");
     expect(state.seen[0]).toEqual(["https://page.example/code.js", "legacy", 2097152]);

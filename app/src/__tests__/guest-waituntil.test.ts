@@ -1,8 +1,4 @@
-/* #538 regression tests: bounded waitUntil. Every promise a guest
-   hands to an event's waitUntil opens a kernel-side tracker with a
-   hard deadline; settlement closes it, the deadline abandons it, and
-   teardown of the realm clears every tracker for the origin. The
-   engine never blocks a response on waitUntil. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_WAITUNTIL_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";

@@ -1,12 +1,4 @@
-/* Wisp relay byte-honestness probe (#149 follow-up): run a real
-   OpenSSL TLS client (Node tls) over a raw wisp v1 relay socket against
-   the same hosts a direct socket reaches, and compare. Proves whether
-   the zeolite-server wisp relay (session termination + TCP relay loop)
-   corrupts or drops bytes for specific upstreams, independently of the
-   wasm TLS/h2 stacks the SW uses. Env style mirrors
-   interaction-crawl.mjs: ZL_ENGINE, ZL_BIN, ZL_STATIC, ZL_OUT,
-   ZL_SRVLOG, ZL_HOSTS (comma list). Needs no playwright; uses the
-   global WebSocket (Node >= 22). */
+
 import { spawn } from 'node:child_process';
 import { openSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
@@ -58,7 +50,7 @@ class WispConn {
   send(buf) { this.ws.send(buf); }
 }
 
-/* open a wisp v1 TCP stream to host:443, return a Duplex of the stream */
+
 async function wispConnect(host, port, timeoutMs) {
   const c = new WispConn();
   await c.opened();

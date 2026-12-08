@@ -6,15 +6,12 @@ const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 const REAL = "https://real.site/x";
 
-/* Mint seams resolve asynchronously: drain microtasks plus a few
-   macrotask ticks (MessagePort delivery in Node is a macrotask). */
+
 async function settle() {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-/* Fake DOM class: a prototype property backed by a WeakMap (so the
-   guard's per-element raw map sees real object identity) and a
-   per-instance attribute store for setAttribute. */
+
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
   const proto: Record<string, any> = {
@@ -219,8 +216,7 @@ describe("applyNavGuard", () => {
   });
 
   it("overrides document.referrer to the empty string (#32/#35)", () => {
-    /* The proxied frame's referrer is the embedder URL with the
-       plaintext ?url= destination; the guard empties the DOM surface. */
+    
     const doc: Record<string, any> = {};
     Object.defineProperty(doc, "referrer", {
       configurable: true,
@@ -266,8 +262,7 @@ describe("applyNavGuard", () => {
   });
 });
 
-/* #39: the Navigation API seam. window.navigation is absent from
-   the other fixtures on purpose - the hook must be a pure add-on. */
+
 function makeNavEnv() {
   const listeners: Array<(e: any) => void> = [];
   const navigated: string[] = [];
@@ -375,9 +370,7 @@ describe("navigation api guard (#39)", () => {
   });
 });
 
-/* #39 residual: runtime-injected meta refresh, the seam that stays
-   reachable on engines without the Navigation API (Firefox: no
-   window.navigation, so the cancel-and-re-drive seam never fires). */
+
 describe("meta refresh guard (#39 residual)", () => {
   function makeMetaEnv() {
     const meta = makeClass("content");
@@ -439,13 +432,8 @@ describe("meta refresh guard (#39 residual)", () => {
   });
 });
 
-/* Parser-inserted iframe/frame src: the property and setAttribute
-   hooks never ran (innerHTML, document.write), so a document-wide
-   MutationObserver rewires the src before the browser's queued
-   iframe load task starts. */
-/* Parser-created frames are plain objects off the hooked prototype; the
-   env and element factories are shared by the guard suite and the mint
-   seam suite below (#54 residual 3). */
+
+
 function makeParserEnv() {
   const iframe = makeClass("src");
   const observers: Array<{ cb: (muts: any[]) => void; target: any; opts: any }> = [];
@@ -475,8 +463,7 @@ function makeParserEnv() {
     },
   };
 }
-/* A parser-created frame: plain object with attribute accessors,
-   not an instance of the hooked prototype. */
+
 function frame(attrs: Record<string, string>) {
   const el: Record<string, any> = { nodeType: 1, tagName: "IFRAME", _attrs: attrs };
   el.getAttribute = (n: string) => (n in attrs ? attrs[n] : null);
@@ -554,7 +541,7 @@ describe("parser-inserted iframe guard", () => {
     const body = "<script>var src = '" + REAL + "';</script>";
     const f = frame({ srcdoc: body });
     e.fire([{ type: "childList", addedNodes: [f] }]);
-    // The script text is code: its string must survive untouched.
+    
     expect(f._attrs.srcdoc).toBe(body);
   });
 
@@ -641,11 +628,7 @@ describe("srcdoc guard (#58)", () => {
 });
 
 
-/* #58 follow-up: inline child realms. An about:srcdoc / about:blank /
-   same-origin child document runs no bootstrap of its own, so runtime
-   navigations inside it fired in the child realm and committed
-   browser-direct; the frame observer now re-enters the guard on the
-   child window. */
+
 describe("inline child realm guard (#58 follow-up)", () => {
   function makeChildRealm() {
     const anchor = makeClass("href");
@@ -692,8 +675,7 @@ describe("inline child realm guard (#58 follow-up)", () => {
       },
     };
   }
-  /* A frame navigation replaces the child's document: swap in a
-     fresh one, like a srcdoc or src change does. */
+  
   function swapDoc(child: ReturnType<typeof makeChildRealm>) {
     child.doc = { baseURI: LOC, documentElement: { tag: "html" } };
     child.win.document = child.doc;
@@ -844,14 +826,7 @@ describe("inline child realm guard (#58 follow-up)", () => {
 });
 
 
-/* #54 residual 3: the mint seams. A stubbed controller answers
-   zl:mint with a fixed route; the tests pin swap (marker sync,
-   route upgrade), defer (blank, route), the newer-write-wins
-   guard, the navigate re-drive, the window.open popup marker
-   override (#412: popups never mint), parser-inserted frames and
-   the mint-failure marker fallback. Unique destinations per
-   test: the module-level memo must not leak routes across
-   tests. */
+
 describe("navguard mint seams (#54 residual 3)", () => {
   function stubMint(route: string) {
     vi.stubGlobal("navigator", {
@@ -1000,9 +975,7 @@ describe("popup activation guard (#106)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-  /* Click env: listeners land in a map and window.open records its
-     calls; the anchor is a raw-destination parser-inserted element
-     (anchor.set bypasses the guard, like HTML-parsed markup). */
+  
   function makeClickEnv() {
     const anchor = makeClass("href");
     const listeners: Record<string, Array<(e: any) => void>> = {};
@@ -1128,14 +1101,13 @@ describe("popup activation guard (#106)", () => {
     fire(e, "click", clickEv(a, { ctrlKey: true }));
     expect(e.opened.length).toBe(1);
     expect(e.opened[0][0]).toBe(navEncode("https://pop8.site/x"));
-    expect(e.opened[0][1]).toBe(""); /* a modifier activation ignores the target, like a native new tab */
+    expect(e.opened[0][1]).toBe(""); 
     expect(e.opened[0][2]).toBe("noopener");
   });
 });
 
 describe("child realm page-surface isolation (#108)", () => {
-  /* Parent env with a frame already in the DOM: the querySelectorAll
-     seam reaches guardChild without an observer round-trip. */
+  
   function makeSiteParent(frames: any[], site?: string) {
     const w: Record<string, any> = {
       MutationObserver: class {
@@ -1198,12 +1170,7 @@ describe("child realm page-surface isolation (#108)", () => {
   });
 });
 
-/* Pin-230 live conviction (run 22): the #726 renamer assets must
-   never be re-emitted by the relRoute arm. The evalrw glue fetches
-   rewriter_wasm_bg.wasm through the page realm's patched fetch; a
-   re-emit turned the engine-absolute URL into a page-route prel
-   tail, the SW decoded the tail against the virtual origin and the
-   real site answered 404, so __zlRG never published. */
+
 describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", () => {
   it("excludes the renamer asset paths from the nav vocabulary", () => {
     expect(navExcluded("/evalrw.js")).toBe(true);
@@ -1218,7 +1185,7 @@ describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", 
     expect(rel("https://engine.host/rewriter_wasm_bg.wasm")).toBe(null);
     expect(rel("https://engine.host/evalrw.js")).toBe(null);
     expect(rel("https://engine.host/rewriter_wasm.js")).toBe(null);
-    /* the same arm still re-emits a real site path */
+    
     expect(rel("https://engine.host/site/script.js")).toBe(
       "/zl/abcdefghij1234" + NAVP + "/%2Fsite%2Fscript.js",
     );

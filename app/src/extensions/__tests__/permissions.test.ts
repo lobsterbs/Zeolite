@@ -28,9 +28,7 @@ describe("host patterns", () => {
     expect(hostPatternMatches(p, "https://badexample.com/x")).toBe(false);
     expect(hostPatternMatches(p, "http://a.example.com/x")).toBe(false);
   });
-  /* #277: <all_urls> covers file URLs in the supported-scheme set. The
-     engine itself never proxies file: destinations, so this is grammar
-     coverage, not a runtime file-access claim. */
+  
   it("matches <all_urls> on the supported schemes including file (#277)", () => {
     const p = parseHostPattern("<all_urls>")!;
     expect(hostPatternMatches(p, "https://any.site/")).toBe(true);
@@ -46,7 +44,7 @@ describe("host patterns", () => {
     expect(parseHostPattern("https:///*")).toBeNull();
     expect(parseHostPattern("ftp:///*")).toBeNull();
   });
-  /* #280: the wildcard scheme covers the web + WebSocket schemes only. */
+  
   it("keeps *:// off file and ftp URLs (#280)", () => {
     const p = parseHostPattern("*://*/*")!;
     expect(hostPatternMatches(p, "https://a.com/x")).toBe(true);
@@ -81,12 +79,11 @@ describe("host patterns", () => {
     expect(hostPatternMatches(p2, "https://a.EXAMPLE.com/x")).toBe(true);
   });
   it("escapes regex specials in literal path segments (#280)", () => {
-    /* An empty query is canonically stripped by the URL parser, so the
-       pattern's literal '?' is exercised against a real query string. */
+    
     const p = parseHostPattern("https://a.com/x.y+z(1)?q=*")!;
     expect(hostPatternMatches(p, "https://a.com/x.y+z(1)?q=1")).toBe(true);
     expect(hostPatternMatches(p, "https://a.com/x.y+z(1)?q=hello")).toBe(true);
-    /* Escaped literals: an unescaped '.' or '+' would let lookalikes through. */
+    
     expect(hostPatternMatches(p, "https://a.com/xaybz1c?q=1")).toBe(false);
     const dot = parseHostPattern("https://a.com/x.y")!;
     expect(hostPatternMatches(dot, "https://a.com/x.y")).toBe(true);

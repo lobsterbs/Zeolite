@@ -1,11 +1,4 @@
-/* Zeolite extension subsystem: package loading (ZIP / XPI).
 
-   XPIs are ZIPs, so one real central-directory reader covers both.
-   Entries may be stored or deflate-compressed (deflate via the
-   platform DecompressionStream). Extraction is defensive by
-   construction: unsafe paths, symlinks, oversized archives and
-   malformed directories are rejected before anything is written, and
-   files only ever land under the owning extension's directory key. */
 
 export interface ZipLimits {
   maxEntries: number;
@@ -31,9 +24,7 @@ function u32(b: Uint8Array, o: number): number {
   return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 }
 
-/* Inflation is capped DURING decompression, not after: a small
-   compressed tail can otherwise expand gigabytes inside the worker
-   before the declared-size check ever runs (decompression bomb). */
+
 async function inflateRaw(comp: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   const stream = new Blob([comp.slice().buffer as ArrayBuffer]).stream().pipeThrough(
     new DecompressionStream("deflate-raw")
@@ -60,7 +51,7 @@ async function inflateRaw(comp: Uint8Array, maxBytes: number): Promise<Uint8Arra
   return out;
 }
 
-/* Throws on any violation; never returns a partial unsafe result. */
+
 export async function readZip(
   bytes: Uint8Array,
   limits: ZipLimits = DEFAULT_ZIP_LIMITS
@@ -134,8 +125,7 @@ export async function readZip(
   return out;
 }
 
-/* manifest.json at the root, or the single wrapper directory zips are
-   often created with. Returns the manifest path and package root. */
+
 export function locateManifest(files: Map<string, Uint8Array>): { manifestPath: string; root: string } | null {
   if (files.has("manifest.json")) return { manifestPath: "manifest.json", root: "" };
   const dirs = new Set<string>();

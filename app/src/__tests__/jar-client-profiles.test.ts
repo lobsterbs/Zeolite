@@ -13,8 +13,7 @@ import {
   setJarProfile,
 } from "../cookies";
 
-/* #267: jar profiles scoped to the requesting host client (one host
-   window normal, another incognito), plus the #254 durable flush. */
+
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
@@ -33,7 +32,7 @@ describe("per-client jar profiles (#267)", () => {
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientA" })).toBe("a=1");
     /* the default jar is untouched by clientA's session */
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
-    /* clientB (no profile of its own) falls back to the global */
+    
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientB" })).toBe("normal=1");
   });
 
@@ -52,7 +51,7 @@ describe("per-client jar profiles (#267)", () => {
     applySetCookie("https://a.example/", resp(["a=1"]), "clientA");
     applySetCookie("https://a.example/", resp(["c=1"]), "clientC");
     expect(setJarProfile(null, "clientA")).toEqual({ ok: true, profile: "default" });
-    /* clientA sees the default jar again, its session is gone */
+    
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientA" })).toBe("normal=1");
     /* clientC keeps its own session */
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientC" })).toBe("c=1");
@@ -70,7 +69,7 @@ describe("per-client jar profiles (#267)", () => {
     expect(globalView.find((p) => p.profile === "default")?.active).toBe(true);
     const clientView = jarEnumeration("clientD");
     expect(clientView.find((p) => p.profile === "inc-d")?.active).toBe(true);
-    /* empty profiles other than the requester's active one are not listed */
+    
     expect(clientView.find((p) => p.profile === "default")).toBeUndefined();
   });
 
@@ -100,8 +99,7 @@ describe("resilient jar persistence (#254)", () => {
     await flushJarPersist();
     cookiesResetForTests();
     await jarLoad();
-    /* the newest admission wins: the serialized chain snapshots the
-       live jars at each write's own turn, never a stale one. */
+    
     expect(cookieHeaderFor("https://q.example/")).toBe("q=2");
   });
 });

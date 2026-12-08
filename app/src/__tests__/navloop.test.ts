@@ -1,6 +1,4 @@
-/* #745 pin 277 gate: the navigation-loop detector must count repeats
-   inside the window, scope its row to the current navigation's client,
-   and report upstream requests that never produced a response row. */
+
 import { describe, expect, it } from "vitest";
 import { DIAG } from "../diag";
 import {

@@ -1,31 +1,4 @@
-/* Zeolite extension subsystem: the content-script bridge.
 
-   Served at /zl-cs/<id>/__bridge.js with a per-request config embedded
-   ahead of this source. The bridge:
-
-   - builds the browser.* API object for the content-script context
-     (runtime.id/getURL/sendMessage/onMessage, storage.local) backed by
-     a MessageChannel to the service worker, which verifies the sender
-     page actually matches the extension's declared content_scripts;
-   - receives background -> content-script messages (tabs.sendMessage):
-     the SW addresses the page by destination, only the controlling
-     service worker is trusted, and replies travel back as
-     zl:ext __zlTabReply/__zlTabError control messages;
-   - authenticates every zl:ext post with the per-page channel
-     secret (#517, #336): minted once per (client, extension, config)
-     at serve time, single-use, alive only in this closure, so page
-     scripts on the same page cannot forge storage or messaging ops
-     as the extension;
-   - loads the declared js files and executes each in a Function scope
-     with only (browser, chrome) exposed - the page cannot reach the
-     API object, and the scripts cannot reach the engine global scope
-     (documented limitation: this is isolation-in-one-world, not a
-     real Firefox isolated world, which needs renderer support);
-   - appends the declared css files as <link> elements at start.
-
-   run_at is honored: document_start runs immediately (the bridge is
-   injected into <head> by the rewriter), document_end waits for
-   DOMContentLoaded, document_idle waits for load + idle. */
 
 export const BRIDGE_SOURCE = `(function (cfg, auth) {
   "use strict";

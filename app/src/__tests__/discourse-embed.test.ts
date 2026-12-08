@@ -2,14 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, buildNavHandleUrl, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualDiscourseEmbed } from "../request";
 
-/* The Discourse embed_url= seam (#640, the #112 co= class): the
-   official embed.js every Discourse forum serves names the page
-   URL from window.location.href (LegacyUnforgeable), so the
-   /embed/comments iframe request carries the engine route and
-   the embeddable_hosts allowlist of the forum fails closed with
-   the embed_error view. Pass-through cases first; the referrer
-   rows pin the route families the engine serves documents from,
-   mirroring disqus-page-url.test.ts. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const FORUM = "https://forum.example.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -71,10 +64,7 @@ describe("virtualDiscourseEmbed (#640 discourse class)", () => {
     setRouteKey(KEY);
     const inUrl = embed(ENGINE + encodeDest(PAGE));
     expect(virtualDiscourseEmbed(inUrl, "", ENGINE)).toBe(inUrl);
-    /* The /j/ route family decodes keyless (its shape is the
-       visible carrier), so the keyless row pins the keyed handle
-       family: the referrer names a handle minted under KEY, and
-       clearing the key leaves nothing decodable. */
+    
     const href = ENGINE + buildNavHandleUrl(PAGE)!;
     setRouteKey(null);
     expect(virtualDiscourseEmbed(inUrl, href, ENGINE)).toBe(inUrl);

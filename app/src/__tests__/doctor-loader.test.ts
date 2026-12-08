@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* Exercise the production KDL loader branches; Doctor only reads the
-   passive status accessors, so it cannot trigger an extra file fetch. */
+
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
 type Loader = {

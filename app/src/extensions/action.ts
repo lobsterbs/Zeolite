@@ -1,20 +1,4 @@
-/* Zeolite extension subsystem: toolbar action registries.
 
-   browser.action (MV3) and browser.browserAction / browser.pageAction
-   (MV2) over one per-extension, per-tab state registry, following the
-   notifications handoff shape: state changes broadcast to the host UI
-   as a zl:actionOp (the host renders badge/title/icon/popup -
-   LobsterBrowse owns the surface) and clicks come back through
-   zl:actionEvent, which fires the owning extension's onClicked after
-   an idle MV3 background is woken. Until a host acts on the ops the
-   registry is the source of truth and nothing renders: the compat
-   matrix says exactly that.
-
-   Semantics follow Firefox: every setter takes an optional tabId and
-   falls back to the manifest defaults for the keys never set; a
-   per-tab state always wins over the default state; pageAction starts
-   hidden and only show(tabId) makes it clickable on that tab. The
-   registry is in-memory and dies with the worker, like alarms. */
 
 import type { ExtensionId, ExtensionRecord } from "./types";
 import { normalizeExtensionPath } from "./origin";
@@ -44,15 +28,13 @@ export interface ActionClick {
   tabId: number;
   button?: number;
   modifiers?: string[];
-  /** The permission-gated Tab view resolved by the control plane from
-      the tabs bridge; absent when no tab model entry matched. */
+  
   tab?: unknown;
 }
 
 export type ActionClickedListener = (click: ActionClick) => void;
 
-/** Color detail normalizer shared by badge background/text: a #rrggbb
-    string or an [r,g,b,(a)] array; Firefox answers [r,g,b,a]. */
+
 function colorOf(v: unknown): [number, number, number, number] | null | "invalid" {
   if (typeof v === "string") {
     const m = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(v.trim());
@@ -68,8 +50,7 @@ function colorOf(v: unknown): [number, number, number, number] | null | "invalid
     ];
   }
   if (Array.isArray(v)) {
-    /* Strict shape: exactly 3 or 4 entries, every entry a number —
-       malformed arrays are rejected, never silently coerced. */
+    
     if (v.length !== 3 && v.length !== 4) return "invalid";
     if (!v.every((x) => typeof x === "number")) return "invalid";
     const n = v as number[];
@@ -79,9 +60,7 @@ function colorOf(v: unknown): [number, number, number, number] | null | "invalid
   return "invalid";
 }
 
-/** Package-relative path check for popup and icon paths; null clears.
-    Anything that is not a safe relative package path is a Firefox-style
-    type error, not silently coerced. */
+
 function popupPathOf(v: unknown): string | null | "invalid" {
   if (v === null || v === "") return null;
   if (typeof v !== "string") return "invalid";
@@ -103,9 +82,7 @@ export class ActionHost {
     this.dispatch = fn;
   }
 
-  /** One registry per (extension, kind); the manifest spec seeds the
-      defaults exactly as Firefox seeds them from default_title,
-      default_icon and default_popup. page_action defaults to hidden. */
+  
   private entry(ext: ExtensionRecord, kind: ActionKind): KindEntry {
     const key = ext.id + "|" + kind;
     let e = this.kinds.get(key);
@@ -132,8 +109,7 @@ export class ActionHost {
     return e;
   }
 
-  /** Resolve the effective state for a tab: the per-tab overrides over
-      the defaults, keyed the way Firefox resolves them. */
+  
   private effective(entry: KindEntry, tabId?: number | null): ActionState {
     const base = { ...entry.defaults };
     const over = tabId === undefined || tabId === null ? null : entry.tabs.get(tabId);
@@ -145,8 +121,7 @@ export class ActionHost {
     return merged;
   }
 
-  /** A per-tab change only stores the keys that actually differ from
-      the defaults, so later default changes still show through. */
+  
   private apply(
     ext: ExtensionRecord,
     kind: ActionKind,
@@ -161,9 +136,7 @@ export class ActionHost {
     } else {
       const current = this.effective(entry, tabId);
       Object.assign(current, patch);
-      /* TS keyof-write limitation: build the diff as a plain record
-         (keys come from Object.keys(current)) and cast to the state
-         shape at the registry boundary. */
+      
       const over: Record<string, unknown> = {};
       for (const k of Object.keys(current) as Array<keyof ActionState>) {
         if (current[k] !== entry.defaults[k]) over[k] = current[k];
@@ -181,7 +154,7 @@ export class ActionHost {
     return target;
   }
 
-  /** Registry view for the host UI; enabled extensions only. */
+  
   listFor(extId: ExtensionId): Array<{ extId: ExtensionId; kind: ActionKind; defaults: ActionState }> {
     const out: Array<{ extId: ExtensionId; kind: ActionKind; defaults: ActionState }> = [];
     for (const [key, e] of this.kinds) {
@@ -192,15 +165,12 @@ export class ActionHost {
     return out;
   }
 
-  /** Seed the (extension, kind) entry at namespace mount so the host
-      receives the initial state op and get* answers exist before any
-      setter runs. */
+  
   touch(ext: ExtensionRecord, kind: ActionKind): ActionState {
     return { ...this.entry(ext, kind).defaults };
   }
 
-  /** The popup the host should open for the toolbar/page menu; the
-      per-tab state for the active tab wins over the default. */
+  
   popupFor(ext: ExtensionRecord, kind: ActionKind, tabId?: number | null): string | null {
     return this.effective(this.entry(ext, kind), tabId ?? null).popup;
   }
@@ -274,8 +244,7 @@ export class ActionHost {
     this.apply(ext, kind, details.tabId, { popup: p });
   }
 
-  /** Icon paths only: ImageData payloads have no honest worker-side
-      rendering path here, so they are refused instead of faked. */
+  
   setIcon(ext: ExtensionRecord, kind: ActionKind, details: { path?: unknown; tabId?: number | null }): void {
     if (typeof details.path === "string") {
       const norm = popupPathOf(details.path);
@@ -306,8 +275,7 @@ export class ActionHost {
     this.apply(ext, kind, tabId, { enabled: false });
   }
 
-  /** pageAction.show(tabId): the tabId is required in Firefox and the
-      API has no default-state form. */
+  
   show(ext: ExtensionRecord, tabId: number): void {
     if (typeof tabId !== "number") throw new Error("zeolite: pageAction.show requires a tabId");
     this.apply(ext, "page_action", tabId, { enabled: true });
@@ -333,10 +301,7 @@ export class ActionHost {
     return () => set?.delete(l);
   }
 
-  /** zl:actionEvent: a host-reported toolbar click. The entry must
-      exist and belong to the named extension; ownership of the click
-      kind is the host's (it rendered the button). Returns false when
-      nothing matched. */
+  
   click(extId: string, kind: ActionKind, info: ActionClick): boolean {
     const key = extId + "|" + kind;
     const set = this.clicked.get(key);

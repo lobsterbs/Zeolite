@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Issue #552: the interception response kind gains a streaming
-   transform arm next to the buffered one. The engine pipes the raw
-   body through the handler-declared TransformStream with native
-   backpressure and enforces the declared bounds with its own guards.
-   These tests pin the pure contracts (precedence, guards) and the
-   full fetch path: unknown content-length, oversized bodies, slow
-   consumers, cancellation, upstream errors, chunk boundaries, and
-   every fail-open rule. The transport is mocked like
-   script-honesty.test.ts. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -92,9 +84,7 @@ const noCache = () =>
     },
   });
 
-/* An upstream Response whose body is a controllable stream, so it
-   carries NO content-length (the exact case the buffered arm could
-   never transform). */
+
 const streamResp = (opts: {
   chunks?: string[];
   onStart?: (c: ReadableStreamDefaultController<Uint8Array>) => void;
@@ -139,7 +129,7 @@ const appending = (suffix: string) =>
 const stuck = () =>
   new TransformStream<Uint8Array, Uint8Array>({
     transform() {
-      /* never enqueues and never settles: the deadline must fire */
+      
       return new Promise<void>(() => {});
     },
   });
@@ -262,8 +252,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* a transform changes the body length: the stale upstream
-       content-length must never reach the page */
+    
     expect(served.headers.get("content-length")).toBeNull();
     expect(await served.text()).toBe("hello world|END");
   });
@@ -317,8 +306,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     const reader = served.body!.getReader();
     const first = await reader.read();
     expect(new TextDecoder().decode(first.value)).toBe("first|");
-    /* the upstream controller is still live: the engine did not
-       buffer the whole body before responding */
+    
     expect(ctl).toBeTypeOf("object");
     ctl!.enqueue(te("second|"));
     ctl!.close();
@@ -456,8 +444,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     );
     const { ev, armed } = mkEvent(ORIGIN + "/zl-bw/?c=" + tok, "script");
     handleFetch(ev);
-    /* the route returns from the fetch handler long before the
-       interception seam: the handler list stays empty of it */
+    
     expect(seen.filter((u) => u.includes("/zl-bw/"))).toEqual([]);
   });
 });

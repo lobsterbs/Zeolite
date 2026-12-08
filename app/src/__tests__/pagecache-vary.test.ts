@@ -1,9 +1,4 @@
-/* #557: the page cache honors Vary through stored variant metadata.
-   The normalized field list and the selecting request's header values
-   ride the entry as internal headers; a lookup with different values
-   is an honest miss (bypass to the live path), unparseable metadata
-   fails closed to a miss, and Vary: * stays uncacheable. Transport,
-   self and caches are stubbed like pagecache.test.ts. */
+
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -139,12 +134,10 @@ describe("pageCacheStore/Match variant selection (#557)", () => {
     const hit = await pageCacheMatch(
       new Request("https://e.example/q", { headers: { "accept-language": "en" } }),
     );
-    /* the raw match return carries the internal metadata (the same
-       contract as x-zl-cached-at); the fetch-handler serve path strips
-       the internal headers before the page sees the copy. */
+    
     expect(hit && hit.headers.get("x-zl-vary")).toBe("accept-language");
     expect(hit && hit.headers.get("x-zl-vary-values")).toBe(JSON.stringify(["en"]));
-    /* the upstream vary header itself stays on the entry */
+    
     expect(hit && hit.headers.get("vary")).toBe("Accept-Language");
   });
 });

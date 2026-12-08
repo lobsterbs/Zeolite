@@ -1,24 +1,4 @@
-/* #533 acceptance suite: virtual-origin cross-window postMessage matrix.
-   The same fixture page runs twice: direct (the raw Chromium oracle)
-   and proxied (through the Zeolite engine). Asserts parity facts
-   (delivery, ordering, MessageChannel port transfer round trips,
-   ev.source identity in nested engine frames, downstream leaf
-   delivery), pins the documented divergences (engine-origin
-   ev.origin, top-path routing, "/" target delivery, literal
-   targetOrigin matching, the shared cookie/localStorage jar) and the
-   opaque-sandbox platform limit: a sandboxed frame without
-   allow-same-origin bypasses the service worker entirely, so its
-   document load serves the engine bypass notice instead of the page
-   (#533). Ports 6027/7128/7129 never collide with the other suites.
 
-   First CI execution (run 41187774104) failed the leaf chain: the
-   parent posted downToLeaf as soon as the leaf ELEMENT existed in
-   the mid DOM, before the leaf document installed its listener, so
-   the message was lost on a slow runner. The docPoll now waits for
-   the leaf run beacon (window.__zlLeafRun) before runMatrix, and
-   the mid leafUp handler records raw-vs-proxy tags for ev.source
-   and the live contentWindow read so any future identity divergence
-   names its side in the failure detail. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";

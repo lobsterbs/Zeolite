@@ -1,12 +1,4 @@
-/* TLS-voice fallback lane (2026-11-25): a UA-derived voice must keep
-   proxied traffic alive when its shaped hello is refused at the TLS
-   layer. The classifier is behavior-tested against the two live
-   refusal shapes (a peer decode_error alert, seen from google.com
-   frontends; a local certificate-extension parse failure, seen from
-   example.com), and the source contract pins the retry seam in the
-   vendored transport so the fallback cannot silently rot. Explicit
-   voice pins keep their honest failure; only the derived voice falls
-   back, once, worker-wide. */
+
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";

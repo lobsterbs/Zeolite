@@ -1,7 +1,4 @@
-/* #516: docs/firefox-api-gaps.md is generated from firefoxGapReport()
-   over the real mounted surface and held fresh by this test. Run with
-   ZL_UPDATE_GAPS_DOC=1 to regenerate the committed document (from
-   app/); without the flag the test compares and fails on drift. */
+
 import "fake-indexeddb/auto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -24,8 +21,7 @@ const ALL_NS_PERMISSIONS = [
   "history", "topSites", "identity",
 ];
 
-/** The full mountable surface: the action family mounts one namespace
-    per manifest kind, so the union of three fixtures is complete. */
+
 async function mountedBrowser(): Promise<Record<string, unknown>> {
   const fixtures: Array<Record<string, unknown>> = [
     { manifest_version: 3, action: {} },
@@ -62,8 +58,7 @@ describe("firefox-api-gaps.md staleness (#516)", () => {
     const browser = await mountedBrowser();
     const report = firefoxGapReport(browser);
     const rendered = renderGapsDoc(report, buildInventory(browser));
-    /* The app tsconfig has no node types; the regen flag arrives
-       through the environment the same way vitest itself reads it. */
+    
     const update = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ZL_UPDATE_GAPS_DOC;
     if (update === "1") {
       writeFileSync(DOC_URL, rendered);

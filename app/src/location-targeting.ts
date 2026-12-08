@@ -1,17 +1,4 @@
-/* #456 gate 4: automatic #432-class location targeting. When a
-   pathname-reading SPA renders its own not-found view on a correct
-   URL (play2048.co class, the LegacyUnforgeable limit no page shim
-   can fix), the origin is marked for the hybrid pre-execution
-   location rewrite on its next load. Evidence must be stronger than
-   a generic 404 (a legitimate application response): the mark needs
-   BOTH corroborated page-side not-found reports from >= 2 distinct
-   loads (the injected post-load watcher, zl:spa404) AND observed
-   location-read rewrites on that origin's documents (the wasm
-   location pass reason "rewritten"). Storage is hostname +
-   counters only: no URLs, queries or tokens. Module state, like
-   adaptive-evidence: a worker restart clears it (which is also the
-   engine version invalidation) and a 7-day TTL bounds a
-   long-lived worker. */
+
 
 import { DIAG } from "./diag";
 import { experimentalEnabled } from "./experimental-flags";
@@ -28,9 +15,7 @@ export interface LocationTargetEvidence {
   lastSeen: number;
 }
 
-/* ponytail: bounded store - 512 origins, drop-oldest, 8 client ids
-   per origin. Corroboration: >= 2 distinct client ids AND >= 1
-   observed location-read rewrite. One load never marks. */
+
 const MAX_ORIGINS = 512;
 const MAX_CLIENTS = 8;
 export const LOCATION_TARGET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -64,19 +49,14 @@ function entry(origin: string): LocationTargetEvidence {
   return e;
 }
 
-/** #456: a served document's scripts were location-rewritten (the
-    wasm pass reason "rewritten") - the pathname-reading half of the
-    evidence. Observe-only; never changes behavior by itself. */
+
 export function recordDocumentLocationReads(target: string): void {
   const h = hostOf(target);
   if (!h) return;
   entry(h).locationReads++;
 }
 
-/** #456: one page-side not-found report (zl:spa404; the origin is
-    recovered worker-side from the sender's own route, never
-    page-supplied). Marks the origin once the corroboration
-    threshold is met. */
+
 export function recordSpa404Report(target: string, clientId: string | undefined): void {
   const h = hostOf(target);
   if (!h) return;
@@ -109,20 +89,7 @@ function marked(target: string): boolean {
   return true;
 }
 
-/** #456 gate 4 effective policy: an explicit siteconfig rule always
-    wins (including "off" - the host said so); the host experimental
-    hybridLocation selection (zl:config, default on since the
-    2026-11-01 operator flip) takes the
-    hybrid pass for every origin without an explicit rule; a
-    corroborated origin takes the hybrid pass; everything else keeps
-    the legacy default. The swstate flag is the host kill switch.
-    #663: the hybrid cap must clear the duck.ai entry bundle
-    (~2.45 MiB) or window.location.origin leaks the engine origin and
-    Duck's edge rejects the chat. #696 lowers the default 8 MiB -> 4 MiB
-    (measured 8 MiB parse: ~850 ms plus a ~145 MiB retained wasm tank):
-    63% headroom over duck.ai, half the worst-case stall and heap;
-    a body over the cap still buffers to JS_BODY_CAP and runs the
-    literal passes, and the runtime seams own the location residual. */
+
 export function resolveLocationPolicy(target: string | null | undefined, rule: SiteRule): LocationPolicy {
   if (rule.locationRewrite) return rule.locationRewrite;
   if (experimentalEnabled("hybridLocation")) {
@@ -134,8 +101,7 @@ export function resolveLocationPolicy(target: string | null | undefined, rule: S
   return locationPolicy(rule);
 }
 
-/** Host diagnostics view: hostname + counters only, TTL-pruned,
-    with the engine version stamp. */
+
 export function locationTargetSnapshot(): {
   version: string;
   origins: number;

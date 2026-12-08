@@ -1,9 +1,5 @@
 
-/* Zeolite DevTools page: network inspector + per-request detail view +
-   opt-in rewrite tracing + diagnostics feed (1.2 Halide). This page is
-   served by the engine origin, so it is controlled by the same SW and
-   can postMessage it. Polls zl:getNetLog, zl:getDiag, zl:getTracing and
-   zl:transport once per second. */
+
 
 interface NetDetail {
   internalUrl: string;
@@ -92,7 +88,7 @@ function fmtBytes(n: number): string {
 }
 
 let selectedRequest: NetEntry | null = null;
-/** Per-request detail view (1.2 Halide): everything the SW recorded. */
+
 function showDetail(e: NetEntry): void {
   selectedRequest = e;
   requestKdlExport.disabled = !e.clientId || !e.traceId;
@@ -134,7 +130,7 @@ function showDetail(e: NetEntry): void {
 }
 
 function render(): void {
-  /* Old selection loses identity when a worker generation changes. */
+  
   const sorted = [...entries].sort((a, b) => {
     const av = a[sortKey];
     const bv = b[sortKey];
@@ -246,7 +242,7 @@ document.querySelectorAll("th[data-sort]").forEach((th) => {
   });
 });
 
-// Tracing toggle: tell the SW, keep polling for the real state.
+
 traceToggle.addEventListener("change", () => {
   const ctl = navigator.serviceWorker?.controller;
   if (!ctl) return;
@@ -256,8 +252,8 @@ traceToggle.addEventListener("change", () => {
 });
 
 // Transport engine toggle (#64): switch the TLS/HTTP engine. Takes
-// effect on the NEXT init(): the SW nulls its transport-ready promise
-// and the next request re-initializes on the new engine; the running
+
+
 // client keeps its engine until the service worker restarts.
 transportSelect.addEventListener("change", () => {
   post({ type: "zl:transport", engine: transportSelect.value }, () => undefined);
@@ -272,12 +268,7 @@ function post(msg: unknown, onReply: (data: any) => void): boolean {
   return true;
 }
 
-/* #648: a redundant or never-activated registration leaves this page
-   controller-less forever (the byte-churn redeploy class: the served
-   sw.js changes bytes, the old worker goes redundant, and nothing
-   re-registers it). Re-register the sibling sw.js so the update check
-   heals it; bounded to one attempt per 10s, failures stay silent (the
-   status line keeps the honest waiting text). */
+
 let lastRegAttempt = 0;
 function ensureController(): void {
   const sw = navigator.serviceWorker;
@@ -297,9 +288,7 @@ function tick(): void {
   }
   paused.textContent = "";
   post({ type: "zl:getNetLog", since: lastSeq }, (data) => {
-    /* #649: a gate refusal arrives as {ok:false}; rendering it through
-       the generation-change path showed the lying "Worker restarted"
-       banner. Show the refusal honestly and keep waiting. */
+    
     if (data && (data as { ok?: boolean }).ok === false) {
       paused.textContent = "inspector poll refused by the worker: " +
         ((data as { error?: string }).error ?? "unknown");
@@ -311,9 +300,7 @@ function tick(): void {
       generation?: number;
       stats?: { native: number; fallback: number };
     };
-    /* #103: the generation is the worker's restart epoch (stamped at
-       init), so the transit counters are "since that restart" - the
-       label says so. */
+    
     statsEl.textContent = stats
       ? "native " +
         stats.native +
@@ -334,8 +321,7 @@ function tick(): void {
       diagEvents = [];
       traceLast = 0;
       traceEntries = [];
-      /* #550: an inspection session does not survive the worker that
-         authorized it; the stale page view cannot inspect anything. */
+      
       domClient = null;
       domTreeEl.replaceChildren();
       domConsoleEl.textContent = "";
@@ -351,7 +337,7 @@ function tick(): void {
     lastSeq = seq ?? lastSeq;
   });
   post({ type: "zl:getDiag", since: diagLast }, (data) => {
-    /* #711 C0: keep the last lag snapshot reachable for e2e + console. */
+    
     (window as unknown as { __zlLoopLag?: unknown }).__zlLoopLag = (data as { loopLag?: unknown }).loopLag ?? null;
     const d = (data ?? {}) as { events?: DiagEvent[]; lastSeq?: number };
     if (d.events?.length) {
@@ -375,9 +361,7 @@ function tick(): void {
   });
 }
 
-/* #494 request-scoped debugger: manual export only. No persistent
-   logging or MCP server. The worker itself verifies the selected trace
-   belongs to a currently live proxied client and rejects stale rows. */
+
 requestKdlExport.addEventListener("click", () => {
   const request = selectedRequest;
   const ctl = navigator.serviceWorker?.controller;
@@ -429,9 +413,7 @@ requestKdlExport.addEventListener("click", () => {
   }
 });
 
-/* #495: Zeolite Doctor belongs to the engine control plane, not an
-   MCP server. Use the verified host page + one-shot MessageChannel.
-   This panel shows only fixed redacted Doctor check facts. */
+
 interface DoctorReply {
   ok: boolean;
   healthy: boolean | null;
@@ -526,13 +508,7 @@ doctorExport.addEventListener("click", () => {
   else doctorRequest(false, exportReport);
 });
 
-/* Export-all: one KDL artifact for every panel this page holds -
-   netlog, tracing, diagnostics and the last Doctor report. Assembled
-   on the page on purpose: the SW-side per-request export (#494)
-   stays the verified-trace artifact; this is the honest page view,
-   redacted upstream of it (the worker already redacts what it serves
-   here). The Doctor section carries the last completed report only;
-   running it is the Inspect button's job. */
+
 const allKdlExport = document.getElementById("allKdlExport") as HTMLButtonElement;
 const allKdlStatus = document.getElementById("allKdlStatus")!;
 
@@ -637,12 +613,7 @@ allKdlExport.addEventListener("click", () => {
     : "Exported netlog, tracing, diagnostics (" + entries.length + " requests; doctor not run yet).";
 });
 
-/* #550 Tier 2 DOM inspection, first slice. The devtools page never
-   touches a proxied document's DOM: it authorizes a session for a
-   live client, and the SW relays bounded requests to that page's
-   bootstrap bridge (serialized data only). The generation the
-   authorize handshake pins must appear on every reply; a mismatched
-   generation is a later document and is discarded, never rendered. */
+
 interface DomNode {
   i: number;
   tag: string;
@@ -671,8 +642,7 @@ const domStorageEl = document.getElementById("domStorageList")!;
 let domClient: string | null = null;
 let domGen = -1;
 let domAuthorized = false;
-/* #550 ship 2: the storage grant is decided per authorize (the
-   checkbox state at authorize time), never per request. */
+
 let domStorageGranted = false;
 
 function domApplyButtons(): void {
@@ -690,8 +660,7 @@ function domReset(why: string): void {
   domStatus.textContent = why;
 }
 
-/* A row selection carries the clientId the SW verified for that
-   request's trace; only such verified clients are authorizable. */
+
 function domTargetFromSelection(): string | null {
   return selectedRequest?.clientId ?? null;
 }
@@ -816,9 +785,7 @@ domConsoleBtn.addEventListener("click", () => {
   });
 });
 
-/* #550 ship 2: highlight the selected snapshot node in the page
-   (the overlay lives in the inspected document; revoke and
-   navigation clear it). */
+
 function requestDomHighlight(nodeId: number): void {
   if (!domAuthorized || !domClient) return;
   post({ type: "zl:domInspect", op: "highlight", clientId: domClient, nodeId }, (data) => {

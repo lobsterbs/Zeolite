@@ -3,10 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-/* #wave2: the two new per-site keys - import-meta-origin "virtual"
-   (row 10: import.meta.url carries the destination origin) and
-   perf-stack "on" (rows 11/12: perf entry + Error stack relabel).
-   Both default off and reject garbage, like every other arm key. */
+
 
 function rules(kdl: string) {
   return rulesFromNodes(parseKdl(kdl));
@@ -53,15 +50,13 @@ describe("siteconfig wave2 keys", () => {
     expect(rule.perfStack).toBe("off");
   });
 
-  /* #wave2: the SW parses siteconfig through the seam wasm, whose
-     parser predates the two new keys; siteRules() must merge them in
-     from the TS parse so the gated site's arm keys survive. */
+  
   it("merges the new keys from the TS parse when the seam wasm omits them", async () => {
     vi.resetModules();
     vi.doMock("../seam", () => ({
       activeSeam: () => ({
         parseSiteconfigKdl: (body: string) => {
-          /* the wasm JSON knows the old keys, not the new ones */
+          
           const ts = rulesFromNodes(parseKdl(body));
           const out: Record<string, Record<string, unknown>> = {};
           for (const k of Object.keys(ts)) {
@@ -84,16 +79,13 @@ describe("siteconfig wave2 keys", () => {
     vi.unstubAllGlobals();
   });
 
-  /* #812: the seam wasm's siteconfig parser predates antiframe-computed
-     (runtime conviction 2026-12-08: the wasm JSON omits the key, the
-     arm never arms, the castle chunk serves raw). siteRules() must
-     merge it in from the TS parse like the other wave2 keys. */
+  
   it("merges antiframe-computed from the TS parse when the seam wasm omits it", async () => {
     vi.resetModules();
     vi.doMock("../seam", () => ({
       activeSeam: () => ({
         parseSiteconfigKdl: (body: string) => {
-          /* the wasm JSON knows the old keys, not antiframe-computed */
+          
           const ts = rulesFromNodes(parseKdl(body));
           const out: Record<string, Record<string, unknown>> = {};
           for (const k of Object.keys(ts)) {

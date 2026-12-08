@@ -159,7 +159,7 @@ describe("WebRequestRegistry", () => {
   });
 });
 
-/* #272: one listener mutating shared details must not affect others. */
+
 describe("webRequest listener isolation (#272)", () => {
   it("beforeRequest gives each listener its own details copy", () => {
     WEBREQ.resetForTests();
@@ -197,8 +197,7 @@ describe("webRequest listener isolation (#272)", () => {
     WEBREQ.errorOccurred({ ...details(), error: "boom" });
     expect(got[0].url).toBe("https://mutated.example/");
     expect(got[1].url).toBe("https://example.com/x");
-    /* errorOccurred has a single listener; the engine's own detail
-       object must survive the listener's mutation. */
+    
     WEBREQ.errorOccurred({ ...details(), error: "boom2" });
     expect(errs[1].error).toBe("boom2");
     off1(); off2(); offE();
@@ -206,7 +205,7 @@ describe("webRequest listener isolation (#272)", () => {
   });
 });
 
-/* #282: permissions are re-read at delivery, not snapshot at registration. */
+
 describe("webRequest live permissions (#282)", () => {
   it("revoking host permissions stops delivery and blocking", () => {
     WEBREQ.resetForTests();
@@ -223,8 +222,7 @@ describe("webRequest live permissions (#282)", () => {
     hosts.push("https://other.example/*");
     expect(WEBREQ.beforeRequest(details("https://a.example/"))).toBe(false);
     expect(seen).toHaveLength(1);
-    /* canBlock flip: cancel result must be ignored when blocking was
-       revoked even on a permitted host. */
+    
     hosts.length = 0;
     hosts.push("<all_urls>");
     const off2 = WEBREQ.register("ext-r", "beforeRequest", () => ({ cancel: true }), {

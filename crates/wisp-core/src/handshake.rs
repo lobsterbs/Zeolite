@@ -1,9 +1,9 @@
 //! Wisp v2 handshake state machine.
 //!
-//! Server flow: on WS connect with a Sec-WebSocket-Protocol header present,
-//! send INFO(stream 0); client replies with INFO(stream 0); server confirms
-//! with CONTINUE(stream 0, initial buffer size) or rejects with CLOSE(stream 0).
-//! If the client speaks v1 (no subprotocol header), the first packet the
+
+
+
+
 //! server sends is a CONTINUE on stream 0 instead.
 
 use crate::extension::ExtensionId;
@@ -27,7 +27,7 @@ pub enum NegotiatedVersion {
 /// Server-side handshake state.
 #[derive(Debug)]
 pub struct ServerHandshake {
-    /// Extension IDs this server supports, with metadata payloads for INFO.
+    
     pub server_extensions: Vec<(ExtensionId, Vec<u8>)>,
     version: Option<NegotiatedVersion>,
     client_info: Option<Packet>,
@@ -42,12 +42,12 @@ impl ServerHandshake {
         }
     }
 
-    /// True when the WS upgrade request carried a subprotocol header => v2.
+    
     pub fn wants_v2(subprotocol_header_present: bool) -> bool {
         subprotocol_header_present
     }
 
-    /// First packet(s) the server must send right after the WS connection opens.
+    
     pub fn opening_packets(&self, use_v2: bool) -> Vec<Packet> {
         if use_v2 {
             vec![Packet::Info {
@@ -61,7 +61,7 @@ impl ServerHandshake {
                     .collect(),
             }]
         } else {
-            // v1: announce the initial buffer size with a CONTINUE on stream 0.
+            
             vec![Packet::Continue {
                 stream_id: 0,
                 buffer_remaining: INITIAL_BUFFER_SIZE,
@@ -121,7 +121,7 @@ impl ServerHandshake {
     /// Extensions both sides declared, with the CLIENT's payloads -
     /// the credential data an authenticator verifies. The server's
     /// INFO metadata (common_extensions) says what the server
-    /// demands; it is never what the client sends back, so feeding
+    
     /// it to verify_payload rejects every honest attempt.
     pub fn client_extensions(&self) -> Vec<(ExtensionId, Vec<u8>)> {
         let Some(Packet::Info { extensions, .. }) = &self.client_info else {
@@ -138,7 +138,7 @@ impl ServerHandshake {
     }
 }
 
-/// Convenience: build a CLOSE packet for stream 0 (handshake rejection).
+
 pub fn handshake_reject(reason: CloseReason) -> Packet {
     Packet::Close {
         stream_id: 0,
@@ -221,7 +221,7 @@ mod tests {
             hs.client_extensions(),
             vec![(ExtensionId::PasswordAuth, vec![3, b'a', b'd', b'a'])]
         );
-        // An extension the server does not declare is not common.
+        
         let mut hs2 = ServerHandshake::new(vec![]);
         hs2.handle(&info_packet(2, vec![(0x02, vec![9])])).unwrap();
         assert!(hs2.client_extensions().is_empty());
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn lower_major_rejected() {
-        // #422: major 2 is the only version this handshake accepts.
+        
         let mut hs = ServerHandshake::new(vec![]);
         assert_eq!(
             hs.handle(&info_packet(1, vec![])),

@@ -98,9 +98,7 @@ describe("AlarmRegistry", () => {
 
 describe("alarm persistence (#594)", () => {
   beforeEach(() => {
-    /* fake-indexeddb schedules its async steps on setImmediate; faking
-       it would hang every open(), so only the timer APIs the registry
-       itself uses are faked. */
+    
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     ALARMS.resetForTests();
   });
@@ -114,10 +112,9 @@ describe("alarm persistence (#594)", () => {
     ALARMS.create("p1", "tick", { periodInMinutes: 0.05 });
     ALARMS.create("p1", "once", { delayInMinutes: 0.1 });
     await ALARMS.flushForTests();
-    /* the SW dies: memory is gone, the store survives. */
+    
     ALARMS.resetForTests();
-    /* the SW boots again: hydration re-arms, and the background's
-       listeners re-register exactly as a wake would. */
+    
     await ALARMS.hydrate();
     const seen: string[] = [];
     ALARMS.onAlarm("p1", (a) => seen.push(a.name));
@@ -157,9 +154,7 @@ describe("alarm persistence (#594)", () => {
     await ALARMS.hydrate();
     ALARMS.create("p3", "stored", { delayInMinutes: 1 });
     await ALARMS.flushForTests();
-    /* the boot race: hydration's load is in flight when a replacement
-       create lands; the live timer must win, never double-arm, and the
-       store must keep the replacement */
+    
     ALARMS.resetForTests();
     const slow = ALARMS.hydrate();
     ALARMS.create("p3", "stored", { delayInMinutes: 2 });
@@ -168,8 +163,7 @@ describe("alarm persistence (#594)", () => {
     expect(ALARMS.getAll("p3")).toHaveLength(1);
     const alarm = ALARMS.get("p3", "stored");
     expect(alarm).toBeDefined();
-    /* the replaced (2-minute) schedule is what survived, not the stored
-       1-minute one */
+    
     expect(alarm!.scheduledTime).toBeGreaterThan(Date.now() + 60_000);
     /* and the store agrees after a fresh restart */
     ALARMS.resetForTests();

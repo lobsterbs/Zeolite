@@ -10,10 +10,7 @@ import {
   withJarChain,
 } from "../cookies";
 
-/* #834: the shared jar is one structure sharded into per-origin
-   buckets; concurrent admissions from different origins must land
-   only in their own jar, and same-origin work must serialize through
-   the per-origin chain. */
+
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
@@ -43,10 +40,10 @@ describe("#834: cross-origin jar isolation under concurrent admissions", () => {
     expect(bView).toContain("b2=8");
     expect(bView).not.toContain("a1=1");
     expect(bView).not.toContain("a2");
-    /* the forged cross-origin write (a1 from b.example) stayed in b's jar only */
+    
     expect(bView).toContain("a1=evil");
     expect(aView).not.toContain("evil");
-    /* bucket sharding: each origin id has exactly its own cookies */
+    
     const snap = jarSnapshot();
     const aId = registerOrigin("https://a.example").id;
     const bId = registerOrigin("https://b.example").id;
@@ -90,8 +87,7 @@ describe("#834: cross-origin jar isolation under concurrent admissions", () => {
 
   it("jarLoad preserves cookies admitted while the restore was reading storage", async () => {
     applySetCookie("https://live.example/", resp(["fresh=1; Path=/"]));
-    /* empty IDB: the restore replays nothing, but must not wipe the
-       live bucket admitted during the read window */
+    
     await jarLoad();
     expect(cookieHeaderFor("https://live.example/")).toBe("fresh=1");
   });

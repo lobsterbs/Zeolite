@@ -1,30 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #684: the reCAPTCHA demo loader bootstrap through the engine. Two
-   layers:
 
-   1. Codec: a path-preserving split script-src route (the #296 class
-      the wasm rewriter mints for <script src>, e.g. the demo page's
-      gstatic release tag) minted under the reserved "/zl/" segment
-      must still decode when the worker's configured prefix is "/j/"
-      (prefix rotation / cold start ahead of the config re-push).
-      Before the fix the route stranded in the relative-recovery seam
-      and the subresource request resolved against the PAGE's virtual
-      origin - the wrong-host request class behind the demo stall.
-
-   2. Engine chain: the demo page's loader flow (document -> api.js
-      -> gstatic release script -> anchor frame) driven through
-      handleFetch exactly like captcha-trace.test.ts / challenge-frame
-      .test.ts do, with a grecaptcha-stub-shaped api.js body (the real
-      loader defines window.grecaptcha with only `ready`, then inserts
-      the release script tag). Every stage must stay engine-routed:
-      the transport sees the real destinations, the release serve gets
-      the #451 carve-out (literal pass relaxed), the anchor frame
-      navigation is challenge-routed with co= virtualized to the page
-      origin, and the captcha trace records ASSET_LOAD / FRAME_HANDSHAKE
-      for the recaptcha provider. Detection/rendering only - no solve
-      logic anywhere. */
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -63,8 +40,7 @@ vi.mock("../ws-runtime", () => ({
   },
 }));
 
-/* wasm glue stub: record the origin-pinning-skip relax calls so the
-   #451 carve-out wiring is observable, pass bodies through. */
+
 const wasmState = vi.hoisted(() => ({
   pinSkip: [] as Array<[string, boolean]>,
   scriptCalls: [] as string[],
@@ -137,10 +113,7 @@ const ANCHOR =
   btoa(ENGINE + ":443").replace(/=+$/, (p) => ".".repeat(p.length)) +
   "&hl=en&v=4i3aN5wAweL7i3ADI7BSX4B-&size=normal";
 
-/* The real api.js loader shape: defines the grecaptcha STUB (only
-   `ready`, no `render`), then phase-2 inserts the gstatic release
-   script tag (crossorigin + integrity, both neutralized page-side by
-   the #77 guard) before the first script element. */
+
 const APIJS_BODY =
   "(function(){var w=window,C='___grecaptcha_cfg',cfg=w[C]=w[C]||{},N='grecaptcha';var gr=w[N]=w[N]||{};" +
   "gr.ready=gr.ready||function(f){(cfg['fns']=cfg['fns']||[]).push(f);};" +
@@ -149,9 +122,7 @@ const APIJS_BODY =
   "po.src='https://www.gstatic.com/recaptcha/releases/4i3aN5wAweL7i3ADI7BSX4B-/recaptcha__en.js';" +
   "po.crossOrigin='anonymous';po.integrity='sha384-9kWldX1GBV0fyoXG9yQ5yIrkqyWnjgRBm6nILiadZBzlNoT3mlsHud6Afn9RimQk';" +
   "var s=d.getElementsByTagName('script')[0];s.parentNode.insertBefore(po, s);})();";
-/* The release body pins origins (anchored ^https?: regex, the #449
-   detector's trigger) and carries the single RPC-base literal the #451
-   carve-out keeps engine-mediated. */
+
 const RELEASE_BODY =
   "var va=/^https?:\\/\\/www\\.gstatic\\.com\\/recaptcha\\/releases\\//;" +
   "window['__recaptcha_api']='https://www.google.com/recaptcha/api2/';" +
@@ -245,7 +216,7 @@ describe("#684 split script-src routes under the reserved zl segment", () => {
     setRouteKeys([KEY]);
     const originToken = encodeDest("https://www.gstatic.com").slice("/zl/".length);
     const split = "/zl/" + originToken + "/recaptcha/releases/4i3aN5wAweL7i3ADI7BSX4B-/recaptcha__en.js";
-    /* minted under /zl/, the worker boots with /j/ (rotation/cold start) */
+    
     setScheme("/j/");
     expect(recoverPath(split)).toBe(RELEASE);
     expect(decodePath(split)).toBeNull();
@@ -281,7 +252,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
 
     const referrer = ENGINE + encodeDestLegacy(DEMO);
 
-    /* api.js: script destination, served through the JS body pass */
+    
     const api = await drive(APIJS, "no-cors", "script", referrer);
     expect(api.armed).toBe(true);
     expect(api.status).toBe(200);
@@ -289,8 +260,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     expect(api.body).toContain("grecaptcha");
     expect(wasmState.scriptCalls).toContain(APIJS);
 
-    /* the release script (what api.js phase-2 inserts): engine-routed,
-       served, and carrying the #451 carve-out (literal pass relaxed) */
+    
     const rel = await drive(RELEASE, "cors", "script", referrer);
     expect(rel.armed).toBe(true);
     expect(rel.status).toBe(200);
@@ -298,8 +268,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     expect(wasmState.scriptCalls).toContain(RELEASE);
     expect(wasmState.pinSkip).toContainEqual([RELEASE, false]);
 
-    /* the anchor frame navigation: challenge-routed, co= virtualized
-       to the embedding page's origin, never provider-direct */
+    
     const anchor = await drive(ANCHOR, "navigate", "iframe", referrer);
     expect(anchor.armed).toBe(true);
     expect(anchor.status).toBe(200);
@@ -309,12 +278,12 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     const co = new URL(anchorUpstream!).searchParams.get("co")!;
     expect(co).toBe(btoa("https://www.google.com:443").replace(/=+$/, (p) => ".".repeat(p.length)));
 
-    /* every stage rode the transport to its real destination */
+    
     expect(transportMock.urls).toContain(DEMO);
     expect(transportMock.urls).toContain(APIJS);
     expect(transportMock.urls).toContain(RELEASE);
 
-    /* the trace carries the observable stages for the recaptcha flow */
+    
     const snap = CAPTCHA_TRACE.snapshot();
     expect(snap.attempts.length).toBe(1);
     const a = snap.attempts[0]!;
@@ -331,7 +300,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     setScheme("/zl/");
     const originToken = encodeDest("https://www.gstatic.com").slice("/zl/".length);
     const splitPath = "/zl/" + originToken + "/recaptcha/releases/4i3aN5wAweL7i3ADI7BSX4B-/recaptcha__en.js";
-    setScheme("/j/"); /* the boot prefix rotated after the page was minted */
+    setScheme("/j/"); 
     const referrer = ENGINE + encodeDestLegacy(DEMO);
     const { ev, armed } = mkEvent(ENGINE + splitPath, "cors", "script", referrer);
     handleFetch(ev);
@@ -339,7 +308,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     const resp = await armed[0]!;
     expect(resp.status).toBe(200);
     expect(resp.headers.get("content-type")).toContain("javascript");
-    /* the transport saw the REAL gstatic destination, not the page host */
+    
     expect(transportMock.urls).toContain(RELEASE);
     expect(transportMock.urls.some((u) => u.includes("/zl/"))).toBe(false);
   });

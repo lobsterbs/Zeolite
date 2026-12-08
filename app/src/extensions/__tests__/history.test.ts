@@ -7,11 +7,7 @@ import { ExtensionStorageArea } from "../storage";
 import { HISTORY } from "../history";
 import type { ExtensionRecord } from "../types";
 
-/* #520: browser.history / browser.topSites over the engine's real
-   visit store. The manager singleton persists extensions per manifest
-   hash within one test run, so every install uses a fresh random
-   suffix; the tests plant visits through the store seam or addUrl and
-   only ever assert on their own URLs. */
+
 
 const enc = new TextEncoder();
 
@@ -103,7 +99,7 @@ describe("history over the real visit store (#520)", () => {
     const base = 1_700_000_000_000;
     const inWindow = "https://hist-c.example/in";
     const survivor = "https://hist-c.example/out";
-    /* Plant through the store seam so the visit times are exact. */
+    
     HISTORY.noteVisit(inWindow, base);
     HISTORY.noteVisit(survivor, base + 10 * 60_000);
     const removed: Array<{ allHistory: boolean; urls: string[] }> = [];
@@ -135,8 +131,7 @@ describe("topSites ranks the real visit store (#520)", () => {
       Array<{ title: string; url: string }>
     >)();
     expect(rows.length).toBeGreaterThanOrEqual(2);
-    /* The engine has no titles, so entries carry the empty title - no
-       id/visitCount leaks. */
+    
     expect(rows[0]).toEqual({ title: "", url: "https://hist-top.example/popular" });
     const one = await (ts.get as (d?: Record<string, unknown>) => Promise<unknown[]>)({ limit: 1 });
     expect(one.length).toBe(1);

@@ -11,17 +11,15 @@ function le32(n: number): number[] {
 
 interface Entry {
   name: string;
-  /* The bytes stored in the archive (compressed data when method 8). */
+  
   data: Uint8Array;
   method: 0 | 8;
-  /* Lie in the declared uncompressed size (the bomb case). */
+  
   sizeLie?: number;
   attrs?: number;
 }
 
-/* Minimal single-file zip writer: local headers + data, then the
-   central directory, then EOCD. CRCs are zero; the reader never
-   checks them, and these tests pin the safety gates, not zip fidelity. */
+
 function buildZip(entries: Entry[]): Uint8Array {
   const enc = new TextEncoder();
   const parts: number[] = [];
@@ -87,10 +85,7 @@ describe("zip/xpi reader gates", () => {
   });
 
   it("caps inflation while decompressing, before the size compare", async () => {
-    /* A lying header declares 100 bytes; the payload inflates past
-       the 2048-byte cap. The reader must abort mid-inflate, not
-       expand the whole stream first and only then fail on the size
-       mismatch. */
+    
     const comp = await deflateRaw(new Uint8Array(4096));
     const zip = buildZip([{ name: "bomb.bin", data: comp, method: 8, sizeLie: 100 }]);
     await expect(readZip(zip, LIMITS)).rejects.toThrow(/exceeds size limit/i);

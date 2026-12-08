@@ -3,11 +3,7 @@ import { applyUpdateNotice } from "../bootstrap/update";
 import { broadcastEngineUpdate, engineSha, startUpdateChecks } from "../updates";
 import { ZEOLITE_VERSION } from "../swstate";
 
-/* #121: stale-engine alerting. The bootstrap listener logs a console
-   note and re-dispatches a window CustomEvent once per engine sha; it
-   never reloads (refresh-spam rule: reloads are user-initiated).
-   The worker module hashes its own script, broadcasts
-   zl:engineUpdate to window clients and polls registration.update(). */
+
 
 describe("applyUpdateNotice (#121 bootstrap)", () => {
   const mk = (storage?: Storage) => {
@@ -93,8 +89,7 @@ describe("applyUpdateNotice (#121 bootstrap)", () => {
     } as unknown as Storage);
     fire({ type: "zl:engineUpdate", sha: "aaaa", version: "1.2.3" });
     expect(info).toHaveBeenCalledTimes(1);
-    /* no storage = no zlUpd guard, so the page-lifetime lastSha guard
-       must cap repeat broadcasts of the same sha */
+    
     fire({ type: "zl:engineUpdate", sha: "aaaa", version: "1.2.3" });
     expect(info).toHaveBeenCalledTimes(1);
     fire({ type: "zl:engineUpdate", sha: "bbbb", version: "1.2.3" });
@@ -188,8 +183,7 @@ describe("engine update worker module (#121)", () => {
       },
     });
     vi.useFakeTimers();
-    /* Fresh module instance: the once-per-evaluation guard is module
-       state and the static import above already consumed it. */
+    
     vi.resetModules();
     const { startUpdateChecks: fresh } = await import("../updates");
     fresh();

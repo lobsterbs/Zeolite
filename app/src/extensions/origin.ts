@@ -1,10 +1,4 @@
-/* Zeolite extension subsystem: extension origin.
 
-   Every extension lives at extension://<32-hex-id>/... and its
-   resources resolve exclusively through the extension resource loader.
-   Parsing rejects id spoofing, null bytes, backslashes, absolute
-   escapes and any .. segment at the boundary, so traversal cannot get
-   past this module. */
 
 export const EXT_SCHEME = "extension://";
 export const EXT_ID_RE = /^[a-f0-9]{32}$/;
@@ -30,9 +24,7 @@ export function parseExtensionUrl(u: string): ExtensionUrl | null {
   return { id, path };
 }
 
-/* Returns the canonical /a/b/c form or null when the path is unsafe.
-   Extension resource paths are strictly relative inside the package:
-   no .., no absolute escapes, no backslashes, no NUL. */
+
 export function normalizeExtensionPath(p: string): string | null {
   if (p.includes("\u0000")) return null;
   if (p.includes("\\")) return null;

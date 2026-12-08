@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* The control plane moved out of sw.ts (issues #85, #90, #91): sw.ts's
-   module body registers the service worker, so vitest cannot import it;
-   the dispatchers now live in import-safe modules. These tests pin the
-   move: the registries against their dispatchers (the dispatch and the
-   registry can never drift apart), the host-only sender gate the wiring
-   relies on, and the two dispatch seams. The transport seam is mocked
-   to the engine name it reports in production: the vendored libcurl
-   bundle is a browser/wasm artifact, and these tests exercise dispatch,
-   not transport. */
+
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
@@ -29,8 +21,7 @@ vi.mock("../ws-runtime", () => ({
   },
 }));
 
-/* #377: count page-cache clears; the rest of the request module
-   surface stays real. */
+
 const cacheClears = vi.hoisted(() => ({ count: 0 }));
 vi.mock("../request", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../request")>();
@@ -61,8 +52,7 @@ import { b64uEncode, encodeNavHandle, NAVH_TTL_MS, setRouteKey } from "../codec"
 import { navPut, navStoreReset } from "../navstore";
 import { routeReady } from "../request";
 
-/* Derives the case labels from the dispatcher's own source, the way the
-   wiring sees it after vitest's transform (unminified). */
+
 const labelsOf = (fn: (...args: any[]) => unknown): string[] =>
   [...`${fn}`.matchAll(/case "(zl:[^"]+)":/g)].map((m) => m[1]);
 
@@ -100,9 +90,7 @@ describe("control-plane registries (#90)", () => {
 
 describe("sender gate preserved by the extraction (#41/#48)", () => {
   beforeEach(() => {
-    /* senderIsProxiedPage resolves the sender URL against
-       self.location.origin; node has no self, so stand in for the
-       worker global the gate reads. */
+    
     vi.stubGlobal("self", { location: { origin: "https://w.example.org" } });
   });
   afterEach(() => {
@@ -407,8 +395,7 @@ describe("zl:teardown clears engine state (#87)", () => {
     await handleControlEvent(ev, deps);
     for (const p of waits) await p;
     expect(posted).toContainEqual({ ok: true });
-    /* 1.4 Boride: cookies do not survive an engine switch - the jar
-       the teardown cleared is the same one document.cookie reads. */
+    
     expect(documentCookieRead("https://x.example/")).toBe("");
   });
 });
@@ -471,7 +458,7 @@ describe("realm-origin registry (#725)", () => {
     expect(realmOriginFor("c1")).toBe(null);
     recordRealmOrigin("c1", "https://accounts.google.com/_/bscframe");
     expect(realmOriginFor("c1")).toBe("https://accounts.google.com");
-    /* bounded: the oldest entry evicts once past the cap */
+    
     for (let i = 0; i < 300; i++) recordRealmOrigin("k" + i, "https://b.example/x");
     expect(realmOriginFor("c1")).toBe(null);
     expect(realmOriginFor("k299")).toBe("https://b.example");
@@ -679,10 +666,7 @@ describe("zl:getEmbedder clean-URL fallback (#739)", () => {
   });
 
   it("answers the serve-time vctx URL when the client sits at a clean URL no route decodes", async () => {
-    /* #731 commits panes at clean URLs; decodeClientUrl returns null
-       there, so the embedsync handshake fail-closed and the shell
-       lost title, favicon and URL sync on every proxied page. The
-       reply must fall back to the navigate seam's own record. */
+    
     establishContext(VCTX, "c1", "https://discord.com/login");
     const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
     await handleControlEvent(ev, deps);
@@ -698,11 +682,7 @@ describe("zl:getEmbedder clean-URL fallback (#739)", () => {
   });
 
   it("answers the nav-store record after a worker replacement wiped the context (clean URL, #313)", async () => {
-    /* post-restart: VCTX is empty and the client sits at a clean URL no
-       codec route decodes; the durable client-scoped nav record composes
-       the virtual URL through the MAC-verified committed handle, so the
-       handshake re-armed by controllerchange succeeds and the shell can
-       attribute the pane's post-restart events */
+    
     await routeReady;
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     navStoreReset();

@@ -5,10 +5,7 @@ import { buildApi } from "../runtime";
 import { ExtensionMessenger, senderOrigin } from "../messaging";
 import type { ExternallyConnectableSpec } from "../types";
 
-/* #518: extension-to-extension external messaging over
-   externally_connectable.ids. The messenger is tested directly (the
-   gate lives there); buildApi is probed for the Firefox-shaped
-   overload routing. */
+
 
 function messengerFor(
   manifests: Record<string, { externallyConnectable: ExternallyConnectableSpec | null } | null>,
@@ -166,7 +163,7 @@ describe("runtime.sendMessage / connect overloads (#518)", () => {
     const internalReply = await senderRuntime.sendMessage("solo-string");
     expect(internalReply).toBe("inner");
     expect(internalFired).toBe(true);
-    // the target's INTERNAL onMessage did not fire for the external send
+    
     let targetInternalFired = false;
     targetRuntime.onMessage.addListener(() => {
       targetInternalFired = true;

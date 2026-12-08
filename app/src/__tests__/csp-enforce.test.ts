@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-/* #527 acceptance, unit side: the engine-side CSP source-list layer -
-   planning (evaluable vs unverifiable directives), CSP3 host-source
-   matching (exact host, wildcard, port, scheme, path), the per-client
-   plan registry lifecycle, the destination-to-directive gate with
-   default-src fallback, and the whitelisted marker vocabulary. The
-   full request wiring (plan install at document serve, gate at the
-   fetch seam) is pinned by suite/e2e/csp-enforce.mjs in a real
-   Chromium, the same split #531 uses. */
+
 
 import {
   cspClearClient,
@@ -186,7 +179,7 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
       blocked: false,
       directive: "connect-src",
     });
-    /* a directive genuinely absent from the policy still falls back */
+    
     expect(cspGate(reg, "c1", "font", "https://evil.example/a.woff").blocked).toBe(true);
   });
 
@@ -223,11 +216,7 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     expect(cspGate(reg, "c1", "script", "::::").blocked).toBe(false);
   });
 
-  /* Live repro (2026-11-11): perplexity.ai serves a Cloudflare
-     challenge whose orchestrate script lives at
-     /cdn-cgi/challenge-platform/...; the gate blocked it by
-     default-src and the page died white. The transport layer's
-     CDN_CGI_NATIVE verbatim invariant must hold at this seam too. */
+  
   it("never gates the Cloudflare /cdn-cgi/ edge namespace (challenge verbatim invariant)", () => {
     const reg = newCspRegistry();
     cspSetClient(reg, "c1", planned("default-src 'self'"));
@@ -235,17 +224,11 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
       cspGate(reg, "c1", "script", "https://www.perplexity.ai/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=x").blocked,
     ).toBe(false);
     expect(cspGate(reg, "c1", "script", "https://site.example/cdn-cgi/x.js").blocked).toBe(false);
-    /* A merely similar path is not the namespace and still gates. */
+    
     expect(cspGate(reg, "c1", "script", "https://evil.example/cdn-cgi-mimic/x.js").blocked).toBe(true);
   });
 
-  /* Live repro (2026-11-16): github.com's style-src admits only
-     github.githubassets.com, but through the engine its react app
-     resolves chunk URLs against the document host, so every
-     /assets/*.module.css decoded to github.com and the gate
-     blocked the whole stylesheet set (the page never hydrated).
-     A first-party request is an engine-topology artifact: allow.
-     */
+  
   it("never gates first-party subresources even when the policy excludes the document host (BUG-02)", () => {
     const reg = newCspRegistry();
     cspSetClient(
@@ -268,10 +251,7 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     ).toBe(false);
   });
 
-  /* CSP3: an explicit directive replaces default-src for its request
-     class. script-src 'nonce-...' is present but unverifiable at the
-     fetch seam, so the degrade is a false allow; the old fallback to
-     default-src was a false block for every nonce-gated document. */
+  
   it("an unsupported explicit directive disables the default-src fallback", () => {
     const reg = newCspRegistry();
     cspSetClient(reg, "c1", planned("script-src 'nonce-x'; default-src 'self'"));
@@ -287,8 +267,7 @@ describe("engineCspMarker (#527)", () => {
     expect(engineCspMarker(p)).toBe("engine img-src; engine-unsupported script-src");
     /* No policy at all: no marker segment. */
     expect(engineCspMarker(planned("upgrade-insecure-requests"))).toBe(null);
-    /* A default-src-only policy is genuinely enforced (fallback), so
-       the marker must say so instead of reporting nothing. */
+    
     expect(engineCspMarker(planned("default-src 'self'"))).toBe("engine default-src");
     expect(engineCspMarker(planned("script-src 'self'; default-src 'self'"))).toBe(
       "engine script-src,default-src",
@@ -296,9 +275,7 @@ describe("engineCspMarker (#527)", () => {
   });
 });
 
-/* CSP3 scheme-part matching: a source scheme admits its secure
-   upgrades and ws/wss sources reach plain fetches. The gate used to
-   match the scheme exactly and drop ws/wss tokens, a false block. */
+
 describe("CSP3 scheme upgrades", () => {
   const blocked = (policy: string, dest: string, url: string, doc = DOC) => {
     const reg = newCspRegistry();

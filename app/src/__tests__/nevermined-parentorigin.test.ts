@@ -11,12 +11,7 @@ import {
 
 import { virtualNeverminedParentOrigin } from "../request";
 
-/* The Nevermined parentOrigin= seam (#735, the #112 co= class): the
-   embed app (embed.nevermined.app) validates parentOrigin= against a
-   per-organization origin allowlist, and page JS builds it from
-   window.location.origin (LegacyUnforgeable), so a virtualized page
-   names the engine origin and the widget handshake fails. Pass-through
-   cases first; the referrer cases pin the route families. */
+
 
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 

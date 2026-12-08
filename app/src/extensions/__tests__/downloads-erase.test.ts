@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 
-/* Extension downloads member slice: erase over the durable handoff
-   registry, plus the onCreated/onErased events. MDN semantics:
-   erase() erases matching download history records without touching
-   the saved files and resolves with the erased ids array; onCreated
-   fires with the DownloadItem when download() succeeds; onErased
-   fires with the erased downloadId. Engine honesty: only terminal
-   handoff records are erasable - the host owns the live transfer and
-   an active record cannot be orphaned mid-flight - matching the
-   browsingData.removeDownloads precedent. */
+
 
 import { DownloadsHost } from "../downloads";
 import { openDb, idbGet, resetDbForTests, STORE_HANDOFFS } from "../idb";
@@ -58,7 +50,7 @@ describe("downloads.erase (member slice)", () => {
     expect(await host.erase(acc, { id: idB })).toEqual([idB]);
     const idC = await handoff(host, acc, "https://x.example/c", "done");
     const idD = await handoff(host, acc, "https://x.example/d", "done");
-    /* idA is still erasable, so limit picks the lowest id first. */
+    
     expect(await host.erase(acc, { limit: 1 })).toEqual([idA]);
     expect(await host.erase(acc, {})).toEqual([idC, idD]);
   });

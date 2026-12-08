@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import requestSrc from "../request.ts?raw";
 
-/* #290 residual (2026-10-20 sorry-page report): recovery candidates
-   are upstream fetches and must ride the same relay/wisp transport
-   decision as the page's own subresources. A lambda over the raw
-   wisp client died on relay-only embedders (their password-authed
-   /wisp/ endpoint) and took the flag-surgery and flat-asset retry
-   paths down with it: the google sorry page recovered nothing and
-   fanned connect errors into the diag ring. */
+
 
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;

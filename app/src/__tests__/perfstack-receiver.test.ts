@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyPerfStackShim } from "../bootstrap/perfstack";
 
-/* #708 sign-in run: the entry/list/CallSite proxies forwarded the PROXY
-   as the Reflect.get receiver, so a native accessor on the wrapped object
-   (PerformanceEntry.prototype entryType/startTime/duration, CallSite
-   accessors) ran with the proxy as `this` and threw "Illegal invocation"
-   inside the AccountsSignInUi bundle (observed live as a jserror beacon
-   from the proxied sign-in page). The receiver must be the real target.
-   Map.prototype.size is a genuine native accessor with a brand check, so
-   it reproduces the exact failure mode under Node. */
+
 
 const ENGINE = "https://engine.example";
 const VO = "https://accounts.google.com";

@@ -6,9 +6,7 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const NATIVE = "Mozilla/5.0 (X11; CrOS x86_64 16123.0.0) AppleWebKit/537.36 Chrome/154.0.0.0 Safari/537.36";
 const entropy = ["fullVersionList", "uaFullVersion", "platformVersion", "architecture", "bitness", "model", "wow64"];
 function realm(worker: boolean, matchUserAgent = true, ua = UA) {
-  /* #540: Chromium hands out a NEW NavigatorUAData on every read of
-     navigator.userAgentData; only its prototype is shared, so the
-     realm models per-read fresh instances like the live browser. */
+  
   class NavigatorUAData {
     get brands() { return [{ brand: "Physical Chrome", version: "154" }]; }
     get mobile() { return false; }
@@ -61,10 +59,7 @@ describe("shared UA identity (#429/#437)", () => {
     applyChUa(h, NATIVE, true); expect(h.get("sec-ch-ua-model")).toBe("native"); expect(h.get("sec-ch-ua-platform-version")).toBe("native");
   });
   it("never mixes derived low-entropy hints with preserved native high-entropy hints", () => {
-    /* Regression: the wire once carried sec-ch-ua rewritten to
-       "Google Chrome";v="159" next to a preserved native
-       sec-ch-ua-full-version-list of "HeadlessChrome" - brand lists
-       that disagree inside the client hints. */
+    
     const HEADLESS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36";
     const nativeLow = '"HeadlessChrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"';
     const nativeList = '"HeadlessChrome";v="159.0.8154.6", "Not/A)Brand";v="8.0.0.0", "Chromium";v="159.0.8154.6"';
@@ -133,10 +128,7 @@ describe("shared UA identity (#429/#437)", () => {
   });
 });
 
-/* #540: the JS client-hints surface must match the wire surface on
-   the fields the bg programs read (platformVersion, model, wow64),
-   and the full version must not be the implausible reduced
-   major.0.0.0 when the same-major physical build is known. */
+
 describe("client-hints completion (#540)", () => {
   const REDUCED = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
   const ANDROID = "Mozilla/5.0 (Linux; Android 13) Chrome/149 Mobile Safari/537.36";
@@ -147,7 +139,7 @@ describe("client-hints completion (#540)", () => {
     expect(clientHintsForUa(ANDROID)!.platformVersion).toBe("13.0.0");
     expect(clientHintsForUa(UA.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7"))!.platformVersion).toBe("10.15.7");
     expect(clientHintsForUa(UA.replace("Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 14_1_2"))!.platformVersion).toBe("14.1.2");
-    /* CrOS build numbers and Linux are not derivable: honest absence. */
+    
     expect(clientHintsForUa(NATIVE)).not.toHaveProperty("platformVersion");
     expect(clientHintsForUa("Mozilla/5.0 (X11; Linux x86_64) Chrome/159.0.0.0 Safari/537.36")).not.toHaveProperty("platformVersion");
   });
@@ -164,22 +156,18 @@ describe("client-hints completion (#540)", () => {
     const hinted = clientHintsForUa(REDUCED, "159.0.8154.6")!;
     expect(hinted.uaFullVersion).toBe("159.0.8154.6");
     expect(hinted.fullVersionList!.every((b) => b.version === "159.0.8154.6" || /^\d+\.0\.0\.0$/.test(b.version))).toBe(true);
-    /* Mismatched major: the hint is ignored, the claim stands alone. */
+    
     expect(clientHintsForUa(REDUCED, "130.0.6723.116")!.uaFullVersion).toBe("159.0.0.0");
     expect(clientHintsForUa(REDUCED)!.uaFullVersion).toBe("159.0.0.0");
-    /* An explicit UA build always wins over the hint. */
+    
     expect(clientHintsForUa(UA, "149.0.9999.99")!.uaFullVersion).toBe("149.0.7827.12");
-    /* A bare-major UA stays absent without a hint, full with one. */
+    
     expect(clientHintsForUa(ANDROID)).not.toHaveProperty("uaFullVersion");
     expect(clientHintsForUa(ANDROID, "149.0.7827.12")!.uaFullVersion).toBe("149.0.7827.12");
   });
 
   it("reports the persona through the shared prototype on per-read fresh instances (#540)", async () => {
-    /* Live conviction 2026-11-27: Chromium no longer caches the
-       NavigatorUAData object (navigator.userAgentData !==
-       navigator.userAgentData on 154+), so patching the captured
-       instance never reaches later reads; the compiled script must
-       patch the prototype every fresh instance inherits. */
+    
     const { nav } = realm(false, true, REDUCED);
     const fresh = nav.userAgentData;
     expect(fresh).not.toBe(nav.userAgentData);

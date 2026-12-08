@@ -1,27 +1,5 @@
 #!/usr/bin/env node
-/* #556: splice the forked libcurl.js single-file build into the served
-   @mercuryworkshop/libcurl-transport bundle.
 
-   The vendored artifact (app/public/libcurl/index.mjs) is the npm
-   transport dist: an esbuild bundle of [libcurl.js libcurl_full.mjs as
-   "var libcurl = function() {...}();"] + [the LibcurlClient client,
-   introduced by "// src/main.ts"] + a trailing export block. The fork
-   (#556, branch libcurljs-fork) rebuilds ONLY the libcurl.js layer
-   (streaming upload seam); the client layer is unchanged. This script
-   replaces the embedded libcurl.js layer with the fork build:
-
-     prelude (up to the embedded-module marker comment)
-     fork libcurl_full.mjs with "export const libcurl =" -> "var libcurl ="
-     client layer (from "// src/main.ts" to EOF, verbatim)
-
-   The adapter (src/libcurl-transport-vendored.ts) evaluates the bundle
-   body with a Function constructor and returns LibcurlClient, so the
-   spliced file must contain no export statements and must define both
-   libcurl and LibcurlClient in scope. Every step asserts; any drift
-   fails loudly instead of serving a broken bundle.
-
-   Usage: node splice-libcurl-fork.mjs <stock-index.mjs> <fork-libcurl_full.mjs> <out>
-*/
 import fs from 'fs';
 
 const [stockPath, forkPath, outPath] = process.argv.slice(2);

@@ -192,7 +192,7 @@ fn parses_bounded_hybrid_and_off_controls() {
     assert_eq!(policy.max_bytes, 65536);
     let off = location_policy(&rules["private.example.com"]);
     assert_eq!(off.mode, LocationMode::Off);
-    // Only hybrid takes the 8MiB default cap; off keeps 2MiB.
+    
     assert_eq!(off.max_bytes, 2 * 1024 * 1024);
 }
 
@@ -220,7 +220,7 @@ fn rejects_invalid_modes_and_caps() {
 fn ships_hybrid_for_the_play2048_class_only() {
     let rules = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
     let keys: Vec<&str> = rules.keys().map(|k| k.as_str()).collect();
-    /* SiteRules is a BTreeMap: keys surface sorted, not in file order. */
+    
     assert_eq!(keys, ["accounts.google.com", "play2048.co"]);
     assert_eq!(
         location_policy(&rules["play2048.co"]),
@@ -245,7 +245,7 @@ site \"c.io\" { location-origin \"bogus\" }";
         rules["b.org"].location_origin,
         Some(LocationOriginMode::Native)
     );
-    // A bad mode skips the child, never a silently enabled one.
+    
     assert_eq!(rules["c.io"].location_origin, None);
 }
 
@@ -261,9 +261,9 @@ fn ships_virtual_origin_for_the_google_signin_origin_only() {
 
 #[test]
 fn parses_js_literal_unescape_like_the_eval_shim_family() {
-    // #714 pin-244 miss: the wasm seam parser is the worker's
-    // preferred siteconfig path, so this mirror must know every key
-    // the TS grammar ships. on/off parse; a bad mode skips the child
+    
+    
+    
     // (never silently enabled); the shipped fixture's Google rule
     // carries the key.
     let kdl = "site \"a.com\" { js-literal-unescape \"on\" }\nsite \"b.org\" { js-literal-unescape \"off\" }\nsite \"c.io\" { js-literal-unescape \"sometimes\" }\nsite \"d.io\" { js-literal-unescape }";
@@ -273,16 +273,16 @@ fn parses_js_literal_unescape_like_the_eval_shim_family() {
     assert_eq!(rules["c.io"].literal_unescape, None);
     assert_eq!(rules["d.io"].literal_unescape, None);
     let shipped = rules_from_nodes(&parse_kdl(SITECONFIG_KDL).unwrap());
-    // the fixture in this test predates the key on purpose (byte-frozen
-    // corpus); the key must simply be absent, not an error
+    
+    
     assert_eq!(shipped["accounts.google.com"].literal_unescape, None);
 }
 
 #[test]
 fn parses_eval_rewrite_like_the_eval_shim_family() {
     // #726/#708: the wasm seam parser is the worker's preferred
-    // siteconfig path, so this mirror must know every key the TS
-    // grammar ships. on/off parse; a bad mode skips the child
+    
+    
     // (never silently enabled); the byte-frozen shipped fixture
     // predates the key: absent, not an error.
     let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";

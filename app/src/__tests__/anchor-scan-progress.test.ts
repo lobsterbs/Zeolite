@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* #488: the real page shim with a deterministic controller/DOM fixture.
-   A bounded 512-entry memo MUST NOT restart the scan from the prefix
-   when a longer document evicts its first decoded routes. */
+
 const ENGINE = "https://engine.example";
 class Port {
   onmessage: ((event: MessageEvent) => void) | null = null;

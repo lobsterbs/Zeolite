@@ -1,38 +1,8 @@
-/* Fingerprinting resistance (Phase 8, 1.8 Telluride).
 
-   One internally-consistent config object - a FingerprintProfile -
-   drives every spoofed surface: userAgent, platform, language(s),
-   hardwareConcurrency, deviceMemory, screen, timezone, canvas and
-   WebGL. The profile is DATA, configurable by the host app through the
-   zl:fingerprint control message; the engine never invents values.
-
-   Design rules (docs/fingerprint.md):
-   - No per-session randomization. The default profile is fixed and
-     every derived value (including the canvas perturbation) is a
-     pure function of the profile, so two sessions with the same
-     profile are indistinguishable from each other on purpose.
-   - No contradictory values. resolveProfile derives what the host
-     left out (platform from the UA) and refuses profiles whose
-     explicit values contradict each other.
-   - The compiled surface script is deterministic: no Math.random, no
-     Date.now, no per-compile variation.
-   - Honesty over coverage: surfaces the engine does not patch are
-     listed as limits, not faked.
-
-   How it ships: the service worker compiles fingerprintScript(p) once
-   per zl:fingerprint message and prepends it to the window.__ZL init
-   script it already emits as the first chunk of every rewritten HTML
-   document. Engine-initiated upstream requests carry the same profile
-   User-Agent and Accept-Language, so the page surface and the wire
-   surface agree. Workers get the worker prelude, not this script:
-   fingerprint spoofing applies to documents only (documented). */
 
 import { chromeFullVersionOf, userAgentDataScript } from "./useragent";
 
-/* #540: the SW runtime's own full version, reused as the same-major
-   hint so the spoofed fullVersionList carries a build a real
-   Chromium of the claimed major reports, not the implausible
-   reduced major.0.0.0. Null outside a browser runtime. */
+
 function physicalFullVersionHint(): string | null {
   try {
     const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
@@ -52,51 +22,37 @@ export interface ScreenShape {
 }
 
 export interface FingerprintProfile {
-  /** True by default: match profile UA/platform/Client Hints on page,
-      worker and wire. False leaves these identity surfaces native.
-      Neither mode changes the selected transport's TLS handshake. */
+  
   matchUserAgent?: boolean;
   userAgent: string;
   platform: string;
   /** navigator.language / languages; also the upstream Accept-Language. */
   languages: string[];
-  /** Minutes ahead of UTC, e.g. Oslo summer = 120; null = native time. */
+  
   utcOffsetMin: number | null;
-  /** IANA zone name shown to Intl; null = native. Kept consistent with
-      utcOffsetMin by the host - the engine carries no tz database. */
+  
   timezoneName: string | null;
   /** navigator.hardwareConcurrency; null = native. */
   hardwareConcurrency: number | null;
-  /** navigator.deviceMemory in GB (Chrome reports powers of two); null = native. */
+  
   deviceMemoryGB: number | null;
   /** window.screen; null = native. */
   screen: ScreenShape | null;
   /** WebGL UNMASKED_VENDOR/UNMASKED_RENDERER; both or neither. */
   webglVendor: string | null;
   webglRenderer: string | null;
-  /** #141: deterministic AnalyserNode read noise, seeded from
-      canvasSeed so one profile yields one surface; false = native. */
+  
   audioNoise: boolean;
 
-  /** Deterministic seed for canvas perturbation; fixed strings, never
-      randomized per session. */
+  
   canvasSeed: string;
-  /** #540: set by resolveProfile when an explicit Etc/GMT
-      timezoneName contradicts utcOffsetMin under the IANA sign
-      mapping. The explicit name still wins for Intl (user input is
-      never silently rewritten); the conflict is recorded, not hidden. */
+  
   timezoneInconsistent?: boolean;
-  /** Engine binding (#71): the transport engines this profile is
-      valid for. The TLS fingerprint (JA3/H2) is a property of the
-      transport engine, never of the profile, so a profile bound away
-      from the live engine is refused, not silently applied under a
-      different TLS stack. */
+  
   engines: Array<"libcurl" | "epoxy">;
 }
 
-/** A coherent, modern Chrome-on-Windows desktop profile. Every field
-    is internally consistent (Win32 platform, Chrome UA, ANGLE-on-NVIDIA
-    renderer strings a real Chrome would report). */
+
 export const DEFAULT_PROFILE: FingerprintProfile = {
   matchUserAgent: true,
   userAgent:
@@ -116,7 +72,7 @@ export const DEFAULT_PROFILE: FingerprintProfile = {
   engines: ["libcurl", "epoxy"],
 };
 
-/** Platform a real browser would pair with the given UA string. */
+
 function platformForUa(ua: string): string {
   if (/Windows NT/.test(ua)) return "Win32";
   if (/iPhone/.test(ua)) return "iPhone";
@@ -129,17 +85,9 @@ function platformForUa(ua: string): string {
 
 const ALLOWED_PLATFORMS = new Set(["Win32", "MacIntel", "iPhone", "Linux x86_64", "Linux armv8l"]);
 
-/* #540: the engine will NOT carry a timezone database. The profile's
-   timezone contract is narrowed to a self-consistent fixed offset
-   expressed through the real IANA Etc/GMT zones, which are fixed
-   offsets with NO DST. IANA's Etc/GMT-N convention inverts the sign
-   on purpose: Etc/GMT-5 is UTC+5. Non-whole-hour offsets (and west
-   offsets beyond Etc/GMT+12, which IANA does not define) use an
-   Intl offset string like "+05:30" instead - Intl accepts those, so
-   Date and Intl still agree everywhere. */
 
-/** The Intl timeZone string for a profile offset: a real IANA zone
-    when one exists, else an offset string. */
+
+
 export function canonicalZoneForOffset(min: number): { zone: string; kind: "iana" | "offset" } {
   if (min === 0) return { zone: "Etc/GMT", kind: "iana" };
   if (min % 60 === 0) {
@@ -150,16 +98,14 @@ export function canonicalZoneForOffset(min: number): { zone: string; kind: "iana
   return { zone: offsetZoneString(min), kind: "offset" };
 }
 
-/** "+05:30" / "-13:00" form, always with sign and both digits. */
+
 export function offsetZoneString(min: number): string {
   const sign = min < 0 ? "-" : "+";
   const a = Math.abs(min);
   return sign + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
 }
 
-/** The UTC offset an Etc/GMT zone NAME denotes (sign-mapped), or null
-    when the name is not an Etc/GMT zone. Only Etc names can be
-    verified without a tz database; anything else is not checked. */
+
 export function etcNameOffsetMin(name: string): number | null {
   if (/^Etc\/GMT$/i.test(name)) return 0;
   const m = /^Etc\/GMT([+-])([0-9]{1,2})$/i.exec(name);
@@ -168,16 +114,13 @@ export function etcNameOffsetMin(name: string): number | null {
 }
 
 export interface TimezoneIdentity {
-  /** The Intl timeZone: an explicit profile name wins over the
-      offset-derived canonical zone. */
+  
   zone: string;
-  /** True when the zone was derived from utcOffsetMin (no explicit
-      profile name). */
+  
   derived: boolean;
 }
 
-/** The timezone identity a profile presents to Intl, or null when the
-    profile sets neither field (both surfaces stay native, #223). */
+
 export function timezoneIdentityFor(p: Pick<FingerprintProfile, "utcOffsetMin" | "timezoneName">): TimezoneIdentity | null {
   if (p.timezoneName) return { zone: p.timezoneName, derived: false };
   if (p.utcOffsetMin !== null) return { zone: canonicalZoneForOffset(p.utcOffsetMin).zone, derived: true };
@@ -188,9 +131,7 @@ function isPosInt(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v > 0;
 }
 
-/** Validate + normalize a host-supplied profile object. Derives what is
-    missing and refuses contradictions. Throws Error with a plain
-    message on anything it cannot make consistent. */
+
 export function resolveProfile(input: unknown): FingerprintProfile {
   if (typeof input !== "object" || input === null) throw new Error("profile must be an object");
   const p = input as Partial<FingerprintProfile>;
@@ -234,11 +175,7 @@ export function resolveProfile(input: unknown): FingerprintProfile {
     throw new Error("timezoneName must be an IANA-style zone name");
   } else timezoneName = p.timezoneName;
 
-  /* #540: an explicit Etc/GMT name can be checked against utcOffsetMin
-     with the IANA sign mapping alone. On contradiction the explicit
-     name still wins (never silently rewritten); the conflict is
-     recorded. Non-Etc names cannot be verified without a tz database
-     and are deliberately not checked. */
+  
   let timezoneInconsistent = false;
   if (utcOffsetMin !== null && timezoneName !== null) {
     const etc = etcNameOffsetMin(timezoneName);
@@ -284,17 +221,14 @@ export function resolveProfile(input: unknown): FingerprintProfile {
     throw new Error("canvasSeed must be a non-empty string (<= 128 chars)");
   } else canvasSeed = p.canvasSeed;
 
-  /* #141: AnalyserNode noise is a profile-driven option; absent
-     means off, never invented. */
+  
   let audioNoise: boolean;
   if (p.audioNoise === undefined || p.audioNoise === null) audioNoise = false;
   else if (typeof p.audioNoise !== "boolean") {
     throw new Error("audioNoise must be a boolean");
   } else audioNoise = p.audioNoise;
 
-  /* #71: optional engine binding. Absent = valid for both engines;
-     anything else must be a non-empty list of known engine names.
-     Duplicates collapse; order is preserved for the refusal message. */
+  
   let engines: Array<"libcurl" | "epoxy">;
   if (p.engines === undefined || p.engines === null) {
     engines = ["libcurl", "epoxy"];
@@ -327,11 +261,7 @@ export function resolveProfile(input: unknown): FingerprintProfile {
   };
 }
 
-/** #71: the refusal reason when a profile is bound away from the
-    given engine, or null when it applies. Refusal, never silent
-    application: the TLS handshake fingerprint changes with the
-    engine, so a bound profile under the wrong engine would lie about
-    the fingerprint context the session is actually in. */
+
 export function engineBindingError(p: FingerprintProfile, engine: string): string | null {
   if (p.engines.includes(engine as "libcurl" | "epoxy")) return null;
   return (
@@ -339,9 +269,7 @@ export function engineBindingError(p: FingerprintProfile, engine: string): strin
   );
 }
 
-/* Deterministic canvas seed: FNV-1a over the profile seed. Two sessions
-   with the same profile perturb identically; there is no per-session
-   component. */
+
 export function canvasSeedHash(seed: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < seed.length; i++) {
@@ -351,15 +279,7 @@ export function canvasSeedHash(seed: string): number {
   return h >>> 0;
 }
 
-/* #540: shared Date/Intl patch sources so the document and worker
-   scripts stay identical for the same profile. The Date surface stays
-   a fixed offset (getTimezoneOffset = -zlOff; local getters are an
-   offset shift) and the zone ANNOTATION is formatted from the offset
-   so toString/toTimeString agree with the patched local getters.
-   Chromium prints Etc/GMT zones as "GMT+0200 (GMT+02:00)"; the text is
-   derived from the offset directly, without a tz database. toJSON
-   stays the UTC ISO form (toISOString): real Chromium prints it
-   identically in every zone, so "Z" IS the consistent annotation. */
+
 function dateOffsetScript(off: number): string {
   return `
 try {
@@ -395,10 +315,7 @@ try {
 } catch (e) {}`;
 }
 
-/* #540: the Intl default timeZone becomes the profile's timezone
-   identity (explicit name, or the canonical Etc/GMT zone / offset
-   string derived from utcOffsetMin), so Intl.DateTimeFormat output
-   agrees with the Date surface across the same instant. */
+
 function intlZoneScript(zone: string): string {
   return `
 try {
@@ -416,14 +333,9 @@ try {
 } catch (e) {}`;
 }
 
-/* #716: compiled scripts forge "[native code]" for every patched
-   function through one Function.prototype.toString redirect backed by
-   a WeakMap; unpatched functions keep their real source. */
 
-/** Compile the profile into the document init script. Pure and
-    deterministic: same profile in, byte-identical script out. The
-    script self-guards every patch so one failure cannot take down the
-    rest of the page. */
+
+
 export function fingerprintScript(p: FingerprintProfile): string {
   const parts: string[] = [];
   parts.push(`(function(){
@@ -462,16 +374,8 @@ prop(Navigator.prototype, "languages", function () { return ${JSON.stringify(p.l
     }
   }
 
-  /* #223: the Date patch belongs to utcOffsetMin only. A profile
-     that sets timezoneName without an offset patches Intl and leaves
-     the Date surface native; the old "?? 0" forced UTC and
-     contradicted the zone, violating the no-contradictory-values
-     rule. */
-  /* #540: Date and Intl must agree. When the profile names no zone,
-     the canonical Etc/GMT identity derived from utcOffsetMin becomes
-     the Intl default; an explicit timezoneName still wins (even one
-     resolveProfile flagged timezoneInconsistent - the conflict is
-     recorded, user input is never rewritten). */
+  
+  
   if (p.utcOffsetMin !== null) {
     parts.push(dateOffsetScript(p.utcOffsetMin));
   }
@@ -574,18 +478,7 @@ try {
   return parts.join("\n");
 }
 
-/** Compile the profile into the worker-context init script (2.3
-    Selenide). Same design rules as fingerprintScript, adapted to what
-    exists in workers: WorkerNavigator carries userAgent, platform,
-    language(s), hardwareConcurrency and deviceMemory; there is no
-    Screen, no HTMLCanvasElement and no document.cookie. Date/Intl
-    timezone patches apply unchanged; OffscreenCanvas surfaces
-    (convertToBlob, transferToImageBitmap, the 2D context getImageData)
-    get the same deterministic perturbation as document canvases, so a
-    canvas fingerprint computed in a worker matches the document's.
-    WebGL UNMASKED_* patches are included too: the contexts exist in
-    workers via OffscreenCanvas ("webgl"/"webgl2"). Pure and
-    deterministic: same profile in, byte-identical script out. */
+
 export function workerFingerprintScript(p: FingerprintProfile): string {
   const parts: string[] = [];
   parts.push(`(function(){
@@ -619,9 +512,7 @@ prop(zlNav, "languages", function () { return ${JSON.stringify(p.languages)}; })
     parts.push(`prop(zlNav, "deviceMemory", function () { return ${p.deviceMemoryGB}; });`);
   }
 
-  /* #223: utcOffsetMin owns the Date patch; timezoneName alone
-     must not force a UTC offset onto the Date surface. #540: the
-     document and worker Date/Intl patches are the same sources. */
+  
   if (p.utcOffsetMin !== null) {
     parts.push(dateOffsetScript(p.utcOffsetMin));
   }

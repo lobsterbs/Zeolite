@@ -1,11 +1,4 @@
-/* #730 perf pass: the wisp dispatch gate's two-tier waiter queues.
-   When all 128 slots are held, a critical (document/script/style)
-   request must wake ahead of already-queued normal requests when a slot
-   frees, so the paint-critical path is not stuck behind telemetry during
-   a first-load burst. FIFO within each tier; the fail-open wait budget
-   still bounds every waiter. The vendored module is mocked (same pattern
-   as transport-burst-gate.test.ts): these tests exercise the gate's
-   wake order, not the wasm transport. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,12 +56,11 @@ describe("dispatch gate priority (#730)", () => {
     const critical = wispTransport.fetch("https://a.example/doc", undefined, undefined, { priority: "high" }).then((r) => r.text());
     await tick();
     expect(h.calls.length).toBe(128); /* all queued, none dispatched */
-    /* free one slot: the critical waiter must take it, not the normal head */
+    
     holding = false;
     resolvers[0]();
     await tick();
-    /* the freed slot went to the critical waiter first (the cascade may
-       dispatch further normal waiters as released slots recycle) */
+    
     expect(h.calls[128]).toBe("https://a.example/doc");
     /* cleanup: release everything */
     for (const r of resolvers) r();
@@ -118,7 +110,7 @@ describe("dispatch gate priority (#730)", () => {
     holding = false;
     resolvers[0]();
     await tick();
-    /* high jumps the queue even though it queued after n0 */
+    
     expect(h.calls[128]).toBe("https://a.example/s.js");
     resolvers[1]();
     await tick();

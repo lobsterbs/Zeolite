@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #471: the persisted profile record is versioned; a corrupt or
-   future-version record fails the restore CLOSED (session clients
-   never ride the global jar afterwards), and profile persistence is a
-   serialized chain so two quick switches cannot persist a stale
-   snapshot. Mirrors the jar-profile-persist.test.ts stubbing idiom. */
+
 
 const store = new Map<string, string>();
 vi.stubGlobal("caches", {
@@ -44,7 +40,7 @@ describe("jar profile restore fail-closed (#471)", () => {
     h.append("set-cookie", "a=1; Path=/");
     expect(c.applySetCookie("https://s.example/", h, "clientB")).toEqual([]);
     expect(c.cookieHeaderFor("https://s.example/", { clientId: "clientB" })).toBeNull();
-    /* a profile push re-binds the client and restores normal service */
+    
     expect(c.setJarProfile("sess", "clientB").profile).toBe("sess");
     expect(c.applySetCookie("https://s.example/", h, "clientB").length).toBeGreaterThan(0);
     expect(c.cookieHeaderFor("https://s.example/", { clientId: "clientB" })).toContain("a=1");

@@ -1,10 +1,4 @@
-/* #613: the Rust/WASM adblock arm inside the ghostery adapter. The
-   glue loader is mocked (its fail-safe contract lives in
-   adblockwasm.test.ts); only the adapter's own logic runs: arm
-   selection, the #500 floor plus canary gating, the sticky
-   glue-death pin, the #381 URL surface of the wasm list fetch,
-   and the data-URL redirect mapping. The TS matcher is mocked
-   exactly the way ghostery.test.ts mocks it. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -100,8 +94,7 @@ async function fresh(): Promise<Fresh> {
 
 async function load(x: Fresh): Promise<void> {
   x.ghosteryBlock("https://page.example/doc.js", "script");
-  /* #577: the idle-gated kick needs two quiet samples 250ms
-     apart, so the first load starts at ~250ms. */
+  
   await new Promise<void>((r) => setTimeout(r, 300));
   const pending = x.ghosteryLoadInProgress();
   if (pending) await pending;
@@ -136,8 +129,7 @@ describe("ghostery wasm arm preference (#613)", () => {
     expect(cap.inits).toBe(1);
     expect(cap.builds).toBe(1);
     expect(cap.tsLoads).toBe(0);
-    /* The wasm arm fetches exactly the vendored ads+tracking set
-       on the trusted origin, each URL once. */
+    
     expect(cap.urls.length).toBe(WASM_LIST_URLS.length);
     expect(new Set(cap.urls).size).toBe(cap.urls.length);
     for (const u of cap.urls) {
@@ -224,10 +216,7 @@ describe("ghostery wasm arm preference (#613)", () => {
   });
 
   it("the wasm list URL set is the uBlock Origin default set", () => {
-    /* uBlock Origin lists only: the uAssets uBO files plus the
-       EasyList and EasyPrivacy subscriptions uBO enables by default.
-       No other publisher (Peter Lowe or otherwise) may creep back
-       in; a set change fails here. */
+    
     expect(WASM_LIST_URLS.length).toBe(13);
     for (const u of WASM_LIST_URLS) {
       expect(u.endsWith(".txt")).toBe(true);

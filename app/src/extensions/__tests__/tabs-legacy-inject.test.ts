@@ -9,14 +9,7 @@ import { TABS } from "../tabs";
 
 const enc = new TextEncoder();
 
-/* #519: tabs.executeScript/insertCSS - Firefox's MV2 legacy leg of
-   the scripting engine. The semantics pinned here come from Firefox's
-   own schema and ext-tabs-base.js: no "scripting" permission (the
-   tab's host grant is the boundary), code|file in Firefox's order,
-   the results value is the per-frame results array with injected-unit
-   errors REJECTING the promise (MDN), the members exist only for MV2
-   records (the schema's max_manifest_version is 2), and an omitted
-   tabId defaults to the active tab of the single window. */
+
 
 interface Captured {
   msg: ScriptingMessage;
@@ -135,8 +128,7 @@ describe("tabs.executeScript (#519 MV2 legacy leg)", () => {
   it("needs no scripting permission (Firefox's host-grant-only rule) and reads package files", async () => {
     seedTabs();
     captureDispatch();
-    /* The fixture manifest carries ONLY the host grant - a scripting
-       record would reject, the legacy member must not (#519). */
+    
     const { api } = await apiFor("LegacyFile");
     const tabs = (api.browser as unknown as TabsApi).tabs;
     const p = tabs.executeScript(9, { file: "/inject.js" });
@@ -174,7 +166,7 @@ describe("tabs.executeScript (#519 MV2 legacy leg)", () => {
     await expect(tabs.executeScript(10, { code: "1;", allFrames: true })).rejects.toThrow(/main frame only/);
     await expect(tabs.executeScript(10, { code: "1;", runAt: "whenever" })).rejects.toThrow(/runAt/);
     await expect(tabs.executeScript(10, {})).rejects.toThrow(/requires code or file/);
-    /* Nothing but the first (already-answered) call reached the page. */
+    
     expect(capturedDispatch).toHaveLength(1);
   });
 

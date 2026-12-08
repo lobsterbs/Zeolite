@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import { encodeDest, setRouteKey } from "../codec";
 import { virtualizeCommittedPathInSearch } from "../request";
 
-/* #714 suspect B: batchexecute source-path carried the committed
-   engine route path (/j/<token>) instead of the virtual path, and the
-   identifier RPC was silently refused. */
+
 describe("virtualizeCommittedPathInSearch (#714)", () => {
   setRouteKey(null);
 

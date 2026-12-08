@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { swShimApply } from "../swshim";
 
-/* #538: the shim's registration basis is resolved lazily so a page's
-   relative register() lands on the page's VIRTUAL URL (the kernel
-   canonicalizes against the decoded page origin), not on the opaque
-   engine route captured at bootstrap. */
+
 
 function mkStore(): { get(): string | null; set(v: string): void; clear(): void } {
   let v: string | null = null;
@@ -21,7 +18,7 @@ describe("swshim lazy virtual page base (#538)", () => {
     const c = container(posted);
     let base = "http://engine.example/j/base";
     swShimApply(c, mkStore(), () => base);
-    /* Virtual origin unknown: the raw captured URL (wave-3 shape). */
+    
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     expect(posted[0]).toEqual({
       type: "zl:guestRegister",
@@ -48,8 +45,7 @@ describe("swshim lazy virtual page base (#538)", () => {
     expect(posted).toEqual([]);
     expect(await (c.getRegistration as () => Promise<unknown>)()).toBeUndefined();
     expect(await (c.getRegistrations as () => Promise<unknown>)()).toEqual([]);
-    /* #738: native shape - ready never resolves undefined; with no
-       registration it stays pending (bounded by the realm). */
+    
     let readySettled = false;
     void ((c.ready as unknown) as Promise<unknown>).then(() => {
       readySettled = true;
@@ -66,8 +62,7 @@ describe("swshim lazy virtual page base (#538)", () => {
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     const reg = (await (c.getRegistration as () => Promise<unknown>)()) as { scope: string };
     expect(reg.scope).toBe("http://a.example/dir/");
-    /* A base that scopes a foreign origin must not expose the record
-       (#474 exact-origin defense, evaluated at call time). */
+    
     base = "http://evil.example/dir/page.html";
     expect(await (c.getRegistration as () => Promise<unknown>)()).toBeUndefined();
   });

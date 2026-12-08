@@ -1,10 +1,4 @@
-/* Deterministic stand-in for the CI-generated zeolite-seam-wasm
-   glue (the rewriter_wasm_stub.ts pattern). One deliberate
-   difference: EVERY export throws, including the default init.
-   The seam contract is fail-safe, so in test environments
-   initSeamWasm() must reject and activeSeam() must stay null,
-   keeping every caller on its TS fallback body. Where the real
-   glue exists (CI), the vite resolver never loads this file. */
+
 function missing(): never {
   throw new Error(
     "zeolite: seam wasm glue is not generated in this environment " +

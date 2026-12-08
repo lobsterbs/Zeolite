@@ -1,10 +1,4 @@
-/* First-party module format (#542, the signed-module runtime slice of
-   docs/plugin-modules-design.md): a module is a canonical manifest
-   (this file) plus an Ed25519 signature over those exact canonical
-   bytes (modules/verify.ts). The manifest binds an id, a version, an
-   engine compatibility range, the declared permission set and the
-   distribution file hashes. Validation is fail-closed: every honest
-   rejection names a reason string and retains no state. */
+
 
 export const MODULE_PERMISSIONS = [
   "observe:requests",
@@ -32,7 +26,7 @@ export type ManifestCheck = { ok: true; manifest: ModuleManifest } | { ok: false
 const ID_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const VER_RE = /^\d+\.\d+\.\d+$/;
 const SHA_RE = /^[0-9a-f]{64}$/;
-/* Engine ranges accept ">=x.y.z" or ">=x.y.z <a.b.c" and nothing else. */
+
 const RANGE_RE = /^>=(\d+)\.(\d+)\.(\d+)(?: ?<(\d+)\.(\d+)\.(\d+))?$/;
 const ENTRY_RE = /^\.\/[A-Za-z0-9._\-\/]+\.ts$/;
 const KEYID_RE = /^[a-z0-9-]{1,32}$/;
@@ -49,7 +43,7 @@ export function canonicalize(v: unknown): unknown {
   return v;
 }
 
-/** The exact text the signature covers: sorted keys, no whitespace. */
+
 export function canonicalManifest(manifest: unknown): string {
   return JSON.stringify(canonicalize(manifest));
 }
@@ -108,7 +102,7 @@ export function validateManifest(input: unknown): ManifestCheck {
   for (const k of keys) {
     const h = files[k];
     if (typeof h !== "string" || !SHA_RE.test(h)) {
-      /* The hash binds the distribution bytes; the engine guards format. */
+      
       return { ok: false, reason: "bad file hash" };
     }
     out[k] = h;

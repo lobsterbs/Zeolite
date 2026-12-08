@@ -1,9 +1,4 @@
-/* #415: a connect-class failure fans across every concurrent
-   request on the same wedged singleton. The reset+re-init must be
-   shared per client generation: one reset per generation, later
-   failures await it and retry on the fresh client, instead of each
-   request running its own reset (the chatgpt singleton-reset
-   storm). The vendored module is mocked. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,7 +48,7 @@ describe("shared reset+re-init (#415)", () => {
       wispTransport.fetch("https://a.example/3"),
     ]);
     for (const r of rs) expect(r.status).toBe(200);
-    /* 3 first attempts + 3 retries, but only ONE reset+re-init */
+    
     expect(h.calls).toBe(6);
     expect(h.resets).toBe(1);
   });
@@ -74,8 +69,7 @@ describe("shared reset+re-init (#415)", () => {
     h.pending[2].resolve(new Response("a", { status: 200 }));
     expect((await a).status).toBe(200);
     expect(h.resets).toBe(1);
-    /* B's failure lands late, after the generation moved on: it
-       must not reset the fresh client again */
+    
     h.pending[1].reject(new Error("websocket did not open"));
     for (let i = 0; i < 50 && h.pending.length < 4; i++) {
       await new Promise((r) => setTimeout(r, 1));

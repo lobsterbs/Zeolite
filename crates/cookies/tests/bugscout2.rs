@@ -1,19 +1,19 @@
-//! Bug-scout #2 probes (#667): five RFC 6265/bis defects found by a
-//! second spec sweep, pinned at the pure-semantics layer with the
-//! spec-true expectation. The TS arm pins the same behaviors in
+
+
+
 //! app/src/__tests__/cookies-bugscout2.test.ts.
 //!
-//! 1. RFC 6265 5.1.1 steps 3-4 window the year-VALUE, not the token
-//!    length: "0069" is the year 69 -> 2069, "0070" -> 1970.
-//! 2. bis 5.6 steps 7+10: a Domain value that is empty after the one
+
+
+
 //!    leading-dot strip is an empty domain-attribute -> host-only.
-//! 3. bis Cookie Lifetime Limits / Expires step 4 / Max-Age step 6:
-//!    a lifetime longer than 400 days (34560000 seconds) is reduced
+
+
 //!    to the limit; deletions are unaffected.
-//! 4. bis 5.6 step 16 (leave secure cookies alone): a non-Secure
+
 //!    cookie received over a non-secure connection aborts when it
-//!    would shadow an existing Secure cookie of the same name.
-//! 5. bis 5.6 step 9: a public-suffix Domain equal to the host
+
+
 //!    degrades to host-only instead of aborting.
 
 use zeolite_cookies::{
@@ -249,7 +249,7 @@ fn shadow_path_comparison_is_bis_directional() {
         NOW,
         NO_PS,
     );
-    /* the new path path-matches the secure cookie's path -> blocked */
+    
     let out = jar.store(
         &org("http://example.com/"),
         "tok=2; Path=/deep",
@@ -299,7 +299,7 @@ fn secure_writers_and_loopback_keep_full_power() {
         jar.header_for(&org("https://example.com/"), NOW).as_deref(),
         Some("sid=2")
     );
-    /* the #191 loopback grant is a secure connection for step 16 */
+    
     let mut jar = Jar::new();
     jar.store(
         &org("http://localhost/"),

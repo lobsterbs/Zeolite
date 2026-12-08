@@ -3,16 +3,7 @@ import { makeRel, navqToken, NAVP } from "../bootstrap/navguard";
 import { routeAnchor } from "../bootstrap/mint";
 import { setRouteKey, setScheme } from "../codec";
 
-/* #708/#511 (the bscframe class): a query-shape committed page
-   (real path + zlNavh in the search) has no engine route prefix to
-   anchor on. A 1-segment path ("/ServiceLogin") made makeRel's
-   engPrefix undefined, so relative navigation-bound writes went BARE
-   (the SW escape "same-origin unknown home" -> host static 404), and
-   a deeper path minted a prel WITHOUT the token, so the SW could not
-   decode the parent (bad route / ghost upstream). The token arm
-   re-emits <real path>/__zl_prel__/<enc(input)>?zlNavh=<token>: the
-   SW's committed-query decode owns the restore, MAC-verified. These
-   tests pin the arm's honest never-re-emit set. */
+
 
 const ENGINE = "https://engine.host";
 const TOK = "mac-verified-token";
@@ -26,7 +17,7 @@ describe("navqToken (raw zlNavh extractor)", () => {
   it("returns null without the param or without a search", () => {
     expect(navqToken("")).toBeNull();
     expect(navqToken("?a=1&b=2")).toBeNull();
-    /* an empty value is not a token (impostor fail-closed) */
+    
     expect(navqToken("?zlNavh=")).toBeNull();
     expect(navqToken("?zlNavh=&a=1")).toBeNull();
   });
@@ -47,8 +38,7 @@ describe("makeRel token arm (#511 query-shape parents)", () => {
   });
 
   it("re-emits a deeper parent through the token arm too (token wins over prefix)", () => {
-    /* "/v3/signin/identifier" HAS an engPrefix, but the prel it mints
-       must carry the token or the SW cannot decode the parent */
+    
     const rel = makeRel("/v3/signin/identifier", ENGINE, TOK)!;
     expect(rel("/x/y?a=1")).toBe(
       "/v3/signin/identifier" + NAVP + "/" + encodeURIComponent("/x/y?a=1") + "?zlNavh=" + TOK,
@@ -71,18 +61,14 @@ describe("makeRel token arm (#511 query-shape parents)", () => {
   });
 
   it("never activates the token arm for engine surfaces (routeAnchor refuses them)", () => {
-    /* routeAnchor refuses engine-surface paths, so the token arm must
-       never fire for one either: /zlsw (1-segment, no engPrefix) and
-       /bootstrap.js both stay re-emit-free instead of minting a
-       prel the SW would fail to decode. */
+    
     expect(makeRel("/zlsw", ENGINE, TOK)!("/x/y")).toBeNull();
     expect(makeRel("/bootstrap.js", ENGINE, TOK)!("/x")).toBeNull();
   });
 
   it("never anchors the engine root, a marker parent or a token-shaped parent", () => {
     expect(makeRel("/", ENGINE, TOK)!("/x")).toBeNull();
-    /* marker and scheme-token parents keep their own arms: the token
-       arm must not pre-empt them */
+    
     const marker = makeRel("/__zl_nav__/abc", ENGINE, TOK)!;
     expect(marker("/x/y")).toBe("/__zl_nav__/abc" + NAVP + "/" + encodeURIComponent("/x/y"));
   });

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-/* #265: siteconfig rule keys were compared case-sensitively and
-   malformed hosts (URLs, patterns, empty labels) could survive parse
-   and shadow a real rule. Keys are now normalized at parse time. */
+
 
 describe("siteconfig host key normalization (#265)", () => {
   it("lowercases mixed-case site keys so ruleFor matches", () => {
@@ -35,10 +33,7 @@ describe("siteconfig host key normalization (#265)", () => {
   });
 });
 
-/* #726 run 18: the eval-shim siteconfig key arms the runtime
-   eval wrapper per site; it ships disarmed (default off, no site
-   sets it) after the run-17 ring convicted the renamer wasm 404
-   (the renamer never armed) and the direct-eval scope break. */
+
 describe("siteconfig eval-shim key (#726 run 18)", () => {
   it("parses on/off and ignores anything else", () => {
     const rules = rulesFromNodes(

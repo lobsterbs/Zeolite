@@ -1,8 +1,4 @@
-/* #708: every error response the worker answers before any
-   transport dispatch leaves a netlog row with the failing stage. The
-   pin-191 dead-POST class (net::ERR_FAILED page-side, zero ring
-   entries) was invisible in the KDL network export because only DIAG
-   saw these failures. */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +12,7 @@ vi.mock("../transport", () => ({
   },
 }));
 
-/* Test 3 drives the orchestration catch with a boot step that
-   rejects (rejections propagate unchanged through raceBoot). */
+
 vi.mock("../cookies", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../cookies")>();
   return {

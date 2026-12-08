@@ -7,10 +7,7 @@ import { PAGE_MESSAGES } from "../cpgate";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-/* Fake realm for both vloc and embedsync: a native location over a
-   mutable href, a history that rewrites the href like the browser
-   does, and listener storage the tests fire by hand (the makeWin
-   shape of vloc.test.ts, plus parent + document for the sync). */
+
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -110,7 +107,7 @@ describe("applyEmbedSync (#107 phase 2)", () => {
       { lb: "nav", data: { url: "https://site.example/one", title: "Example Domain", clientId: "", favicon: "" } },
       "https://app.example",
     );
-    /* a pushState-driven virtual move re-emits with the same base */
+    
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
     h.pushState({}, "", "/two?q=1");
     expect(parent.postMessage).toHaveBeenLastCalledWith(
@@ -148,8 +145,7 @@ describe("applyEmbedSync (#107 phase 2)", () => {
     port2.postMessage({ ok: true, origin: "https://app.example", url: "https://site.example/one" });
     await tick();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
-    /* popstate with no decodable route only moves the hash: the hook
-       must NOT re-emit the opaque route as a URL. */
+    
     fire("popstate");
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
   });
@@ -183,11 +179,10 @@ describe("embedder popup routing (#416)", () => {
   }
   it("queues startup window.open and sends only to the registered parent", async () => {
     const e = setup();
-    /* #553: a queued popup is accepted for routing, so window.open
-       answers the limited facade instead of null. */
+    
     const facade = e.open("https://accounts.example/signin", "_blank", "noopener") as { name: string };
     expect(facade).toBeTruthy();
-    /* native window.name for a _blank popup is the empty string */
+    
     expect(facade.name).toBe("");
     expect(e.nativeOpen).not.toHaveBeenCalled(); expect(e.parent.postMessage).not.toHaveBeenCalled();
     await e.register();

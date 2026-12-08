@@ -1,7 +1,4 @@
-/* #615: the fetch-seam gate decision, the port of cspGate from
-csp-enforce.ts (#527). The memory-only per-client registry stays
-TS-side; this pure function decides one request against one plan,
-in the false-allow direction for every unenforced class. */
+
 
 use crate::plan::{source_matches, EnginePlan};
 use crate::url::Url;
@@ -21,7 +18,7 @@ pub fn dest_directive(dest: &str) -> Option<&'static str> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateDecision {
     pub blocked: bool,
-    /* The directive that decided the request, for the diagnostic. */
+    
     pub directive: Option<String>,
 }
 
@@ -57,9 +54,7 @@ pub fn gate_decision(plan: Option<&EnginePlan>, dest: &str, abs_url: &str) -> Ga
             directive: Some(directive.to_string()),
         };
     }
-    /* #414 parity with cspGate: a directive marked unsupported is
-    present but unverifiable at this seam, so the degrade is a false
-    allow; falling through to default-src was a false block. */
+    
     if plan.unsupported.iter().any(|d| d == directive) {
         return GateDecision {
             blocked: false,

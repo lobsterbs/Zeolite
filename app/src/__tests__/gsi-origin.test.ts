@@ -9,8 +9,7 @@ import {
 } from "../codec";
 import { virtualGsiOrigin } from "../request";
 
-/* #483: only the verified page origin may replace GIS parameters that
-   currently name the engine. No invented origin or OAuth bypass. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://shop.example/products?id=1";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));

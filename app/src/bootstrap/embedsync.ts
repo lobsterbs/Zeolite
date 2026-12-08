@@ -1,34 +1,11 @@
-/* Registered-embedder URL/title/icon sync and popup routing.
-   targetOrigin and the host's source-window check bound every messages
-   to the owning tab. Page metadata is page-reported, not attestation.
-   Standalone top-level documents retain native popup behavior.
-   #491: the embedder handshake is a bounded retry state machine, not
-   one shot. A single transient failure (busy/restarted worker, a
-   failed control-channel send, an absent controller at install) must
-   not permanently disable page identity and URL sync for the page's
-   lifetime: every attempt re-resolves the active controller, a
-   shared attempt budget bounds the whole recovery (MAX_ATTEMPTS x
-   5s), and controllerchange re-arms the handshake. Exhausting the
-   budget keeps the same honest terminal path as before (unknown
-   embedder fails closed, queued popups are not routed). */
+
 import { controlQuery } from "./controlquery";
 import { onVlocChange } from "./vloc";
 import { NativeURL } from "./anchorshim";
 
 type Popup = { href: string; fallback: () => void; top?: boolean; pid: string; name: string; dead?: boolean };
 const popups = new WeakMap<object, (p: Popup) => void>();
-/** #553: pages that keep the return value of window.open get a
-    limited facade instead of null - but only when the popup was
-    really routed to the embedder. A swallowed popup (unknown
-    embedder, fail closed) still answers null, the same as a natively
-    blocked popup. The facade carries no destination: the plaintext
-    href rides the existing navigate channel to the host only.
-    Slice 2: ops correlate by an opaque per-open pid (a name cannot
-    tell two unnamed popups apart); close/focus/postMessage ride
-    lb:popupClose/popupFocus/popupMessage and the host's
-    lb:popupState reports flip closed. Delivery of popup messages
-    into the popup tab ships with the host integration, exactly
-    like the popup rendering surface. */
+
 const facadeRouted = new WeakSet<object>();
 const shut = new WeakSet<object>();
 const byPid = new Map<string, object>();
@@ -65,8 +42,7 @@ export function popupFacade(w: object): object | null {
       focus() {
         send("popupFocus");
       },
-      /* The page asked to close; the real window belongs to the
-         host, and a still-queued open dies before it ever ships. */
+      
       close() {
         shut.add(f as object);
         const p = pendingByPid.get(pidOf.get(f as object) ?? pid);
@@ -88,9 +64,7 @@ export function popupFacade(w: object): object | null {
     byPid.set(pid, f);
     if (n) namedFacades.set(n, f);
   } else {
-    /* Native named-window reuse: one facade, the newest open wins;
-       a still-queued earlier open is canceled so only the last
-       navigation ships. */
+    
     const old = pidOf.get(f);
     if (old !== undefined) {
       const q = pendingByPid.get(old);
@@ -103,12 +77,7 @@ export function popupFacade(w: object): object | null {
   }
   return f;
 }
-/** #416/#553: a handled popup has a routing target. The synchronous
-    return contract is kept by popupFacade; a fail-closed embedder
-    still swallows and window.open answers null. The optional top
-    flag (#558) routes a target=_top activation instead: the
-    embedder owns the real top document, and a realm without a live
-    embedder answers false so the caller keeps its native drive. */
+
 export function embedPopup(w: object, href: string, fallback: () => void, top?: boolean, name?: string): boolean {
   const open = popups.get(w);
   if (!open) return false;
@@ -129,9 +98,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
   let clientId = "";
   const pending: Popup[] = [];
   let settled = false;
-  /* #491: handshake state - the current channel, its timer, and the
-     shared attempt budget (initial attempts plus retries, including
-     no-controller rounds and controllerchange re-arms). */
+  
   let cancel = () => {};
   let attempts = 0;
   const finish = (standalone: boolean): void => {
@@ -140,35 +107,25 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
     cancel();
     facadeRouted.delete(w);
     ops.delete(w);
-    /* every facade this realm minted is terminal now: swallowed
-       (fail closed) or moot (standalone answered native windows) */
+    
     for (const f of byPid.values()) shut.add(f);
     byPid.clear();
     pendingByPid.clear();
     namedFacades.clear();
     if (standalone) popups.delete(w);
-    else popups.set(w, () => {}); // unknown embedder fails closed (#558 tops too: not routed, not driven)
+    else popups.set(w, () => {}); 
     for (const p of pending.splice(0)) {
       if (standalone) { try { p.fallback(); } catch { /* popup blocked */ } }
     }
   };
   popups.set(w, (p) => { if (pending.length < 32) { pending.push(p); pendingByPid.set(p.pid, p); } });
-  /* #553: from the first queued popup on, this document routes
-     popups through the embedder and window.open answers a facade.
-     A terminal fail-closed handshake un-marks (below), so a
-     swallowed popup answers null, native-blocked semantics. */
+  
   facadeRouted.add(w);
   const post = (m: unknown): void => {
     try { (parent as { postMessage(m: unknown, o: string): void }).postMessage(m, origin); }
     catch { /* embedder gone */ }
   };
-  /* The embedder's view switch pauses the hidden pane's own players:
-     pause() fires the element's own pause event, so the site player
-     (TikTok's overlay included) stays in sync. Only elements this
-     handler paused are resumed, so nothing the user or the site
-     paused separately starts playing. ponytail: top document
-     only; same-origin nested frames and WebAudio graphs stay out
-     of reach, add a tree walk if a real site needs it. */
+  
   let mediaPausedByUs: HTMLMediaElement[] = [];
   const setMediaPaused = (paused: boolean): void => {
     const doc = w.document as Document | undefined;
@@ -189,11 +146,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       catch { /* play blocked */ }
     }
   };
-  /* Favicon bytes ride the nav message (duckduckgo.com shell icon): the
-     host-side route fetch through the boot page never lands, so the pane
-     fetches the already engine-routed icon href itself, bounded, and
-     re-emits nav with faviconMime/faviconBytes once the bytes arrive. The
-     host prefers these bytes over its zl:fetchIcon fallback. */
+  
   const iconCache = new Map<string, { mime: string; bytes: ArrayBuffer } | null>();
   const iconInflight = new Set<string>();
   const iconQueue: string[] = [];
@@ -259,14 +212,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       cur = d.url;
       clientId = typeof d.clientId === "string" ? d.clientId : "";
       const open = (p: Popup): void => {
-        /* #558: a top-nav request rides the same channel under its
-           own type: the embedder owns the real top, so the realm
-           never drives the top natively once the embedder is
-           known (a split-origin top commit lands in the
-           first-party worker partition, which holds a different
-           route key and no transport config, and strands on the
-           host shell). No clientId rides this message: the
-           embedder routes the active tab. */
+        
         pendingByPid.delete(p.pid);
         if (p.dead) return;
         if (p.top) return post({ lb: "navigateTab", data: { href: p.href } });
@@ -280,7 +226,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
         const send = (href: string) => post({ lb: "navigate", data: { href, newTab: true, clientId, pid: p.pid, name: p.name } });
         const loc = w.location as { origin?: string } | undefined;
         if (u.origin !== loc?.origin) { send(u.href); return; }
-        // Worker decoding keeps keyed routes and query routes out of the URL bar.
+        
         if (!u.pathname.startsWith("/__zl_") && !/^[\w-]{12,}$/.test(u.pathname.split("/")[2] ?? "") &&
             !u.searchParams.has("zlNavh")) {
           send(new NativeURL(u.pathname + u.search + u.hash, cur).href);
@@ -297,8 +243,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       for (const p of pending.splice(0)) open(p);
       emit();
       onVlocChange((virt: string) => { if (base) { cur = base + virt; emit(); } });
-      /* #553: host state reports flip the facade's closed; origin and
-         source pin the sender to the handshake-verified embedder. */
+      
       try {
         (w.addEventListener as Window["addEventListener"] | undefined)?.call(
           w as unknown as Window,
@@ -319,8 +264,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       } catch { /* host state reports are optional */ }
     });
   };
-  /* #491: a controller appearing or being replaced mid-life re-arms
-     the handshake within the same bounded budget. */
+  
   const sw = (navigator as { serviceWorker?: { addEventListener?: (t: string, fn: () => void) => void } })
     .serviceWorker;
   try { sw?.addEventListener?.("controllerchange", () => {

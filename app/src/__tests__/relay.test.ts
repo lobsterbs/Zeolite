@@ -2,11 +2,7 @@ import { describe, expect, it } from "vitest";
 import relaySrc from "../bootstrap/relay.ts?raw";
 import { applyRelay, tapChannel } from "../bootstrap/relay";
 
-/* The Worker/SharedWorker channel tap (#54 dedicated-Worker hook):
-   wrapper shapes ({zl:"ws"} / {zl:"mint"}) must reach the pre-tap
-   relay listener but never an app handler, and the tap must keep
-   addEventListener/removeEventListener and the onmessage property
-   symmetric with the native channel. */
+
 
 class FakeChannel extends EventTarget {
   started = false;
@@ -133,7 +129,7 @@ describe("worker ctor wrappers (#275 native semantics)", () => {
     ) => unknown)("u.js", { name: "n" }); // options object form
     expect(inst(sw, w.SharedWorker)).toBe(true);
     expect(() => S("u.js")).toThrow();
-    /* the relay hooks still ran: both channels are tapped */
+    
     expect(
       Object.prototype.hasOwnProperty.call(wk, "onmessage"),
     ).toBe(true);
@@ -146,10 +142,7 @@ describe("worker ctor wrappers (#275 native semantics)", () => {
 
 describe("window relay arm (#169: fails closed)", () => {
   it("relays only same-origin self-posted messages", async () => {
-    /* The repo's vitest runs the node environment, so the test feeds
-       applyRelay a bare realm record and injects the two globals the
-       arm reads (location, and the realm addEventListener it captures
-       through a temporary shadow). */
+    
     const O = "http://engine.example";
     const G = globalThis as unknown as Record<string, unknown>;
     let captured: ((e: MessageEvent) => void) | null = null;
@@ -174,12 +167,11 @@ describe("window relay arm (#169: fails closed)", () => {
       ({ origin, source, ports: [fakePort], data: { zl: "ws" } }) as unknown as MessageEvent;
     /* Cross-origin sender: never relayed. */
     captured!(ev("https://evil.example", w));
-    /* Same origin but a child frame, not the page realm itself. */
+    
     captured!(ev(O, { child: true }));
     await new Promise((res) => setTimeout(res, 20));
     expect(seen).toHaveLength(0);
-    /* Self-posted (source is the realm): relayed; with no controller
-       the fail-closed terminal error frame is observable on the port. */
+    
     captured!(ev(O, w));
     await new Promise((res) => setTimeout(res, 20));
     expect(seen).toHaveLength(1);
@@ -249,15 +241,12 @@ describe("SharedWorker identity scoping (#260)", () => {
 });
 describe("source files contain no NUL bytes (#357)", () => {
   it("the bootstrap relay source stays text, never binary", () => {
-    /* #357: a literal NUL in a .ts source makes git treat the file as
-       binary (unreviewable diffs, tooling silently skips it). */
+    
     expect(relaySrc.includes("\u0000"), "relay.ts contains a literal NUL byte").toBe(false);
   });
 });
 
-/* #472: wrapper identity - the old raw-callback key minted a fresh
-   wrapper per add (double delivery on repeated adds) and broke removal
-   identity across capture variants. */
+
 describe("tapChannel wrapper identity and capture-aware removal (#472)", () => {
   it("a repeated add reuses one wrapper: a single delivery", () => {
     const ch = new FakeChannel();

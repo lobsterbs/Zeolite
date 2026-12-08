@@ -1,19 +1,4 @@
-/* Zeolite extension subsystem: cookies bridge.
 
-   browser.cookies.* over the engine's virtual cookie jar
-   (../../cookies.ts), permission-gated like webRequest: the
-   "cookies" permission mounts the namespace, and every read or
-   write additionally needs a host permission matching the target
-   URL. Writes go through the same admission seam as document.cookie
-   (documentCookieWrite), so the isolation/domain/SameSite gates are
-   enforced once, centrally - and HttpOnly stays unmintable from
-   script, documented honestly in compat.ts. Removes (#49) delete the
-   matched identities from the jar entries that actually hold them: a
-   Domain cookie may live in a sibling origin's entry, which admission
-   keyed by the API url's origin can never reach. Reads see the ACTIVE
-   jar profile (the one proxied pages see); id-only jar records
-   (origin string unknown) cannot be permission-checked, so they stay
-   invisible to extensions. */
 
 import type { ExtensionRecord } from "./types";
 import { hostPatternsMatch } from "./permissions";
@@ -52,7 +37,7 @@ function pathMatch(reqPath: string, cookiePath: string): boolean {
   return reqPath.startsWith(cookiePath) && (cookiePath.endsWith("/") || reqPath[cookiePath.length] === "/");
 }
 
-/** Does this cookie apply to the URL (domain, secure, expiry)? */
+
 function applies(c: Cookie, f: UrlFacts, now: number): boolean {
   if (c.expires !== 0 && c.expires <= now) return false;
   if (c.secure && !f.secure) return false;
@@ -89,13 +74,7 @@ function activeOrigins(): Array<{ origin: string; cookies: Cookie[] }> {
 
 /* ---- cookies.onChanged (LB #76: more APIs) ------------------------ */
 
-/* #520: every jar admission now surfaces — extension cookies.set and
-   removes (cause explicit), page document.cookie writes, and upstream
-   Set-Cookie captures (overwrite for a replaced identity,
-   expired_overwrite for a server-issued deletion, explicit for a new
-   entry). Session-profile admissions stay invisible: extension reads
-   see the durable default jar, so events from other namespaces would
-   be half the truth. */
+
 export interface CookieChange {
   cause: "explicit" | "overwrite" | "expired_overwrite";
   removed: boolean;
@@ -104,10 +83,7 @@ export interface CookieChange {
 
 export type CookieChangeListener = (change: CookieChange) => void;
 
-/* #281: each listener travels with its owning extension so delivery
-   can re-check the cookies permission and a host permission for the
-   changed cookie - extension A must not learn about extension B's
-   cookie operations for hosts A cannot see. */
+
 const cookieListeners = new Map<CookieChangeListener, ExtensionRecord>();
 
 export function onCookieChanged(ext: ExtensionRecord, l: CookieChangeListener): () => void {
@@ -116,10 +92,7 @@ export function onCookieChanged(ext: ExtensionRecord, l: CookieChangeListener): 
   return () => cookieListeners.delete(l);
 }
 
-/* #520: the bridge subscribes to the jar admission seam once, on the
-   first listener. Admissions carry the jar namespace; only the durable
-   default namespace (the one jarDefaultEnumeration serves) reaches
-   extensions, mapped to Firefox's CookieChangeCause. */
+
 let jarSubscribed = false;
 function ensureJarSubscription(): void {
   if (jarSubscribed) return;
@@ -137,10 +110,7 @@ function ensureJarSubscription(): void {
   });
 }
 
-/** #281: a change is visible to an extension only when it holds the
-    cookies permission plus a host permission covering the cookie's
-    domain (both schemes tested when Secure is unknown, e.g. removal
-    events that carry no secure flag). */
+
 function changeVisible(ext: ExtensionRecord, cookie: Record<string, unknown>): boolean {
   if (!ext.permissions.includes("cookies")) return false;
   const domain = typeof cookie.domain === "string" ? cookie.domain.replace(/^\./, "") : "";
@@ -164,8 +134,7 @@ function emitCookieChange(change: CookieChange): void {
   }
 }
 
-/** Permission + shape gate shared by every call. Returns the parsed
-    URL facts, or an error string. */
+
 function gate(ext: ExtensionRecord, url: unknown): UrlFacts | string {
   if (!ext.permissions.includes("cookies")) {
     return "zeolite: permission 'cookies' not granted to this extension";
@@ -179,19 +148,15 @@ function gate(ext: ExtensionRecord, url: unknown): UrlFacts | string {
   return f;
 }
 
-/** The single extension-visible cookie store: the engine has exactly
-    one durable default-profile jar, so getAllCookieStores reports one
-    store carrying every open tab. */
+
 export const ZEOLITE_COOKIE_STORE_ID = "zeolite-default";
 
-/** Firefox honors details.storeId in get/getAll/set/remove; a storeId
-    other than the single store answers the empty result while set
-    errors, exactly like asking a store that holds nothing. */
+
 function storeIdGate(details: Record<string, unknown>): boolean {
   return typeof details?.storeId !== "string" || details.storeId === ZEOLITE_COOKIE_STORE_ID;
 }
 
-/** Zero-arg store enumeration: one store, every open tab id in it. */
+
 export function cookiesGetAllCookieStores(): Array<Record<string, unknown>> {
   return [{ id: ZEOLITE_COOKIE_STORE_ID, tabIds: TABS.list().map((t) => t.id) }];
 }
@@ -213,7 +178,7 @@ export function cookiesGet(
   for (const { cookies } of activeOrigins()) {
     for (const c of cookies) {
       if (c.name !== name || !applies(c, f, now) || !pathMatch(f.path, c.path)) continue;
-      /* RFC 6265 ordering: longest path wins, then the newest. */
+      
       if (!best || c.path.length > best.path.length ||
         (c.path.length === best.path.length && c.created > best.created)) {
         best = c;
@@ -260,7 +225,7 @@ export function cookiesGetAll(
     }
     return Promise.resolve(out);
   }
-  /* No url: every origin the extension holds a host permission for. */
+  
   for (const { origin, cookies } of activeOrigins()) {
     if (!hostPatternsMatch(ext.hostPermissions, origin)) continue;
     for (const c of cookies) {
@@ -300,14 +265,7 @@ export function cookiesSet(
   if (typeof details.expirationDate === "number" && details.expirationDate > 0) {
     parts.push("Expires=" + new Date(details.expirationDate * 1000).toUTCString());
   }
-  /* documentCookieWrite strips httpOnly: a script context cannot
-     mint an HttpOnly cookie (documented in compat.ts). A rejected
-     write (domain not scoping the host, samesite none without
-     secure, ...) resolves to null, never a fake view. #520: the
-     onChanged event now comes from the jar admission seam itself
-     (admitCookie), so this path fires exactly once with the real
-     cause (explicit for a new identity, overwrite for a replaced
-     one) and never double-fires with page-world writes. */
+  
   const r = documentCookieWrite(String(details.url), parts.join("; "));
   if (!r.stored && !r.deleted) return Promise.resolve(null);
   return cookiesGet(ext, { url: details.url, name });
@@ -326,8 +284,7 @@ export function cookiesRemove(
   if (!storeIdGate(details)) return Promise.resolve(null);
   const f = g;
   const now = Date.now();
-  /* One deletion per (domain, hostOnly, path) identity: the same
-     name can exist at several paths. */
+  
   const targets = new Set<string>();
   for (const { cookies } of activeOrigins()) {
     for (const c of cookies) {
@@ -337,10 +294,7 @@ export function cookiesRemove(
     }
   }
   if (!targets.size) return Promise.resolve(null);
-  /* #49: the identity may live in a sibling origin's jar entry (a
-     Domain cookie set by a.example.com applies to b.example.com), so
-     the removal targets the entries that hold it, not the API url's
-     origin - admission keyed by the API url can never reach them. */
+  
   const ids = [...targets].map((t) => {
     const [domain, hostOnly, cpath] = t.split("|");
     return { name, domain, hostOnly: hostOnly === "1", path: cpath };

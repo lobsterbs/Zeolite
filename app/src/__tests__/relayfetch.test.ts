@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { relayFetch, relayRegister, RELAY_BODY_IDLE_MS, RELAY_HEADER_DEADLINE_MS } from "../relayfetch";
 
-/* #137: the embedder relay over a fake port. The port contract:
-   zl:fetchRelay out, head/chunk/end/error frames back per rid. */
+
 
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
@@ -90,8 +89,7 @@ describe("relayFetch (#137)", () => {
     expect(raw.some(([k, v]) => k.toLowerCase() === "set-cookie" && v.includes("kl=no"))).toBe(true);
   });
 
-  /* #145: abort propagation. The engine must not keep an embedder
-     fetch alive after the caller aborted. */
+  
   const errOf = (p: Promise<unknown>) =>
     p.then(
       () => {
@@ -167,17 +165,7 @@ describe("relayFetch header deadline (#382)", () => {
 });
 
 
-/* #681 follow-up (white ESTS authorize tabs on LB beta): the body
-   phase had no liveness bound. A head delivered, then the relay
-   channel died mid-body (embedder page frozen or closed, port
-   dropped by the 15 s keep-alive re-registration, pump loop killed)
-   and the pull parked forever: the tab sat white with zero events
-   past the head, and the favicon (a document subresource) never even
-   issued. The watchdog races each body pull against
-   RELAY_BODY_IDLE_MS and converts every silent-death subclass into
-   an honest stream error plus a zl:relayCancel to the embedder.
-   Port pinning keeps a replaced registration's channel alive while
-   its fetches still drain. */
+
 
 describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
   const errOf = (p: Promise<unknown>) =>
@@ -196,10 +184,7 @@ describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
       const rid = (p.posted[0] as { rid: number }).rid;
       p.deliver(head(rid, { setCookies: [] }));
       const resp = await respP;
-      /* head landed, channel goes silent: no chunk, no end, no error.
-         Attach the rejection handler SYNCHRONOUSLY: the read rejects
-         mid-advance and an unattached macrotask crossing triggers
-         Node's unhandledRejection report. */
+      
       const errP = errOf(resp!.body!.getReader().read());
       await vi.advanceTimersByTimeAsync(RELAY_BODY_IDLE_MS + 1);
       const err = await errP;
@@ -218,8 +203,7 @@ describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
       const rid = (p.posted[0] as { rid: number }).rid;
       p.deliver(head(rid));
       const resp = await respP;
-      /* one reader for the whole body: a second getReader() would
-         lock-error on the held stream */
+      
       const reader = resp!.body!.getReader();
       const enc = new TextEncoder();
       const readP = reader.read();

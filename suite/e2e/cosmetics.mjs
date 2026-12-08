@@ -1,16 +1,4 @@
-/* Issue #551 second slice: real-Chromium acceptance for privacy-safe
-   cosmetic filtering. The build pins the filter-list origin to a
-   loopback fixture (VITE_ZL_LISTS_ORIGIN=http://127.0.0.1:7305), so
-   the wasm arm loads a pinned list and every check is deterministic:
-   static hostname rules hidden at head splice, generic class rules
-   hidden by the page runtime's token loop, late-inserted elements
-   hidden by the MutationObserver arm, exception hosts left visible,
-   scriptlets refused under the wasm arm, the per-site adblock:false
-   override disabling both arms, network blocking still working, the
-   host page untouched, and oversized page token queries bounded
-   without wedging. Ports 6051/7151/7152/7305 never collide with
-   e2e.mjs (6002/7101), sri.mjs (6041/7141) or the parallel agents'
-   engine instances on this host. */
+
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -28,11 +16,7 @@ const FXA = "http://127.0.0.1:" + FXA_PORT;
 const FXB = "http://127.0.0.2:" + FXB_PORT;
 const LISTS_PATH = "/ghostery/adblocker/master/packages/adblocker/assets/";
 
-/* The pinned list: a network floor above the #500 sanity minimum,
-   the doubleclick canary, one path-anchored network rule for the
-   block check, the cosmetic coverage set, and one allowlisted plus
-   one foreign scriptlet for the refusal counts. The SAME body
-   serves every list URL; the wasm engine deduplicates. */
+
 function pinnedList() {
   const lines = [
     "! Title: zeolite e2e pinned cosmetic list",
@@ -206,8 +190,7 @@ async function main() {
   browser = await chromium.launch({ args: ["--no-sandbox"] });
   const ctx = await browser.newContext();
 
-  /* The matcher loads lazily behind the #577 idle gate; reload until
-     the static arm proves the wasm list landed. */
+  
   let opened = await openProxied(ctx, FXA + "/cos/page.html");
   for (let i = 0; i < 20; i++) {
     if (await hiddenWithStyle(opened.frame, ".zl-ad-host")) break;

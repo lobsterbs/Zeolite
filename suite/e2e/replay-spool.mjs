@@ -1,64 +1,4 @@
-/* #556 acceptance suite: redirect replay of large streamed request
-   bodies through the OPFS spool (on by default since the #556
-   follow-up; the no-spool pins below opt out explicitly via
-   zl:config spoolUploads:false).
 
-   Measured engine reality this suite pins (2026-10-31 session):
-
-   1. Chromium never exposes Content-Length on a Service Worker
-      intercepted request, so page uploads always take the
-      unannounced branch and discover the replay cap mid-read.
-   2. The vendored libcurl artifact full-buffers every request body
-      into one ArrayBuffer inside the wasm heap before the upload;
-      measured through the engine, an upload of 16 MiB kills the
-      renderer process while 8 MiB rides fine. The spool removes the
-      engine-side memory copies, but the artifact copy remains, so
-      production-size (32 MiB) uploads cannot ride the wisp transport
-      today with the stock artifact. The #556 fork
-      (vendor/libcurljs, FORK-NOTES.md) adds the streaming read
-      callback; the adapter feature-detects it in the served bundle
-      and streams Blob/File bodies through it once it is vendored,
-      with the bounded copy as the fallback.
-
-   What this suite proves, at transport-safe sizes:
-
-   - the below-cap matrix (1 MiB): 301/302/303 convert to GET with
-     the body dropped, 307/308 replay method and body, against the
-     direct browser oracle.
-   - the spool matrix at a tightened cap (zl:config replayCapMb=3,
-     4 MiB uploads): the SAME five codes plus a body-preserving 301
-     PUT, a cross-origin hop and an Authorization header, all
-     followed through the spooled File with byte-identical SHA-256
-     against the direct oracle.
-   - the honest failure pin: over the tightened cap with the spool
-     opted out (zl:config spoolUploads false) the request fails with
-     the documented 502 diagnostic, never a truncated body and never a
-     crash.
-   - the production ceiling pin: a 32 MiB + 1 upload without the
-     spool fails with the same honest 502 (the read loop discards
-     and throws before any transport copy), pinning the documented
-     limitation until the artifact streams uploads.
-   - the spool production ceiling: with the spool armed at the
-     default cap, the same 32 MiB + 1 streamed body rides through
-     the spool and the streaming seam over the cap, byte-identical
-     against the direct oracle.
-   - the multi-chunk streamed body: an 8 KiB x 512 ReadableStream
-     upload over the tightened cap replays byte-identical against the
-     buffered direct oracle, exercising the spool write path in many
-     chunks (and, once the forked artifact is vendored, the wasm read
-     callback's pause/continue path).
-   - the fork streaming discriminator: a 20 MiB streamed body (over
-     the 8 MiB materialization bound the stock artifact cannot cross)
-     rides the wasm read callback in 64 KiB chunks, byte-identical
-     against the buffered direct oracle.
-   - the relay arm (#556 follow-up): on a second engine instance
-     with a default-relay policy.kdl and a harness crediting relay
-     port, a spooled over-cap File body crosses to the embedder by
-     structured clone and rides the embedder native stack upstream,
-     byte-identical against the direct oracle.
-
-   Run: node suite/e2e/replay-spool.mjs (engines on 6025 and 6027,
-   fixtures on 7125/7126 - never colliding with the other suites). */
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -77,14 +17,13 @@ const RELAY_HOP = "http://127.0.0.1:" + RELAY_HOP_PORT;
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
 const ORIGIN_A = "http://127.0.0.1:" + FX_A;
 const ORIGIN_B = "http://127.0.0.1:" + FX_B;
-/* #556 relay follow-up: a second engine instance on a port no other
-   suite uses; its static tree carries a default-relay policy.kdl. */
+
 const RELAY_ENGINE_PORT = 6027;
 const RELAY_ENGINE = "http://127.0.0.1:" + RELAY_ENGINE_PORT;
 const MI = 1024 * 1024;
-/* one byte over the default 32 MiB replay cap */
+
 const OVER_DEFAULT_CAP = 32 * MI + 1;
-/* the tightened cap for the spool matrix and its over-cap size */
+
 const TIGHT_CAP_MB = 3;
 const OVER_TIGHT_CAP = (TIGHT_CAP_MB + 1) * MI;
 
@@ -153,8 +92,7 @@ async function evalIn(frame, label, js, timeoutMs = 30000) {
     }),
   ]);
 }
-/* #556 relay follow-up: the suite runs a second engine instance for
-   the relay arm; both instances share the spawn recipe. */
+
 async function startEngineOn(port, staticDir, errs, setProc) {
   const bin = resolve("target/release/zeolite-server");
   if (!existsSync(bin)) {
@@ -186,8 +124,7 @@ async function startEngine() {
   await startEngineOn(ENGINE_PORT, resolve("app/dist"), engineErr, (p) => (engineProc = p));
 }
 
-/* zl:config push with an ack echo assertion: the spool authorization
-   and the replay cap knob ride the same message. */
+
 async function pushConfig(pg, fields) {
   const ack = await pg.evaluate(
     (cfg) =>
@@ -208,16 +145,8 @@ async function pushConfig(pg, fields) {
   return ack;
 }
 
-/* Page-side probe: a deterministic byte pattern of n bytes, POSTed
-   (or PUT) to the redirect endpoint, resolving the followed echo
-   record. The same function string runs in the direct oracle page
-   and in the proxied frame. */
-/* #556: the multi-chunk probe: the body rides a ReadableStream that
-   yields n bytes in chunk-size pieces, so the engine's spool (and,
-   with the forked artifact, the wasm read callback) sees many small
-   chunks instead of one buffer. The byte pattern matches probeJs
-   exactly ((i * 7 + 13) & 255 over the whole body), so a buffered
-   direct oracle is a valid SHA-256 comparison target. */
+
+
 function probeJsStream(path, method, n, chunk, headers) {
   return `async () => {
     const chunkSize = ${chunk};
@@ -292,12 +221,10 @@ async function main() {
 
   const prox = await openProxied(ORIGIN_A + "/dir/page.html");
 
-  /* ---- the honest failure pin at the tightened cap ---- */
+  
 
   await check("over the tightened cap with the spool opted out: the documented honest 502, never a crash", async () => {
-    /* #556 follow-up: the spool is on by default, so this pin opts out
-       explicitly - upload bytes must stay out of storage when the
-       deployment refuses the spool. */
+    
     const ack = await pushConfig(prox.page, { replayCapMb: TIGHT_CAP_MB, spoolUploads: false });
     eq(ack.replayCapMb, TIGHT_CAP_MB, "the ack did not echo the tightened replay cap");
     eq(ack.spoolUploads, false, "the ack did not echo the spool opt-out");
@@ -310,7 +237,7 @@ async function main() {
     return "502 naming the cap, as documented";
   });
 
-  /* ---- the spool matrix at the tightened cap ---- */
+  
 
   await pushConfig(prox.page, { spoolUploads: true });
 
@@ -355,13 +282,7 @@ async function main() {
   /* ---- the multi-chunk streamed body (pause/continue class) ---- */
 
   await check("spool multi-chunk stream: an 8 KiB x 512 streamed body over the tightened cap replays byte-identical", async () => {
-    /* The direct oracle sends the same bytes buffered; the SHA-256
-       comparison proves the chunked stream survived the spool and the
-       replay exactly. 512 chunks also exceeds the wasm read-callback
-       scratch buffer (64 KiB) many times over, so the forked
-       artifact's pause/continue path is exercised once it is
-       vendored; with the stock artifact the bounded copy path pins
-       the same bytes. */
+    
     const n = 512 * 8 * 1024;
     const direct = await probeDirect(307, "POST", n);
     const proxied = JSON.parse(await evalIn(prox.frame, "multi-chunk stream probe 307", probeJsStream("/api/redirbody/307", "POST", n, 8 * 1024), 90000));
@@ -370,24 +291,17 @@ async function main() {
   });
 
 
-  /* ---- the fork streaming discriminator (wasm read callback) ---- */
+  
 
   await check("fork streaming: a 20 MiB streamed body over the 8 MiB materialization bound rides the wasm read callback byte-identical", async () => {
-    /* With the stock artifact this exact request cannot succeed: the
-       upload would need one contiguous wasm buffer and the bounded
-       copy refuses bodies over TRANSPORT_BODY_BOUND (8 MiB) with the
-       honest error. A pass therefore proves the forked artifact's
-       streaming upload seam served the body: spooled File (over the
-       tightened cap) rides as a Blob into the read callback in 64 KiB
-       chunks (the fork scratch size), hundreds of pause/continue
-       cycles, SHA-256 equal to the buffered direct oracle. */
+    
     const n = 20 * MI;
     const direct = await probeDirect(307, "POST", n);
     const proxied = JSON.parse(await evalIn(prox.frame, "fork streaming probe 307", probeJsStream("/api/redirbody/307", "POST", n, 64 * 1024), 180000));
     compareEcho(direct, proxied, "307 fork streamed 20 MiB POST", "POST", n);
     return "20 MiB streamed through the wasm read callback; SHA-256 equal to the buffered direct oracle";
   });
-  /* ---- the below-cap matrix at the default cap ---- */
+  
 
   await check("below-cap matrix restored cap: the knob returns the default 32", async () => {
     const ack = await pushConfig(prox.page, { replayCapMb: 32 });
@@ -431,14 +345,10 @@ async function main() {
     return "pinned: the wisp transport ceiling is documented, the failure is honest";
   });
 
-  /* ---- the spool production ceiling (the support-matrix partner) ---- */
+  
 
   await check("spool production ceiling: a 32 MiB + 1 streamed upload with the spool armed rides over the default cap byte-identical", async () => {
-    /* The fork streaming seam moved the ceiling question from the
-       refusal (pinned above) to the ride: with the spool enabled at
-       the default cap, a production-size body over the replay cap
-       streams through the spool into the wasm read callback instead
-       of failing at the memory cap. */
+    
     await pushConfig(prox.page, { spoolUploads: true });
     const direct = await probeDirect(307, "POST", OVER_DEFAULT_CAP);
     const proxied = JSON.parse(
@@ -448,19 +358,10 @@ async function main() {
     return "32 MiB + 1 spooled and streamed over the default cap; SHA-256 equal to the direct oracle";
   });
 
-  /* ---- #556 relay follow-up: the spooled File rides the embedder relay ---- */
+  
 
   await check("relay: a spooled over-cap File body crosses to the embedder relay and rides upstream byte-identical", async () => {
-    /* A second engine instance serves a default-relay policy.kdl from
-       its own static tree, so once the harness host page registers a
-       crediting relay port every upstream fetch of that engine asks
-       the embedder native stack. The handler below is the honest
-       crediting relay: zl:fetchRelay out, a native fetch with the
-       structured-clone body, head/chunk/end back, zl:relayCredit
-       honored, and the non-relay frames on the port (the
-       registration ack) tolerated. The probe stays CORS-simple (a
-       text/plain POST, no preflight) so the fixture ACAO * echo is
-       readable from the engine origin. */
+    
     relayStaticDir = mkdtempSync(join(tmpdir(), "zl-relay-static-"));
     const distDir = resolve("app/dist");
     for (const ent of readdirSync(distDir)) symlinkSync(join(distDir, ent), join(relayStaticDir, ent));
@@ -470,12 +371,7 @@ async function main() {
     );
     await startEngineOn(RELAY_ENGINE_PORT, relayStaticDir, engine2Err, (p) => (engine2Proc = p));
 
-    /* The embedder relay in production fetches upstream SERVER-side
-       (the LB /zlrelay endpoint); a page-realm fetch() is CORS-bound and
-       cannot emulate it against upstreams that answer no ACAO. The hop
-       answers ACAO * and forwards method/headers/body upstream from the
-       harness process, which is the faithful shape of the production
-       embedder relay. */
+    
     relayHop = createServer((hreq, hres) => {
       const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
       if (hreq.method === "OPTIONS") { hres.writeHead(204, headers); hres.end(); return; }
@@ -501,15 +397,14 @@ async function main() {
     relayHop.listen(RELAY_HOP_PORT, "127.0.0.1");
 
     const host = await context.newPage();
-    /* The app shell registers the SW only with a ?url= target (main.ts); a bare-root boot never produces a controller. */
+    
     await host.goto(RELAY_ENGINE + "/?url=" + encodeURIComponent(ORIGIN_A + "/dir/landing.html"));
     try {
       await waitFor("engine2 SW controller", 15000, () =>
         host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false),
       );
     } catch {
-      /* First-ever load on a fresh origin: the SW claims on the next
-         navigation, so reload once like the engine boot does. */
+      
       await host.reload();
       await waitFor("engine2 SW controller after reload", 30000, () =>
         host.evaluate(() => (globalThis.__zlSwCtl||navigator.serviceWorker.controller) !== null).catch(() => false),
@@ -592,8 +487,7 @@ async function main() {
     await relPage.goto(RELAY_ENGINE + "/?url=" + encodeURIComponent(ORIGIN_A + "/dir/page.html"));
     const relFrame = await waitFor("engine2 proxied frame", 45000, () => frameWith(relPage, "#zl-marker", RELAY_ENGINE));
 
-    /* The direct oracle and the proxied probe: the same deterministic
-       bytes as a CORS-simple text/plain POST straight to the echo. */
+    
     const echoJs = (n) =>
       "async () => { const u8 = new Uint8Array(" + n + "); for (let i = 0; i < u8.length; i++) u8[i] = (i * 7 + 13) & 255; " +
       'const r = await fetch("/api/echohash", { method: "POST", body: new Blob([u8], { type: "text/plain" }) }); ' +
@@ -639,11 +533,7 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    /* browser.close() can hang past the summary when a service
-       worker holds an open relay MessageChannel; bound the teardown
-       and exit with the recorded status. The relay hop server is
-       created inside the relay arm scope: leave it open and it
-       pins the event loop forever after the summary. */
+    
     const hardExit = setTimeout(() => process.exit(process.exitCode ?? 0), 15000);
     hardExit.unref();
     try {

@@ -9,10 +9,7 @@ import {
   stampNetGeneration,
 } from "../netlog";
 
-/* #89: the network inspector ring moved out of sw.ts; these tests pin
-   the ring contract (bounded storage, monotonic cursor, delta slices,
-   generation stamp) that zl:getNetLog, zl:getTracing and the recording
-   window all depend on. */
+
 
 function entry(n: number) {
   return {

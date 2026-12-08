@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isPassChallenge } from "../cookies";
 import { b64uEncode, encodeDest, encodeDestLegacy, encodeNavHandle, NAVH, passChallengeRedirFixed, setRouteKey } from "../codec";
 
-/* Issue #52: detect-only recognition of the Anubis pass-challenge
-   endpoint. The engine never solves challenges; this is the seam that
-   lets the SW flag a solved challenge handing cookies back. */
+
 describe("isPassChallenge (#52)", () => {
   it("recognizes the pass-challenge endpoint on any host", () => {
     expect(isPassChallenge("https://startpage.com/.within.website/x/cmd/anubis/api/pass-challenge")).toBe(true);
@@ -25,12 +23,7 @@ describe("isPassChallenge (#52)", () => {
   });
 });
 
-/* The #52 handoff gap the server-side bridge closes for /r/: the
-   rewriter maps the challenge page's return URL into an engine route,
-   and the upstream anubis deployment rejects a redir outside its
-   allowlist (redirect_domain_not_allowed), failing verification right
-   after the challenge completes. passChallengeRedirFixed decodes the
-   route and carries the plaintext upstream URL instead. */
+
 describe("passChallengeRedirFixed (#52 handoff)", () => {
   const ORIGIN = "https://proxy.example";
   const pc = (redir: string) =>
@@ -69,10 +62,7 @@ describe("passChallengeRedirFixed (#52 handoff)", () => {
   });
 });
 
-/* anubis >= 1.26 emits redir as window.location.href: an ABSOLUTE
-   URL on the engine origin carrying the rewritten route. The live
-   startpage case: redir must decode through the same pipeline and
-   hand anubis its own-origin page URL. */
+
 describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
   const ORIGIN = "https://proxy.example";
   const pcAbs = (route: string) =>
@@ -104,10 +94,7 @@ describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
     expect(passChallengeRedirFixed(foreign, ORIGIN)).toBeNull();
   });
 
-  /* The live startpage case: anubis 1.26 echoes the frame's real
-     location, and initial navigations ride navh handles, so redir
-     is the ABSOLUTE handle URL. The handle must decode through
-     its own decoder (keyed tag + TTL), not decodePath. */
+  
   it("rewrites an absolute navh handle redir to the upstream URL", () => {
     setRouteKey(b64uEncode(crypto.getRandomValues(new Uint8Array(16))));
     const token = encodeNavHandle("https://www.startpage.com/");
@@ -139,12 +126,7 @@ describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
   });
 });
 
-/* #258: anubis 1.26+ emits redir as the absolute page location
-   whenever the page URL does not start with the deployment's
-   configured public URL; through the engine that is the engine
-   ORIGIN with the page-authored return path (root "/" on the
-   live startpage case), not a decodable route. The repair
-   rebuilds redir against the challenge page's virtual home. */
+
 describe("passChallengeRedirFixed (#258 bare engine-origin redir)", () => {
   const ORIGIN = "https://proxy.example";
   const pcAbs = (redir: string) =>

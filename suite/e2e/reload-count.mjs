@@ -1,25 +1,4 @@
-/* Reload-count regression harness (refresh-spam rule).
 
-   The no-refresh-spam contract: a broken or uncontrollable load shows
-   ONE honest surface (status message or error page with a manual
-   retry) and never enters a reload loop. Two cases:
-
-   A. A service worker that never claims its clients: the embed page
-      reloads exactly once (the guarded boot reload), then proceeds;
-      with the boot key already spent it reloads ZERO times and shows
-      the status message instead. The never-claim SW is served for
-      real by a second engine instance on :6003 whose static dir ships
-      a doctored sw.js - Playwright route interception cannot see the
-      SW script fetch (it bypasses the page network stack), so the
-      script must be doctored server-side.
-   B. A broken upstream (dead port): the embed page never reloads, the
-      frame navigates exactly once (ignoring the iframe's own
-      about:blank creation nav), and the honest error page with the
-      manual "Try again" button renders.
-
-   Run: node suite/e2e/reload-count.mjs  (from the repo root, after
-   `cargo build -p zeolite-server --release`, an app/dist build,
-   `npm install` in suite/e2e, and `npx playwright install chromium`.) */
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
@@ -72,7 +51,7 @@ async function startEngine(port, staticDir, errLog) {
   throw new Error("engine server never came up on " + port);
 }
 
-/* A fresh, guaranteed-dead local port (bind 0, read the port, close). */
+
 function deadPort() {
   return new Promise((res) => {
     const s = createServer();
@@ -83,9 +62,7 @@ function deadPort() {
   });
 }
 
-/* Main-frame and child-frame navigation counters via CDP: a reload is
-   a main-frame navigation to the same URL. The iframe's about:blank
-   creation nav is counted separately - it is not a load of a route. */
+
 async function navCounter(ctx, page) {
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Page.enable");
@@ -99,9 +76,7 @@ async function navCounter(ctx, page) {
   return rec;
 }
 
-/* A SW that activates immediately but never claims and never
-   intercepts: every page that loaded before activation stays
-   uncontrolled forever. */
+
 const NEVER_CLAIM_SW =
   "self.addEventListener('install', (e) => e.waitUntil(self.skipWaiting()));";
 
@@ -110,7 +85,7 @@ async function main() {
   const errReal = [];
   const errDoctored = [];
   await startEngine(6002, resolve("app/dist"), errReal);
-  /* Second instance whose static dir ships the never-claim sw.js. */
+  
   const doctoredDir = mkdtempSync(resolve(tmpdir(), "zl-reloadcount-"));
   cpSync(resolve("app/dist"), doctoredDir, { recursive: true });
   writeFileSync(resolve(doctoredDir, "sw.js"), NEVER_CLAIM_SW);
@@ -124,8 +99,7 @@ async function main() {
     await page.goto(DOCTORED + "/?url=" + encodeURIComponent("http://example.org/"), {
       waitUntil: "domcontentloaded",
     });
-    /* first load: 5s controller poll -> reload; second load: 5s
-       zl:config timeout + 5s mint timeout on the unclaimed SW */
+    
     await sleep(22000);
     eq(rec.main.length, 2, "main-frame navigations (initial + exactly one boot reload)");
     await ctx.close();
@@ -144,7 +118,7 @@ async function main() {
     await page.goto(DOCTORED + "/?url=" + encodeURIComponent("http://example.org/"), {
       waitUntil: "domcontentloaded",
     });
-    /* controller poll 5s -> the guard refuses the reload */
+    
     await sleep(9000);
     eq(rec.main.length, 1, "main-frame navigations (initial only, no reload)");
     const txt = (await page.textContent("#zl-status")) ?? "";

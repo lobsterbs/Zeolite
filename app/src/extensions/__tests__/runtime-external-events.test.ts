@@ -15,8 +15,7 @@ function pkg(name: string): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
 
-/* Install ids derive from manifest bytes, so every install needs a
-   unique manifest name. */
+
 let seq = 0;
 
 async function install(name: string): Promise<ExtensionRecord> {
@@ -25,12 +24,7 @@ async function install(name: string): Promise<ExtensionRecord> {
   return extensions.get(id)!;
 }
 
-/* #573 reproduction shape: an MV3 service-worker background that
-   registers the external listener surfaces first, exactly the
-   TM-class startup sequence. Before the fix the onMessageExternal
-   line threw inside the boot, the record landed in ERROR state and
-   the messenger never gained the onMessage listener: options pages
-   pinged forever. */
+
 function swPkg(name: string): Map<string, Uint8Array> {
   const manifest = {
     manifest_version: 3,
@@ -63,14 +57,7 @@ async function api() {
   });
 }
 
-/* #573: TM-class background init registers every runtime listener
-   surface during startup (onMessage, onConnect, onConnectExternal).
-   An undefined external namespace aborted the whole bootstrap with
-   a TypeError (an unhandled rejection in the init chain), leaving
-   the extension deaf: options pages pinged forever and never
-   rendered. The surfaces must exist and accept listeners; there
-   is no external sender in this model (the messenger refuses
-   cross-extension sends), so the events register but never fire. */
+
 describe("runtime external event surfaces (#573)", () => {
   it("exposes onMessageExternal and onConnectExternal on the browser surface", async () => {
     const { browser } = await api();

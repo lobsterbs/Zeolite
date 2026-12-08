@@ -2,14 +2,7 @@ import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { applyLocMap } from "../bootstrap/locmap";
 
-/* Every test builds a disposable vm realm: the dispatch accessor is
-   non-configurable, so it must never touch the test worker's own
-   Object.prototype. Seeding the sandbox before contextify exposes
-   the values as realm globals. node:vm contextification does not
-   guarantee receiver identity for property reads that cross the
-   boundary, so the dispatch tests drive the getter with explicit
-   receivers (the same references applyLocMap captured); inside-realm
-   reads appear only as value probes. */
+
 function realm(extra: Record<string, unknown> = {}) {
   const sandbox: Record<string, unknown> = { ...extra };
   const ctx = vm.createContext(sandbox as unknown as object);
@@ -106,10 +99,5 @@ describe("locmap alias dispatch (#726 residual wave)", () => {
     expect(run("({})[Symbol.for('__zlLocation')]")).toBe(undefined);
   });
 
-  /* #714 / bscframe row 8: ancestorOrigins has no fix in THIS module.
-     In Chromium it is an own, non-configurable accessor on the location
-     instance and absent from Location.prototype, so no prototype patch
-     reaches a real read. The closure lives on the renamed receiver: the
-     __zl view in vloc.ts answers with a plausible empty DOMStringList
-     (covered in vloc.test.ts). */
+  
 });

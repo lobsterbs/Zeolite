@@ -1,12 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #550 first slice: Tier 2 DOM inspection bridge. The bootstrap bridge
-   runs in an isolated stand-in realm (the ws-shim pattern for ws.ts);
-   the engine half runs against a fake SW global with a scripted
-   bridge client over real MessageChannel ports. The control-plane
-   stubs mirror captcha-trace.test.ts so control.ts can collect
-   without the CI-generated wasm glue. */
+
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
@@ -276,7 +271,7 @@ describe("bootstrap DOM bridge (#550)", () => {
     expect(consoleReply.entries[0]!.args[1]).toBe("[object Error]");
     expect(consoleReply.entries[1]!.args.length).toBe(8);
     expect(consoleReply.entries[2]!.args[0]!.length).toBe(500);
-    /* Revoke: the page's own console returns and the ring is gone. */
+    
     realm.dispatch({ type: "zl:domInspectCtl", on: false }, []);
     await sleep(20);
     expect(realm.consoleObj.log).toBe(originalLog);
@@ -308,7 +303,7 @@ describe("bootstrap DOM bridge (#550)", () => {
 
   it("snapshot bounds depth and node count with honest truncation", async () => {
     const realm = makeRealm();
-    /* A 20-deep chain under the root (depth beyond 12 truncated). */
+    
     let deep: FakeEl = el("LEAF");
     for (let i = 0; i < 20; i++) deep = el("L" + i, {}, [deep]);
     /* 600 siblings: the 500-node cap truncates. */
@@ -330,7 +325,7 @@ describe("bootstrap DOM bridge (#550)", () => {
     expect(r.ok).toBe(true);
     expect(r.truncated).toBe(true);
     expect(r.nodes).toBe(500);
-    /* The deep chain stops at depth 12: the truncation marker rides a node. */
+    
     let depth = 0;
     let n: unknown = r.tree;
     let sawTruncationMarker = false;
@@ -410,8 +405,7 @@ let clientsGet: ReturnType<typeof vi.fn>;
 
 const FAKE_GEN = 1_700_000_123_456;
 
-/** A fake proxied client whose bridge replies with `script.reply`'s
-    data over the real transferred port. */
+
 function fakeBridgeClient(
   reply: (msg: Record<string, unknown>) => Record<string, unknown> | null,
 ): { client: Client; posts: Array<Record<string, unknown>> } {
@@ -475,7 +469,7 @@ describe("engine half: sessions and relay (#550)", () => {
   it("a stale generation (later document) is discarded and kills the session", async () => {
     const { client } = fakeBridgeClient((msg) => {
       if (msg.type === "zl:domInspectCtl") return { ok: true, gen: FAKE_GEN };
-      /* The document navigated: a new realm answers with a new gen. */
+      
       return { ok: true, gen: FAKE_GEN + 1, tree: { tag: "HTML" } };
     });
     clientsGet.mockResolvedValue(client);
@@ -694,8 +688,7 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
     expect(hl).toMatchObject({ ok: true });
     expect(realm.divs).toHaveLength(1);
     const div = realm.divs[0];
-    /* CSSOM only: the data attribute is the single setAttribute call,
-       never a style attribute a page CSP could block. */
+    
     expect(Object.keys(div.attrs as Record<string, string>)).toEqual(["data-zl-di-hl"]);
     const style = div.style as Record<string, string>;
     expect(style.position).toBe("fixed");
@@ -728,7 +721,7 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
     expect((await ask(realm, { type: "zl:domInspectReq", op: "highlight", nodeId: 1 })).ok).toBe(true);
     realm.dispatch({ type: "zl:domInspectCtl", on: false }, []);
     expect(realm.divs.every((d) => d.parentNode === null)).toBe(true);
-    /* after teardown the session is closed: no more requests answer */
+    
     const mc = new MessageChannel();
     const replies: unknown[] = [];
     mc.port1.onmessage = (ev) => replies.push(ev.data);
@@ -746,7 +739,7 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
       ok: false,
       error: "no such snapshot node",
     });
-    /* node 0 is the root, which has no getBoundingClientRect at all */
+    
     expect(await ask(realm, { type: "zl:domInspectReq", op: "highlight", nodeId: 0 })).toMatchObject({
       ok: false,
       error: "no such snapshot node",
@@ -786,8 +779,7 @@ describe("bridge storage view (#550 ship 2)", () => {
   it("returns page-realm stores only: capped, redacted, cookie never read", async () => {
     const realm = makeRealm();
     realm.setRoot(el("HTML"));
-    /* the oracle: makeRealm w.document.cookie is a throwing getter, so
-       this test fails the moment any code path reads document.cookie */
+    
     realm.local.set("auth", "token=supersecret");
     realm.local.set("k".repeat(200), "x");
     for (let i = 0; i < 200; i++) realm.local.set("key-" + i, "v" + i);
@@ -800,10 +792,7 @@ describe("bridge storage view (#550 ship 2)", () => {
     expect(local.entries).toHaveLength(128);
     expect(local.truncated).toBe(true);
     expect(local.entries[0]).toEqual({ k: "auth", v: "token=[redacted]" });
-    /* the view SORTS (#550 follow-up): the facade enumerates in hash
-       order, so the capped window is deterministic, ascending, and
-       the lexicographic key order puts key-0 and key-1 right after
-       auth while the 200-char k-key sorts last, outside the cap */
+    
     expect(local.entries[1]).toEqual({ k: "key-0", v: "v0" });
     expect(local.entries[2]).toEqual({ k: "key-1", v: "v1" });
     expect(local.entries[3]).toEqual({ k: "key-10", v: "v10" });
@@ -834,10 +823,7 @@ describe("bridge storage view (#550 ship 2)", () => {
   it("sorts the capped view so a hash-ordered facade cannot change it (#550 follow-up)", async () => {
     const realm = makeRealm();
     realm.setRoot(el("HTML"));
-    /* the live defect, replayed: key(i) returns hash order, not
-       insertion order (observed on real Chromium as zl-di-key-20,
-       115, 82, 97, 197 with the first-written auth entry lost from
-       the cap), so the view must not be order-faithful */
+    
     const scrambled = [
       "zl-di-key-20", "zl-di-auth", "zl-di-key-115", "zl-di-key-82",
       "zl-di-key-97", "zl-di-key-197",
@@ -887,7 +873,7 @@ describe("bridge storage view (#550 ship 2)", () => {
   });
 });
 
-/* ---- ship 2: the storage grant and highlight relay (engine) --------- */
+
 
 describe("engine half: storage grant and highlight relay (#550 ship 2)", () => {
   beforeEach(() => {

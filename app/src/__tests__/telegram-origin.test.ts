@@ -2,12 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualTelegramOrigin } from "../request";
 
-/* The Telegram Login widget seam (#509, the #112 co= class): the
-   widget loader builds oauth.telegram.org/auth with an origin=
-   parameter from window.location.origin (LegacyUnforgeable), so a
-   virtualized page names the engine origin, Telegram matches it
-   against the bot pre-registered Allowed URLs, and the login
-   answers NOT_AUTHORIZED. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://www.example.com/login";
 

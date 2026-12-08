@@ -1,8 +1,4 @@
-/* #538 regression tests: origin-scoped guest CacheStorage.
-   All storage is kernel-side and quota-bounded; entries key on canonical
-   URLs, eviction is oldest-first, storage survives worker termination or
-   unregister like native CacheStorage, and origins remain isolated. No
-   engine page-cache entry is reachable: the namespace is private to guests. */
+
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -155,7 +151,7 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     ca(guest, { id: nid(), op: "open", payload: { name: "over" } });
     expect(lastCa(guest)?.ok).toBe(false);
     expect(lastCa(guest)?.error).toContain("quota");
-    /* Entries: the cap evicts the oldest to admit the next. */
+    
     ca(guest, { id: nid(), op: "open", payload: { name: "c0" } });
     for (let i = 0; i < GUEST_CACHE_MAX_ENTRIES; i++) {
       put(guest, nid(), "c0", ORIGIN + "/e" + i, "b" + i);
@@ -175,7 +171,7 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     let id = 0;
     const nid = () => ++id;
     ca(guest, { id: nid(), op: "open", payload: { name: "big" } });
-    /* A single entry above the body cap is refused outright. */
+    
     ca(guest, {
       id: nid(),
       op: "put",
@@ -197,8 +193,7 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     ca(other, { id: 3, op: "storeMatch", payload: { url: ORIGIN + "/a" } });
     expect(lastCa(other)?.result).toBeNull();
 
-    /* CacheStorage belongs to the virtual origin, not one worker scope.
-       Stopping a worker does not delete the site's CacheStorage. */
+    
     kernel.terminate(OTHER);
     ca(guest, { id: 4, op: "match", payload: { name: "v1", url: ORIGIN + "/a" } });
     expect((lastCa(guest)?.result as { body: string } | null)?.body).toBe("alpha");
@@ -246,8 +241,7 @@ describe("guest harness caches facade (#538)", () => {
       ports: [port],
     });
     port.onmessage!({ data: { zl: "guestEvent", type: "install" } });
-    /* The facade drives every op through zl:guestCaches frames; each
-       one only fires after the previous reply, so wait per op. */
+    
     let seen = 0;
     const nextOp = async (): Promise<{ id: number; op: string; payload: Record<string, unknown> }> => {
       for (let i = 0; i < 100; i++) {
@@ -269,7 +263,7 @@ describe("guest harness caches facade (#538)", () => {
     port.onmessage!({ data: { zl: "guestCachesResult", id: open.id, ok: true, result: "v1" } });
     const putOp = await nextOp();
     expect(putOp.op).toBe("put");
-    /* The facade passes the URL as given; the kernel canonicalizes. */
+    
     expect(putOp.payload.url).toBe("/a");
     port.onmessage!({ data: { zl: "guestCachesResult", id: putOp.id, ok: true, result: true } });
     const matchOp = await nextOp();

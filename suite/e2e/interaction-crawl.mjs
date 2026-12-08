@@ -1,16 +1,4 @@
-/* w14 crawl v3: sites through the pinned engine dist bytes.
-   Fresh context per site. Per-site: consent-overlay dismissal
-   (honest click on the site own accept button), scroll round-trip
-   (window then largest scrollable container), captcha press
-   (detection + one honest press, never a solve), search submit
-   navigation, button click, link navigation. Engine error pages
-   captured with reason/category/trace. Server stdio to file +
-   auto-restart on connection-refused streaks.
-   Env: ZL_ENGINE ZL_OUT ZL_PROG ZL_SRVLOG ZL_STATIC ZL_BIN ZL_WORKERS
-   ZL_RESUME=1 (skip sites already present in ZL_OUT).
-   Every frame/page evaluate races a watchdog (EV_MS): a wedged
-   renderer answers null after the cap instead of stalling the
-   worker forever (finn.no once hung one probe for ~32 min). */
+
 import { spawn } from 'node:child_process';
 import { appendFileSync, writeFileSync, readFileSync, openSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -93,7 +81,7 @@ async function restartServer() {
   await waitHealth(15000);
 }
 
-/* Watchdogged evaluate: a wedged renderer answers null after ms. */
+
 async function evT(target, expr, ms = EV_MS) {
   try { return await Promise.race([target.evaluate(expr), sleep(ms).then(() => null)]); } catch { return null; }
 }
@@ -152,7 +140,7 @@ async function probe(ctx, site) {
     r.frameUrl = m.url;
     r.errPage = parseErrPage(m.bodyText);
 
-    /* 0. consent/cookie overlay: honest click on the site own accept button */
+    
     try {
       const cl = fr.locator('button:visible, [role=button]:visible').filter({ hasText: CONSENT_RE }).first();
       if (await cl.count()) {
@@ -174,7 +162,7 @@ async function probe(ctx, site) {
       await evT(fr, 'window.scrollTo(0, 0)', 5000);
     } catch {}
 
-    /* 2. captcha: one honest press on the visible widget, no solve logic */
+    
     if (m.caps && m.caps.length) { try {
       const wloc = fr.locator(CAPTCHA_SEL).first();
       const bb = await wloc.boundingBox({ timeout: 3000 });
@@ -188,7 +176,7 @@ async function probe(ctx, site) {
       }
     } catch {} }
 
-    /* 3. search submit: type + Enter, watch the frame navigate */
+    
     if (m.inputs > 0) { try {
       const loc = fr.locator('input[type=text],input[type=search],input:not([type])').first();
       try { await loc.click({ timeout: 3000 }); } catch { try { await loc.evaluate('el => el.focus()'); } catch {} }
@@ -233,9 +221,7 @@ async function probe(ctx, site) {
 async function main() {
   startServer();
   if (!(await waitHealth(20000))) { console.error('server did not come up'); process.exit(1); }
-  /* ZL_RESUME=1: keep existing OUT rows and skip sites already
-     probed in them, so a killed crawl continues instead of
-     restarting from zero. */
+  
   const resume = process.env.ZL_RESUME === '1';
   const seen = new Set();
   if (resume) {

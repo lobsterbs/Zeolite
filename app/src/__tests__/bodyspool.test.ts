@@ -9,10 +9,7 @@ import {
   type SpoolRoot,
 } from "../bodyspool";
 
-/* #556: the OPFS replay spool, unit-gated against an in-memory fake
-   of the handle surface bodyspool consumes. The real-Chromium
-   acceptance (below-cap, over-cap, every redirect kind, hashes) is
-   suite/e2e/replay-spool.mjs. */
+
 
 const enc = (s: string): Uint8Array => {
   const out = new Uint8Array(s.length);
@@ -20,8 +17,7 @@ const enc = (s: string): Uint8Array => {
   return out;
 };
 
-/* openEnded keeps the source unclosed so a spool cleanup cancel is
-   observable (a closed source never sees cancel). */
+
 const streamOf = (
   chunks: Uint8Array[],
   record?: { cancelled?: boolean },
@@ -37,9 +33,7 @@ const streamOf = (
     },
   });
 
-/** Minimal in-memory OPFS fake: the same root/dir/file/writable shape
-    bodyspool reads, plus test knobs (stale entries for the sweeper,
-    a write failure after N writes). */
+
 function fakeRoot(opts: { stale?: string[]; failWritesAfter?: number } = {}) {
   const files = new Map<string, Uint8Array[]>();
   const removed: string[] = [];
@@ -168,11 +162,7 @@ describe("spoolBody (#556 replay spool)", () => {
   });
 
   it("a source dying mid-spool cleans up and frees the live budget", async () => {
-    /* #556: cancellation/bounded-failure check - the partial file never
-       outlives the failed request and the live budget is returned, so
-       the failure cannot wedge later spools. (The reader cancel is a
-       no-op on an already-errored stream, so only the file and budget
-       bounds are observable here.) */
+    
     const fake = fakeRoot();
     setSpoolRootForTests(fake.root);
     const dying = new ReadableStream<Uint8Array>({
@@ -183,7 +173,7 @@ describe("spoolBody (#556 replay spool)", () => {
     });
     await expect(spoolBody(dying, { cap: 100, totalBudget: 20 })).rejects.toThrow("source died");
     expect(fake.removed.length).toBe(1);
-    /* the budget came back: an equal spool fits again immediately */
+    
     const h = await spoolBody(streamOf([enc("0123456789abcdef")]), { cap: 100, totalBudget: 20 });
     await h.release();
   });
@@ -230,14 +220,11 @@ describe("concurrent in-flight budget visibility (#628)", () => {
       },
     };
     setSpoolRootForTests({ async getDirectoryHandle() { return dir; } });
-    /* spool A parks in its first write with 10 bytes reserved; a
-       95-byte spool must fail on its first chunk against the shared
-       in-flight counter (the old check saw only committed bytes). */
+    
     const a = spoolBody(streamOf([enc("0123456789")]), { cap: 100, totalBudget: 100 });
     await new Promise((r) => setTimeout(r, 30));
     await expect(spoolBody(streamOf([enc("x".repeat(95))]), { cap: 100, totalBudget: 100 })).rejects.toBeInstanceOf(SpoolCapError);
-    /* rollback: the failed spool returned its bytes, so a 90-byte
-       spool still fits exactly beside the in-flight 10. */
+    
     const c1 = spoolBody(streamOf([enc("y".repeat(90))]), { cap: 100, totalBudget: 100 });
     release();
     const ha = await a;

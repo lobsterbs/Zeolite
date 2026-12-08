@@ -1,19 +1,4 @@
-/* Zeolite extension subsystem: devtools.* (#523).
 
-   The devtools_page boots through the standard extension-page flow:
-   the host opens it with zl:openExtPage which:"devtools" carrying the
-   inspected tab id, the granted navigation's page token binds the
-   client as a devtools page (serve.ts), and the page bridge learns
-   its inspectedWindow.tabId from the served config. The SW-side calls
-   verify the binding independently: a client that is not a registered
-   devtools page of THIS extension gets nothing.
-
-   inspectedWindow.eval rides the scripting execution channel and its
-   permission boundary (see ./scripting). panels.create registers the
-   panel and hands it to the host UI over zl:devtoolsOp; the visible
-   panel surface ships with the LobsterBrowse integration. Panel
-   events (onShown/onSearch) and devtools.network are not delivered to
-   the page in this pass (documented in ./compat). */
 
 import { SCRIPTING } from "./scripting";
 import { TABS } from "./tabs";
@@ -24,10 +9,7 @@ export interface DevtoolsBinding {
   tabId: number;
 }
 
-/* Devtools page clients, keyed by the SW-observed client id of the
-   granted navigation. ponytail: no TTL, the SW's own lifetime bounds
-   the map; a stale entry after the page closes is inert because
-   client ids are never reassigned. */
+
 const devtoolsClients = new Map<string, DevtoolsBinding>();
 
 export function registerDevtoolsClient(clientId: string | undefined, extId: string, tabId: number): void {
@@ -43,9 +25,7 @@ export function devtoolsTabOf(clientId: string | undefined): number | null {
   return b ? b.tabId : null;
 }
 
-/* Panels created by devtools pages, pending the host panel surface.
-   Cap 256 with oldest eviction: an unbounded map behind a host
-   handoff is a leak, and a registry this small never needs more. */
+
 export interface DevtoolsPanel {
   id: string;
   extId: string;
@@ -110,8 +90,7 @@ class DevtoolsHost {
         const b = this.binding(rec, clientId);
         const tab = TABS.get(b.tabId);
         if (!tab) return { ok: false, error: "Invalid tab ID: " + b.tabId };
-        /* ignoreCache is accepted and recorded; the engine re-navigates
-           through its own pipeline, which owns cache semantics. */
+        
         await TABS.update(b.tabId, { url: tab.url });
         return { ok: true };
       }
@@ -133,9 +112,7 @@ class DevtoolsHost {
         const id = crypto.randomUUID();
         panels.set(id, { id, extId: rec.id, clientId: clientId ?? "", tabId: b.tabId, title, iconPath, pagePath });
         this.dispatch?.({ type: "createPanel", extId: rec.id, tabId: b.tabId, panelId: id, title, iconPath, pagePath });
-        /* The Panel's event objects cannot cross the structured-clone
-           RPC channel; the page gets the identity, the host gets the
-           handoff (compat.ts documents the event residual). */
+        
         return { ok: true, response: { id, title } };
       }
       return { ok: false, error: "no such api: devtools." + ns + (op ? "." + op : "") };

@@ -1,11 +1,5 @@
 /// <reference lib="webworker" />
-/* #818: dedicated rewrite worker. The service worker ships byte-heavy
-   script bodies here so the oxc AST pass runs off the SW event loop;
-   the worker instantiates its own copy of the wasm rewriter and answers
-   jobs with { id, out, events, globalsFailed } (or { id, err }). The
-   pool in rewrite-pool.ts owns the lifecycle; this file only speaks the
-   message protocol. Built as its own ESM bundle (dist/rewrite-worker.js)
-   so the wasm binary resolves next to the worker script URL. */
+
 import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 
 interface JobFlags {
@@ -60,10 +54,7 @@ async function run(job: Job): Promise<void> {
     let events = "";
     let globalsFailed = -1;
     try {
-      /* Mirrors the in-SW rewriteJsBody branch exactly: the instance
-         path when the location-policy setter exists, the fail-closed
-         verbatim serve for a non-legacy policy an old rewriter cannot
-         honor, and the one-shot module pass for legacy. */
+      
       const hasPolicy = typeof rw.set_location_policy === "function" && typeof rw.rewrite_script === "function";
       if (hasPolicy) {
         rw.set_location_policy(f.locationMode, f.locationMaxBytes);

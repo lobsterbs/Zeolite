@@ -1,18 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #726/#708: the eval-scope repro, the three behaviours:
-   - the AST wrap (ScramJet style): a direct eval inside a
-     function keeps LOCAL scope, and the wrapped program reads the
-     VIRTUAL origin through the renamer.
-   - the convicted Proxy lane: replacing the eval binding converts
-     the syntactically direct eval into an indirect eval - the
-     local binding is gone (ReferenceError). Pin-230.
-   - the unarmed lane: the program reads the native origin - the
-     exact miss the fix targets. */
+
 
 beforeEach(() => {
-  /* the native origin stand-in: what a native read reports inside
-     the proxied realm (the engine origin). */
+  
   vi.stubGlobal("location", { origin: "https://engine.example" });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -20,9 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("direct-eval scope semantics (#726/#708)", () => {
   it("keeps local scope and reads the virtual origin through the wrap", () => {
     const renamer = (js: string): string => js.replace(/\blocation\b/g, "__zl");
-    /* the rewriter's exact output shape: the callee stays the bare
-       eval identifier, only the first argument is wrapped, the
-       rest pass through (native eval ignores them). */
+    
     const wrapped = new Function(
       "__zlRG",
       "__zl",

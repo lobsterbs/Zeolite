@@ -1,4 +1,4 @@
-//! Wire framing: parse/serialize raw Wisp frames (header + opaque payload),
+
 //! plus payload encoding/decoding into typed packets.
 
 use crate::error::{Result, WispError};
@@ -24,8 +24,8 @@ impl Frame {
         out.extend_from_slice(&self.payload);
     }
 
-    /// Try to parse one frame from buf. Returns Ok(None) if more data is needed.
-    /// Each WebSocket message carries exactly one Wisp frame, so the whole
+    
+    
     /// message is consumed.
     pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>> {
         if buf.len() < HEADER_LEN {
@@ -92,14 +92,14 @@ impl Frame {
         }
     }
 
-    /// Decode this frame payload using the wisp v1 wire layout.
+    
     ///
-    /// v1 differs from v2 in exactly one packet: CONNECT carries the
+    
     /// hostname without a length prefix (see `parse_hostname_v1`). All
-    /// other packet types are byte-identical between v1 and v2, so they
-    /// delegate to `parse_packet`. The server picks the parser once from
-    /// the negotiated version; a v1 client must never be fed v2 parsing
-    /// (its CONNECT host byte would be misread as the length prefix).
+    
+    
+    
+    
     pub fn parse_packet_v1(&self) -> Result<Packet> {
         if self.packet_type != PacketType::Connect {
             return self.parse_packet();
@@ -138,8 +138,8 @@ fn parse_hostname(p: &[u8]) -> Result<String> {
             have: p.len(),
         });
     }
-    // #620: strict trailing check: the payload must end exactly at
-    // 4 + hostlen; junk past it means a corrupted CONNECT (a silent
+    
+    
     // truncation elsewhere produces exactly this shape), never a
     // valid one.
     if p.len() > 4 + hostlen {
@@ -150,8 +150,8 @@ fn parse_hostname(p: &[u8]) -> Result<String> {
     Ok(std::str::from_utf8(&p[4..4 + hostlen])?.to_string())
 }
 
-/// CONNECT hostname, wisp v1 layout: [kind u8][port u16][host to end of
-/// payload]. No length prefix; the frame header already bounds the host.
+
+
 fn parse_hostname_v1(p: &[u8]) -> Result<String> {
     if p.len() < 3 {
         return Err(WispError::BufferTooShort {
@@ -213,7 +213,7 @@ pub fn encode_packet(packet: &Packet) -> Result<Frame> {
             hostname,
         } => {
             let host = hostname.as_bytes();
-            // #620: the wire layout length prefix is u8; a longer
+            
             // hostname must fail the encode instead of silently
             // truncating to a different destination in release builds.
             if host.len() > 255 {
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn connect_hostname_longer_than_u8_prefix_fails_encode() {
-        // #620: a 256-byte hostname cannot fit the wire u8 length
+        
         // prefix; the encode must fail instead of silently truncating
         // to a different destination in release builds.
         let pkt = Packet::Connect {
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn connect_parse_rejects_trailing_bytes_after_host() {
-        // #620: a hand-built CONNECT with junk past 4 + hostlen is
+        
         // malformed; the strict check catches silent truncations.
         let mut p = vec![StreamKind::Tcp as u8];
         p.extend_from_slice(&443u16.to_le_bytes());
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn v1_connect_parses_without_length_prefix() {
-        // Hand-built v1 frame: CONNECT, stream 1, TCP, port 443 LE,
+        
         // hostname "example.com" running to the end of the payload.
         let host = b"example.com";
         let mut raw = vec![0x01u8, 0x01, 0x00, 0x00, 0x00, 0x01, 0xBB, 0x01];
@@ -381,8 +381,8 @@ mod tests {
             }
             other => panic!("expected CONNECT, got {other:?}"),
         }
-        // The same bytes must NOT decode via the v2 parser: the first
-        // hostname byte ('e' = 101) would be read as a length prefix.
+        
+        
         assert!(frame.parse_packet().is_err());
     }
 

@@ -12,27 +12,7 @@ import {
   jarSnapshot,
 } from "../cookies";
 
-/* #634/#431 repro: the MSAL login chain replayed through the engine
-   cookie jar, hop by hop, exactly the way request.ts drives it in the
-   redirect hop loop:
 
-     applySetCookie(hopUrl, jarHeaders(resp))   // capture this hop
-     cookieHeaderFor(next, reqCtx)              // attach to the next hop
-
-   Chain (representative of the observed Microsoft flow):
-     1. login.microsoftonline.com/common/oauth2/v2.0/authorize -> 302
-        with a batch of Set-Cookie headers, including cross-domain SSO
-        cookies (Domain=.live.com / .microsoft.com) that MUST be
-        honestly rejected (RFC 6265 5.3: a Domain must scope the
-        response host) and same-site cookies that MUST be stored.
-        Location: login.live.com/Me.htm?v=3
-     2. login.live.com/Me.htm?v=3 -> 302 with .live.com cookies,
-        Location back to login.microsoftonline.com.
-     3. The final authorize leg must carry every cookie that scopes
-        login.microsoftonline.com.
-
-   Every step is asserted against tough-cookie (the RFC reference
-   implementation) fed the same sequence. */
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
@@ -57,10 +37,7 @@ const ME_HTM = "https://login.live.com/Me.htm?v=3";
 const AUTHORIZE_2 =
   "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&sso_reload=true";
 
-/* The Set-Cookie batch login.microsoftonline.com answers the authorize
-   request with: session SSO cookies scoped to its own registrable
-   domain, plus the cross-domain SSO cookies that produced the four
-   "domain does not scope response host" warnings in #431. */
+
 const HOP1_SETCOOKIE = [
   "ESTSSC=abc123; Domain=.login.microsoftonline.com; Path=/; Secure; SameSite=None",
   "ESTSAUTH=xyz; Domain=.login.microsoftonline.com; Path=/; Secure; HttpOnly; SameSite=Lax",
@@ -75,7 +52,7 @@ const HOP2_SETCOOKIE = [
   "MSPRequ=req1; Domain=.live.com; Path=/; Secure",
   "MSPAuth=tok; Path=/; Secure; HttpOnly",
   "Profile=pf; Domain=.login.live.com; Path=/; Secure",
-  /* cross-domain from the live.com side: must be rejected too */
+  
   "BackToMso=1; Domain=.microsoftonline.com; Path=/; Secure",
 ];
 
@@ -88,7 +65,7 @@ describe("MSAL chain cookie scoping (#634/#431 repro)", () => {
     expect(byName.get("ESTSAUTH")?.stored).toBe(true);
     expect(byName.get("CCState")?.stored).toBe(true);
     expect(byName.get("LoginAttempts")?.stored).toBe(true);
-    /* the four #431 warnings: honest RFC 6265 5.3 rejections */
+    
     expect(byName.get("SSOLive")?.rejected).toBe("domain");
     expect(byName.get("SSOMs")?.rejected).toBe("domain");
     expect(byName.get("SSOLive")?.stored).toBe(false);
@@ -113,8 +90,7 @@ describe("MSAL chain cookie scoping (#634/#431 repro)", () => {
     expect(byName2.get("Profile")?.stored).toBe(true);
     expect(byName2.get("BackToMso")?.rejected).toBe("domain");
 
-    /* next hop back to login.microsoftonline.com: the full hop-1 set
-       must ride along, in 5.4 order, and nothing live.com-scoped */
+    
     const refJar = new CookieJar();
     for (const header of HOP1_SETCOOKIE) try { refJar.setCookieSync(header, AUTHORIZE, { http: true }) } catch { /* tough-cookie rejects cross-domain too */ };
     for (const header of HOP2_SETCOOKIE) try { refJar.setCookieSync(header, ME_HTM, { http: true }) } catch { /* tough-cookie rejects cross-domain too */ };

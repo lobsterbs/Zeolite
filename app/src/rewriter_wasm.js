@@ -1,11 +1,6 @@
 /* @ts-self-types="./rewriter_wasm.d.ts" */
 
-/**
- * Streaming CSS rewriter for standalone stylesheet bodies (2.4
- * Bromide): the SW feeds response chunks in, gets rewritten chunks
- * out. No whole-body buffering, so large CSS does not delay first
- * paint, and no document init is injected (CSS is not a document).
- */
+
 export class JsCssRewriter {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -17,10 +12,7 @@ export class JsCssRewriter {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_jscssrewriter_free(ptr, 0);
     }
-    /**
-     * End of stream: flush retained bytes.
-     * @returns {string}
-     */
+    
     finish() {
         let deferred1_0;
         let deferred1_1;
@@ -33,13 +25,7 @@ export class JsCssRewriter {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
-    /**
-     * @param {string} origin
-     * @param {string} base
-     * @param {string} prefix
-     * @param {string} scheme
-     * @param {string | null} [key]
-     */
+    
     constructor(origin, base, prefix, scheme, key) {
         let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
         try {
@@ -66,11 +52,7 @@ export class JsCssRewriter {
         JsCssRewriterFinalization.register(this, this.__wbg_ptr, this);
         return this;
     }
-    /**
-     * Feed one body chunk, get back everything that can be emitted now.
-     * @param {string} chunk
-     * @returns {string}
-     */
+    
     process(chunk) {
         let deferred2_0;
         let deferred2_1;
@@ -99,20 +81,13 @@ export class JsRewriter {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_jsrewriter_free(ptr, 0);
     }
-    /**
-     * Phase 3 injection hooks: add a script path injected into <head>
-     * of this page (per-site, userscript-style).
-     * @param {string} path
-     */
+    
     add_injection(path) {
         const ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.jsrewriter_add_injection(this.__wbg_ptr, ptr0, len0);
     }
-    /**
-     * End of stream: flush retained bytes.
-     * @returns {string}
-     */
+    
     finish() {
         let deferred1_0;
         let deferred1_1;
@@ -125,18 +100,7 @@ export class JsRewriter {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
-    /**
-     * origin: engine origin, e.g. "https://jet.example.com"
-     * base: the real destination URL of the page being rewritten
-     * prefix: codec path prefix (default "/j/")
-     * scheme: route scheme ("mirror" or the b64u default)
-     * key: base64url 16-byte opaque route key (#55); None = legacy
-     * @param {string} origin
-     * @param {string} base
-     * @param {string} prefix
-     * @param {string} scheme
-     * @param {string | null} [key]
-     */
+    
     constructor(origin, base, prefix, scheme, key) {
         let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
         try {
@@ -163,11 +127,7 @@ export class JsRewriter {
         JsRewriterFinalization.register(this, this.__wbg_ptr, this);
         return this;
     }
-    /**
-     * Feed one body chunk, get back everything that can be emitted now.
-     * @param {string} chunk
-     * @returns {string}
-     */
+    
     process(chunk) {
         let deferred2_0;
         let deferred2_1;
@@ -200,20 +160,13 @@ export class JsRewriter {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
     }
-    /**
-     * Phase 3 ad/tracker blocking: hosts whose subresource tags are
-     * dropped at rewrite time.
-     * @param {string[]} hosts
-     */
+    
     set_blocked_hosts(hosts) {
         const ptr0 = passArrayJsValueToWasm0(hosts, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.jsrewriter_set_blocked_hosts(this.__wbg_ptr, ptr0, len0);
     }
-    /**
-     * Opt-in lazy images (host toggle): inject loading=\"lazy\" on
-     * <img> tags that lack one. See RewriteConfig::lazy_images.
-     */
+    
     set_lazy_images() {
         wasm.jsrewriter_set_lazy_images(this.__wbg_ptr);
     }
@@ -227,31 +180,15 @@ export class JsRewriter {
         const len0 = WASM_VECTOR_LEN;
         wasm.jsrewriter_set_location_policy(this.__wbg_ptr, ptr0, len0, val2);
     }
-    /**
-     * #618: opt out of the #449 origin-pinning literal skip (the
-     * owner page host decided; see app/src/transform.ts).
-     * @param {boolean} on
-     */
+    
     set_origin_pinning_skip(on) {
         wasm.jsrewriter_set_origin_pinning_skip(this.__wbg_ptr, on);
     }
-    /**
-     * #529: opt-in token-level decision tracing for this instance
-     * (see trace.rs). Off by default: nothing is recorded and
-     * nothing allocated.
-     * @param {boolean} on
-     */
+    
     set_trace(on) {
         wasm.jsrewriter_set_trace(this.__wbg_ptr, on);
     }
-    /**
-     * #532: the folded absolute upstream base once the first
-     * <base href> was seen (None when no base element appeared).
-     * The serve seam drains it per chunk and posts the hostless
-     * form to the page so the virtual location view can serve
-     * document.baseURI reads.
-     * @returns {string | undefined}
-     */
+    
     take_base() {
         const ret = wasm.jsrewriter_take_base(this.__wbg_ptr);
         let v1;
@@ -276,12 +213,7 @@ export class JsRewriter {
             wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
         }
     }
-    /**
-     * #529: drain this instance's aggregated (pass, decision)
-     * counters as a deterministic JSON array and reset them. Fixed
-     * vocabulary only - no source text or URL ever appears.
-     * @returns {string}
-     */
+    
     take_trace() {
         let deferred1_0;
         let deferred1_1;
@@ -297,11 +229,7 @@ export class JsRewriter {
 }
 if (Symbol.dispose) JsRewriter.prototype[Symbol.dispose] = JsRewriter.prototype.free;
 
-/**
- * #235 diagnostics: cumulative JS globals-pass counters
- * ("parsed,failed,renamed") for the SW's diag seam.
- * @returns {string}
- */
+
 export function globalsStats() {
     let deferred1_0;
     let deferred1_1;
@@ -315,14 +243,7 @@ export function globalsStats() {
     }
 }
 
-/**
- * #449: does this script body pin its generated URLs with an
- * anchored ^https?: regex? Pinned bodies keep their URL literals
- * verbatim in rewriteJsBody (the loader validates them); the SW
- * records the machine-readable literal-skip reason when this fires.
- * @param {string} js
- * @returns {boolean}
- */
+
 export function hasOriginPinningRegex(js) {
     const ptr0 = passStringToWasm0(js, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
@@ -330,17 +251,7 @@ export function hasOriginPinningRegex(js) {
     return ret !== 0;
 }
 
-/**
- * One-shot CSS pass for complete strings (style blocks). Standalone
- * stylesheets use the streaming JsCssRewriter below instead.
- * @param {string} css
- * @param {string} origin
- * @param {string} base
- * @param {string} prefix
- * @param {string} scheme
- * @param {string | null} [key]
- * @returns {string}
- */
+
 export function rewriteCss(css, origin, base, prefix, scheme, key) {
     let deferred7_0;
     let deferred7_1;
@@ -377,21 +288,7 @@ export function rewriteCss(css, origin, base, prefix, scheme, key) {
     }
 }
 
-/**
- * #46: one-shot external script body pass for the SW's
- * script-destination seam: URL-literal rewriting + frame-buster
- * neutralization, the same pipeline inline <script> bodies get.
- * Same encoder semantics (engine routes unwrap to the innermost
- * destination, opaque schemes pass through, fragments re-attach);
- * base is the script's own URL.
- * @param {string} js
- * @param {string} origin
- * @param {string} base
- * @param {string} prefix
- * @param {string} scheme
- * @param {string | null} [key]
- * @returns {string}
- */
+
 export function rewriteJsBody(js, origin, base, prefix, scheme, key) {
     let deferred7_0;
     let deferred7_1;

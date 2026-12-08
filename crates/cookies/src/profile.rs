@@ -1,15 +1,15 @@
-//! The bucketed jar profile: the stateful storage layer the wasm
-//! registry drives, a faithful port of the TS engine's jar map
+
+
 //! (cookies.ts). One Profile is one cookie namespace; buckets are
 //! keyed by the bare virtual-origin id. Identity, replacement,
 //! deletion and the per-domain capacity counts CROSS buckets
-//! exactly like the TS seams: a Domain cookie admitted by one
+
 //! origin must be deletable, replaceable and countable wherever a
-//! sibling origin stored it (#337, #598). The flat Jar in jar.rs
+
 //! stays the specification layer for the pure semantics.
 //!
-//! The storage steps here do NOT sweep: the TS admission seam runs
-//! the capacity sweep AFTER the store with the fresh identity
+
+
 //! protected, and the persist seam runs it without protection.
 //! sweep() carries that contract.
 //!
@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 pub enum MergeRule {
     ImportWins,
     KeepNewest,
-    /// Count the conflict but keep the existing cookie (the TS
+    
     /// jarMerge "keep-existing" rule).
     KeepExisting,
 }
@@ -68,7 +68,7 @@ impl Profile {
         self.buckets.iter()
     }
 
-    /// 5.2 + 5.3 over a raw Set-Cookie header, stored into the
+    
     /// response origin's bucket.
     pub fn store<P>(
         &mut self,
@@ -92,10 +92,10 @@ impl Profile {
     }
 
     /// 5.3 storage steps with cross-bucket identity semantics: a
-    /// deletion retires every copy of the identity in the profile,
+    
     /// a replacement keeps the earliest-created copy's bucket and
     /// creation time and collapses sibling-bucket duplicates, and
-    /// only a genuinely new identity lands in this bucket. No
+    
     /// admission sweep runs here (the caller sweeps with the
     /// fresh identity protected).
     pub fn store_parsed<P>(
@@ -114,9 +114,7 @@ impl Profile {
             Ok(x) => x,
             Err(r) => return StoreOutcome::Rejected(r),
         };
-        /* bis 5.6 step 16 (leave secure cookies alone), the same
-        gate the flat Jar applies: the comparison spans buckets,
-        exactly like the identity/replacement steps (#337). */
+        
         if !fresh.secure && !secure_connection(origin) {
             let shadow = self.buckets.values().any(|list| {
                 list.iter().any(|c| {
@@ -207,7 +205,7 @@ impl Profile {
         }
     }
 
-    /// RFC 6265 6.1 capacity sweep over the whole profile, the TS
+    
     /// algorithm: expired cookies first, then per-domain excess,
     /// then total excess, candidates sorted by (expiry, created)
     /// with session cookies last; protect shields one identity
@@ -255,12 +253,7 @@ impl Profile {
                 }
             }
         }
-        /* 6.1 runs the domain pass FIRST: apply its evictions before
-        the total pass so the total excess is computed over the
-        reduced set. Counting the per-domain-doomed cookies again
-        over-evicted on import/restore shapes that were over both
-        limits at once, and double-reported the same cookie in the
-        evicted list. */
+        
         for (k, d) in &doomed {
             if let Some(list) = self.buckets.get_mut(k) {
                 if let Some(i) = list.iter().position(|c| c == d) {
@@ -280,10 +273,7 @@ impl Profile {
                 doomed.push((e.0.clone(), e.1.clone()));
             }
         }
-        /* Remove exactly one copy per doomed entry: two
-        field-identical copies are indistinguishable, but the
-        counts must still match the TS object-identity removal.
-        Entries the domain pass already removed are no-ops here. */
+        
         for (k, d) in &doomed {
             if let Some(list) = self.buckets.get_mut(k) {
                 if let Some(i) = list.iter().position(|c| c == d) {
@@ -376,7 +366,7 @@ impl Profile {
     }
 
     /// Import one bucket (persistence restore, session import). An
-    /// empty list drops the bucket, like the TS seams that never
+    
     /// store empty jars.
     pub fn set_bucket(&mut self, id: &str, cookies: Vec<Cookie>) {
         if cookies.is_empty() {
@@ -394,10 +384,10 @@ impl Profile {
         }
     }
 
-    /// Clear every cookie whose scope applies to the host, across
-    /// buckets (#337/#49): a Domain cookie set by a sibling origin
-    /// lives in the SIBLING's bucket while still attaching to the
-    /// cleared host. A Domain cookie is one record, so it leaves
+    
+    
+    
+    
     /// every host it applied to. Returns (buckets touched, cookies
     /// removed).
     pub fn clear_scoped(&mut self, host: &str) -> (usize, usize) {
@@ -432,8 +422,8 @@ impl Profile {
 
     /// Session-import merge: identity conflicts resolve by the rule.
     /// Identity is name+domain+host_only+path and spans buckets (the
-    /// same rule admission uses, #337), so a conflict is detected
-    /// wherever the existing copy lives and a merge can never create
+    
+    
     /// a duplicate identity that would attach twice. Returns
     /// (jars touched, cookies added, conflicts seen).
     pub fn merge(

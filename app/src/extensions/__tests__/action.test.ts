@@ -64,7 +64,7 @@ describe("browser.action (#519)", () => {
     await (a.setBadgeText as (d: unknown) => Promise<void>)({ text: "t7", tabId: 7 });
     expect(await (a.getBadgeText as (d?: unknown) => Promise<string | null>)({ tabId: 7 })).toBe("t7");
     expect(await (a.getBadgeText as (d?: unknown) => Promise<string | null>)({ tabId: 8 })).toBe("42");
-    // ops target the right scope: default first, then tab 7
+    
     expect(ops[0]).toMatchObject({ op: "state", tabId: null, state: { badgeText: "42" } });
     expect(ops[1]).toMatchObject({ op: "state", tabId: 7, state: { badgeText: "t7" } });
     ACTION.setDispatch(null);
@@ -117,10 +117,9 @@ describe("browser.action (#519)", () => {
     expect(ACTION.click("other-ext", "action", { tabId: 3 })).toBe(false);
     expect(seen).toHaveLength(1);
     expect(seen[0][0]).toEqual(tab);
-    /* Firefox: two arguments — the Tab, then a clickInfo object. */
+    
     expect(seen[0][1]).toEqual({ button: 0, modifiers: ["Shift"] });
-    /* A plain left click carries an (empty) clickInfo, never a merged
-       tab+info object. */
+    
     seen.length = 0;
     expect(ACTION.click(rec.id, "action", { tabId: 3, tab })).toBe(true);
     expect(seen[0][0]).toEqual(tab);
@@ -176,12 +175,7 @@ describe("browser.pageAction (#519, MV2)", () => {
   it("requires a tabId for show", async () => {
     const { api } = await install("PABad", { manifest_version: 2, page_action: {} });
     const pa = api.browser.pageAction as Record<string, unknown>;
-    /* Since #516's arg schemas tabled pageAction, the rejection comes
-       from the argument validator BEFORE the engine runs, and on the
-       browser surface that throw is synchronous (the wrapper is not
-       async): the message names the position kind. The implementation's
-       own "requires a tabId" stays as the backstop for callers that
-       reach it. */
+    
     expect(() => (pa.show as (t?: number) => Promise<void>)(undefined as unknown as number)).toThrow(/tabId|must be number/);
   });
 });

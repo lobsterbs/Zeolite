@@ -163,8 +163,7 @@ describe("wisp auth socket wrapper (#496)", () => {
       addEventListener(_t: string, fn: (ev: { data: unknown }) => void) {
         this.listeners.push(fn);
       }
-      /* Dispatch in registration order so stopImmediatePropagation
-         semantics (first listener blocks the rest) are observable. */
+      
       dispatch(data: unknown) {
         for (const fn of this.listeners) {
           const ev = {
@@ -197,7 +196,7 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(v2[0]).toBe(0x01);
     /* stream 1 stays little-endian in place */
     expect(Array.from(v2.slice(1, 5))).toEqual([1, 0, 0, 0]);
-    /* kind + port unchanged, then the inserted host length */
+    
     expect(v2[5]).toBe(1);
     expect(v2[8]).toBe(v1.length - 8);
     expect(Array.from(v2.slice(9))).toEqual(Array.from(v1.slice(8)));
@@ -212,7 +211,7 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(sock.protocols).toEqual(["wisp"]);
     sock.send(infoFrame([]));
     sock.send(infoFrame([]));
-    /* first frame: PasswordAuth appended (7 + 5 + payload 6) */
+    
     expect((sent[0] as Uint8Array).length).toBe(18);
     expect((sent[0] as Uint8Array)[7]).toBe(0x02);
     /* second frame: untouched vendor bytes */
@@ -233,22 +232,18 @@ describe("wisp auth socket wrapper (#496)", () => {
     const { g, sent } = fakeGlobal();
     configureWispAuth("ws://127.0.0.1:6002/wisp/", "ada", "pw");
     const sock = new g.WebSocket("ws://127.0.0.1:6002/wisp/") as unknown as FakeSock;
-    /* the vendor passed no protocols; the wrapper upgraded to v2 */
+    
     expect(sock.protocols).toEqual(["wisp"]);
-    /* the vendor's listener is registered after construction; it
-       SEES the handshake frames (their v1 state machine tolerates
-       them and flips connected on the first message, which is what
-       unblocks its stream creation) */
+    
     let vendorSaw = 0;
     sock.listeners.push(() => {
       vendorSaw += 1;
     });
-    /* the vendor sends its v1 CONNECT; it is held, not sent */
+    
     const connect = v1Connect();
     sock.send(connect);
     expect(sent.length).toBe(0);
-    /* the server's opening INFO is answered with the credentialed
-       client INFO; the vendor also sees it and flips connected */
+    
     sock.dispatch(infoFrame([]));
     expect(vendorSaw).toBe(1);
     expect(sent.length).toBe(1);
@@ -256,19 +251,16 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(info[0]).toBe(0x05);
     expect(info[7]).toBe(0x02);
     expect(info.length).toBe(12 + 6);
-    /* the server's handshake CONTINUE releases the held CONNECT,
-       translated into the v2 hostname layout */
+    
     sock.dispatch(continueFrame());
     expect(sent.length).toBe(2);
     const released = sent[1] as Uint8Array;
     expect(released.length).toBe(connect.length + 1);
     expect(released[8]).toBe(connect.length - 8);
     expect(Array.from(released.slice(9))).toEqual(Array.from(connect.slice(8)));
-    /* the vendor also saw the handshake CONTINUE (its stream-0
-       buffer grant) */
+    
     expect(vendorSaw).toBe(2);
-    /* post-handshake: a later v1 CONNECT is translated on the fly,
-       and server DATA passes through to the vendor untouched */
+    
     const later = v1Connect(2);
     sock.send(later);
     const laterOut = sent[2] as Uint8Array;
@@ -338,21 +330,21 @@ describe("wisp auth socket wrapper (#496)", () => {
         (f): f is Uint8Array =>
           f instanceof Uint8Array && f.length === 9 && f[0] === 0x03 && f[1] === 1,
       );
-    /* the server's CONNECTED for stream 1 earns exactly one grant */
+    
     sock.dispatch(continueFrame(1));
     expect(grants()).toHaveLength(1);
     expect(new DataView(grants()[0].buffer).getUint32(5, true)).toBe(WISP_GRANT_PACKETS);
-    /* the vendor saw the two handshake frames and the CONNECTED */
+    
     expect(vendorSaw).toBe(3);
     /* a stream-0 window update never earns a grant */
     sock.dispatch(continueFrame(0));
     expect(grants()).toHaveLength(1);
-    /* relayed DATA counts up to the top-up at half the window */
+    
     const data = new Uint8Array([0x02, 1, 0, 0, 0, 0x41]);
     for (let i = 0; i < WISP_GRANT_PACKETS / 2; i++) sock.dispatch(data);
     expect(grants()).toHaveLength(2);
-    expect(vendorSaw).toBe(4 + WISP_GRANT_PACKETS / 2); /* INFO + handshake CONTINUE + CONNECTED + stream-0 update + every DATA */
-    /* a stream CLOSE forgets the stream: the next frame earns a fresh grant */
+    expect(vendorSaw).toBe(4 + WISP_GRANT_PACKETS / 2); 
+    
     sock.dispatch(new Uint8Array([0x04, 1, 0, 0, 0, 0x01]));
     sock.dispatch(data);
     expect(grants()).toHaveLength(3);

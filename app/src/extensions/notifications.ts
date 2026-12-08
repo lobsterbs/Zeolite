@@ -1,12 +1,4 @@
-/* Zeolite extension subsystem: notifications.
 
-   notifications.create() hands the notification to the UI host as a
-   zl:notifyOp broadcast (the same handoff shape as downloads); the
-   host renders it - LobsterBrowse owns the surface - and reports
-   clicks/closes back through zl:notifyEvent, which fires the owning
-   extension's events after an idle MV3 background is woken. Until a
-   host acts on the op, the notification exists in the registry but
-   nothing renders: the compat matrix says exactly that. */
 
 import type { ExtensionId, ExtensionRecord } from "./types";
 
@@ -92,8 +84,7 @@ export class NotificationsHost {
     return Promise.resolve(nid);
   }
 
-  /** Re-render an existing notification with new options; false when
-      the id is unknown or belongs to another extension. */
+  
   update(ext: ExtensionRecord, id: string, opts: Record<string, unknown>): Promise<boolean> {
     const rec = this.owned(ext, id);
     if (!rec) return Promise.resolve(false);
@@ -125,9 +116,7 @@ export class NotificationsHost {
     return Promise.resolve(out);
   }
 
-  /** Firefox grants the notifications API permission at install and never
-      changes it at runtime: a mounted record always answers 'granted' and
-      onPermissionLevelChanged never fires (#523 member-slice). */
+  
   getPermissionLevel(ext: ExtensionRecord): Promise<'granted'> {
     if (!ext.permissions.includes('notifications')) {
       return Promise.reject(
@@ -137,7 +126,7 @@ export class NotificationsHost {
     return Promise.resolve('granted');
   }
 
-  /** Registry view for the host/UI; one extension's own entries. */
+  
   listFor(extId: ExtensionId): NotificationRecord[] {
     return [...this.notes.values()].filter((n) => n.extId === extId).map((n) => ({ ...n }));
   }
@@ -175,9 +164,7 @@ export class NotificationsHost {
     return () => set?.delete(l);
   }
 
-  /** zl:notifyEvent: a host-reported interaction. Validates the
-      entry and ownership, fires the matching listeners, and removes
-      the entry on close. Returns false when nothing matched. */
+  
   event(extId: string, id: string, kind: NotifyEventKind, buttonIndex?: number): boolean {
     const rec = this.notes.get(id);
     if (!rec || rec.extId !== extId) return false;

@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* URL fidelity for prel navigations (the Google sei reload class):
-   a GET navigation that arrives on a __zl_prel__ tail under a NAVH
-   parent decodes correctly, but the document would park on the
-   opaque prel pathname with its query folded inside it, invisible
-   to location.search, so session-refresh flows that reload once in
-   a real browser re-trigger through the engine and the SPA state
-   breaks. The SW answers the prel navigation with one same-origin
-   302 to the visible handle form (token + real path + real query),
-   the same shape the initial navigation minted (#144). */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -65,14 +57,11 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  /* the module-eval routeRestore can replace the key set after this
-     file first awaits (a fresh idb mints a new key), so let it settle
-     BEFORE the key is set: the NAVH token must decode on every test. */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
-  /* NAVH-path-form suite: the injector default is on, these tests
-     pin the arm they assert; the query shape has its own describe. */
+  
   setQueryRoutes(false);
   transportMock.calls = 0;
   transportMock.urls = [];
@@ -83,7 +72,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  /* no cache storage: the cache-first lookup misses, the store warns once */
+  
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -101,12 +90,11 @@ describe("prel navigation redirect to the visible handle form", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* #385: the clean form re-mints, so the token segment is fresh
-       while the visible path and query stay identical */
+    
     expect(loc.startsWith("/__zl_navh__/")).toBe(true);
     expect(loc.endsWith("/search?q=what+is+a+hurricane&sei=SEI1")).toBe(true);
     expect(loc.split("/")[2]).not.toBe(parent.split("/")[2]);
-    /* the clean form decodes back to the exact same destination */
+    
     expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(SEI_DEST);
     /* nothing went upstream on the prel request itself */
     expect(transportMock.calls).toBe(0);
@@ -162,7 +150,7 @@ describe("prel navigation redirect to the visible handle form", () => {
       parent + "/__zl_prel__/" + encodeURIComponent("//b?c=1"),
       "https://www.google.com//b?c=1",
     );
-    /* #385: the token is re-minted; the visible form stays identical */
+    
     expect(clean!.endsWith("/%2Fb?c=1")).toBe(true);
     expect(clean!.split("/")[2]).not.toBe(parent.split("/")[2]);
     expect(decodeClientUrl(new URL(clean!, ORIGIN))).toBe("https://www.google.com//b?c=1");
@@ -190,7 +178,7 @@ describe("expired navigation handle re-mint (#385)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* the fresh location decodes back to the exact destination */
+    
     expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(DEST);
     expect(loc.split("/")[2]).not.toBe(parent.split("/")[2]);
     expect(transportMock.calls).toBe(0);
@@ -236,7 +224,7 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     expect(clean!.startsWith("/zlsw/navset?h=")).toBe(true);
     expect(clean!.includes("zlNavh=")).toBe(false);
     expect(clean!.includes("/__zl_navh__/")).toBe(false);
-    /* the navset tail carries the clean committed path inside u */
+    
     const ns = new URL(clean!, ORIGIN);
     const tailBytes = b64uDecode(ns.searchParams.get("u") || "");
     const tail = tailBytes ? new TextDecoder().decode(tailBytes) : null;
@@ -271,16 +259,7 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
   });
 });
 
-/* #708 sentinel class: the runtime iframe-src guard re-emits a
-   root-relative input as <pane path>/__zl_prel__/<encoded>. When the
-   pane committed on the stored-handle CLEAN form (queryRoutes), the
-   parent path carries no token in its search, the requesting frame is
-   a brand-new client with no virtual context, and the prel used to
-   die at "zeolite: bad route" - the live run-19-32 strand
-   /v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe that left the
-   /_/bscframe BotGuard sentinel unserved. The nav store holds the
-   parent's MAC-verified handle; the decode recovers the origin and
-   the tail resolves against it. */
+
 describe("stored-handle bare-path commit records the realm origin (#708 vo lane)", () => {
   beforeEach(() => {
     setQueryRoutes(true);
@@ -292,7 +271,7 @@ describe("stored-handle bare-path commit records the realm origin (#708 vo lane)
   });
 
   it("records the origin for the committed client when the seam serves a bare path (pin-247 sentinel shape)", async () => {
-    /* the navset 302 chain wrote the records for both clients */
+    
     const token = encodeNavHandle("https://accounts.google.com")!;
     for (const cid of ["frame-1", "frame-1-new"]) {
       navPut(cid, new URL(ORIGIN + "/_/bscframe"), {
@@ -322,8 +301,7 @@ describe("stored-handle bare-path commit records the realm origin (#708 vo lane)
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* the vo reply lane: senderOrigin fails on the clean path, the
-       realm record answers accounts.google.com */
+    
     expect(realmOriginFor("frame-1-new")).toBe("https://accounts.google.com");
   });
 
@@ -396,8 +374,7 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
       origin: "https://accounts.google.com",
       at: Date.now(),
     });
-    /* the frame's client id is NOT the minting client: the global
-       path key (with the referrer's own search) serves it */
+    
     const { ev, armed } = mkNavEvent(
       ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
       "navigate",
@@ -408,8 +385,7 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* queryRoutes on: the visible form is the navset route; its u
-       param carries the b64u clean committed path */
+    
     const lu = new URL(loc, ORIGIN);
     expect(lu.pathname).toBe("/zlsw/navset");
     const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
@@ -472,12 +448,7 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
   });
 });
 
-/* The live run-21-39 shape (pin 246): the pane's record is keyed with
-   its full committed search (?continue=...&dsh=...&hl=en), but the
-   strand's parent is the BARE pathname (the iframe-src guard emits no
-   search) and the sentinel frame sends no referrer - both exact keys
-   missed and the nav-store fallback returned null. The pathname scope
-   (written alongside every commit) recovers the record. */
+
 describe("prel pathname scope (search-less parent, #708 run 21-39)", () => {
   const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";
   const PARENT_CLEAN = "/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";

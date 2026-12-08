@@ -1,4 +1,4 @@
-//! Bug-scout tests for the #614 cookie jar (this file pins each
+
 //! found defect with the spec-true expectation before the fix).
 //!
 //! 1. loopback secure-origin gate over-matches: any host whose
@@ -9,12 +9,12 @@
 //! 2. the 6265bis name prefixes are CASE-INSENSITIVE; the gate
 //!    compared case-sensitively, so "__secure-k" without Secure
 //!    was admitted.
-//! 3. Profile::sweep computed the 6.1 total excess over the set
+
 //!    BEFORE the per-domain evictions were applied, over-evicting
 //!    (and double-reporting) whenever an import/restore landed
 //!    over both limits at once.
 //! 4. Domain/Path attribute values carrying control characters
-//!    were stored into the jar; an attribute value outside the
+
 //!    5.2 grammar is ignored, not ingested.
 
 use zeolite_cookies::{
@@ -76,7 +76,7 @@ fn loopback_secure_gate_accepts_only_real_loopback_hosts() {
             "{host} is loopback and must admit Secure cookies"
         );
     }
-    /* An attacker name must not inherit the loopback grant. */
+    
     for host in [
         "http://127.0.0.1.evil.com/",
         "http://127.example.com/",
@@ -108,8 +108,7 @@ fn secure_and_host_prefixes_match_case_insensitively() {
         )),
         Reject::HostPrefixRequiresRoot
     );
-    /* A case-variant spelling that satisfies every invariant
-    stores exactly like the canonical one. */
+    
     assert!(matches!(
         store(&mut jar, "https://a.example/", "__HOST-k=1; Secure"),
         StoreOutcome::Stored { .. }
@@ -130,15 +129,12 @@ fn secure_and_host_prefixes_match_case_insensitively() {
 #[test]
 fn profile_sweep_domain_pass_precedes_total_pass() {
     let mut p = Profile::new();
-    /* Bucket b1: per-domain cap + 10 session cookies on one domain
-    (10 over the per-domain cap). */
+    
     let d: Vec<Cookie> = (0..COOKIE_MAX_PER_DOMAIN + 10)
         .map(|i| sc("k", "v", "d.example", i as i64))
         .collect();
     p.set_bucket("b1", d);
-    /* Bucket b2: other domains with no per-domain excess, sized so
-    the profile total is exactly COOKIE_MAX_TOTAL + 10 before the
-    sweep. */
+    
     let others = COOKIE_MAX_TOTAL - COOKIE_MAX_PER_DOMAIN;
     let domains = others / COOKIE_MAX_PER_DOMAIN + 1;
     let mut e: Vec<Cookie> = Vec::new();
@@ -157,9 +153,7 @@ fn profile_sweep_domain_pass_precedes_total_pass() {
     p.set_bucket("b2", e);
 
     let evicted = p.sweep(None, NOW);
-    /* The domain pass evicts exactly the 10 over-cap d.example
-    cookies; the total pass then sees exactly the cap: 10 unique
-    evictions, COOKIE_MAX_TOTAL cookies left, no over-eviction. */
+    
     assert_eq!(
         evicted.len(),
         10,
@@ -192,8 +186,7 @@ fn profile_sweep_domain_pass_precedes_total_pass() {
 
 #[test]
 fn attribute_values_with_control_characters_are_ignored() {
-    /* A CR/LF inside the Path value must not reach the jar; the
-    attribute is outside the 5.2 grammar and is ignored. */
+    
     let p = parse_set_cookie("a=1; Path=/x\r\ny").unwrap();
     assert_eq!(p.path, None);
     let d = parse_set_cookie("a=1; Domain=e\u{1d}vil.com").unwrap();
@@ -204,13 +197,12 @@ fn attribute_values_with_control_characters_are_ignored() {
     assert_eq!(ok.domain.as_deref(), Some("evil.com"));
 }
 
-/* ---- 5. merge identity spans buckets (#337 parity) ---- */
+
 
 #[test]
 fn merge_conflict_spans_buckets() {
     let mut p = Profile::new();
-    /* A Domain cookie admitted via www.example.com lives in that
-    origin's bucket. */
+    
     p.store(
         "W",
         &org("https://www.example.com/"),
@@ -219,8 +211,7 @@ fn merge_conflict_spans_buckets() {
         NOW,
         NO_PS,
     );
-    /* Importing the same identity under the apex bucket must be a
-    conflict, not a second copy that would attach twice. */
+    
     let c = sc("k", "v2", "example.com", NOW + 1);
     let entries = vec![("A".to_string(), vec![c])];
     let (jars, cookies, conflicts) = p.merge(&entries, MergeRule::ImportWins);

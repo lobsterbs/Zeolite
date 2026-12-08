@@ -4,9 +4,7 @@ import { applyEmbedSync, embedPopup } from "../bootstrap/embedsync";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-/* Fake realm, the embedsync.test.ts makeWin pattern: a native
-   location over a mutable href, a history that rewrites the href,
-   and hand-fired listeners. */
+
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -85,8 +83,7 @@ describe("embedder handshake retry (#491)", () => {
       },
     });
     applyEmbedSync(w);
-    /* the throw re-armed the handshake instead of permanently
-       disabling identity sync (the #491 regression) */
+    
     await tick();
     expect(calls.length).toBe(2);
     expect(calls[0][0]).toEqual({ type: "zl:getEmbedder" });
@@ -117,12 +114,10 @@ describe("embedder handshake retry (#491)", () => {
       },
     });
     applyEmbedSync(w);
-    /* MAX_ATTEMPTS bounds the whole recovery: no infinite retry
-       loop, and no permanent zombie state either */
+    
     await tick();
     expect(n).toBe(4);
-    /* fail-closed terminal: popups are not routed anywhere and no
-       native fallback window opens */
+    
     const fallback = vi.fn();
     expect(embedPopup(w, "https://x.example/", fallback)).toBe(true);
     expect(fallback).not.toHaveBeenCalled();
@@ -140,8 +135,7 @@ describe("embedder handshake retry (#491)", () => {
     };
     vi.stubGlobal("navigator", { serviceWorker: swState });
     applyEmbedSync(w);
-    /* not terminal: the old code returned for good when the page
-       installed before the controller existed */
+    
     expect(parent.postMessage).not.toHaveBeenCalled();
     const calls: Array<[unknown, unknown[]]> = [];
     swState.controller = {

@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #633: a trapping seam wasm (live incident: RuntimeError
-   unreachable from redact_url_userinfo on a bare-origin header
-   value) must degrade to the TS fallback bodies instead of
-   throwing into the request pipeline. */
+
 const trap = vi.hoisted(() => ({
   redactSecrets: (): string => {
     throw new Error("RuntimeError: unreachable");

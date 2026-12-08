@@ -1,34 +1,4 @@
-/* #527 acceptance suite: opt-in CSP translation enforcement,
-   direct versus proxied in real Chromium.
 
-   What this suite pins:
-
-   - The gate: with the cspTranslation experimental flag off, an
-     upstream deny-only CSP is stripped and the page behaves as
-     before (the blocked-class form attempt lands; no marker).
-   - The enforcement: with the flag on, a candidate policy is served
-     on the proxied document response, identical to the direct
-     oracle, and the securitypolicyviolation set (frame-src,
-     worker-src, object-src, base-uri, form-action) is IDENTICAL in
-     both modes while the page own resources still load (no
-     script-src/img-src/connect-src in the accepted subset, so the
-     allow side never regresses).
-   - Shared-origin isolation: the served policy never carries an
-     origin, scheme or quoted source, so enforcement can never grant
-     one virtual site access to another through the shared engine
-     origin.
-   - Visible decisions: an enforced candidate marks x-zl-csp with the
-     translated directives; an unsupported policy stays stripped and
-     marks x-zl-csp with the typed reason; the report-only and
-     meta-policy paths stay unenforced and unmarked (their honest
-     divergences from the direct oracle are asserted, not hidden).
-   - Meta-policy consistency: the rewriter drops CSP meta tags, so the
-     effective policy is exactly the header-path decision; the direct
-     oracle (meta CSP honored by the browser) diverges exactly as
-     documented.
-
-   Run: node suite/e2e/csp-enforce.mjs (engine on 6026, fixture on
-   7127 - never colliding with the other suites). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -44,11 +14,7 @@ const CROSS = "http://127.0.0.1:" + FX2;
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
 const ORIGIN = "http://127.0.0.1:" + FX;
 const CANDIDATE_CSP = "frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-/* Shared instrumentation for the #527 source pages: CSP-honest in the
-   direct oracle (same-origin script, allowed), minted to an engine
-   route when proxied. Loads before the page's subresources so the
-   violation listener is armed first; image state is read at settle
-   time (complete/naturalWidth), which no event ordering can race. */
+
 const PROBE_JS = `(function () {
   window.__zlSrc = { okImg: false, okFetch: false, badFetch: "", violations: [], settled: false };
   document.addEventListener("securitypolicyviolation", function (e) {
@@ -68,14 +34,7 @@ const PROBE_JS = `(function () {
 })();
 `;
 
-/* #527 engine source-list pages. The instrumentation rides an
-   EXTERNAL same-origin script (probe.js), which a script-src 'self'
-   policy honestly allows in the direct oracle; inline instrumentation
-   could never run under the very policy under test. probe.js loads
-   first so its violation listener is armed before any blocked class
-   fires. The cross-origin subresources are parser-inserted (the HTML
-   rewriter mints their routes) plus one dynamic fetch literal (the JS
-   rewriter mints it), so every blocked class rides the engine seam. */
+
 function srcBody(id) {
   return `<!doctype html><html><head><title>zl csp src</title></head><body>
 <p id="${id}">src</p>
@@ -92,12 +51,7 @@ const PNG = Buffer.from(
   "base64",
 );
 
-/* The candidate page script runs IDENTICALLY in the direct oracle and
-   the proxied frame; the harness only reads window.__zlCsp. The
-   blocked-class attempts fire securitypolicyviolation events when a
-   policy is enforced; without one, the form attempt navigates the
-   page to the form-target marker instead (the harness detects that
-   as the not-enforced state). */
+
 function candidateBody(path) {
   return `<!doctype html><html><head><title>zl csp</title></head><body>
 <p id="zl-csp-marker">zl-csp-page</p>
@@ -234,8 +188,7 @@ let browser = null;
 let context = null;
 let fixture = null;
 let fixture2 = null;
-/* Upstream hit counters: the gate must decide before transport, so a
-   blocked cross-origin load must NEVER reach the fixture origin. */
+
 const HITS = new Map();
 
 function assert(cond, msg) {
@@ -336,9 +289,7 @@ async function pushConfig(pg, fields) {
   return ack;
 }
 
-/* Open the engine route of a proxied target as a TOP-LEVEL navigation,
-   so the response headers are the document decision the browser
-   received (dest=document through the service worker). */
+
 async function topLevelHeaders(path) {
   const probe = await openProxied(ORIGIN + path, "#zl-csp-marker, #zl-csp-unsupported, #zl-csp-reportonly, #zl-csp-meta, #zl-csp-src, #zl-csp-def, #zl-csp-nonce");
   const route = probe.frame.url();
@@ -375,7 +326,7 @@ async function main() {
   browser = await chromium.launch();
   context = await browser.newContext();
 
-  /* ---- the gate: the flag is off, the old behavior holds ---- */
+  
 
   await check("flag off: a deny-only candidate stays stripped, unmarked, and unenforced", async () => {
     const t = await topLevelHeaders("/csp/candidate.html");
@@ -444,7 +395,7 @@ async function main() {
     return "policy byte-identical, marker exact";
   });
 
-  /* ---- the unsupported policy: stripped, visible, never widened ---- */
+  
 
   await check("unsupported policy: stripped and visibly reported, page functional", async () => {
     const t = await topLevelHeaders("/csp/unsupported.html");
@@ -482,7 +433,7 @@ async function main() {
     return "unforced and unmarked, as documented";
   });
 
-  /* ---- meta policy: consistent with the header path ---- */
+  
 
   await check("meta policy: dropped by the rewriter, consistent with the stripped header path", async () => {
     const t = await topLevelHeaders("/csp/meta.html");

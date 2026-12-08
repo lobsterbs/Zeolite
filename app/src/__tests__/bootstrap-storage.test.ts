@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyStorage } from "../bootstrap/storage";
 
-/* Fake page globals for applyStorage: plain objects standing in for
-   Storage, IDBFactory and CacheStorage. Only the seams the shim
-   touches are implemented. */
+
 
 function fakeStorage(): Storage {
   const m = new Map<string, string>();
@@ -109,7 +107,7 @@ describe("applyStorage scoped shims (#262 #263 #264)", () => {
     const idb = w.indexedDB as Record<string, (a: unknown, b?: unknown) => unknown>;
     idb.open("sitedb", 1);
     expect(opened).toEqual(["p2sitedb"]);
-    /* #263: cmp receives raw keys; no prefixing, no string coercion */
+    
     idb.cmp(2, 10);
     expect(cmpCalls).toEqual([[2, 10]]);
   });
@@ -139,7 +137,7 @@ describe("applyStorage scoped shims (#262 #263 #264)", () => {
     );
     expect(hit).not.toBeNull();
     expect(await hit!.text()).toBe("hit:p3v1");
-    /* A cache the site never created: undefined, and nothing opened */
+    
     const miss = await (shim.match as (r: unknown, o?: { cacheName?: string }) => Promise<Response | undefined>)(
       "https://a.example/", { cacheName: "missing" },
     );
@@ -151,8 +149,7 @@ describe("applyStorage scoped shims (#262 #263 #264)", () => {
     const w: Record<string, unknown> = {};
     w.localStorage = fakeStorage();
     w.sessionStorage = fakeStorage();
-    /* Non-configurable accessor: Object.defineProperty throws, so the
-       raw unscoped IndexedDB stays and installed must say so. */
+    
     const rawIdb = { open: () => ({}), deleteDatabase: () => ({}) };
     Object.defineProperty(w, "indexedDB", {
       get: () => rawIdb,
@@ -183,7 +180,7 @@ describe("engine key de-tell (#812)", () => {
     expect("zl:reload-guard" in scoped).toBe(false);
     expect("__zl-name" in scoped).toBe(false);
     expect(Object.getOwnPropertyDescriptor(scoped, "zl:reload-guard")).toBeUndefined();
-    /* documented residual: a direct getItem on a known engine name answers */
+    
     expect(scoped.getItem("zl:reload-guard")).toBe("1");
     /* clear still removes engine keys */
     scoped.clear();

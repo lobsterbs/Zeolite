@@ -1,24 +1,13 @@
-/* Zeolite extension subsystem: per-member Firefox version
-   annotations (#516, slice 4). GENERATED FILE - edit the
-   generator, not this file. Source: @mdn/browser-compat-data
-   8.1.9 (data.json -> webextensions.api; desktop firefox
-   only, mirror browsers out of scope). Regenerate with
-   scripts/gen_ff_versions.py when the pinned BCD version
-   changes. The conformance test (firefox-versions.test.ts)
-   keeps FIREFOX_VERSIONS + VERSION_GAPS 1:1 with the
-   FIREFOX_API inventory, so neither table can drift. */
+
 
 export interface FirefoxVersionInfo {
-  /** The Firefox version that added the member; null when BCD
-      records support without a version. */
+  
   added: string | null;
-  /** True when the BCD status marks the member deprecated. */
+  
   deprecated: boolean;
-  /** True when BCD records the member as unsupported in
-      desktop Firefox. */
+  
   unsupported?: boolean;
-  /** The Firefox version that removed the member, when BCD
-      records a removal. */
+  
   removed?: string;
 }
 
@@ -520,9 +509,7 @@ export const FIREFOX_VERSIONS: Record<string, FirefoxVersionInfo> = {
   "windows.update": { added: "45", deprecated: false },
 };
 
-/** Inventory paths with no Firefox entry in the pinned BCD
-    data, each with the honest reason. The conformance test
-    keeps this 1:1 with the inventory. */
+
 export const VERSION_GAPS: Record<string, string> = {
   "activityLog": "the namespace has no entry in @mdn/browser-compat-data 8.1.9 webextensions data",
   "activityLog.onExtensionActivity": "the member has no entry in @mdn/browser-compat-data 8.1.9 webextensions data",

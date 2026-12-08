@@ -9,14 +9,7 @@ import {
 } from "../codec";
 import { virtualYandexCaptchaUrl } from "../request";
 
-/* The Yandex SmartCaptcha seam (#673, the #112 co= class, the
-   #433 hCaptcha host= sibling): the widget pages read
-   window.location.host and location.href (LegacyUnforgeable) into
-   host=/href=, so a virtualized page names the engine origin and
-   the widget renders the wrong-domain error instead of the
-   challenge. The helpers pin the issue's URL shapes:
-   captcha-api.yandex.ru and smartcaptcha.yandexcloud.net widget
-   pages. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
@@ -101,7 +94,7 @@ describe("virtualYandexCaptchaUrl (#673 smartcaptcha class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path and query on the route */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/account?next=%2Fmail&x=1";
     expect(virtualYandexCaptchaUrl(widget(ENGINE, ENGINE + encodeDest(PAGE)), ref, ENGINE))
       .toBe(widget("shop.example", PAGE));

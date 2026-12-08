@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #451: bounded per-attempt CAPTCHA tracing. A failed challenge flow
-   must report WHICH observable stage failed (asset 404 vs verify 403
-   vs verify 429), never promise a solve, never record secrets. The
-   transport mock mirrors request.test.ts / challenge-frame.test.ts for
-   the integration half; the module-level half feeds the ring directly. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -42,9 +38,7 @@ vi.mock("../ws-runtime", () => ({
   },
 }));
 
-/* The rewriter wasm is a CI-vendored artifact (src/rewriter_wasm/ is
-   emitted by the build pipeline); these flows never touch a rewrite
-   branch, so the transform seam stands in with honest pass-throughs. */
+
 vi.mock("../transform", () => ({
   initTransform: () => {},
   prewarmRewriter: async () => {},
@@ -104,7 +98,7 @@ describe("provider classification (#451)", () => {
     expect(classifyProvider("https://challenges.cloudflare.com/turnstile/v0/g/x")).toBe("turnstile");
     expect(classifyProvider("https://hcaptcha.com/getcaptcha/abc")).toBe("hcaptcha");
     expect(classifyProvider("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html")).toBe("hcaptcha");
-    /* #451 follow-up: the recaptcha payload host serves only recaptcha assets */
+    
     expect(classifyProvider("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe("recaptcha");
     expect(classifyProvider("https://www.gstatic.com/angular/x.js")).toBe("unknown");
     expect(classifyProvider("https://www.google.com/maps/embed/v1?key=k")).toBe("unknown");
@@ -128,9 +122,7 @@ describe("provider classification (#451)", () => {
     for (const u of corpus) {
       expect(classifyProvider(u) !== "unknown").toBe(isChallengeFrameUrl(u));
     }
-    /* #451 follow-up: the widget payload host classifies as recaptcha
-       traffic without being a challenge frame URL - the frame gate
-       stays narrow, the trace covers the asset stage. */
+    
     expect(classifyProvider("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe("recaptcha");
     expect(isChallengeFrameUrl("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe(false);
   });
@@ -200,7 +192,7 @@ describe("per-attempt stage records (#451)", () => {
     const s = snap();
     expect(s.attempts.length).toBe(3);
     const byId = new Map(s.attempts.map((x) => [x.attemptId, x]));
-    /* the asset-404 flow: an ASSET_LOAD with an other-status outcome and no verdict */
+    
     expect(byId.get("zl-t-a-1")!.stages).toEqual([
       { stage: "ASSET_LOAD", ts: T0, outcome: "other-status", url: "https://newassets.hcaptcha.com/captcha/v1/config", note: "widget asset" },
     ]);
@@ -221,7 +213,7 @@ describe("per-attempt stage records (#451)", () => {
   it("two concurrent clientIds never mix attempts (cross-session isolation)", () => {
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-x-1", clientId: "sess-x", ts: T0, stage: "FRAME_HANDSHAKE", url: "https://www.google.com/recaptcha/api2/anchor?k=A" });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-y-1", clientId: "sess-y", ts: T0 + 1, stage: "FRAME_HANDSHAKE", url: "https://challenges.cloudflare.com/cf-turnstile-challenge" });
-    /* later observations for each session land in their OWN attempt */
+    
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-x-2", clientId: "sess-x", ts: T0 + 5, stage: "ASSET_LOAD", outcome: "200", url: "https://www.google.com/recaptcha/api.js" });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-y-2", clientId: "sess-y", ts: T0 + 6, stage: "SUBMISSION", url: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/flow/ov1/x" });
     const s = snap();
@@ -232,7 +224,7 @@ describe("per-attempt stage records (#451)", () => {
     expect(y.length).toBe(1);
     expect(x[0]!.provider).toBe("recaptcha");
     expect(y[0]!.provider).toBe("turnstile");
-    /* no record crossed sessions: x never saw a submission, y never an asset */
+    
     expect(x[0]!.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "ASSET_LOAD"]);
     expect(y[0]!.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "SUBMISSION"]);
     expect(x[0]!.attemptId).toBe("zl-t-x-1");
@@ -322,8 +314,7 @@ describe("per-attempt stage records (#451)", () => {
   });
 
   it("an engine that never sees a challenge holds no trace state", () => {
-    /* no buffers, timers or eager structures exist before the first
-       captcha observation: the empty snapshot is empty counters only. */
+    
     expect(snap()).toEqual({ attempts: [], droppedAttempts: 0, droppedStages: 0 });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-n-1", ts: T0, stage: "FRAME_HANDSHAKE", url: "https://challenges.cloudflare.com/x" });
     expect(snap().attempts.length).toBe(1);
@@ -332,7 +323,7 @@ describe("per-attempt stage records (#451)", () => {
   });
 });
 
-/* Integration: the engine's own CHALLENGE emit points feed the trace. */
+
 describe("challenge emit points feed the trace (#451)", () => {
   const mkEvent = (routeUrl: string, mode: string, destination: string, referrer: string) => {
     const armed: Promise<Response>[] = [];
@@ -389,8 +380,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     const a = s.attempts[0]!;
     expect(a.provider).toBe("turnstile");
     expect(a.clientId).toBe("chal-1-new");
-    /* #451 follow-up: the frame observation plus the response seam's
-       outcome-bearing handshake record, one attempt */
+    
     expect(a.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "FRAME_HANDSHAKE"]);
     expect(a.stages[0]!.url).not.toContain("token=LEAK8");
     expect(a.stages[0]!.url).toContain("[redacted]");
@@ -408,18 +398,14 @@ describe("challenge emit points feed the trace (#451)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(200);
     const s = snap();
-    /* one flow, not three: the co= repair (frame destination ->
-       handshake), the #129 frame observation and the #451 response
-       seam's outcome record land in the same attempt */
+    
     expect(s.attempts.length).toBe(1);
     const a = s.attempts[0]!;
     expect(a.provider).toBe("recaptcha");
     expect(a.attemptId).not.toBe("");
     expect(a.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "FRAME_HANDSHAKE", "FRAME_HANDSHAKE"]);
     expect(a.stages[2]!.outcome).toBe("200");
-    /* recorded URLs passed through the shared redaction gate (the
-       redaction contract test above pins the secret classes); here the
-       non-secret shape is recorded verbatim. */
+    
     for (const r of a.stages) expect(r.url).toContain("https://www.google.com/recaptcha/");
   });
 
@@ -432,8 +418,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     await armed[0]!;
     const s = snap();
     expect(s.attempts.length).toBe(1);
-    /* #451 follow-up: the co= repair, the request seam and the
-       response seam's outcome record, one attempt */
+    
     expect(s.attempts[0]!.stages.map((r) => r.stage)).toEqual([
       "ASSET_LOAD",
       "ASSET_LOAD",
@@ -443,10 +428,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     expect(s.attempts[0]!.stages[2]!.outcome).toBe("200");
   });
 
-  /* #451 follow-up: the request/response seam pair for a
-     verify-family exchange - SUBMISSION observed URL-less (the
-     sitekey rides the provider path), then the outcome class
-     closes the attempt. */
+  
   it("a verify-family request records SUBMISSION then closes on the response outcome", async () => {
     const verify = "https://www.google.com/recaptcha/api2/userverify?k=KEY&v=V";
     const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(verify), "cors", "empty", "");
@@ -463,7 +445,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     expect(a.closed).toBe(true);
   });
 
-  /* #451 follow-up: the gstatic payload host is an asset stage */
+  
   it("an asset-host script load records ASSET_LOAD with its response outcome", async () => {
     const js = "https://www.gstatic.com/recaptcha/releases/abc/api.js";
     const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(js), "no-cors", "script", "");
@@ -479,9 +461,7 @@ describe("challenge emit points feed the trace (#451)", () => {
   });
 });
 
-/* Control plane: zl:captchaTrace is host-only, same gate class as
-   zl:exportDiagnostics, and the registry/dispatch pinning in
-   control.test.ts covers the label pairing. */
+
 describe("zl:captchaTrace control message (#451)", () => {
   const mkMsgEvent = (sourceUrl: string, msg: ControlMessage) => {
     const posted: unknown[] = [];

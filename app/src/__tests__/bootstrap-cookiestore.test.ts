@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyCookieStore } from "../bootstrap/cookiestore";
 
-/* #534: the cookieStore facade over the real MessageChannel it
-   creates; the fake controller only captures the transferred port,
-   and the test answers ops and pushes jar views exactly like the
-   control-plane docCookie handler does. */
+
 
 type PortLike = {
   onmessage: ((ev: { data: unknown }) => void) | null;
@@ -32,8 +29,7 @@ function install(): { store: Record<string, unknown>; jarPort: PortLike | null }
 
 const settle = () => new Promise<void>((res) => setTimeout(res, 0));
 
-/* CI timing, same race as bootstrap-cookie.test.ts (run 41224320035):
-   poll bounded ticks for jar pushes instead of one setTimeout(0) tick. */
+
 async function ticks(until?: () => boolean, max = 200): Promise<void> {
   for (let i = 0; i < max && !(until && until()); i++) await settle();
 }
@@ -103,8 +99,7 @@ describe("cookieStore facade (#534)", () => {
     const { store, jarPort } = install();
     jarPort!.onmessage = (ev) => {
       const d = ev.data as { cs?: { op?: string; rid?: number }; rid?: number };
-      /* the control plane answers exactly like the docCookie handler
-         does for a facade op the jar refuses */
+      
       jarPort!.postMessage({
         ok: false,
         error: "cookieStore.set: invalid cookie value",
@@ -113,7 +108,7 @@ describe("cookieStore facade (#534)", () => {
     };
     await expect((store.set as (a: unknown, b?: unknown) => Promise<void>)("n", "1; Domain=x")).rejects.toThrow(TypeError);
     await expect((store.delete as (a: unknown) => Promise<void>)("k; Path=/wrong")).rejects.toThrow(TypeError);
-    /* a good op still resolves when the jar answers ok */
+    
     jarPort!.onmessage = (ev) => {
       const d = ev.data as { cs?: { rid?: number }; rid?: number };
       jarPort!.postMessage({ ok: true, cookie: "", items: [], rid: d.cs?.rid });

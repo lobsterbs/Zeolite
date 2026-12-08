@@ -1,8 +1,4 @@
-/* 2026-11-22 (#708 follow-up): the accepted zl:fingerprint profile must
-   own the epoxy transport's wire-default UA. Before the fix the engine
-   never passed any UA to EpoxyClientOptions, so epoxy shipped its
-   built-in X11 Linux Chrome on requests without a user-agent header
-   and on the wisp WS handshake, contradicting the spoofed profile. */
+
 
 vi.mock("../request", () => ({
   ghosteryListFetch: async () => null,
@@ -58,8 +54,7 @@ describe("zl:fingerprint wires the epoxy wire-default UA", () => {
 
   it("keeps the current default when the profile is rejected", async () => {
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: MAC_UA } }).ev, deps);
-    /* engineBindingError: a profile whose platform contradicts the live
-       engine class must not silently rewire the transport default. */
+    
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: "not a ua" } }).ev, deps);
     expect(epoxyUserAgentValue()).toBe(MAC_UA);
   });

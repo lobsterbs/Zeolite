@@ -1,6 +1,4 @@
-/* Engine selection + ESM glue transform tests for the transport seam
-   (issue #64). The seam keeps the libcurl path byte-identical; these
-   cover the new pure surface only. */
+
 
 import { afterEach, describe, it, expect } from "vitest";
 import { setEngine, currentEngine, stripEsmExports, inlineDataImports, reset, isConnectClassError, reconnectDelay, installWispWatcher, bustWispUrl, altRegister, installWispCloseGuard, isStreamZeroClose, LIBCURL_CONNECTIONS } from "../libcurl-transport-vendored";
@@ -81,7 +79,7 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError("Request failed with error code 56: Failure when receiving data from the peer")).toBe(true);
     expect(isConnectClassError("Request failed with error code 52: Server returned nothing (no headers, no data)")).toBe(true);
     expect(isConnectClassError(new TypeError("Request failed with error code 55: Failed sending data to the peer"))).toBe(true);
-    // #133: throttled wisp streams surface as error 35, the wedged
+    
     // socket afterwards as error 7 (local MAX_STREAMS_PER_CONNECTION=3 rig).
     expect(isConnectClassError("Request failed with error code 35: SSL connect error")).toBe(true);
     expect(isConnectClassError("Request failed with error code 7: Could not connect to server")).toBe(true);
@@ -95,8 +93,8 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError("Websocket implementation error: websocket closed")).toBe(true);
     expect(isConnectClassError("Hyper: error reading a body from connection")).toBe(false);
     expect(isConnectClassError("Request failed with error code 3: URL using bad format")).toBe(false);
-    // #514: a wasm trap in the vendored singleton poisons every later
-    // request on the client - it is connect-class (reset), not a
+    
+    
     // per-request failure.
     const trap = (msg: string) => Object.assign(new Error(msg), { name: "RuntimeError" });
     expect(isConnectClassError(trap("memory access out of bounds"))).toBe(true);
@@ -135,7 +133,7 @@ describe("wisp url bust (#133)", () => {
     const g2 = bustWispUrl(base, 2);
     expect(g1).toBe("wss://e.example/wisp/?zlG=1/");
     expect(g1).not.toBe(g2);
-    /* the watcher matches origin+pathname: the bust must not break it */
+    
     expect(new URL(g1).pathname).toBe(new URL(base).pathname);
   });
 
@@ -170,17 +168,13 @@ describe("wisp socket watcher (#74 follow-up)", () => {
     const wrapped = g.WebSocket;
     installWispWatcher(g);
     expect(g.WebSocket).toBe(wrapped);
-    /* A socket that is not the wisp endpoint (no lastCfg was ever set)
-       must close without exploding or scheduling anything. */
+    
     const ws = new g.WebSocket("wss://other.example/ws");
     ws.fire("close");
   });
 });
 
-/* Issue #119: explicit transport lifecycle machine. The vendored layer
-   drives it (init/reset/watcher glue, live-verified); these gate the
-   pure surface: transitions, event emission, and the bounded
-   wait-for-reconnect path. */
+
 describe("transport lifecycle (#119)", () => {
   afterEach(() => setTransportState("idle", "test cleanup"));
 
@@ -230,11 +224,7 @@ describe("bounded libcurl connection pool", () => {
   });
 });
 
-/* #639: vendor control-stream CLOSE crash guard. The vendored wisp
-   client guards unknown NONZERO streams only; every zeolite-server
-   handshake rejection is a CLOSE on stream 0, which reached
-   close_stream(undefined) and threw, wedging the shared cached
-   connection behind an instant-failure loop. */
+
 describe("wisp close guard (#639)", () => {
   const frame = (type: number, id: number, payload: number[]): Uint8Array => {
     const b = new Uint8Array(5 + payload.length);
@@ -281,14 +271,13 @@ describe("wisp close guard (#639)", () => {
     configureWispAuth("wss://e.example/wisp/", "u", "hunter2");
     const g: any = { WebSocket: FakeWS, location: { href: "https://sw.example/" } };
     installWispWatcher(g);
-    installWispAuthSocket(g); /* its listener runs first: it must still see the frame */
+    installWispAuthSocket(g); 
     installWispCloseGuard(g);
     const ws: any = new g.WebSocket("wss://e.example/wisp/");
     const vendor: unknown[] = [];
     ws.addEventListener("message", (ev: MessageEvent) => vendor.push(ev.data));
 
-    /* a server handshake rejection: the #496 wrapper maps the outcome,
-       the guard hides the frame, the vendor never sees it */
+    
     ws.dispatchEvent(msg(frame(4, 0, [0xc2])));
     expect(wispAuthStatus().lastOutcome).toBe("auth-required");
     expect(vendor).toHaveLength(0);

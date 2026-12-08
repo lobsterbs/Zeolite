@@ -3,16 +3,7 @@ import { BRIDGE_SOURCE } from "../bridge";
 import { LISTENER_SOURCE } from "../scripting";
 import { PAGE_BRIDGE_SOURCE } from "../pagebridge";
 
-/* #150 gate: every served extension payload must compile. These
-   sources are template literals or string arrays emitted verbatim
-   into served JavaScript, so an unescaped escape sequence inside them
-   becomes a real control character at build time and the served
-   script dies with a SyntaxError before any content script runs
-   (that exact bug shipped: BRIDGE_SOURCE had a bare newline escape
-   where it needed a doubled one, so no declared content script ever
-   executed). #517: the bridge and the scripting listener are served
-   as invoked IIFEs taking (cfg, auth); the channel secret must be an
-   argument, never a global a page script could read. */
+
 
 function bridgeBody(cfg: unknown, auth: string): string {
   return BRIDGE_SOURCE + ")(" + JSON.stringify(cfg) + "," + JSON.stringify(auth) + ");";
@@ -33,9 +24,7 @@ describe("served extension sources parse", () => {
   });
 
   it("bridge keeps the strict-line newline as a two-character sequence", () => {
-    /* The inner new Function must receive the escape sequence, not a
-       real newline: a real one splits the string literal and the
-       content script dies at parse. */
+    
     expect(BRIDGE_SOURCE).toContain("'\"use strict\";\\n' + code");
   });
 

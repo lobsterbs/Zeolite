@@ -16,8 +16,7 @@ function pkg(name: string): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
 
-/* Install ids derive from manifest bytes, so every install needs a
-   unique manifest name. */
+
 let seq = 0;
 
 async function install(name: string): Promise<ExtensionRecord> {

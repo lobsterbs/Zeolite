@@ -1,18 +1,4 @@
-/* #812: passkeys can never work inside the proxy. The pane realm's real
-   origin is the engine origin, so a ceremony for rpId "x.com" is refused
-   by the browser with SecurityError (even in conditional mode, at once).
-   The jetfuel Input2.Passkey component treats SecurityError as a hard
-   failure: it opens its popup bridge (which fails for the same reason)
-   and then fires onError, which bounces the login form back to the
-   start. NotAllowedError is what a person who dismisses the passkey
-   prompt produces, the most exercised path in the component, and it
-   falls through to the password step. So only that error type is
-   swapped, and only for publicKey requests that already failed. A
-   request that would succeed is never touched.
-   shortcut: Function.prototype.toString on the wrapped method reads
-   "function () { [native code] }" (callable proxy), not "function get()
-   ..."; fix with the fingerprint script's toString table if a probe
-   ever checks it. */
+
 (function () {
   try {
     var proto = Object.getPrototypeOf(navigator.credentials);

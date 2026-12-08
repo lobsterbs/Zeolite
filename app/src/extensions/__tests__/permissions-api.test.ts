@@ -22,8 +22,7 @@ function makeApi(rec: ExtensionRecord) {
   );
 }
 
-/* Unique names give unique manifest bytes, hence unique ids in the
-   shared fake IndexedDB. */
+
 async function install(name: string): Promise<ExtensionRecord> {
   await extensions.startup();
   const manifest = {
@@ -71,7 +70,7 @@ describe("browser.permissions", () => {
     expect(await perms.contains({ permissions: ["tabs"] })).toBe(true);
     expect((await perms.getAll()).permissions).toContain("tabs");
     expect(fired).toEqual([{ permissions: ["tabs"], origins: [] }]);
-    /* The manager's master record changed too, not just the API view. */
+    
     expect(extensions.get(rec.id)!.permissions).toContain("tabs");
   });
 
@@ -117,7 +116,7 @@ describe("browser.permissions", () => {
     expect(await perms.request({ permissions: ["downloads"] })).toBe(true);
     const fired: unknown[] = [];
     perms.onAdded.addListener((p) => fired.push(p));
-    // "downloads" is already granted: only the new entry is reported
+    
     expect(await perms.request({ permissions: ["downloads", "tabs"] })).toBe(true);
     expect(fired).toEqual([{ permissions: ["tabs"], origins: [] }]);
     // a full re-request fires nothing at all

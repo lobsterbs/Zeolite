@@ -1,38 +1,4 @@
-/* Download registry (Phase 7, 1.7 Sulfide).
 
-   The engine cannot write files itself: a service worker has no disk
-   API. What it owns is the response stream, and that is enough. The
-   fetch handler routes every attachment response (Content-Disposition:
-   attachment) through this registry: a passthrough counting stream
-   keeps the bytes moving to the browser's own download machinery, so
-   nothing is ever fully buffered and the file lands on disk exactly
-   as the native flow writes it. The registry records what the engine
-   knows from network info - filename, MIME, size, received bytes,
-   speed, source, status, error - and can cancel an in-flight download
-   by severing the stream.
-
-   Honesty notes (docs/downloads.md):
-   - A download is visible when the response carries
-     Content-Disposition: attachment, or when the page reported an
-     a[download] anchor intent and the navigation arrived (#541);
-     see the intent seam notes at adoptResponse.
-   - DoubleClick ad artefacts (f.txt) are an upstream convention,
-     not a user download: they are served untouched but not
-     registered (isAdArtefact).
-   - The destination gate: only a navigation (request destination
-     "document") can put a file on disk, so attachment responses to
-     background fetches are served untouched but not registered.
-   - Speed is a whole-lifetime average, not a rolling window.
-   - 2.2 Arsenide: the ring persists to site-scoped IndexedDB (keyed
-     by the source origin) so entries survive a service-worker
-     restart. An entry that was active at shutdown is honestly marked
-     error/interrupted on load: no stream survives a restart.
-   - #118 resume: resumable downloads buffer their bytes in the worker
-     (cap ZL_DL_RESUME_MAX; a worker cannot reach the file the browser
-     started writing) and a pause persists the partial bytes, so
-     resume continues with an HTTP Range request through the wisp
-     tunnel. Above the cap, and for every download that completed on
-     its first pass, there is honestly nothing to resume from. */
 
 import { openDb, idbGet, idbDelete, idbGetAllKeys, idbPut, STORE_DOWNLOADS, STORE_PARTIALS } from "./extensions/idb";
 
@@ -40,7 +6,7 @@ export interface DownloadEntry {
   id: string;
   filename: string;
   mime: string;
-  /** Total size from Content-Length; -1 when the server did not say. */
+  
   size: number;
   /** Bytes delivered to the page so far. */
   received: number;
@@ -48,29 +14,21 @@ export interface DownloadEntry {
   /** 0 while active; completion timestamp otherwise. */
   endedAt: number;
   status: "active" | "done" | "error" | "cancelled" | "paused";
-  /** #118: true while partial bytes are held for resume. Size-capped
-      (ZL_DL_RESUME_MAX); false means pause is honest but resume is
-      not possible. */
+  
   resumable: boolean;
   /** The target (upstream) URL the file came from. */
   source: string;
-  /** #541: how the browser initiated the download. "attachment" is
-      the disposition-driven classic; "anchor" marks a page-reported
-      a[download] intent. Absent on records from older versions. */
+  
   initiator?: "attachment" | "anchor";
   /** Whole-lifetime average bytes/second, computed at read time. */
   speed: number;
   error?: string;
 }
 
-/** Parse the filename of an attachment response: RFC 6265/6266 style
-    Content-Disposition filename (quoted or token), falling back to the
-    last path segment of the source URL, then to "download". */
+
 export function downloadFilename(source: string, headers: Headers, hint?: string): string {
   const cd = headers.get("content-disposition") ?? "";
-  /* #292: RFC 6266/5987 filename* ext-value wins over plain
-     filename: strip the charset'lang' prefix and percent-decode;
-     malformed escapes fall through to the plain filename. */
+  
   const ext = cd.match(/filename\*\s*=\s*(?:"([^"]*)"|([^;\s]+))/i);
   if (ext) {
     const parts = (ext[1] ?? ext[2] ?? "").split("'");
@@ -90,9 +48,7 @@ export function downloadFilename(source: string, headers: Headers, hint?: string
   if (token && token[1].trim()) return token[1].trim();
 
 
-  /* #541: the a[download] attribute hint (the browser's own order:
-     the disposition filename wins over the attribute). Untrusted
-     page data, so only a sanitized basename survives. */
+  
   if (hint !== undefined) {
     const base = hint.split(/[\\/]/).pop() ?? "";
     const clean = base.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 255);
@@ -107,13 +63,7 @@ export function downloadFilename(source: string, headers: Headers, hint?: string
   return "download";
 }
 
-/** Ad artefact filter: Google's DoubleClick ad endpoints answer with
-    Content-Disposition: attachment; filename="f.txt" (an upstream
-    anti-clickjacking convention, verified 2026-11-03), so the registry
-    filled with f.txt rows no user asked for. Such a response is served
-    to the browser byte for byte; only the registration is skipped, so
-    a same-named attachment from any other host stays a tracked
-    download. */
+
 const AD_HOST_SUFFIX = "doubleclick.net";
 
 export function isAdArtefact(source: string, filename: string): boolean {
@@ -126,9 +76,7 @@ export function isAdArtefact(source: string, filename: string): boolean {
   }
   return host === AD_HOST_SUFFIX || host.endsWith("." + AD_HOST_SUFFIX);
 }
-/** #26: a record straight out of IndexedDB is untrusted. One corrupted
-    field would poison snapshot()'s speed math or the UI's status
-    rendering, so every field is checked before an entry is restored. */
+
 function isValidEntry(e: unknown): e is DownloadEntry {
   if (typeof e !== "object" || e === null) return false;
   const r = e as Record<string, unknown>;
@@ -154,71 +102,50 @@ function isValidEntry(e: unknown): e is DownloadEntry {
 
 const RING = 200;
 
-/* #541: pending a[download] anchor intents. Bounded, TTL-etched and
-   single-use: a click posts the engine URL it is about to navigate
-   to, the navigation's response seam consumes it. ponytail: intents
-   that never see a navigation age out at the next match/insert, not
-   via a timer (a SW timer is waste and a lie across restarts). */
+
 const INTENT_LIMIT = 32;
 const INTENT_TTL_MS = 20 * 1000;
 
 export interface DownloadIntent {
-  /** The engine URL the page computed from the anchor - exactly what
-      the navigation fetch will request. Never a page-claimed
-      upstream target. */
+  
   url: string;
-  /** a[download] attribute value; "" means derive from the URL. */
+  
   filename: string;
   clientId: string;
   ts: number;
 }
 
-/** #118: partial-byte buffering cap for resumable downloads. The
-    bytes must be held by the engine (a worker cannot reach the file
-    the browser started writing), so above this size resume is
-    honestly unavailable. Mirrors the page-cache cap rationale. */
+
 export const ZL_DL_RESUME_MAX = 64 * 1024 * 1024;
 
-/** #192: global ceiling on partial bytes held in memory across every
-    entry. The per-entry cap alone allowed the ring's 200 entries to
-    hold 200 x 64 MiB; past this budget the oldest buffers are dropped
-    (their entries honestly lose resumability). */
+
 export const ZL_DL_BUFFER_TOTAL_MAX = 128 * 1024 * 1024;
 
 export class DownloadTracker {
   private readonly entries: DownloadEntry[] = [];
   private readonly streams = new Map<string, TransformStream<Uint8Array, Uint8Array>>();
-  /* The readable side of a TransformStream is only reliably severable
-     through its controller: aborting the writable alone can leave the
-     readable quietly serving already-queued chunks. */
+  
   private readonly controllers = new Map<string, TransformStreamDefaultController<Uint8Array>>();
   private seq = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
-  /* #118: buffered partial bytes per entry id (resume needs the
-     bytes; the partial file the browser started writing is
-     unreachable from a worker), and the ids with a resume pump
-     running so a second zl:resumeDownload cannot double-drain the
-     same entry. */
+  
   private readonly partials = new Map<string, { chunks: Uint8Array[]; n: number }>();
   private readonly resumePumps = new Set<string>();
   private resumeFetch: ((url: string, init: { headers: Record<string, string> }) => Promise<Response>) | null = null;
   /* #541: pending anchor intents, keyed by engine URL. */
   private readonly intents = new Map<string, DownloadIntent>();
 
-  /** @param bufferBudget global ceiling on buffered partial bytes
-      across every entry (#192); tests inject a small one. */
+  
   constructor(private readonly bufferBudget: number = ZL_DL_BUFFER_TOTAL_MAX) {}
 
-  /** Partial bytes currently held in memory, across all entries. */
+  
   bufferedBytes(): number {
     let total = 0;
     for (const p of this.partials.values()) total += p.n;
     return total;
   }
 
-  /** #192: release one entry's buffered bytes (memory and IndexedDB)
-      and its resumability. A pump still draining that entry finds no
-      buffer and stops buffering. */
+  
   private dropBuffer(id: string): void {
     const p = this.partials.get(id);
     if (p) {
@@ -230,10 +157,7 @@ export class DownloadTracker {
     this.forgetPartial(id);
   }
 
-  /** #192: make room for n more buffered bytes under the global budget,
-      dropping the oldest other buffers first (paused entries before live
-      ones). False when the bytes cannot fit even with every other buffer
-      gone. */
+  
   private admitBytes(id: string, n: number): boolean {
     if (this.bufferedBytes() + n <= this.bufferBudget) return true;
     const victims = this.entries
@@ -246,9 +170,7 @@ export class DownloadTracker {
     return this.bufferedBytes() + n <= this.bufferBudget;
   }
 
-  /** #192: buffer one chunk for a resumable entry. The per-entry cap
-      and the global budget both refuse by dropping the entry's buffer,
-      so the entry honestly loses resumability instead of growing. */
+  
   private bufferChunk(entry: DownloadEntry, chunk: Uint8Array): void {
     const p = this.partials.get(entry.id);
     if (!entry.resumable || !p) return;
@@ -260,9 +182,7 @@ export class DownloadTracker {
     p.n += chunk.byteLength;
   }
 
-  /** #541: record a page-reported a[download] intent for its own
-      client. Bounded: drop-oldest at the cap, recency-touched on
-      repeat clicks. */
+  
   registerIntent(url: string, filename: string, clientId: string, ts = Date.now()): void {
     this.intents.delete(url); /* recency touch (the #358 FIFO lesson) */
     this.intents.set(url, { url, filename, clientId, ts });
@@ -272,9 +192,7 @@ export class DownloadTracker {
     }
   }
 
-  /** #541: consume the intent a navigation just matched. Single
-      use, TTL-etched, and client-bound: an intent minted in one
-      client can only label that same client's navigation. */
+  
   takeIntent(url: string, clientId: string, now = Date.now()): DownloadIntent | null {
     const it = this.intents.get(url);
     if (!it) return null;
@@ -284,8 +202,7 @@ export class DownloadTracker {
     return it;
   }
 
-  /** Register a new downloadable response (#541: attachment or
-      anchor-intent); returns its entry id. */
+  
   begin(
     source: string,
     headers: Headers,
@@ -308,18 +225,13 @@ export class DownloadTracker {
       speed: 0,
       resumable: size === -1 || size <= ZL_DL_RESUME_MAX,
     });
-    /* #25: never evict an entry whose stream is still delivering bytes
-       (its chunks update the entry and its completion persists it):
-       drop the oldest idle entry instead, and honestly run over
-       capacity when every slot is live. */
+    
     if (this.entries.length > RING) {
-      /* #192: an entry with a resume in flight is as live as one with a
-         stream: evicting it would assemble its artifact to null later. */
+      
       const i = this.entries.findIndex((e) => !this.streams.has(e.id) && !this.resumePumps.has(e.id));
       if (i >= 0) {
         const [gone] = this.entries.splice(i, 1);
-        /* #192: an evicted entry takes its buffered bytes and its stored
-           partial with it, instead of holding them until restart. */
+        
         this.forgetPartial(gone.id);
       }
     }
@@ -329,8 +241,7 @@ export class DownloadTracker {
 
   /* ---- persistence (2.2 Arsenide) -------------------------------- */
 
-  /* Site scoping: one record per source origin, so a site's history is
-     isolated from another's, the same partitioning the jar uses. */
+  
   private siteKey(source: string): string {
     try {
       return "site:" + new URL(source).origin;
@@ -347,9 +258,7 @@ export class DownloadTracker {
     }, 500);
   }
 
-  /** Write the ring grouped per source origin. Storage failures mean an
-      in-memory registry, never an engine failure. Exported for hosts
-      and tests that want a forced flush. */
+  
   async persist(): Promise<void> {
     const db = await openDb();
     const bySite = new Map<string, DownloadEntry[]>();
@@ -359,13 +268,9 @@ export class DownloadTracker {
       list.push(e);
       bySite.set(k, list);
     }
-    /* #593: a site that emptied (ring eviction, or a browsingData
-       history clear) has its record DELETED, not stored as an empty
-       list - the persisted store mirrors the ring exactly. */
+    
     const emptied = (await idbGetAllKeys(db, STORE_DOWNLOADS)).filter((k) => !bySite.has(k));
-    /* #27: one site's quota error must not lose the other sites'
-       writes: settle every write independently and surface the count
-       instead of swallowing it. */
+    
     const settled = await Promise.allSettled([
       ...[...bySite].map(([k, list]) => idbPut(db, STORE_DOWNLOADS, k, list)),
       ...emptied.map((k) => idbDelete(db, STORE_DOWNLOADS, k)),
@@ -376,21 +281,13 @@ export class DownloadTracker {
     }
   }
 
-  /** Restore the persisted ring (SW activate). Entries that were active
-      when the worker died are honestly marked error: no stream
-      survives a restart. #118: paused entries restore as paused,
-      their partial bytes stay in the partials store for resume(). */
+  
   async load(): Promise<void> {
     const db = await openDb();
     const keys = await idbGetAllKeys(db, STORE_DOWNLOADS);
     const restored: DownloadEntry[] = [];
     let skipped = 0;
-    /* Ad artefact purge (beta report 2026-11-14): the registry ring
-       persists site-scoped and terminal entries never age out, so
-       f.txt rows registered before the filter (c3268850) reached the
-       deployed pin surfaced forever. The filter only stops new
-       registrations; the load path is where the stale rows die. The
-       follow-up persist rewrites the store without them. */
+    
     let purged = 0;
     for (const k of keys) {
       const rec = (await idbGet(db, STORE_DOWNLOADS, k)) as DownloadEntry[] | undefined;
@@ -421,7 +318,7 @@ export class DownloadTracker {
     restored.sort((a, b) => a.startedAt - b.startedAt);
     this.entries.length = 0;
     this.entries.push(...restored.slice(-RING));
-    /* #118: drop stored partials whose entry no longer exists. */
+    
     try {
       const db2 = await openDb();
       const live = new Set(this.entries.map((x) => x.id));
@@ -431,22 +328,18 @@ export class DownloadTracker {
     } catch {
       /* pruning is hygiene, never load-bearing */
     }
-    /* ids must stay unique across a restart: restart the sequence past
-       every restored numeric suffix. */
+    
     for (const e of this.entries) {
       const n = Number(e.id.slice(2));
       if (Number.isInteger(n) && n > this.seq) this.seq = n;
     }
   }
 
-  /** Wrap a response body in the counting passthrough. Streaming is
-      preserved byte for byte: every chunk is forwarded the moment it
-      arrives and never accumulated. */
+  
   wrap(id: string, body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
     const entry = this.entries.find((x) => x.id === id);
     const tracker = this;
-    /* #118: resumable entries get their buffer here, so the transform
-       below can tee into it. */
+    
     if (entry && entry.resumable) this.partials.set(id, { chunks: [], n: 0 });
     const ts = new TransformStream<Uint8Array, Uint8Array>({
       start: (ctrl) => {
@@ -455,9 +348,7 @@ export class DownloadTracker {
       transform(chunk, ctrl) {
         if (entry && entry.status === "active") {
           entry.received += chunk.byteLength;
-          /* #118: keep the bytes that make resume possible, up to the
-             per-entry cap and the global budget (#192); over either the
-             entry honestly loses resumability. */
+          
           if (entry.resumable) tracker.bufferChunk(entry, chunk);
         }
         ctrl.enqueue(chunk);
@@ -466,24 +357,19 @@ export class DownloadTracker {
         if (entry && entry.status === "active") {
           entry.status = "done";
           entry.endedAt = Date.now();
-          /* the browser saved the file: buffered bytes exist only for
-             resume, so a clean completion frees them. */
+          
           tracker.partials.delete(id);
         }
         tracker.schedulePersist();
       },
     });
     this.streams.set(id, ts);
-    /* The moment the page stops reading (user cancels in the browser
-       UI), the underlying stream cancels: mark, do not pretend. */
+    
     void body.pipeTo(ts.writable, {
       preventCancel: false,
     }).catch(() => {
       if (entry && entry.status === "active") {
-        /* #118: the page stopped reading (user cancel in the browser
-           UI, or the page died mid-flight). With buffered bytes the
-           entry stays resumable as paused; without them it is the
-           same honest error as before. */
+        
         const p = tracker.partials.get(id);
         if (entry.resumable && p && p.n > 0) {
           entry.status = "paused";
@@ -504,16 +390,14 @@ export class DownloadTracker {
     return ts.readable;
   }
 
-  /** Server-side cancellation: sever the stream so the page's download
-      aborts and the upstream flow stops. Returns false for unknown or
-      already-finished ids. */
+  
   cancel(id: string): boolean {
     const entry = this.entries.find((x) => x.id === id);
     const ts = this.streams.get(id);
     if (entry && entry.status === "active") {
       entry.status = "cancelled";
       entry.endedAt = Date.now();
-      /* #118: an explicit abandon frees the partial bytes too. */
+      
       this.forgetPartial(id);
       this.schedulePersist();
     }
@@ -536,10 +420,7 @@ export class DownloadTracker {
 
   /* ---- resume (#118) ----------------------------------------------- */
 
-  /** Server-side pause: like cancel it severs the stream, but the
-      entry stays resumable - status paused, partial bytes held in
-      memory and persisted to IndexedDB. Returns false for unknown
-      or already-finished ids. */
+  
   pause(id: string): boolean {
     const entry = this.entries.find((x) => x.id === id);
     const ts = this.streams.get(id);
@@ -570,11 +451,7 @@ export class DownloadTracker {
     return Boolean(entry && entry.status === "paused");
   }
 
-  /** Resume a paused entry with an HTTP Range request through the
-      injected engine fetch seam. 206 continues from the buffered
-      count; 200 means the server ignored Range and the download
-      restarts from zero (partial discarded); 416 kills the entry
-      (the upstream says the remaining bytes are gone). */
+  
   async resume(id: string): Promise<{ ok: boolean; error?: string }> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry) return { ok: false, error: "unknown id" };
@@ -582,8 +459,7 @@ export class DownloadTracker {
     if (!entry.resumable) return { ok: false, error: "no resumable bytes (cap exceeded or none buffered)" };
     if (!this.resumeFetch) return { ok: false, error: "no resume transport wired" };
     if (this.resumePumps.has(id)) return { ok: false, error: "resume already in flight" };
-    /* #192: marked in flight for the whole resume, the fetch included,
-       so eviction can never take an entry whose bytes are still coming. */
+    
     this.resumePumps.add(id);
     try {
       return await this.doResume(id, entry, this.resumeFetch);
@@ -597,8 +473,7 @@ export class DownloadTracker {
     entry: DownloadEntry,
     fetchRange: (url: string, init: { headers: Record<string, string> }) => Promise<Response>,
   ): Promise<{ ok: boolean; error?: string }> {
-    /* Restore the partial buffer after a worker restart: paused
-       entries keep their bytes in IndexedDB, not memory. */
+    
     if (!this.partials.has(id)) {
       if (await this.loadPartial(id)) {
         entry.received = this.partials.get(id)!.n;
@@ -631,8 +506,7 @@ export class DownloadTracker {
         }
         return { ok: await this.pumpResume(id, res.body) };
       }
-      /* 200 (server ignored Range) or any other full answer: the
-         partial is worthless, restart from zero. */
+      
       const p = this.partials.get(id);
       if (p) {
         p.chunks.length = 0;
@@ -650,15 +524,12 @@ export class DownloadTracker {
     }
   }
 
-  /** Drain the remaining (or restarted) upstream body into the entry
-      and its partial buffer. No page is reading these bytes: the
-      tracker itself is the consumer, and the completed artifact is
-      handed back to the UI host through assemble(). */
+  
   private async pumpResume(id: string, body: ReadableStream<Uint8Array> | null): Promise<boolean> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry || !this.partials.has(id)) {
       if (entry) {
-        /* #192: the buffer was dropped while the fetch was in flight */
+        
         entry.status = "paused";
         entry.error = "resume artifact not retained: buffer dropped by the size cap or budget";
       }
@@ -671,14 +542,11 @@ export class DownloadTracker {
           const { done, value } = await reader.read();
           if (done) break;
           entry.received += value.byteLength;
-          /* over the cap or the global budget the buffer is dropped:
-             the entry keeps counting but honestly loses the artifact. */
+          
           this.bufferChunk(entry, value);
         }
       }
-      /* #192: a completed resume whose buffer was dropped has no artifact.
-         It must not finish as "done", where assemble() would return null
-         with no reason. */
+      
       if (!this.partials.has(id)) {
         entry.status = "error";
         entry.endedAt = Date.now();
@@ -701,12 +569,7 @@ export class DownloadTracker {
     }
   }
 
-  /** Assemble the buffered artifact for the UI host to save (the
-      engine has no disk: the host owns the save). Null when nothing
-      is buffered: a download that completed on its first pass
-      belongs to the browser own machinery, a buffer dropped by the
-      cap is honestly gone, and a worker restart clears done
-      buffers. */
+  
   async assemble(id: string): Promise<{ blob: Blob; filename: string; mime: string } | null> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry || (entry.status !== "done" && entry.status !== "paused")) return null;
@@ -719,17 +582,12 @@ export class DownloadTracker {
     return { blob: new Blob(p.chunks as unknown as BlobPart[], { type: entry.mime }), filename: entry.filename, mime: entry.mime };
   }
 
-  /** Wire the engine fetch the resume path uses (sw.ts boot). Kept
-      injected so the registry stays unit-testable without the wisp
-      transport. */
+  
   setResumeFetch(fn: (url: string, init: { headers: Record<string, string> }) => Promise<Response>): void {
     this.resumeFetch = fn;
   }
 
-  /** Persist the partial bytes of a paused entry (chunk array into
-      the partials store; structured-clone friendly, no copy).
-      Storage failure means in-memory resume only, never an engine
-      failure. */
+  
   async persistPartial(id: string): Promise<void> {
     const p = this.partials.get(id);
     if (!p || p.n === 0) return;
@@ -741,8 +599,7 @@ export class DownloadTracker {
     }
   }
 
-  /** Load a persisted partial back into the buffer. False when no
-      usable record exists. */
+  
   private async loadPartial(id: string): Promise<boolean> {
     try {
       const db = await openDb();
@@ -783,14 +640,7 @@ export class DownloadTracker {
       }));
   }
 
-  /** #593: browsingData.removeDownloads clears the registry's history.
-      Terminal entries (done/error/cancelled/paused) leave the ring
-      with their stored partials and persisted records; an active
-      stream stays tracked exactly like Firefox keeping an in-progress
-      download. The origins filter matches each entry's source origin;
-      since drops only entries that ended at/after it. Returns how
-      many entries were removed so honest logs (and tests) can assert
-      the effect. */
+  
   clearHistory(filter: { origins?: string[]; since?: number } = {}): number {
     const origins = filter.origins ?? null;
     let removed = 0;
@@ -833,27 +683,10 @@ export class DownloadTracker {
 
 /* ---- shared instance + request-engine seam (#90) -------------------- */
 
-/* The one registry instance for this worker evaluation. It lived in
-   swstate.ts while the modularization was in flight; the downloads
-   subsystem now owns its own state (issue #90): the request engine
-   feeds it through adoptResponse, initReady loads it, the control
-   plane lists and cancels entries through this module. */
+
 export const DL = new DownloadTracker();
 
-/** Request-engine seam (issue #90): the single place that decides a
-    proxied response is a downloadable attachment. Returns the
-    registry-wrapped Response the engine must serve, or null when the
-    response is not an attachment - the engine then keeps its normal
-    path and stays unaware of download tracking internals. Detection
-    is on the OUTGOING content-disposition; filename and size come
-    from the UPSTREAM headers, the MIME from the outgoing
-    content-type. The body stays a stream: a counting passthrough
-    forwards every chunk untouched, so nothing is ever buffered whole
-    and the browser keeps writing the file to disk. The optional
-    destination is the fetch event's request destination: when given,
-    only a navigation ("document") registers - a background fetch
-    never reaches the browser's download machinery, so claiming it
-    would forge a row no user asked for. */
+
 export interface DlIntentProbe {
   /** The navigation's own request URL (engine form). */
   url: string;
@@ -871,21 +704,12 @@ export function adoptResponse(
 ): Response | null {
   if (!resp.body) return null;
   const isAttachment = (outHeaders.get("content-disposition") ?? "").toLowerCase().includes("attachment");
-  /* #541: a page-reported a[download] intent makes a plain (no
-     disposition) navigation response a tracked download too: the
-     browser's own machinery saves the file, and the registry must not
-     pretend it did not happen. Single-use, client-bound, TTL-etched. */
+  
   const intent = probe ? DL.takeIntent(probe.url, probe.clientId) : null;
   if (!isAttachment && !intent) return null;
-  /* The ad artefact is served untouched (the stream keeps flowing to
-     the browser); only the registration is skipped. */
+  
   if (isAdArtefact(target, downloadFilename(target, resp.headers))) return null;
-  /* The destination gate: a download only reaches the browser's
-     disk machinery on a navigation. Attachment dispositions on
-     background fetches (fetch(), beacons, images, iframes) are an
-     upstream convention, not a user download: served untouched, not
-     registered. A caller that cannot know the destination keeps the
-     legacy behavior. */
+  
   if (destination !== undefined && destination !== "document") return null;
   const id = DL.begin(
     target,

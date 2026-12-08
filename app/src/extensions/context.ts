@@ -1,9 +1,4 @@
-/* Zeolite extension subsystem: per-extension runtime context.
 
-   One context per extension: loaded storage areas and the API object
-   pair (browser.* + chrome.*) built for the background sender. The
-   messenger is a singleton shared by every extension, but its channels
-   are keyed by extension id, so nothing crosses extensions. */
 
 import { buildApi } from "./runtime";
 import { resolvePackageI18n } from "./i18n";
@@ -15,8 +10,7 @@ import type { ExtensionId, ExtensionRecord } from "./types";
 
 export const MESSENGER = new ExtensionMessenger();
 
-/* #518: the external messaging gate reads the live manager, so a
-   target installed later is admissible without a restart. */
+
 MESSENGER.setExternallyConnectableProvider((id) => extensions.get(id) ?? null);
 
 export interface ExtensionContext {
@@ -34,8 +28,7 @@ export async function getExtensionContext(ext: ExtensionRecord): Promise<Extensi
   let ctx = contexts.get(ext.id);
   if (ctx) return ctx;
   const db = await openDb();
-  /* #520: unlimitedStorage lifts the local-area quota, as Firefox
-     documents it; everything else keeps the engine defaults. */
+  
   const local = new ExtensionStorageArea(
     ext.id,
     "local",

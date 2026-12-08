@@ -1,42 +1,10 @@
-/* Zeolite extension subsystem: exhaustive Firefox API inventory
-   (#516, slice 2).
 
-   The seed inventory (./inventory.ts) made the engine's mounted
-   surface self-describing; this module adds the other side of the
-   diff, the Firefox browser.* surface itself, so conformance tests
-   can hold the mount against Firefox, not just the compat matrix.
-
-   Data: member-level namespace inventory transcribed from
-   @types/firefox-webext-browser 143.0.1 (community types generated
-   from Firefox's own schemas JSON). Taxonomy matches
-   buildInventory(): method | event | constant. Argument schemas
-   live in ./arg-schemas.ts, version annotations in
-   ./firefox-versions.ts; regenerate when Firefox's schema changes.
-
-   Four conformance facts live here:
-   - FIREFOX_UNMOUNTED_REASONS: every Firefox namespace the engine
-     does NOT mount, with the honest reason. A namespace that gains
-     an implementation must remove its reason (the conformance test
-     enforces the 1:1 match), so the gap list cannot go stale.
-   - FIREFOX_MEMBER_GAP_REASONS: every Firefox member missing from a
-     mounted namespace, with the honest reason it stays unmounted;
-     firefoxGapReport() refuses a stale or unmotivated entry.
-   - ENGINE_EXTRA_MEMBERS: members the engine mounts that Firefox
-     does NOT have. Each carries the reason and the COMPAT key that
-     documents it, so every deviation from Firefox stays justified.
-   - firefoxGapReport(): the machine-readable gap list driving
-     #517-#524: unmounted namespaces, Firefox members missing from
-     mounted namespaces, and the engine extras. */
 
 import type { InventoryMember } from "./inventory";
 
 type MemberKind = InventoryMember["kind"];
 
-/** Firefox browser.* API surface, member level. Dotted keys are
-    nested namespaces (privacy.network). Zero-member namespaces are
-    real schema namespaces whose members are types only (events,
-    types, extensionTypes) or parents of nested namespaces (privacy,
-    devtools). */
+
 export const FIREFOX_API: Record<string, Record<string, MemberKind>> = {
   action: { disable: "method", enable: "method", getBadgeBackgroundColor: "method", getBadgeText: "method", getBadgeTextColor: "method", getPopup: "method", getTitle: "method", getUserSettings: "method", isEnabled: "method", onClicked: "event", openPopup: "method", setBadgeBackgroundColor: "method", setBadgeText: "method", setBadgeTextColor: "method", setIcon: "method", setPopup: "method", setTitle: "method" },
   activityLog: { onExtensionActivity: "event" },
@@ -103,9 +71,7 @@ export const FIREFOX_API: Record<string, Record<string, MemberKind>> = {
   windows: { WINDOW_ID_CURRENT: "constant", WINDOW_ID_NONE: "constant", create: "method", get: "method", getAll: "method", getCurrent: "method", getLastFocused: "method", onCreated: "event", onFocusChanged: "event", onRemoved: "event", remove: "method", update: "method" },
 };
 
-/** Every Firefox namespace absent from the mounted surface, with the
-    honest reason it stays absent. Kept 1:1 with the unmounted set by
-    the conformance tests. */
+
 export const FIREFOX_UNMOUNTED_REASONS: Record<string, string> = {
   activityLog: "privileged namespace (System-privileged add-ons only); no engine surface",
   browserSettings: "host settings (homepage, new-tab override, cache) have no engine surface (#521)",
@@ -146,9 +112,7 @@ export const FIREFOX_UNMOUNTED_REASONS: Record<string, string> = {
   userScripts: "userScripts registration needs the isolated-world work (#517)",
 };
 
-/** Members the engine mounts that Firefox does NOT have. Every entry
-    must be a real mounted member, absent from FIREFOX_API, and name
-    the COMPAT key that documents the deviation. */
+
 export const ENGINE_EXTRA_MEMBERS: Record<string, Record<string, { reason: string; compatKey: string }>> = {
   browsingData: {
     removeServiceWorkers: {
@@ -174,10 +138,7 @@ export const ENGINE_EXTRA_MEMBERS: Record<string, Record<string, { reason: strin
   },
 };
 
-/** Every Firefox member missing from a mounted namespace, with the
-    honest reason it stays unmounted. Kept 1:1 with the live gap set
-    by firefoxGapReport() itself: a reason for a mounted member, or
-    a gap without a reason, throws. */
+
 export const FIREFOX_MEMBER_GAP_REASONS: Record<string, string> = {
   "action.getUserSettings": "toolbar placement and user toggles are host-UI state the engine cannot see",
   "action.openPopup": "opening the action popup is a host-UI gesture; no popup host verb exists",
@@ -284,15 +245,13 @@ export const FIREFOX_MEMBER_GAP_REASONS: Record<string, string> = {
 export interface FirefoxGapReport {
   /** Firefox namespaces not mounted, with their reasons, sorted. */
   absentNamespaces: { name: string; reason: string }[];
-  /** For every mounted namespace, the Firefox members it does not
-      mount, sorted. */
+  
   missingMembers: { namespace: string; members: string[] }[];
-  /** Mounted members Firefox does not have (the justified extras). */
+  
   engineExtras: { namespace: string; member: string; reason: string }[];
 }
 
-/** Diff a mounted api object (browser surface) against the Firefox
-    inventory. The shape the #517-#524 waves diff against. */
+
 export function firefoxGapReport(mounted: Record<string, unknown>): FirefoxGapReport {
   const mountedNamespaces = new Set(
     Object.keys(mounted).filter((n) => typeof mounted[n] === "object" && mounted[n] !== null),

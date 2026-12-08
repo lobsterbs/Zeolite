@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { httpsUpgraded } from "../config";
 
-/* Issue #53: the pure transform behind the SW's opt-in HTTPS
-   upgrade. The SW applies it at the destination choke point and
-   per redirect hop; these tests pin its exact contract. */
+
 describe("httpsUpgraded (#53)", () => {
   it("upgrades http:// destinations only when enabled", () => {
     expect(httpsUpgraded("http://example.com/", true)).toBe("https://example.com/");

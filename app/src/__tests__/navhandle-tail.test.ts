@@ -13,14 +13,7 @@ import {
 } from "../codec";
 import { forwardedHeaders } from "../request";
 
-/* #612: a navguard NAV marker inside a NAVH handle tail is an
-   engine route the page re-anchored, never a site path - composing
-   the minted origin with the marker dialed
-   <site>/__zl_nav__/<b64> upstream (the google.com 404). #633: an
-   expired handle whose MAC still verifies recovers derived context
-   (Referer, initiator, widget page-url params) through
-   opts.expired - the #385 trust - while committed decode stays
-   live-only. */
+
 const ENGINE = "https://lobsterbrowse-content.example.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const DEST = "https://www.google.com/";

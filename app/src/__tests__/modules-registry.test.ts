@@ -73,7 +73,7 @@ describe("modules/registry", () => {
   it("rejects an out-of-range engine before any crypto runs", async () => {
     const f = fixture(SAMPLE);
     const hostile = { ...f.manifest, engine: ">=9.9.9" };
-    /* A garbage signature proves the range gate runs first. */
+    
     const r = await REG.install({ manifest: hostile, sig: "0".repeat(128) });
     expect(r.ok).toBe(false);
     if (r.ok) return;

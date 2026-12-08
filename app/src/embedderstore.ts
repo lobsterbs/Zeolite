@@ -1,21 +1,4 @@
-/* Durable embedder-origin record (Xylene #299 follow-up, 2026-12-02).
-   The SW's in-memory embedder origin (zl:embedderOrigin) died with
-   every worker restart, leaving a cold-started worker unregistered
-   until the boot page's zl:relayLost heal re-posted it - exactly the
-   window in which a stray top-level load could be served. This store
-   mirrors the record per engine origin so the stray top-level gate
-   (embedderGateActive in swstate) is active from the worker's first
-   fetch.
 
-   Trust model unchanged from the memory-only version: the value is a
-   public HTTPS origin already exposed to proxied pages through
-   zl:getEmbedder, and it is only ever used as a postMessage
-   targetOrigin and as the recapture fold target. A same-origin
-   proxied script can already set the memory value via
-   zl:embedderOrigin, so persisting it adds no new capability
-   (same-origin scripts can reach unwrapped storage through
-   window.top/about:blank, per the #606 trust model). Storage
-   unavailable = memory-only, the previous behavior. */
 const DB_NAME = "zl-embedder";
 const STORE = "kv";
 const ID = "origin";
@@ -60,9 +43,7 @@ function delText(db: IDBDatabase, id: string): Promise<void> {
   });
 }
 
-/** The persisted embedder origin, or "" (first boot, storage
-    unavailable, or a corrupt record). One retry on a failed read: a
-    transient IDB failure must not be mistaken for no record. */
+
 export async function loadEmbedderOrigin(): Promise<string> {
   try {
     const db = await openDb();
@@ -78,9 +59,7 @@ export async function loadEmbedderOrigin(): Promise<string> {
   }
 }
 
-/** Persist a valid HTTPS origin; anything else is refused and never
-    clears an existing record. Failures are swallowed: memory-only is
-    the documented fallback. */
+
 export async function saveEmbedderOrigin(o: string): Promise<void> {
   if (!ORIGIN_RE.test(o)) return;
   try {

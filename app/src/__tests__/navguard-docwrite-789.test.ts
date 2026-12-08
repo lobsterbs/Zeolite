@@ -1,13 +1,4 @@
-/* Issue #789: the docwrite sentinel hook (bootstrap/navguard.ts).
-   A docwrite'd subframe realm whose native top is cross-origin cannot
-   read top.currentResolve, so a runner that settles through it hangs
-   forever. applyNavGuard's tail patches such a realm's
-   Document.prototype.write/writeln to prepend a one-time __zlAnc
-   prelude and to rewrite each inline or blob:/data: script body
-   through the engine's /zl-rw/ route. These tests pin the unit
-   contract: prelude-once, inline rewrite, blob/data substitution,
-   native passthrough for http(s)/module/non-JS, and fail-closed on any
-   XHR error. */
+
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyNavGuard } from "../bootstrap/navguard";
@@ -18,10 +9,7 @@ const RW = ENGINE + "/zl-rw/";
 
 type XCall = { method: string; url: string; isAsync: unknown; body: string | null; headers: [string, string][] };
 
-/* A fake sync XHR standing in for the page realm's native one: the
-   hook's rwSync builds it from the global. The handler decides the
-   response per call, so tests can simulate the /zl-rw/ sentinel
-   rename, blob text, or a hard failure. */
+
 function installXHR(handler: (c: XCall) => { status: number; text: string }): XCall[] {
   const calls: XCall[] = [];
   class FakeXHR {
@@ -70,8 +58,7 @@ function makeWin(subframe: boolean) {
   return { w, doc };
 }
 
-/* The simulated sentinel route: renames bare top. reads exactly the
-   way the wasm rewriteGlobalsSentinel does. */
+
 const sentinel = (js: string): string => js.replace(/\btop\./g, "__zlAnc.");
 
 afterEach(() => {
@@ -104,7 +91,7 @@ describe("docwrite sentinel hook (#789)", () => {
     expect(post!.isAsync).toBe(false);
     expect(post!.body).toBe("window.onerror = top.currentReject;");
     expect(post!.headers).toContainEqual(["Content-Type", "text/plain; charset=utf-8"]);
-    /* second write in the same realm: no prelude again, still rewritten */
+    
     doc.proto.write("<script>top.currentResolve(results)</script>");
     expect(doc.written[1].startsWith("<script>try{window.__zlAnc")).toBe(false);
     expect(doc.written[1]).toContain("__zlAnc.currentResolve(results)");
@@ -178,7 +165,7 @@ describe("docwrite sentinel hook (#789)", () => {
     applyNavGuard(w, LOC, ENGINE);
     const chunk = "<script>top.currentResolve(1)</script>";
     doc.proto.write(chunk);
-    /* prelude still lands (it needs no XHR), the script body stays raw */
+    
     expect(doc.written[0].startsWith("<script>try{window.__zlAnc")).toBe(true);
     expect(doc.written[0]).toContain(chunk);
   });
@@ -236,8 +223,7 @@ describe("docwrite sentinel hook (#789)", () => {
   });
 });
 describe("child-arming chain (#789 follow-up)", () => {
-  /* An iframe element prototype carrying contentWindow/contentDocument
-     getters bound to a child realm: the shape the hook wraps. */
+  
   function iframeProtoFor(childWin: Record<string, any>) {
     const proto: Record<string, any> = {};
     Object.defineProperty(proto, "contentWindow", {
@@ -288,8 +274,7 @@ describe("child-arming chain (#789 follow-up)", () => {
     );
     const parent = makeWin(true);
     const child = makeWin(true);
-    /* simulate the live failure: the child full guard re-entry throws
-       before its own iframe getter hooks install */
+    
     Object.defineProperty(child.w, "HTMLFormElement", {
       configurable: true,
       get() {
@@ -330,12 +315,7 @@ describe("child-arming chain (#789 follow-up)", () => {
 
 
 describe("proxy-shaped contentWindow (#789 gen 3)", () => {
-  /* The #132 postMessage shim replaces an iframe contentWindow with a
-     proxy whose get trap hides interface constructors: .Document reads
-     back undefined. It still forwards .document, whose defaultView is
-     the raw child window. These tests pin that arming resolves the raw
-     window both when the getter prefers contentDocument.defaultView
-     and when a proxy object itself reaches armRwRealm. */
+  
   function proxyFor(childWin: Record<string, any>): Record<string, any> {
     return { document: { defaultView: childWin } };
   }

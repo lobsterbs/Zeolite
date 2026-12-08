@@ -115,10 +115,7 @@ describe("senderVirtualOrigin (bug-scout: control-message sender verification)",
   });
 });
 
-/* #193: a page loaded through a NAVH handle (/__zl_navh__/<token>/...)
-   is a proxied page. senderVirtualOrigin used decodePath alone, which
-   returns null for NAVH, so document.cookie and the virtual-origin
-   marker both failed closed for every handle-navigated page. */
+
 describe("senderVirtualOrigin on NAVH handle routes (#193)", () => {
   const ENGINE = "https://engine.host";
 
@@ -160,9 +157,7 @@ describe("virtualRefererFallback (#127: origin-only referrer policy)", () => {
   });
 });
 
-/* #714: the pane's initiator is its own engine route. That route is not
-   a virtual origin, so the old arm sent the engine's origin upstream on
-   every page POST (Google's batchexecute answers that with [13]). */
+
 describe("virtualOriginHeaders engine-route initiator (#714)", () => {
   const ENGINE = "https://engine.host";
 

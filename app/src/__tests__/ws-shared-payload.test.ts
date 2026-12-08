@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { wsPayload } from "../ws-payload";
 
-/* #493: Chromium's WebSocket BufferSource conversion rejects views
-   backed by shared memory, before buffer accounting or bridge dispatch.
-   The page and worker shims share this payload normalization seam. */
+
 describe("WebSocket shared-buffer conversion (#493)", () => {
   it("rejects shared typed arrays and DataViews instead of accepting their byte length", () => {
     if (typeof SharedArrayBuffer === "undefined") return;

@@ -1,13 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #96: a wire 304 handed to respondWith() bare never settles in
-   Chromium (the browser cache normally splices a cached body into a
-   wire 304; a SW-served 304 has none), so the engine converts a
-   not-modified result into a marked 200. These tests pin the
-   conversion contract of surfaceNotModified. The transport module is
-   mocked the way request.test.ts mocks it: the vendored libcurl bundle
-   is a browser/wasm artifact and these tests pin response synthesis,
-   not transport. */
+
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",

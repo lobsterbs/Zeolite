@@ -1,9 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-/* Issue #84 acceptance: contract-level tests around the Transport
-   interface. The vendored libcurl client is mocked; the real
-   transport behavior (wisp protocol, epoxy, streaming) stays covered
-   by the wasm/browser CI jobs and suite/epoxy-diag.mjs. */
+
 
 const mock = vi.hoisted(() => ({
   initCalls: 0,
@@ -41,7 +38,7 @@ import type { Transport } from "../transport";
 
 const setDegraded = vi.fn((_reason: string) => {});
 
-/* curlReady is module state; each test gets a fresh transport. */
+
 async function freshTransport(): Promise<Transport> {
   vi.resetModules();
   const mod = await import("../transport");

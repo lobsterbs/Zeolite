@@ -1,9 +1,4 @@
-/* #548: the page-cache entry cap is a hard bound. Room is made
-   BEFORE a new entry is admitted, so a failed eviction refuses the
-   store instead of admitting an untrimmable entry; one failure
-   disables storing for the rest of the worker lifetime (module state
-   = the restart recovery point). Fault injection through the
-   stubbed caches. */
+
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,8 +19,7 @@ vi.mock("../transport", () => ({
 
 import { pageCacheStore } from "../request";
 
-/* #688: navigate-mode requests are not constructible in Node; the
-   fake pins stores to the PAGE bucket and its 60-entry cap. */
+
 const navReq = (url: string): Request =>
   ({ url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request);
 
@@ -56,16 +50,14 @@ describe("page cache hard bound (#548)", () => {
     };
     (globalThis as { self?: unknown }).self = { location: { origin: "https://zl.test" } };
 
-    /* Fill exactly to the 60-entry cap: every store evicts nothing. */
+    
     for (let i = 0; i < 60; i++) {
       const r = await pageCacheStore(navReq(`https://e.example/p${i}`), mkResp(), true);
       if (!r) throw new Error(`store ${i} should have succeeded`);
     }
     expect(entries.size).toBe(60);
 
-    /* Evictions now fail: at the cap the 61st store is REFUSED (the
-       bound is hard), and every later store is refused too because
-       the failure disabled caching for this worker lifetime. */
+    
     failDelete = true;
     expect(await pageCacheStore(navReq("https://e.example/p60"), mkResp(), true)).toBeNull();
     expect(await pageCacheStore(navReq("https://e.example/p61"), mkResp(), true)).toBeNull();

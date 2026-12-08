@@ -90,12 +90,7 @@ export class JsFrame {
 }
 if (Symbol.dispose) JsFrame.prototype[Symbol.dispose] = JsFrame.prototype.free;
 
-/**
- * CLOSE a stream (or stream 0 to end the whole connection).
- * @param {number} stream_id
- * @param {number} reason
- * @returns {Uint8Array}
- */
+
 export function closePacket(stream_id, reason) {
     const ret = wasm.closePacket(stream_id, reason);
     var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
@@ -103,13 +98,7 @@ export function closePacket(stream_id, reason) {
     return v1;
 }
 
-/**
- * CONNECT for a new TCP stream to host:port.
- * @param {number} stream_id
- * @param {number} port
- * @param {string} hostname
- * @returns {Uint8Array | undefined}
- */
+
 export function connectTcp(stream_id, port, hostname) {
     const val2 = +stream_id;
     const val3 = +port;
@@ -124,12 +113,7 @@ export function connectTcp(stream_id, port, hostname) {
     return v4;
 }
 
-/**
- * CONTINUE: tell the peer it may keep sending (buffer window).
- * @param {number} stream_id
- * @param {number} buffer_remaining
- * @returns {Uint8Array}
- */
+
 export function continuePacket(stream_id, buffer_remaining) {
     const ret = wasm.continuePacket(stream_id, buffer_remaining);
     var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
@@ -137,12 +121,7 @@ export function continuePacket(stream_id, buffer_remaining) {
     return v1;
 }
 
-/**
- * DATA payload on a stream.
- * @param {number} stream_id
- * @param {Uint8Array | number[]} payload
- * @returns {Uint8Array}
- */
+
 export function dataPacket(stream_id, payload) {
     const val2 = +stream_id;
     const ptr0 = passArray8ToWasm0(payload, wasm.__wbindgen_malloc);
@@ -153,16 +132,7 @@ export function dataPacket(stream_id, payload) {
     return v3;
 }
 
-/**
- * A Wisp v2 password-auth client INFO frame, using the canonical
- * wisp-core encoder. The browser's vendored libcurl/epoxy transport
- * does NOT invoke this helper today: do not claim authenticated
- * browsing until the vendor connection owns this negotiated frame.
- * Invalid credentials fail closed (None), never become URL parameters.
- * @param {string} username
- * @param {string} password
- * @returns {Uint8Array | undefined}
- */
+
 export function handshakeInfoPassword(username, password) {
     let ptr0, len0, ptr1, len1;
     try {
@@ -184,10 +154,7 @@ export function handshakeInfoPassword(username, password) {
     return v3;
 }
 
-/**
- * Client INFO for the v2 handshake (stream 0).
- * @returns {Uint8Array}
- */
+
 export function handshake_info() {
     const ret = wasm.handshake_info();
     var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
@@ -195,12 +162,7 @@ export function handshake_info() {
     return v1;
 }
 
-/**
- * Parse one WebSocket message into a frame. Returns undefined if the
- * message is not a valid frame (caller should drop the connection).
- * @param {Uint8Array | number[]} msg
- * @returns {JsFrame | undefined}
- */
+
 export function parseFrame(msg) {
     const ptr0 = passArray8ToWasm0(msg, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;

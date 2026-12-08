@@ -1,17 +1,4 @@
-/* Differential WebSocket acceptance (#546). Compares the bridged shim
-   against direct Chromium on the same page and inside a worker:
-   - constructor URL serialization for relative, scheme-less, ws/wss,
-     explicit http(s) (WHATWG upgrade), non-web scheme inputs and
-     fragment refusal;
-   - subprotocol negotiation (selected protocol) and constructor token
-     validation throws;
-   - failed-handshake error/close ordering and a server-initiated clean
-     close;
-   - slow-consumer bufferedAmount over time: native network backlog vs
-     the shim's drain-acknowledged decay (page and worker), including
-     the no-underflow clamp. Not claimed anywhere: the shim's counter is
-     native network backpressure; it is bridge/transport acceptance
-     accounting (docs/websocket.md). */
+
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -86,17 +73,14 @@ server.on("upgrade", (req, socket) => {
     return;
   }
   if (path === "/ws/close1000") {
-    /* end(), not write(): the close frame must be followed by a TCP
-       FIN or Chromium never completes the closing handshake and the
-       close event never fires. */
+    
     socket.write(head());
     socket.end(Buffer.from([0x88, 0x02, 0x03, 0xe8]));
     return;
   }
   if (path === "/ws/slow") {
     socket.write(head());
-    /* No data listener: the socket stays paused so the client's native
-       send queue builds real backlog. Resume after 1.2 s. */
+    
     setTimeout(() => { socket.on("data", () => {}); }, 1200);
     return;
   }
@@ -154,7 +138,7 @@ try {
       if (shim) { globalThis.__port.postMessage({ ev: "open", protocol: "" }); globalThis.__port.postMessage({ ev: "close", code: 1000, clean: true }); }
       await new Promise((r) => { setTimeout(r, 300); });
       out.servedClose = closeSeq;
-      /* --- slow consumer: native backlog vs ack-driven decay --- */
+      
       if (shim) {
         const ws = new WS(wsBase + "/ws/slow");
         globalThis.__port.postMessage({ ev: "open", protocol: "p" });
@@ -200,29 +184,26 @@ try {
     const scope = { WebSocket, location, document };
     applyWs(scope);
     const shim = await probe(scope.WebSocket, true);
-    /* --- worker: the same shim, drain-acknowledged decay over time --- */
+    
     const worker = new Worker("/worker.js", { type: "module" });
     const workerDecay = await new Promise((res) => { worker.onmessage = (ev) => res(ev.data); setTimeout(() => res(null), 8000); });
     worker.terminate();
     return { direct, shim, workerDecay };
   });
-  /* URL serialization: identical to native for every input class. */
+  
   assert.deepEqual(result.shim.url, result.direct.url);
   assert.ok(result.direct.url.every((r) => !r.url || r.url.startsWith("ws")));
-  /* Negotiation: the same selected protocol, the same validation throws. */
+  
   assert.deepEqual(result.shim.negotiation, result.direct.negotiation);
   assert.equal(result.direct.negotiation.protocol, "proto-a");
   assert.deepEqual(result.direct.negotiation.throws, [{ throw: "SyntaxError" }, { throw: "SyntaxError" }, { throw: "SyntaxError" }]);
-  /* Failed handshake: the WHATWG fail-the-connection steps move
-     readyState to CLOSED before error and close fire (Chromium
-     records state 3 at error, not CONNECTING), then close(1006). */
+  
   assert.deepEqual(result.direct.reject, [{ ev: "error", state: 3 }, { ev: "close", state: 3, code: 1006, clean: false }]);
   assert.deepEqual(result.shim.reject, result.direct.reject);
   /* Server-initiated close: open then close(1000, clean). */
   assert.deepEqual(result.direct.servedClose, [{ ev: "open", state: 1, protocol: "" }, { ev: "close", state: 3, code: 1000, clean: true }]);
   assert.deepEqual(result.shim.servedClose, result.direct.servedClose);
-  /* Slow consumer: native builds real backlog and drains; the shim decays
-     only on acknowledged bytes, never below zero, ignoring bogus acks. */
+  
   assert.equal(result.direct.slowNative.hadBacklog, true);
   assert.equal(result.direct.slowNative.drainedToZero, true);
   assert.deepEqual(result.shim.slowShim, [70000, 70003, 70014, 30014, 10014, 0, 0, 0]);

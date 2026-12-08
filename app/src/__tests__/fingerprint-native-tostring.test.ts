@@ -2,13 +2,8 @@ import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { DEFAULT_PROFILE, fingerprintScript, workerFingerprintScript } from "../fingerprint";
 
-/* #716: every function the fingerprint scripts patch on a prototype
-   must stringify as native code, and unpatched functions must keep
-   their real source. The scripts run inside a vm page stub. */
-/* #540: Chromium hands out a fresh NavigatorUAData per read, so the
-   compiled script patches the prototype. The stubs model the class
-   shapes; a plain-object stub would land the patch on the host
-   Object.prototype inside this vm and hijack JSON.stringify runner-wide. */
+
+
 class UADataStub {
   get brands() { return []; }
   get mobile() { return false; }

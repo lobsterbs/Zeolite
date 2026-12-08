@@ -1,10 +1,4 @@
-/* #251/#255 acceptance: the automatic reset+retry only rides
-   idempotent requests with replayable bodies after dispatch. Error
-   messages cannot establish non-delivery. The first-byte
-   deadline aborts the abandoned upstream fetch through the signal
-   the vendored request accepts. The vendored module is mocked; the
-   cancel/backpressure surface of the vendored stream lives in
-   transport-patch.test.ts. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,8 +20,7 @@ vi.mock("../libcurl-transport-vendored", () => ({
       return Promise.reject(new Error(msg));
     }
     if (h.stall) {
-      /* abort-aware stalled upstream: never answers, rejects when
-         the transport aborts it (#255) */
+      
       return new Promise<Response>((_, reject) => {
         init?.signal?.addEventListener(
           "abort",
@@ -111,7 +104,7 @@ describe("transport retry safety (#251)", () => {
     const r = await wispTransport.fetch("https://a.example/", { method: "GET", body, headers: new Headers() });
     expect(r.status).toBe(200);
     expect(h.calls.length).toBe(2);
-    /* the dispatched body was the buffered copy, framed by a content-length */
+    
     expect(h.calls[0].body).toBeInstanceOf(ArrayBuffer);
     expect((h.calls[0].body as ArrayBuffer).byteLength).toBe(3);
   });
@@ -151,8 +144,7 @@ describe("first-byte deadline cancels abandoned fetches (#255)", () => {
       (e: Error) => e,
     );
     expect(String(err)).toContain("no first byte within 15ms");
-    /* the abort reached the vendored fetch: the stalled upstream
-       was cancelled, not left running (#255) */
+    
     expect(h.calls[0].signal?.aborted).toBe(true);
   });
 
@@ -168,7 +160,7 @@ describe("first-byte deadline cancels abandoned fetches (#255)", () => {
     h.stall = true;
     const caller = new AbortController();
     const p = wispTransport.fetch("https://a.example/", { signal: caller.signal });
-    /* abort mid-flight, once the transport has wired its signal */
+    
     setTimeout(() => caller.abort(), 5);
     await expect(p).rejects.toThrow("The operation was aborted.");
   });

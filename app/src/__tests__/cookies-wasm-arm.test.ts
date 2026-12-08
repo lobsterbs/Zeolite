@@ -2,11 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Cookie } from "../cookies";
 
-/* #614: the Rust/WASM jar arm inside cookies.ts. The glue loader is
-   mocked (its fail-safe contract lives in cookieswasm.test.ts); only
-   the module's own logic runs: the one-shot cutover, the per-seam
-   dispatch, the outcome-to-SetCookieResult mapping with its DIAG and
-   trace parity, and the TS fallback when the glue fails. */
+
 
 const cap = vi.hoisted(() => ({
   fail: null as string | null,
@@ -142,7 +138,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     expect(sb.args[1]).toBe(cm.registerOrigin("https://a.example").id);
     expect(sb.args[3]).toEqual(["k=1"]);
     expect(sb.args[4]).toBe(false);
-    /* the stored admission plus the admission-sweep eviction both ride the seam */
+    
     expect(changes).toHaveLength(2);
   });
 
@@ -179,7 +175,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     const mr = ops("matchRequest")[0];
     expect(mr.args[0]).toBe("default");
     expect(mr.args[1]).toBe("https://a.example/x");
-    /* #366: explicitly unbound clients get no header and no wasm call */
+    
     cap.calls.length = 0;
     cm.setJarProfile("work", "root1");
     cm.markJarClientUnbound("c-unbound");
@@ -211,7 +207,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     const snap = cm.jarSnapshot();
     expect(snap.get("id1")).toHaveLength(1);
     expect(snap.get("id1")?.[0].name).toBe("k");
-    /* cloned: mutating the snapshot never reaches the next read */
+    
     const list = snap.get("id1");
     if (list) list[0].name = "mutated";
     expect(cm.jarSnapshot().get("id1")?.[0].name).toBe("k");
@@ -245,7 +241,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     cap.clearNsJson = JSON.stringify({ jars: 2, cookies: 5 });
     expect(cm.jarClearScope("default", undefined)).toEqual({ ok: true, jars: 2, cookies: 5 });
     expect(ops("clearNs")[0].args[0]).toBe("default");
-    /* a bare id has no URL to scope: the plain bucket clear */
+    
     const id = cm.registerOrigin("https://a.example").id;
     cap.clearBucketCount = 3;
     expect(cm.jarClearScope("default", id)).toEqual({ ok: true, jars: 1, cookies: 3 });

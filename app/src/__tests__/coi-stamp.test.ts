@@ -7,8 +7,7 @@ vi.mock("../transport", () => ({
   altRegister: () => {},
   altConfig: () => {},
   altConfigured: () => false,
-  /* persistRoute reads these; the mock must answer them or the
-     silent storage catch swallows the TypeError. */
+  
   altEndpoint: () => null,
   primaryWispOverrideValue: () => null,
 }));
@@ -24,18 +23,7 @@ import { withCorp } from "../corp";
 import { coiEnabled, setCoi } from "../swstate";
 import { persistRoute } from "../request";
 
-/* COI parity: the coi zl:config arm stamps the full isolation set
-   (COOP: same-origin, COEP: credentialless) on engine-served
-   responses (the same rebuild as the CORP stamp), so proxied frame
-   documents join a cross-origin-isolated deployment's agent cluster
-   and pages can reach SharedArrayBuffer. The pair is load-bearing:
-   an isolated embedder rejects CORP-only frame documents with
-   ERR_BLOCKED_BY_RESPONSE (#749, the 2026-12-03 flag incident - the
-   server-served guest-host frames with the full set loaded while
-   the SW-served pane document with CORP only was blocked). Unarmed:
-   no COEP or COOP head is added. The arm persists with the route
-   shape (route-config coi, #749): an idle-killed worker restores it
-   instead of silently disarming isolation. */
+
 
 afterEach(() => setCoi(false));
 
@@ -79,12 +67,7 @@ describe("COI stamp (withCorp)", () => {
   });
 });
 
-/* Wiring contracts (the anchorshim install-order pattern): the arm
-   must move through the control plane like its sibling knobs, the
-   state must live in swstate, and since #749 the arm must persist
-   with the route shape - a silent rewiring, or a regression back to
-   the ephemeral design that an idle kill silently disarms, is
-   caught here. */
+
 describe("coi wiring", () => {
   it("zl:config applies the coi arm beside queryRoutes", () => {
     expect(controlSource).toContain('if (typeof msg.coi === "boolean") setCoi(msg.coi);');
@@ -104,9 +87,7 @@ describe("coi wiring", () => {
   });
 });
 
-/* #749: the persisted record must carry the live coi bit so an
-   idle-killed worker restores isolation instead of serving
-   CORP-only frame documents an isolated embedder rejects. */
+
 describe("persistRoute carries the coi arm (#749)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

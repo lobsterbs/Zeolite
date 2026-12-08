@@ -1,8 +1,4 @@
-/* Sample plugin (#256): a minimal, side-effect-free demonstration of
-   the hook contract. It observes responses for any site rule that
-   lists it and emits ONE diagnostic on the first response it sees, so
-   a configured rule proves the registry loader end to end (visible in
-   the Diagnostics panel) without changing any traffic. */
+
 
 import type { PluginHooks } from "../plugins";
 import { DIAG } from "../diag";

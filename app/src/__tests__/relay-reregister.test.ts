@@ -1,11 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
-/* #354: an idle worker restart drops the stored relay port and
-   controllerchange never fires; a relay-routed fetch asks the embedder
-   to re-register (zl:relayLost broadcast) and waits once, bounded.
-   #463: an expired waiter removes itself instead of lingering for the
-   worker lifetime. #464: the broadcast reaches HOST clients only.
-   Fresh module state per test via vi.resetModules. */
+
 
 describe("relay re-registration after a worker restart (#354)", () => {
   let relayRegister: (p: MessagePort) => void;
@@ -66,8 +61,7 @@ describe("relay re-registration after a worker restart (#354)", () => {
     expect(await p).toBe(false);
     expect(reRegisterWaiterCount()).toBe(0); /* #463: expired, not lingering */
     expect(posts).toHaveLength(1);
-    /* backoff window: the second call refuses immediately, no second
-       broadcast, no wait. */
+    
     const p2 = requestRelayReRegister(25, "t3", "https://ddg.example/");
     expect(await p2).toBe(false);
     expect(posts).toHaveLength(1);

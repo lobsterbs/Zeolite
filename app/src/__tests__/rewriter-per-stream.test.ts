@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #826: the wasm Rewriter is stateful across chunks (St::Raw retained
-   in buf), so a shared instance across concurrent response streams would
-   corrupt interleaved output. This pins the construction sites: every
-   rewriteStream / cssRewriteStream call builds its OWN instance, and two
-   documents streamed concurrently produce byte-identical output to serial. */
+
 
 const state = vi.hoisted(() => ({ rewriters: [] as any[], css: [] as any[] }));
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => ({
@@ -58,7 +54,7 @@ async function readAll(rs: ReadableStream<Uint8Array>): Promise<string> {
   return out + dec.decode();
 }
 
-/* Read two streams strictly alternately so chunk calls interleave. */
+
 async function readInterleaved(a: ReadableStream<Uint8Array>, b: ReadableStream<Uint8Array>): Promise<[string, string]> {
   const ra = a.getReader();
   const rb = b.getReader();

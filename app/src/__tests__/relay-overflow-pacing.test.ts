@@ -10,15 +10,7 @@ import {
   relayRideStats,
 } from "../relayfetch";
 
-/* #730 (2026-12-02 discriminator, samples 1 and 2): a relay-routed
-   page load bursts past the relay endpoint's published bounds (48
-   concurrent connects, 600 per 10 s per client IP; live-measured on
-   discord.com/login: ~2,500 rides, 4,700 HTTP 429s, 86 503s), so the
-   endpoint answered 429/503 and the embedder shell retried in a
-   storm. The engine now paces its own relay dispatches: FIFO under a
-   concurrency cap and a token bucket sized under the endpoint's
-   bounds, and a queued ride that never dispatches is honest
-   pre-dispatch evidence (fallback, never a duplicated request). */
+
 
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
@@ -49,8 +41,7 @@ async function settle(): Promise<void> {
   await new Promise((r) => setTimeout(r, 0));
 }
 
-/* Answer every ride not yet answered; the settle hop lets freshly
-   dispatched tail rides post their frames. */
+
 async function drain(p: FakePort, answered: Set<number>): Promise<void> {
   for (const f of rides(p)) {
     if (answered.has(f.rid)) continue;
@@ -126,7 +117,7 @@ describe("relay dispatch-gate pacing (#730)", () => {
       if (answered.size >= RELAY_RIDE_TOKENS) break;
     }
     expect(answered.size).toBe(RELAY_RIDE_TOKENS);
-    /* no time has passed: nothing more dispatches inside the window */
+    
     await vi.advanceTimersByTimeAsync(0);
     expect(rides(p).length).toBe(RELAY_RIDE_TOKENS);
     /* after the window refills, the queued tail proceeds */
@@ -159,7 +150,7 @@ describe("relay dispatch-gate pacing (#730)", () => {
     await expect(queued).resolves.toBeNull();
     expect(rides(p).length).toBe(RELAY_RIDE_MAX_CONCURRENT);
     expect(relayRideStats().inflight).toBe(RELAY_RIDE_MAX_CONCURRENT);
-    /* the busy rides keep their slots until their own header deadline */
+    
     await vi.advanceTimersByTimeAsync(RELAY_HEADER_DEADLINE_MS);
     const done = await Promise.all(busy);
     expect(done.every((r) => r === null)).toBe(true);
@@ -178,7 +169,7 @@ describe("relay dispatch-gate pacing (#730)", () => {
     ac.abort();
     await expect(gone).rejects.toMatchObject({ name: "AbortError" });
     expect(rides(p).some((f) => f.dest === "https://x.example/gone")).toBe(false);
-    /* freeing slots admits the next queued ride, not the aborted one */
+    
     const next = relayFetch("https://x.example/next", { method: "GET", headers: new Headers() }, "g2");
     await settle();
     expect(rides(p).length).toBe(RELAY_RIDE_MAX_CONCURRENT);

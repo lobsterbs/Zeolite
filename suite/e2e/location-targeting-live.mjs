@@ -1,15 +1,4 @@
-/* #456 phase 2: live-corpus measurement of the automatic location
-   targeting heuristic, plus live validation of the shipped
-   play2048.co rule on the current build. Report-only by design:
-   external sites must never gate CI, so every site-level failure is
-   recorded as an honest verdict and the probe exits zero. Only the
-   engine or the scoreboard plumbing itself gates (structural).
 
-   Output: per-site verdict lines, a "scoreboard:" JSON line, and
-   suite/location-targeting.json as the run measurement artifact.
-
-   Run: node suite/e2e/location-targeting-live.mjs  (repo root, after
-   the same build steps as e2e.mjs; ZL_E2E_PORT overrides the port). */
 
 import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
@@ -23,10 +12,7 @@ const NL2 = String.fromCharCode(10);
 /* Same heuristic the injected own-404 watcher uses. */
 const O404 = /\b404\b|\bnot found\b/i;
 
-/* Corpus: play2048.co carries the shipped KDL hybrid rule; the
-   GitHub Pages mirror and one deep route per site exercise the
-   auto-mark heuristic on pages we do not control. Two loads per
-   site give the corroborated mark its two distinct clients. */
+
 const CORPUS = [
   { label: "play2048 root (shipped rule)", url: "https://play2048.co/", loads: 2 },
   { label: "play2048 deep route", url: "https://play2048.co/zeolite-456-deep-route", loads: 2 },
@@ -63,8 +49,7 @@ async function startEngine() {
   }
 }
 
-/* Real pages carry no fixture marker, so identify the proxied frame
-   by its engine route (ENGINE/j/<token>). */
+
 async function proxiedFrame(pg) {
   const deadline = Date.now() + 45000;
   for (;;) {
@@ -118,7 +103,7 @@ async function main() {
           openPages.push(pg);
           await pg.goto(ENGINE + "/?url=" + encodeURIComponent(site.url), { timeout: 45000 });
           const frame = await proxiedFrame(pg);
-          /* Both watcher windows (800 ms / 2500 ms) must pass. */
+          
           await sleep(2800);
           if (i === site.loads - 1) {
             rec.verdict = "rendered";
@@ -139,14 +124,7 @@ async function main() {
     if (scoreboardPage) {
       const nl = await hostControl(scoreboardPage, { type: "zl:getNetLog", since: 0 });
       if (!nl || nl.ok === false) {
-        /* The host-control roundtrip itself failed (timeout, no
-           controller, postMessage rejection). That is the same
-           environmental class as an unreachable site - the runner
-           just spent up to three 45s goto timeouts and the page's
-           bridge can be equally starved - so record it honestly and
-           keep the probe report-only. A well-formed netlog answer
-           that lacks the locationTarget scoreboard is the structural
-           case and still gates below. */
+        
         console.log("scoreboard not collected: host control roundtrip failed (" +
           ((nl && nl.error) || "no answer") + ") - environmental, non-gating");
       } else {

@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, decodeLegacyRoute, encodeDest, setRouteKey, setRouteKeys, setScheme } from "../codec";
 
-/* #113: decodeLegacyRoute recovers a legacy route minted under a
-   prefix the worker has not configured yet (cold start), the shape
-   decodePath cannot see. */
+
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
 
@@ -25,10 +23,7 @@ describe("decodeLegacyRoute (#113)", () => {
   });
 
   it("decodes a keyed tail minted under /zl/ while configured elsewhere (#428)", () => {
-    /* The split-origin class: anchors minted under /zl/ reach a
-       worker whose configured prefix never landed (the /j/ default).
-       The worker holds its key history, so its own mints decode
-       instead of answering the "undecodable legacy route" strand. */
+    
     setRouteKey(KEY);
     setScheme("/zl/");
     const route = encodeDest("https://example.com/page");

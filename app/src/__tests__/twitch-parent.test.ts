@@ -9,12 +9,7 @@ import {
 } from "../codec";
 import { virtualTwitchParent } from "../request";
 
-/* The Twitch parent= seam (#506, the #112 co= class): the embed
-   library builds parent= from window.location.hostname
-   (LegacyUnforgeable), so a virtualized page names the engine
-   hostname and Twitch refuses the iframe. Pass-through cases
-   first; the referrer cases below pin every route family the
-   engine serves documents from. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const player = (parent: string) =>
   "https://player.twitch.tv/?channel=somechannel&parent=" +
@@ -81,7 +76,7 @@ describe("virtualTwitchParent (#506 twitch class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/watch";
     expect(virtualTwitchParent(player(ENGINE), ref, ENGINE))
       .toBe(player("www.example.com"));

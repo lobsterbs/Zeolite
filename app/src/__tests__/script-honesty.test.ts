@@ -1,14 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #158/#159: a script or worker destination never receives an HTML
-   or CSS body. SPA catch-alls answer missing module paths with a 200
-   HTML document (live: chatgpt's root-relative modules), upstream
-   error pages are HTML, and claude answers a mangled specifier with
-   CSS - module graphs hard-fail on the MIME mismatch and classic
-   scripts execute the body as JS. Both the fresh path and the cache
-   hit serve an honest JS-typed comment carrying the upstream status
-   and type instead. The transport is mocked like request.test.ts. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,

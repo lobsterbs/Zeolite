@@ -1,6 +1,6 @@
-//! #616 kdl oracle: kdl.test.ts ported row for row. The TS
-//! corpus is the spec: any diff against it is a bug in this
-//! port, never a behavior change. Plus the #616 cap rows.
+
+
+
 
 use zeolite_config::kdl::parse_kdl;
 use zeolite_config::kdl::KdlValue::{Bool, Null, Num, Str};

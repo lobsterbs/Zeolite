@@ -5,12 +5,7 @@ import { ExtensionStorageArea } from "../storage";
 import { ExtensionMessenger } from "../messaging";
 import { extensions } from "../manager";
 
-/* #697 regression: Tampermonkey wedges to a white options page when
-   storage.local.get reports a never-set key as a present null entry:
-   its storage backend probe unpacks all present entries (reads .value)
-   and the resulting TypeError kills the background boot before any
-   options-page ping is answered. Chrome and Firefox omit missing keys;
-   the engine must too. */
+
 describe("storage get parity for missing keys (Zeolite #697)", () => {
   const enc = new TextEncoder();
   const sender = (id: string) => ({ extensionId: id, context: "background" as const, url: null });

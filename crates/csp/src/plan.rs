@@ -1,9 +1,4 @@
-/* #615: the engine-side CSP source-list planner, matcher and
-marker, ported from csp-enforce.ts (#527). The upstream policy is
-planned against the document's own virtual origin: 'self' is the
-document origin, never the engine origin, so no shared-origin
-grant is possible. Every degrade is a false allow, never a false
-block. */
+
 
 use crate::source::{parse_source_list, SourceExpression};
 use crate::translate::valid_directive_name;
@@ -11,8 +6,7 @@ use crate::url::Url;
 use crate::{MAX_DIRECTIVES, MAX_POLICY_BYTES, MAX_SOURCES};
 use std::collections::{BTreeMap, BTreeSet};
 
-/* The fetch directives the engine can gate; frame-src/worker-src/
-object-src belong to the browser-enforced deny-only subset. */
+
 const FETCH_DIRECTIVES: [&str; 6] = [
     "script-src",
     "style-src",
@@ -24,15 +18,13 @@ const FETCH_DIRECTIVES: [&str; 6] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnginePlan {
-    /* The document's virtual origin: the only representable 'self'
-    (#615 widening gate, see the lib docs). */
+    
     pub self_origin: String,
-    /* Scheme without the colon (the TS plan keeps "https:"). */
+    
     pub page_scheme: String,
     /* Fully evaluable directives, in policy order. */
     pub enforced: Vec<String>,
-    /* Directives seen but not enforceable (nonce/hash/strict-dynamic,
-    or a source list over the size cap). */
+    
     pub unsupported: Vec<String>,
     pub sources: BTreeMap<String, Vec<SourceExpression>>,
     pub default_src: Option<Vec<SourceExpression>>,
@@ -51,8 +43,7 @@ impl Default for EnginePlan {
     }
 }
 
-/* TS measures raw.length (UTF-16 code units) here, unlike the
-translator's byte measure; keep both exact. */
+
 fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
 }
@@ -92,16 +83,11 @@ pub fn plan_engine(raw: &str, doc_url: &str) -> EnginePlan {
                 ..EnginePlan::default()
             };
         }
-        /* A directive with no source tokens is invalid: the browser
-        ignores it, so the engine-side mirror stays unenforced. */
+        
         if tokens.len() < 2 {
             continue;
         }
-        /* #745: an over-cap source list is present but unenforceable
-        at this seam; a silent drop let default-src decide and
-        false-blocked x.com's 87-source connect-src. The degrade
-        stays a false allow: the gate treats the unsupported set
-        as allow. */
+        
         if tokens.len() - 1 > MAX_SOURCES {
             plan.unsupported.push(name);
             continue;
@@ -131,9 +117,7 @@ const SCHEME_DEFAULT_PORTS: [(&str, &str); 4] = [
     ("wss", "443"),
 ];
 
-/* CSP3 scheme-part matching: a source scheme also admits its secure
-upgrades (http covers https; ws covers wss, http and https; wss
-covers https). */
+
 fn scheme_ok(src: &str, url: &str) -> bool {
     src == url
         || matches!(
@@ -149,8 +133,7 @@ fn default_port(scheme: &str) -> Option<&str> {
         .map(|(_, p)| *p)
 }
 
-/* #722 CSP3 scheme matching: "http:" also admits https URLs (scheme
-upgrade), and ws:/wss: sources also reach plain http(s) fetches. */
+
 fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
     if source == url_scheme {
         return true;
@@ -165,7 +148,7 @@ fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
 /* CSP3 host-source matching against the decoded upstream URL. */
 pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> bool {
     match s {
-        /* An http document's 'self' also admits its own https upgrade. */
+        
         SourceExpression::SelfKeyword => {
             url.origin() == plan.self_origin
                 || plan
@@ -194,14 +177,14 @@ pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> boo
                 return false;
             }
             match port {
-                /* An absent port matches only the scheme's default port. */
+                
                 None => {
                     if !url.port.is_empty() {
                         return false;
                     }
                 }
                 Some(p) if p == "*" => {}
-                /* #629: an explicit default port equals the absent port. */
+                
                 Some(p) => {
                     let def = default_port(scheme.as_deref().unwrap_or(&plan.page_scheme));
                     let sp: &str = if Some(p.as_str()) == def {
@@ -228,10 +211,7 @@ pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> boo
     }
 }
 
-/* The x-zl-csp marker segment for the engine-side plan (#527):
-engine-generated whitelisted directive names only, never upstream
-source text. default-src surfaces only when the plan really
-enforces it as the fallback. */
+
 pub fn engine_marker(plan: &EnginePlan) -> Option<String> {
     let mut enforced = plan.enforced.clone();
     if plan.default_src.is_some() {

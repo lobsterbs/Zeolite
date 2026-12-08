@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyTransportEOF } from "../libcurl-transport-vendored";
 
-/* Drive the patched stream_response through a fake CurlSession seam:
-   create_request captures the callbacks the wasm layer would invoke, so
-   every scenario replays the exact callback ordering the real bundle
-   produces (transcribed from libcurl.js 0.7.4 session.js and
-   request.c). */
+
 
 interface Captured {
   data: (chunk: Uint8Array) => void;
@@ -29,9 +25,7 @@ function makeSeam() {
       return captured.length - 1;
     },
   };
-  /* The real chain is session -> HTTPSession.prototype (request_async)
-     -> CurlSession.prototype (stream_response, create_request); the
-     wrapper's stash is observable through this recording original. */
+  
   const seenMethods: Array<string | undefined> = [];
   const httpProto: Record<string, unknown> = {
     request_async(
@@ -250,12 +244,9 @@ describe("applyTransportEOF", () => {
       (stream) => headerCalls.push(stream),
       (error) => ends.push(error),
     );
-    /* the phantom-body wait: the server keeps the connection alive,
-       so end(56) arrives only at the keep-alive timeout - long
-       after the response was already complete at the header block */
+    
     cbs.headers(KEEPALIVE_304);
-    /* null body: a Response with a null-body status may not carry
-       even an empty stream */
+    
     expect(headerCalls).toEqual([null]);
     cbs.end(56);
     expect(headerCalls).toEqual([null]);
@@ -336,8 +327,7 @@ describe("applyTransportEOF", () => {
     );
     cbs.headers(KEEPALIVE_304);
     expect(headerCalls).toHaveLength(0);
-    /* the close-delimited salvage path still runs and hits the same
-       throw, so the rejection keeps its original shape */
+    
     cbs.end(56);
     expect(ends).toEqual([56]);
   });
@@ -356,8 +346,7 @@ describe("applyTransportEOF", () => {
     );
     cbs.headers(KEEPALIVE_304);
     expect(headerCalls).toHaveLength(1);
-    /* controller.error() on the already-closed stream is a no-op,
-       not an exception inside the abort listener */
+    
     controller.abort();
     expect(ends).toEqual([-1]);
   });
@@ -376,11 +365,9 @@ describe("applyTransportEOF", () => {
       __zl_req_method?: string;
     };
     await s.request_async("https://example.org/", { method: "head" }, null);
-    /* the original saw the stashed method during its synchronous
-       body (the patched stream_response reads the same slot) */
+    
     expect(seam.seenMethods).toEqual(["HEAD"]);
-    /* the stash is reset afterwards, so a later bare stream_response
-       call cannot inherit a stale method */
+    
     expect(s.__zl_req_method).toBe("GET");
   });
 
@@ -395,9 +382,7 @@ describe("applyTransportEOF", () => {
       (stream) => headerCalls.push(stream),
       (error) => ends.push(error),
     );
-    /* the declared content-length belongs to the GET answer; a HEAD
-       response ends at the header block, and the wasm would wait for
-       the phantom body until the keep-alive close */
+    
     cbs.headers(HEAD_200_WITH_LENGTH);
     expect(headerCalls).toEqual([null]);
     cbs.end(56);
@@ -478,8 +463,7 @@ describe("body stream backpressure and cancel (#347/#348)", () => {
     let stream: ReadableStream | undefined;
     start(seam, (st) => { stream = st; }, () => {});
     const cb = seam.captured[0];
-    /* 80KB through a 64KB high-water mark: the tail parks in the
-       pending buffer and must still arrive once the reader drains */
+    
     const chunk = new Uint8Array(1024);
     for (let i = 0; i < 80; i++) cb.data(chunk);
     const reader = stream!.getReader();

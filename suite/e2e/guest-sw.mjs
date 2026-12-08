@@ -1,19 +1,4 @@
-/* Issue #538 (#549 child): real-Chromium acceptance for the guest
-   Service Worker lifecycle. The unit suites cover the kernel in
-   isolation; this suite proves the full loop through a genuine
-   browser: a proxied page registers its guest, the engine fetches
-   and runs the script in the guest-host realm, install/activate
-   settle under waitUntil, the guest's CacheStorage serves page
-   fetches with no further upstream hits once warmed,
-   clients.matchAll()/claim() resolve, registration.update() swaps
-   the realm on changed bytes while the caches survive, and
-   unregister() tears everything down so the plain engine path
-   serves again.
 
-   Everything is loopback fixtures only (same rule as e2e.mjs): the
-   guest script, its upstream API, and the assertions never leave
-   127.0.0.1. Ports are deliberately NOT the e2e.mjs ones so this
-   suite can run beside a parallel e2e run. */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -60,14 +45,9 @@ async function waitFor(label, timeoutMs, fn) {
   throw new Error("timeout waiting for " + label + (last ? "; last error: " + last : ""));
 }
 
-/* ---- fixture origin (mutable on purpose: the update check flips
-   the guest script between v1 and v2) ------------------------------- */
 
-/* The guest script runs inside the guest harness (strict mode), not
-   a real ServiceWorkerGlobalScope. It uses exactly the documented
-   harness surface: addEventListener for install/activate/fetch,
-   event.waitUntil, event.respondWith, self.fetch through the engine
-   bridge, self.caches, self.clients, self.registration.update. */
+
+
 const GUEST_V1 = [
   'var M = "guest-v1";',
   "self.__zlAct = \"no-activate\";",
@@ -106,8 +86,7 @@ const GUEST_V1 = [
   "",
 ].join("\n");
 
-/* A more-specific same-origin scope must win over GUEST_V1's
-   /dir/ scope. Unregistering it must reveal the parent guest again. */
+
 const GUEST_NESTED = [
   'var M = "guest-nested";',
   "self.addEventListener(\"fetch\", function (e) {",
@@ -118,9 +97,7 @@ const GUEST_NESTED = [
   "",
 ].join("\n");
 
-/* v2 proves the update swap AND that the v1 cache survived it: its
-   install warms nothing, so the /dir/api/data answer can only come
-   from the preserved cache entry. */
+
 const GUEST_V2 = [
   'var M = "guest-v2";',
   "self.__zlAct = \"no-activate\";",
@@ -165,10 +142,7 @@ function startFixture(port) {
       res.end('<!doctype html><p id="zl-guest">guest-page</p>');
     } else if (path === "/dir/early.html") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      /* #576: the EARLIEST registration, from an inline head script,
-         with an ABSOLUTE URL literal the JS rewriter mints into an
-         engine token route: proves the decode path end to end in a
-         real browser. */
+      
       res.end(
         '<!doctype html><head><script>' +
         'window.__zlEarly = { state: "pending" };' +
@@ -205,7 +179,7 @@ function startFixture(port) {
   return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
 }
 
-/* ---- engine + browser harness (same shape as e2e.mjs) -------------- */
+
 
 function engineTail() {
   return engineErr.slice(-30).join("");
@@ -219,8 +193,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", String(ENGINE_PORT), "--static", resolve("app/dist")], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch: the engine may reach the loopback
-         fixture origin. Same two-key escape the compat job uses. */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
@@ -255,9 +228,7 @@ async function openProxied(target, marker) {
   try {
     frame = await waitFor("proxied frame for " + target, 90000, () => frameWith(pg, marker));
   } catch (e) {
-    /* Loud failure evidence: embedder status, every frame URL, and
-       each frame's body snippet. Without this a wedged embed is a
-       bare timeout line. */
+    
     const status = await pg
       .evaluate(() => document.getElementById("zl-status")?.textContent ?? "(no status node)")
       .catch(() => "(page evaluate failed)");
@@ -274,9 +245,7 @@ async function openProxied(target, marker) {
   return { page: pg, frame };
 }
 
-/* Playwright treats a string argument to evaluate() as an EXPRESSION,
-   never a function: wrap like e2e.mjs does or every probe silently
-   evaluates to undefined. */
+
 async function evalIn(frame, label, js, timeoutMs = 15000) {
   return await Promise.race([
     frame.evaluate("(" + js + ")()"),
@@ -286,7 +255,7 @@ async function evalIn(frame, label, js, timeoutMs = 15000) {
   ]);
 }
 
-/* One proxied fetch, reduced to the facts under test. */
+
 async function guestFetch(frame, path) {
   return await evalIn(
     frame,
@@ -306,12 +275,7 @@ async function main() {
   let frame = null;
   let reg = null;
 
-  /* #576: honest registration end to end. The early page registers
-     from an inline head script with an ABSOLUTE URL literal (minted
-     into an engine token by the JS rewriter) while NO guest host
-     page exists: the promise must reject with the kernel's real
-     reason, leave no registration behind, and a re-register after
-     the host lands must succeed. */
+  
   let early = null;
   await check("early absolute-URL registration with no guest host rejects honestly", async () => {
     const opened = await openProxied(FX + "/dir/early.html", "#zl-early");
@@ -369,8 +333,7 @@ async function main() {
     const opened = await openProxied(FX + "/dir/page.html", "#zl-guest");
     page = opened.page;
     frame = opened.frame;
-    /* The guest host page must be open and its zl:guestHost bridge
-       registered BEFORE any guest can spawn. */
+    
     const host = await context.newPage();
     await host.goto(ENGINE + "/guest-host.html");
     const status = await waitFor(
@@ -392,8 +355,7 @@ async function main() {
     if (!reg || typeof reg.scope !== "string" || !reg.scope.includes("/dir/")) {
       throw new Error("unexpected registration: " + JSON.stringify(reg));
     }
-    /* Spawn is async (script fetch + install); poll until the guest
-       answers from its warmed cache. */
+    
     const first = await waitFor("guest /dir/api/data answer", 30000, async () => {
       const r = await guestFetch(frame, "/dir/api/data");
       return r.guest === "guest-v1-cache" ? r : null;
@@ -405,19 +367,14 @@ async function main() {
   });
 
   await check("guest CacheStorage serves repeat fetches; no further upstream hits", async () => {
-    /* The spawn-window polls of the previous check may legitimately
-       have gone through the engine path (a page fetch before the
-       realm serves is plain network, exactly like a real browser
-       during install), so this check starts from a clean counter. */
+    
     fx.hits.delete("/dir/api/data");
     const again = await guestFetch(frame, "/dir/api/data");
     if (again.guest !== "guest-v1-cache" || again.body !== 'guest-v1-cache:{"zl":"api"}') {
       throw new Error("repeat fetch left the guest path: " + JSON.stringify(again));
     }
     const hits = await (await fetch(FX + "/__hits")).json();
-    /* Zero further upstream GETs: the install-time bridge fetch
-       already warmed the guest cache, and page fetches never reach
-       the fixture while the guest owns the scope. */
+    
     if ((hits["/dir/api/data"] ?? 0) !== 0) {
       throw new Error("expected 0 further upstream hits, got " + JSON.stringify(hits));
     }
@@ -504,8 +461,7 @@ async function main() {
     if (st.body !== "guest-v2|activated-guest-v2|ok:0") {
       throw new Error("unexpected v2 state: " + JSON.stringify(st.body));
     }
-    /* The v2 install warms nothing: this answer can only come from the
-       cache entry v1 stored before the swap. */
+    
     const cached = await guestFetch(frame, "/dir/api/data");
     if (cached.guest !== "guest-v2-cache" || cached.body !== 'guest-v2-cache:{"zl":"api"}') {
       throw new Error("cache did not survive the update swap: " + JSON.stringify(cached));

@@ -1,13 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #290: a token-shaped route no held key decodes strands the request
-   with a 404 and a #100 diag event. The /sorry bot-wall capture showed
-   that event could not attribute the miss to the page that minted the
-   token, so the diag now records the requesting client virtual URL
-   (when the worker knows the client) alongside the opaque route. The
-   transport must never be reached: an undecodable route is a strand,
-   not a guessed upstream fetch. */
+
 
 const transportMock = vi.hoisted(() => ({ calls: 0 }));
 
@@ -30,8 +24,7 @@ import { DIAG } from "../diag";
 
 const ORIGIN = "https://e.example";
 
-/* A v1-token-shaped tail: 0x01 plus filler. Looks keyed by shape;
-   no held key decodes it, so the fetch handler must strand it. */
+
 const fakeToken = b64uEncode(new Uint8Array([1, ...new Array(45).fill(0x41)]));
 
 const mkEvent = (clientId: string | undefined) => {

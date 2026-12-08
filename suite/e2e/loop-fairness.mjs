@@ -1,20 +1,4 @@
-/* #711 C0 fairness bench: measure the SW event-loop lag and the
-   light-page TTFF cost while a worst-case rewriter payload streams
-   through the same single SW. Numbers feed the G1 gate on #711:
-   if rewrite CPU starves the loop (high p99 lag) or shifts light
-   TTFF materially, C2 parallelism gains a case; if not, C1 only.
 
-   Real stack: zeolite-server on 6002 (app/dist static), a fixture
-   upstream on 7121 serving a 7MiB external-JS page (the #696
-   shape, under the 8MiB JS_BODY_CAP but far past typical), and a
-   light marker page. Real Chromium registers the real SW; the
-   devtools host page polls zl:getDiag, which since C0 carries the
-   loopLag piggyback, so the bench reads live p50/p95/p99/max.
-
-   Scenarios: light alone (baseline), heavy alone (rewrite cost),
-   race (light navigates while heavy streams). Informational: it
-   prints a JSON verdict and only fails on harness boot errors.
-   Run: node suite/e2e/loop-fairness.mjs */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -29,10 +13,7 @@ const ORIGIN = "http://127.0.0.1:" + FIX_PORT;
 const STATIC = process.env.ZL_STATIC ?? resolve("app/dist");
 const SERVER = process.env.ZL_SERVER ?? resolve("target/release/zeolite-server");
 
-/* The heavy payload: the wasm rewriter runs on fetched JS bodies
-   (#696), so the worst case is a big external .js re-streamed
-   through the rewrite seam - a 4MiB and a 7MiB body, near the 8MiB
-   JS_BODY_CAP. Inline script never touches that path. */
+
 const HEAVY_JS = 4 * 1024 * 1024;
 const HEAVIER_JS = 7 * 1024 * 1024;
 function bigJs(bytes) {
@@ -81,9 +62,7 @@ function startFixture() {
   });
   return new Promise((r) => srv.listen(FIX_PORT, "127.0.0.1", () => r(srv)));
 }
-/* Control-plane round trip from the host page (differential.mjs
-   send pattern): every navigation mints a zl:navHandle route, the
-   only shape whose commit actually streams the real content. */
+
 function send(pg, msg, timeoutMs = 10000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
@@ -127,11 +106,7 @@ try {
   await sleep(2500); // the devtools poll + first ticks
   if (!(await lag())) throw new Error("HARNESS-ERROR: no loopLag reported by the devtools host page (instrument not live)");
 
-  /* The engine serves the app shell immediately (nav responseStart
-     ~few ms) and streams the rewritten content in after commit, so
-     the honest user-visible metric is marker-appear latency from
-     goto start, measured like the other e2e harnesses: commit then
-     poll for the marker (differential.mjs waitFor pattern). */
+  
   async function waitMarker(pg, sel, text, ms) {
     return waitFor("marker " + sel, ms, () =>
       pg.locator(sel).textContent().then((x) => (x === text ? x : null)).catch(() => null));

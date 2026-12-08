@@ -7,17 +7,7 @@ import {
 } from "../codec";
 import { forwardedHeaders } from "../request";
 
-/* #425/#633: the navguard popup marker (/__zl_nav__/<b64u of the full
-   destination>) is an engine route that decodeClientUrl resolves, but
-   the Referer seam in forwardedHeaders only walked decodePath / NAVH /
-   query-handle / legacy-/zl/ arms. A subresource issued from a page
-   parked on a marker route (pane navigations keep the in-place marker
-   serve) therefore went upstream Referer-less and logged "engine-route
-   referrer did not decode; Referer omitted" - Google's sign-in backend
-   answers a Referer-less identifier RPC with the generic rejection.
-   The marker arm must decode the b64u payload to its http(s)
-   destination and union the marker URL's own search (mergeRouteSearch
-   semantics), and fail closed on a tampered payload. */
+
 
 const ENGINE = "https://lobsterbrowse-content.example.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));

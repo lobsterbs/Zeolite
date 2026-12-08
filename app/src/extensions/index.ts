@@ -1,8 +1,4 @@
-/* Zeolite extension subsystem: public surface (Phase 1).
 
-   Consumers (LobsterBrowse, tests) import from here only â never the
-   internals. The singleton manager owns lifecycle and persistence;
-   compatibility is queryable through the matrix. */
 
 export { extensions, ExtensionManager } from "./manager";
 export type { InstallResult, LifecycleListener } from "./manager";
@@ -18,9 +14,7 @@ export { ExtensionMessenger } from "./messaging";
 export { ExtensionStorageArea } from "./storage";
 export { readZip, locateManifest } from "./package";
 export { resolveContentScripts, contentScriptMatches, globToRegExp } from "./content-scripts";
-/* #515 wave: the engine-owned history store and the programmatic
-   content-script registration store (contentScripts/scripting/
-   userScripts registrations). */
+
 export { HISTORY } from "./history";
 export { REGISTRATIONS, normalizeRegistration } from "./registrations";
 export type { RegisteredScript, RegistrationOrigin, RegistrationOptions } from "./registrations";

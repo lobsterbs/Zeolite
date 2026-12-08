@@ -1,28 +1,4 @@
-/* Issue #537 (#549 child): real-Chromium acceptance for
-   page-created blob workers. Chromium serves blob: worker scripts
-   straight from the blob store with no fetch event, so the SW-side
-   prelude injection cannot reach them; the fix wraps the constructor
-   so the worker loads a fresh wrapper blob that imports the engine's
-   /zl-bw/ prelude route first. This suite proves the whole chain in a
-   genuine browser: classic, module and nested blob workers all boot
-   with the page's site token and virtual base, their fetch/XHR/
-   importScripts inputs ride engine routes to the fixture (the fixture
-   sees the traffic arrive), relative inputs resolve against the
-   virtual base, the worker's indexedDB namespace is site-scoped (no
-   engine database names leak), and a worker created INSIDE a worker
-   inherits the same site token.
 
-   Acceptance remainder (#537): a blob worker's WebSocket rides the
-   prelude's bridge (echo against a loopback RFC6455 server), a
-   cross-origin fetch rides the engine to a second fixture origin,
-   cookie-bearing fetches ride the same route (observational echo),
-   a terminated worker's SOURCE blob stays usable (native blob
-   semantics survive teardown), a module blob worker's ABSOLUTE https
-   import rides the engine, and two virtual sites' workers with the
-   same database name read back only their own value (storage
-   isolation). Everything is loopback fixtures only; ports 6034/7134
-   and 7135 never collide with e2e.mjs (6002/7101), guest-sw
-   (6009/7109), the vctx-restart suite or importmap (6036/7136). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -92,12 +68,7 @@ function moduleSrc() {
   ].join("\n");
 }
 
-/* Network remainder worker: WebSocket through the prelude bridge,
-   a cross-origin fetch to the second fixture origin, and a
-   cookie-bearing fetch pair (prime, then echo). The cookie echo is
-   observational: the gate is that both requests rode the engine
-   route (the fixture sees them); what the upstream jar does with
-   Set-Cookie is transport behavior covered by the engine suites. */
+
 function netSrc() {
   return [
     "self.onmessage = async function () {",
@@ -130,8 +101,7 @@ function netSrc() {
   ].join("\n");
 }
 
-/* Storage-isolation worker: opens the SAME database name on every
-   virtual site and writes the site's own marker, then reads back. */
+
 function isoSrc(site) {
   return [
     "self.onmessage = async function () {",
@@ -229,9 +199,7 @@ async function main() {
       else if (u.pathname === "/api/echo-cookie") { res.writeHead(200, { "content-type": "text/plain", "access-control-allow-origin": "*" }); res.end("cookie=" + String(req.headers.cookie || "none")); }
       else { res.writeHead(404); res.end("no"); }
     });
-    /* Minimal RFC6455 echo: accept any upgrade on /ws, echo every
-       text frame back prefixed with ECHO:. Enough for the bridge's
-       open/send/recv/close round trip. */
+    
     srv.on("upgrade", (req, sock) => {
       const u = new URL(req.url, FX_A);
       if (u.pathname !== "/ws") { sock.destroy(); return; }
@@ -281,9 +249,7 @@ async function main() {
       hits.push(u.pathname);
       if (u.pathname === "/dir/page.html") { res.writeHead(200, { "content-type": "text/html" }); res.end(pageHtml("site-B")); }
       else if (u.pathname === "/api/data.txt") { res.writeHead(200, { "content-type": "text/plain", "access-control-allow-origin": "*" }); res.end("DIRECT-B"); }
-      /* #537 remainder: the net worker's cross-origin fetch targets
-         FX_B, so the second origin must serve the same CORS probe
-         FX_A serves — the check asserts the body round-trips. */
+      
       else if (u.pathname === "/api/cors.txt") { res.writeHead(200, { "content-type": "text/plain", "access-control-allow-origin": "*" }); res.end("CORS-OK"); }
       else { res.writeHead(404); res.end("no"); }
     });
@@ -292,10 +258,7 @@ async function main() {
   engineProc = spawn(bin, ["--port", String(ENGINE_PORT), "--static", resolve("app/dist")], { env: { ...process.env, ZL_TEST_ALLOW_PRIVATE_DESTS: "1", ZL_TEST_EGRESS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
   engineProc.stdout.on("data", (c) => engineErr.push(String(c)));
   engineProc.stderr.on("data", (c) => engineErr.push(String(c)));
-  /* Wait until the engine ANSWERS, not merely until a fixed sleep
-     elapses: a cold first boot (wasm glue init, upstream DNS pinning)
-     can outlast any constant, and the first proxied load would 502
-     into a virtual frame without the fixture's script globals. */
+  
   let ready = false;
   for (let i = 0; i < 180; i++) {
     try {
@@ -311,11 +274,7 @@ async function main() {
   page.on("console", (m) => console.log("PAGE-CONSOLE " + m.type() + " " + m.text().slice(0, 200)));
   page.on("pageerror", (e) => console.log("PAGE-ERROR " + String(e).slice(0, 300)));
   const drive = async (virtualUrl) => {
-    /* A cold engine's first proxied load can answer 502 while its
-       upstream path warms (degraded egress boxes); the fixture frame
-       then exists but carries an error document without __run. Retry
-       the whole load until the fixture script globals are live — on a
-       healthy engine the first attempt succeeds and this is a no-op. */
+    
     for (let attempt = 0; attempt < 6; attempt++) {
       await page.goto(ENGINE + "/?url=" + encodeURIComponent(virtualUrl));
       await sleep(2500);
@@ -339,8 +298,7 @@ async function main() {
   await check("page-side wrap machinery is live (controller, wrapped ctor, blob XHR)", () => {
     const d = res.diag ?? {};
     if (!d.ctl || d.ctl === "none" || String(d.ctl).startsWith("ERR")) throw new Error("ctl=" + d.ctl);
-    /* the dist is minified, so the wrapper class name is mangled: the
-       native ctor is literally "Worker", any other name is the wrap. */
+    
     if (d.wname === "Worker" || !d.wname) throw new Error("wname=" + d.wname);
     if (d.xhr !== "200:self.__DG=1;") throw new Error("xhr=" + d.xhr);
     return "live";
@@ -407,9 +365,7 @@ async function main() {
     if (v !== "CHILD-DONE") throw new Error("nested=" + v);
     return v;
   });
-  /* child relay mint wrappers interleave with the child's own app
-     messages (they are forwarded up by the prelude), so the child
-     steps are scanned across every childN entry, not by index. */
+  
   const childEntries = res.log
     .filter((l) => /^nested:child\d+=/.test(l))
     .map((l) => l.slice("nested:child".length).replace(/^\d+=/, ""));
@@ -453,9 +409,7 @@ async function main() {
   });
   await check("terminated worker's SOURCE blob stays usable (native blob semantics)", () => {
     if (res.probe.reboot !== "DONE") throw new Error("reboot=" + JSON.stringify(res.probe));
-    /* The first boot logs under the classic label, the rebooted
-       worker under its own reboot label — both must have posted
-       their site token for the source blob to be proven usable. */
+    
     const sites = res.log.filter((l) => l.startsWith("classic:site=") || l.startsWith("reboot:site="));
     if (sites.length < 2) throw new Error("the rebooted worker never re-posted its site token");
     return "rebooted from the same blob URL";
@@ -466,7 +420,7 @@ async function main() {
     return v;
   });
 
-  /* --- second virtual site: same database name, different marker --- */
+  
   const resB = await drive(VIRTUAL_PAGE_B);
   await check("site-B worker with the SAME db name reads back only its own value (no cross-site storage)", () => {
     if (resB.probe.iso !== "DONE") throw new Error(JSON.stringify(resB.probe));

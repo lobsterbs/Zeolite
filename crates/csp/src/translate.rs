@@ -1,8 +1,4 @@
-/* #615: the browser-visible deny-only CSP translation planner,
-ported from csp-translation.ts (#452/#527). It accepts only the
-audited deny-only source-list directives with 'none' as the whole
-source list; every rejection is typed, and no upstream source
-text is ever copied into an outcome. */
+
 
 use crate::{MAX_DIRECTIVES, MAX_POLICY_BYTES};
 use std::collections::BTreeSet;
@@ -51,9 +47,7 @@ pub enum TranslationDecision {
 }
 
 impl TranslationDecision {
-    /* The visible x-zl-csp marker row (#527): engine-generated
-    whitelisted directive names or a reason enum, never upstream
-    source text. */
+    
     pub fn marker(&self) -> String {
         match self {
             Self::Candidate { directives, .. } => {
@@ -77,8 +71,7 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
             reason: UnsupportedReason::Oversize,
         };
     }
-    /* Reject commas (multiple header policies) and CRLF instead of
-    reinterpreting their intersection as a single weaker policy. */
+    
     if raw.trim().is_empty() || raw.bytes().any(|b| b < 0x20 || b == 0x7f || b == b',') {
         return Unsupported {
             reason: UnsupportedReason::InvalidSyntax,
@@ -114,9 +107,7 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
                 reason: UnsupportedReason::UnsupportedDirective,
             };
         }
-        /* 'none' must be the WHOLE source list: combined with
-        another source it is ignored, so accepting a mixture could
-        dramatically broaden the policy. */
+        
         if tokens.len() != 2 || !tokens[1].eq_ignore_ascii_case("'none'") {
             return Unsupported {
                 reason: UnsupportedReason::UnsupportedSource,
@@ -140,9 +131,7 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
     }
 }
 
-/* Candidate headers are NOT applied by this crate. This classifies
-both enforcement and report-only headers without re-parsing,
-the port of planCspHeaders. */
+
 pub fn plan_headers(
     enforcing: Option<&str>,
     report_only: Option<&str>,

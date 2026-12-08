@@ -1,9 +1,6 @@
 /* @ts-self-types="./adblock_wasm.d.ts" */
 
-/**
- * The wasm binding used by the Zeolite service worker. Loads lazily
- * when filter lists load, never at service worker boot (#562).
- */
+
 export class WasmAdblock {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -22,13 +19,7 @@ export class WasmAdblock {
         const ret = wasm.wasmadblock_canary_blocks(this.__wbg_ptr);
         return ret !== 0;
     }
-    /**
-     * @param {string} url
-     * @param {string} source_url
-     * @param {string} request_type
-     * @param {string} method
-     * @returns {string | undefined}
-     */
+    
     check_network(url, source_url, request_type, method) {
         let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
         try {
@@ -73,12 +64,7 @@ export class WasmAdblock {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
         }
     }
-    /**
-     * @param {string} url
-     * @param {string} classes_json
-     * @param {string} ids_json
-     * @returns {string}
-     */
+    
     hidden_css(url, classes_json, ids_json) {
         let deferred4_0;
         let deferred4_1;

@@ -9,11 +9,7 @@ import {
 } from "../codec";
 import { virtualVkWidgetUrl } from "../request";
 
-/* The VK Open API url=/location= seam (#669, the #112 co= class): the
-   openapi.js loader names the embedding page in url= on the widget
-   endpoints and in location= on the auth transport, so a virtualized
-   page names the engine route and the widget renders the base-domain
-   error. The helpers pin the issue's URL shapes. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (url: string) =>
   "https://vk.com/widget_comments.php?app=123&url=" + encodeURIComponent(url) + "&title=Fixture";
@@ -88,7 +84,7 @@ describe("virtualVkWidgetUrl (#669 vk class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/post/vk-test?hl=en";
     expect(virtualVkWidgetUrl(widget(ENGINE + encodeDest(PAGE)), ref, ENGINE)).toBe(widget(PAGE));
   });

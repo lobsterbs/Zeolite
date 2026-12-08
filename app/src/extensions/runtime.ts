@@ -1,13 +1,4 @@
-/* Zeolite extension subsystem: runtime API surface.
 
-   The centralized registry. buildApi() produces the browser.* object a
-   given extension context sees, plus a callback-compatible chrome.*
-   surface over the same permission-gated implementations.
-   Not-yet-implemented namespaces are intentionally ABSENT so feature
-   detection like "if (browser.tabs)" answers honestly instead of
-   throwing or, worse, lying. Events that need the background runtime
-   (onInstalled/onStartup) register listeners but do not fire until
-   that phase lands. */
 
 import type { ExtensionRecord, ExtensionId } from "./types";
 import { extensionUrl } from "./origin";
@@ -100,20 +91,13 @@ export function makeEvent<L>(): EventNamespace<L> & { _listeners: Set<L> } {
 export interface ApiDeps {
   messenger: ExtensionMessenger;
   storage: { local: ExtensionStorageArea; sync: ExtensionStorageArea; session: ExtensionStorageArea };
-  /** Manager owning the installed set; management.* reads live state
-      from it. Without one, management.get/getAll see nothing and the
-      mutating calls reject honestly. */
-  /** #560: the package _locales resolved once per context;
-      getMessage answers "" like Chrome answers a missing name. */
+  
+  
   i18n?: I18nResolved;
   manager?: ExtensionManager;
 }
 
-/* #560: Chrome Port shape over the raw ExtensionPort. Chrome
-   delivers connected ports with onMessage/onDisconnect as event
-   objects (addListener/removeListener/hasListener); the raw
-   ExtensionPort exposes them as subscribe methods, which TM-class
-   extension code cannot drive. */
+
 function chromePortShape(p: ExtensionPort): {
   name: string;
   sender: MessageSender;
@@ -166,8 +150,7 @@ function wrapArea(area: ExtensionStorageArea): Record<string, unknown> {
 
 /* ---- tabs / windows event plumbing -------------------------------- */
 
-/** Args one extension's tab listener gets for a registry event, with
-    url/title fields permission-gated per Firefox semantics. */
+
 function tabsEventArgs(
   ext: ExtensionRecord,
   kind: "created" | "updated" | "activated" | "removed",
@@ -196,8 +179,7 @@ function makeTabsEvent(
       offs.set(l, TABS.subscribe((ev) => {
         const args = tabsEventArgs(ext, kind, ev);
         if (!args) return;
-        /* #271: if permission gating stripped every changeInfo field,
-           the extension must not see the event at all. */
+        
         if (kind === "updated" && args[1] && typeof args[1] === "object" && Object.keys(args[1]).length === 0) return;
         try {
           l(...args);
@@ -214,12 +196,7 @@ function makeTabsEvent(
   };
 }
 
-/* webNavigation events gated by the webNavigation permission, exactly
-   as Firefox delivers them. Listener filters accept the webRequest
-   pattern grammar ({ urls: [...] }) and Firefox's richer UrlFilter
-   object (urlMatches, hostEquals, queryEquals, ports, ...) (#560
-   residual); an invalid regex throws at addListener, as Firefox
-   throws at the call. */
+
 function makeWebNavEvent(
   ext: ExtensionRecord,
   kind: NavigationKind,
@@ -296,8 +273,7 @@ function makeMenusEvent(extId: ExtensionId): EventNamespace<(info: unknown, tab:
   };
 }
 
-/* #44: downloads.onChanged receives the registry state reports the
-   host sends back through zl:downloadState. */
+
 function makeDownloadsEvent(extId: ExtensionId): EventNamespace<(delta: unknown) => void> {
   const offs = new Map<unknown, () => void>();
   return {
@@ -319,9 +295,7 @@ function makeDownloadsEvent(extId: ExtensionId): EventNamespace<(delta: unknown)
   };
 }
 
-/* #560: host platform facts in the PlatformInfo vocabulary Chrome
-   and Firefox share, derived from the navigator this worker actually
-   runs under. Unknown stays the honest "unknown". */
+
 function hostOs(ua: string): string {
   if (/Android/i.test(ua)) return "android";
   if (/CrOS/i.test(ua)) return "cros";
@@ -353,15 +327,7 @@ function hostBrowserInfo(): { name: string; version: string } {
   return { name: brand, version: m ? m[1] : "" };
 }
 
-/* #519: parse + validate a legacy tabs inject call: (details) |
-   (details, callback) | (tabId, details) - the validation layer
-   has already sliced the (tabId, details, callback) form's
-   callback, so only the (details, callback) form's function
-   reaches the second slot. Firefox's InjectDetails members that
-   the engine cannot honor reject here (frame targeting,
-   allFrames, user cssOrigin), the accepted ones (runAt,
-   matchAboutBlank) pass through with honest delivery: injected
-   code runs in the page world, main frame only. */
+
 function legacyInjectCall(
   kind: "js" | "css" | "rmcss",
   a: unknown,
@@ -413,17 +379,11 @@ function legacyInjectCall(
   if (kind !== "js" && d.cssOrigin !== undefined && d.cssOrigin !== "author") {
     throw new Error("zeolite: cssOrigin '" + String(d.cssOrigin) + "' is not available (the page listener injects author styles only)");
   }
-  /* matchAboutBlank: accepted; an about:-class page carries no
-     scripting listener, so executeScript rejects after the 30s
-     answer window instead of pretending the script ran. */
+  
   return { tabId, details: out, callback };
 }
 
-/* The (details, callback) overload's delivery: same one-shot
-   contract as the sliced response callback (arg-schemas.ts) -
-   invoked once with the fulfillment value, no arguments when the
-   value is undefined, no arguments on rejection - while the
-   returned promise keeps carrying the failure. */
+
 function finishLegacyInject<T>(p: Promise<T>, callback?: (value?: unknown) => void): Promise<T> {
   if (callback) {
     Promise.resolve(p).then(
@@ -441,9 +401,7 @@ export function buildApi(
   sender: MessageSender,
   deps: ApiDeps
 ): { browser: Record<string, unknown>; chrome: Record<string, unknown> } {
-  /* Bridge the messaging event namespaces into the messenger so
-     listeners registered by any context of this extension are
-     reachable from every other context. */
+  
   const offs = new Map<unknown, () => void>();
   function bridged<L>(reg: (l: L) => () => void): EventNamespace<L> {
     return {
@@ -458,19 +416,12 @@ export function buildApi(
       hasListener: (l: L) => offs.has(l),
     };
   }
-  /* runtime.onSuspend: dispatched by idleTerminate just before a
-     service-worker background is torn down. The event object is
-     handed to the background runtime here so the termination path can
-     reach the listeners the scripts registered; only service-worker
-     backgrounds are ever terminated, so only they register. */
+  
   const onSuspendEvent = makeEvent<() => void>();
   if (sender.context === "background" && backgroundIsServiceWorker(ext)) {
     registerSuspendEvent(ext.id, onSuspendEvent);
   }
-  /* The context's locale resolution: deps.i18n when the context
-     resolved the package (context.ts), else an empty-catalog default
-     that keeps getMessage at Chrome's "" answer (the w572 TM lesson:
-     a missing namespace there is fatal, an empty one is honest). */
+  
   const i18nRes: I18nResolved =
     deps.i18n ?? {
       locale: typeof ext.manifest.default_locale === "string" ? ext.manifest.default_locale : "en",
@@ -478,65 +429,35 @@ export function buildApi(
     };
   const runtime = {
     id: ext.id,
-    /* #523: getManifest localizes the manifest's __MSG_*__ string
-       fields against the context-resolved locales, like Chrome;
-       without deps.i18n the empty map keeps every literal token (an
-       honest no-locale env, not a fabricated one). */
+    
     getManifest: (): Record<string, unknown> =>
       substituteManifestStrings(JSON.parse(JSON.stringify(ext.manifest)) as Record<string, unknown>, i18nRes),
     getURL: (path: string): string => extensionUrl(ext.id, path),
-    /* #560: platform identity. TM-class background init awaits both
-       methods through callback-only Promises; when one is missing the
-       TypeError aborts that await, the init never completes, and every
-       later page message queues forever. The values are the host
-       navigator's honest facts, no guesses. */
+    
     getPlatformInfo: (): Promise<{ os: string; arch: string }> =>
       Promise.resolve(hostPlatformInfo()),
     getBrowserInfo: (): Promise<{ name: string; version: string }> =>
       Promise.resolve(hostBrowserInfo()),
-    /* #518: live extension contexts. The background answers, so it
-       exists; registered page clients of this extension are live
-       extension pages served as tabs. Ids are not derivable yet and
-       Firefox makes them optional. */
+    
     getContexts: async (): Promise<Array<{ contextType: string }>> => [
       { contextType: "BACKGROUND" },
       ...pageClientsOf(ext.id).map(() => ({ contextType: "TAB" })),
     ],
-    /* #518: the engine has no update server, so the check answers
-       Firefox's no_update honestly - never a fabricated update. */
+    
     requestUpdateCheck: (): Promise<{ status: "no_update" }> => Promise.resolve({ status: "no_update" }),
-    /* #518: the URL persists per extension and opens through the real
-       tabs bridge when the extension uninstalls (manager.uninstall);
-       only http(s) URLs are accepted (uninstall-url.ts). */
+    
     setUninstallURL: (url?: unknown) => {
       setUninstallUrlOf(ext.id, url);
       return Promise.resolve();
     },
-    /* #518: Firefox-shaped overloads. runtime.sendMessage(message)
-     sends internally; runtime.sendMessage(targetId, message) sends
-     cross-extension (delivered to the target's onMessageExternal when
-     its externally_connectable.ids admit this extension). A single
-     string argument stays a message payload - the id overload needs
-     the second argument, exactly as in Firefox. The same overloads
-     exist on connect: connect(name) keeps the legacy name form, and
-     connect(otherId, { name }) opens an external port. */
-    /* #518: openOptionsPage walks the same granted-navigation flow the
-       host's zl:openExtPage uses: a rooted page URL with a 5-minute
-       page token, opened through the real tabs bridge. Firefox's
-       open_in_tab=false embedding has no host surface here, so the
-       page always opens as a tab (compat.ts documents it). */
+    
+    
     openOptionsPage: (): Promise<void> => {
       const url = extPageOpenUrl(ext, "options");
       if (!url) return Promise.reject(new Error("zeolite: no options page declared"));
       return TABS.create({ url, active: true }).then(() => undefined);
     },
-    /* #518: runtime.reload re-parses the stored package (same
-       identity), drops the messenger listeners so stale closures
-       cannot answer, and re-boots the background. The boot marker
-       persists, so the re-boot fires onStartup and never onInstalled,
-       exactly like Firefox. ponytail: the re-boot is async by
-       necessity (package re-parse), but the caller's runtime object
-       must not die mid-call, so the reload is fired, not awaited. */
+    
     reload: (): void => {
       if (!mgr) throw new Error("zeolite: no manager attached to this engine");
       void (async () => {
@@ -550,8 +471,7 @@ export function buildApi(
         }
         await bootExtension(live);
       })().catch(() => {
-        /* a failed reload keeps the record's lastError; the engine
-           must not propagate an extension failure */
+        
       });
     },
     sendMessage: (...args: unknown[]): Promise<unknown> => {
@@ -563,17 +483,14 @@ export function buildApi(
       return deps.messenger.sendMessage(ext.id, sender, a);
     },
     onMessage: bridged<MessageListener>((l) => deps.messenger.onMessage(ext.id, l)),
-    /* #560: both port surfaces are Chrome-shaped: onMessage and
-       onDisconnect are event objects, matching how TM-class
-       extension code drives a connected port. */
+    
     connect: (...args: unknown[]): ExtensionPort => {
       const [a, b] = args;
       const nameOf = (v: unknown): string =>
         v && typeof v === "object" && typeof (v as { name?: unknown }).name === "string"
           ? (v as { name: string }).name
           : "";
-      /* Two string-ish args name a target extension id (Chrome/Firefox
-         external form); a single string stays the legacy port name. */
+      
       if (typeof a === "string" && args.length > 1) {
         const name = nameOf(b);
         if (a === ext.id) return chromePortShape(deps.messenger.connect(ext.id, name, sender)) as unknown as ExtensionPort;
@@ -588,41 +505,19 @@ export function buildApi(
     get lastError(): null {
       return null;
     },
-    /* Register-only until the background runtime phase fires them;
-       onSuspend is dispatched by idleTerminate at teardown. */
+    
     onInstalled: makeEvent<(details: unknown) => void>(),
     onStartup: makeEvent<() => void>(),
-    /* TM-class background boot registers runtime.onUpdateAvailable
-       during init; an undefined event member aborts the whole
-       bootstrap with a TypeError inside the init chain (the same
-       #573 failure class that once left options pages pinging into
-       a deaf background). No engine update channel exists to ever
-       fire it, so the surface mounts inert like the register-only
-       lifecycle events above. */
+    
     onUpdateAvailable: makeEvent<(details: unknown) => void>(),
     onSuspend: onSuspendEvent,
-    /* #573: Chrome exposes the external messaging event surfaces on
-       runtime. TM-class background boot registers every listener
-       surface (onMessage, onConnect, onConnectExternal) during
-       startup; an undefined namespace aborts the whole bootstrap
-       with a TypeError inside the init chain, leaving the
-       extension deaf: options pages ping forever and never render.
-       #518: the surfaces are now live for extension-to-extension
-       traffic - a cross-extension send reaches onMessageExternal
-       when the target's externally_connectable.ids admit the sender,
-       with the real sender id/origin. Web-page sends (the matches
-       key) stay refused: a page-world sender carries no trusted
-       cross-extension identity (compat matrix records it). */
+    
     onMessageExternal: bridged<MessageListener>((l) => deps.messenger.onMessageExternal(ext.id, l)),
     onConnectExternal: bridged<ConnectListener>((l) =>
       deps.messenger.onConnectExternal(ext.id, (raw) => l(chromePortShape(raw) as unknown as ExtensionPort)),
     ),
   };
-  /* MV2 chrome.extension: Chrome keeps this namespace on every MV2
-     context and removed it in MV3, so it mounts for MV2 records only.
-     inIncognitoContext is false (the engine has no incognito
-     browsing); getBackgroundPage/getViews answer like a context with
-     no live page; getURL shares the runtime implementation. */
+  
   const extensionNs =
     ext.manifestVersion === 2
       ? {
@@ -630,10 +525,7 @@ export function buildApi(
           getURL: runtime.getURL,
           getBackgroundPage: (): null => null,
           getViews: (): unknown[] => [],
-          /* #523: Firefox gates. The engine serves no file: scheme and
-             has no incognito browsing, so both answers are the honest
-             constants; lastError is the runtime alias (null when no
-             send error is pending). */
+          
           isAllowedFileSchemeAccess: (): Promise<boolean> => Promise.resolve(false),
           isAllowedIncognitoAccess: (): Promise<boolean> => Promise.resolve(false),
           get lastError(): null {
@@ -641,22 +533,9 @@ export function buildApi(
           },
         }
       : undefined;
-  /* #560: chrome.i18n from the package own _locales, resolved once
-     per context by context.ts (serve.ts embeds the same data for
-     page worlds); i18nRes above carries the missing-deps fallback. */
+  
   const i18nNs = makeI18nNs(i18nRes);
-  /* #50: Firefox gates browser.storage on the "storage" permission;
-     mounted only when granted - like cookies/notifications/webRequest -
-     so feature detection answers honestly and the background/page
-     surface agrees with the content-script storage gate in the SW.
-     #520: storage.onChanged is the top-level Firefox event - every
-     area of this extension's own storage reports (changes, areaName)
-     here, in every background context (one context per extension
-     shares the area instances, so cross-surface changes arrive).
-     storage.session gains Firefox's setAccessLevel, enforced at the
-     SW content-script gate from the same registry. The sync surface
-     reports Firefox's real quota constants, and the engine enforces
-     them (102400 total, 8192 per item, 512 items, write-op rates). */
+  
   const storageNs = ext.permissions.includes("storage")
     ? (() => {
         const areas = [deps.storage.local, deps.storage.sync, deps.storage.session];
@@ -693,21 +572,16 @@ export function buildApi(
           },
           session: {
             ...wrapArea(deps.storage.session),
-            /* #520: Firefox documents the plain-string form; Chrome's
-               {accessLevel} object form is accepted too. The level is
-               enforced at the SW content-script gate immediately. */
+            
             setAccessLevel: (arg: unknown) => setSessionAccessLevel(ext.id, arg),
           },
-          /* #520: the enterprise-policy area. No policy source exists,
-             so it answers honestly empty and writes reject read-only
-             (storage.ts makeManagedArea). */
+          
           managed: makeManagedArea(),
           onChanged,
         };
       })()
     : undefined;
-  /* #519: the MV2 legacy members above; the helpers reject the
-     engine-impossible parts of Firefox's InjectDetails honestly. */
+  
   const tabsLegacyNs =
     ext.manifest.manifest_version === 2
       ? {
@@ -718,14 +592,10 @@ export function buildApi(
               if (tabId === undefined) {
                 return Promise.reject(new Error("zeolite: tabs.executeScript requires a tabId (no active tab)"));
               }
-              /* Firefox defaults the omitted tabId to the active tab
-                 of the current window; the engine's single window has
-                 exactly one. */
+              
               return finishLegacyInject(
                 SCRIPTING.legacyExecute(ext, tabId, call.details).then((results) => {
-                  /* MDN: the promise resolves with the script results
-                     per injected frame; an injected-unit error REJECTS
-                     the promise instead of riding as an entry. */
+                  
                   const failed = results.find((r) => typeof r.error === "string");
                   if (failed) throw new Error(failed.error);
                   return results.map((r) => r.result);
@@ -733,8 +603,7 @@ export function buildApi(
                 call.callback,
               );
             } catch (e) {
-              /* In-contract calls never reject synchronously: the
-                 semantic errors above arrive as rejections. */
+              
               return Promise.reject(e instanceof Error ? e : new Error(String(e)));
             }
           },
@@ -765,10 +634,7 @@ export function buildApi(
         }
       : undefined;
 
-  /* tabs: the engine-side mirror of the UI tab model (see ./tabs).
-     The tabs permission (or a matching host permission) gates url and
-     title visibility exactly as Firefox does; getCurrent has no tab
-     context here and rejects honestly. */
+  
   const tabsNs = {
     get: (id: number) => {
       const t = TABS.get(id);
@@ -777,10 +643,7 @@ export function buildApi(
     getCurrent: () =>
       Promise.reject(new Error("zeolite: tabs.getCurrent may only be called from a tab context")),
     query: (q: Record<string, unknown> = {}) => {
-      /* #278: url/title filtering needs the "tabs" permission OR a
-         host permission covering the tab. Without the broad permission
-         the result set is limited to host-visible tabs, so a filtered
-         query can neither leak nor confirm URLs outside the grants. */
+      
       if (!ext.permissions.includes("tabs") && (q.url !== undefined || q.title !== undefined)) {
         return Promise.resolve(
           TABS.query(q)
@@ -799,10 +662,7 @@ export function buildApi(
       TABS.sendMessage(ext, tabId, msg, options),
     /* #519: Firefox's TAB_ID_NONE (-1) for no-browser-window states. */
     TAB_ID_NONE: -1,
-    /* #519: duplicate rides the real create seam - same url, a fresh
-       tab with its own id, onCreated through the registry. Firefox's
-       duplicate carries the pinned state; the create seam has no
-       pinned property, so the copy lands unpinned (compat.ts). */
+    
     duplicate: (tabId: number, props?: { index?: number; active?: boolean }) => {
       const t = TABS.get(tabId);
       if (!t) return Promise.reject(new Error("Invalid tab ID: " + tabId));
@@ -812,10 +672,7 @@ export function buildApi(
         ...(props?.index !== undefined ? { index: props.index } : {}),
       });
     },
-    /* #519: highlight without a highlighted-set concept - the
-       single-window model activates the LAST tab in the list, exactly
-       the one Firefox activates, and the others are a no-op here;
-       unknown ids reject. onHighlighted is not mounted (compat.ts). */
+    
     highlight: async (info: { tabs?: unknown }) => {
       const ids = info && typeof info === "object" && Array.isArray(info.tabs) ? info.tabs : null;
       if (!ids || ids.length === 0) {
@@ -828,16 +685,14 @@ export function buildApi(
       }
       await TABS.update(ids[ids.length - 1] as number, { active: true });
     },
-    /* #519: Firefox's MV2 legacy leg of the scripting engine
-       (schema max_manifest_version 2, so MV3 records never see
-       the members), host-grant permissioned, results per MDN. */
+    
     ...(tabsLegacyNs ?? {}),
     onCreated: makeTabsEvent(ext, "created"),
     onUpdated: makeTabsEvent(ext, "updated"),
     onActivated: makeTabsEvent(ext, "activated"),
     onRemoved: makeTabsEvent(ext, "removed"),
   };
-  /* windows: this engine is a single window; focus never changes. */
+  
   const win = (populate: boolean) => ({
     id: 1,
     focused: true,
@@ -858,34 +713,22 @@ export function buildApi(
     getAll: (opts?: { populate?: boolean }) => Promise.resolve([win(!!opts?.populate)]),
     onFocusChanged: makeEvent<(windowId: number) => void>(),
   };
-  /* scripting: files are read from the package here and pushed to
-     the target page; the page listener executes them with the
-     content-script API surface. Permissions enforced inside. */
+  
   const scriptingNs = {
     executeScript: (inj: ScriptingInjection) => SCRIPTING.executeScript(ext, inj),
     insertCSS: (inj: ScriptingInjection) => SCRIPTING.insertCSS(ext, inj),
     removeCSS: (inj: ScriptingInjection) => SCRIPTING.removeCSS(ext, inj),
   };
-  /* webNavigation: events derived from the real interception
-     lifecycle. beforeNavigate fires at navigation interception,
-     committed when the document response is known (cache hits
-     included), completed at document stream end; onDOMContentLoaded
-     arrives from the page-world bridge (no bridge, no event). */
+  
   const webNavigationNs = {
     onBeforeNavigate: makeWebNavEvent(ext, "beforeNavigate"),
     onCommitted: makeWebNavEvent(ext, "committed"),
     onCompleted: makeWebNavEvent(ext, "completed"),
     onDOMContentLoaded: makeWebNavEvent(ext, "domcontentloaded"),
   };
-  /* contextMenus + Firefox's menus alias over one registry. #519:
-     update/remove follow Firefox's Promise semantics - an unknown id
-     or bad property rejects instead of a silent no-op, update merges
-     properties (parent checks included), and clicks carry Firefox's
-     checkbox/radio state transitions. */
+  
   const contextMenusNs = {
-    /* #519: Firefox platform constant - the maximum number of
-       top-level menu items an extension may add before the browser
-       refuses further top-level additions. */
+    
     ACTION_MENU_TOP_LEVEL_LIMIT: 6,
     create: (props: Record<string, unknown> = {}) => MENUS.create(ext, props),
     update: async (id: string | number, props: Record<string, unknown> = {}) => {
@@ -897,29 +740,20 @@ export function buildApi(
     removeAll: () => MENUS.removeAll(ext.id),
     onClicked: makeMenusEvent(ext.id),
   };
-  /* #44: search/onChanged answer from the host-report registry
-     (zl:downloadState), keyed by the zl:downloadOp handoff ids. An
-     extension sees only its own handoffs; the registry is in-memory
-     and dies with the worker. */
+  
   const downloadsNs = {
     download: (opts: Record<string, unknown>) =>
       DOWNLOADS.download(ext, opts as unknown as { url: string; filename?: string; saveAs?: boolean }),
     search: (query: Record<string, unknown> = {}) =>
       Promise.resolve(DOWNLOADS.search(ext, query as { id?: number })),
-    /* Member slice: erase removes matching TERMINAL handoff records
-       (memory + the durable store row) and resolves with the erased
-       ids; active handoffs stay tracked because the host owns the
-       live transfer (compat.ts). onCreated/onErased fire to the
-       owning extension only. */
+    
     erase: (query: Record<string, unknown> = {}) =>
       DOWNLOADS.erase(ext, query as { id?: number; limit?: number }),
     onChanged: makeDownloadsEvent(ext.id),
     onCreated: bridged<DownloadCreatedListener>((l) => DOWNLOADS.onCreated(ext.id, l)),
     onErased: bridged<DownloadErasedListener>((l) => DOWNLOADS.onErased(ext.id, l)),
   };
-  /* #43: notifications hand off to the host UI (zl:notifyOp) and
-     events come back through zl:notifyEvent. Mounted only with the
-     permission, so feature detection answers honestly. */
+  
   const notificationsNs = ext.permissions.includes("notifications")
     ? (() => {
         return {
@@ -937,18 +771,9 @@ export function buildApi(
         };
       })()
     : undefined;
-  /* #519: the toolbar action family over one per-tab registry (see
-     ./action). Mounted per manifest kind exactly as Firefox mounts
-     them: browser.action for an MV3 action key, browserAction or
-     pageAction for the MV2 keys. State changes hand off to the host UI
-     via zl:actionOp; clicks come back through zl:actionEvent. Firefox
-     shape per kind: action.onClicked fires the listener as
-     (tab, clickInfo) — two arguments, not one merged object — while
-     browserAction/pageAction deliver the Tab. All mutators are async
-     like Firefox: invalid details reject instead of throwing. */
+  
   const actionNsFor = (kind: ActionKind) => {
-    /* Seeding at mount: the host gets the manifest-default state op
-       before any setter runs, and get* answers exist immediately. */
+    
     ACTION.touch(ext, kind);
     return {
     isEnabled: async (details?: { tabId?: number | null }) => ACTION.isEnabled(ext, kind, details),
@@ -981,9 +806,7 @@ export function buildApi(
       ACTION.onClicked(ext.id, kind, (c) => {
         try {
           if (kind === "action") {
-            /* Firefox: action.onClicked delivers (tab, clickInfo).
-               clickInfo carries only the keys the host reported
-               (button for non-primary clicks, modifiers). */
+            
             const { tab, button, modifiers } = c;
             l(
               tab,
@@ -1004,8 +827,7 @@ export function buildApi(
   };
   const actionNs = ext.action?.kind === "action" ? actionNsFor("action") : undefined;
   const browserActionNs = ext.action?.kind === "browser_action" ? actionNsFor("browser_action") : undefined;
-  /* pageAction: Firefox mounts no badge surface and no enable/disable
-     on it; visibility is per-tab via show/hide and starts hidden. */
+  
   const pageActionNs = ext.action?.kind === "page_action"
     ? (() => {
         ACTION.touch(ext, "page_action");
@@ -1039,9 +861,7 @@ export function buildApi(
         };
       })()
     : undefined;
-  /* #42: cookies over the virtual jar (see ./cookies), mounted only
-     with the "cookies" permission; every call also host-permission
-     gates the target URL. */
+  
   const cookiesNs = ext.permissions.includes("cookies")
     ? (() => {
         return {
@@ -1049,18 +869,14 @@ export function buildApi(
           getAll: (d?: Record<string, unknown>) => cookiesGetAll(ext, d),
           set: (d: Record<string, unknown> = {}) => cookiesSet(ext, d),
           remove: (d: Record<string, unknown> = {}) => cookiesRemove(ext, d),
-          /* One durable store: the id carries every open tab. */
+          
           getAllCookieStores: () => cookiesGetAllCookieStores(),
-          /* #281: the listener travels with its owning extension so
-             delivery can re-check the cookies permission and a host
-             permission for the changed cookie. */
+          
           onChanged: bridged<CookieChangeListener>((l) => onCookieChanged(ext, l)),
         };
       })()
     : undefined;
-  /* permissions: advanced permission lifecycle. The engine has
-     no user prompt, so request() auto-grants anything the manifest
-     declared optional; anything else is refused. */
+  
   const permissionsNs = {
     contains: (perms: ApiPermissions = {}) => Promise.resolve(PERMS.contains(ext, perms)),
     getAll: () => Promise.resolve(PERMS.getAll(ext)),
@@ -1069,23 +885,10 @@ export function buildApi(
     onAdded: bridged<PermListener>((l) => PERMS.subscribeAdded(l)),
     onRemoved: bridged<PermListener>((l) => PERMS.subscribeRemoved(l)),
   };
-  /* webRequest: mounted only when the extension holds the
-     permission, so feature detection ("if (browser.webRequest)")
-     answers honestly. Header-modifying kinds additionally require
-     webRequestBlocking; listener url filters are honored at delivery
-     time by the registry. */
+  
   const webRequestNs = ext.permissions.includes("webRequest")
     ? (() => {
-        /* #521: Firefox extraInfoSpec — validated at addListener
-           (unknown strings fail) and ENFORCED per listener in the
-           registry (#521 slice 2): "blocking" opts a listener into
-           cancel/header-replacement (still requiring
-           webRequestBlocking), "requestHeaders"/"responseHeaders"
-           gate the header fields, and a spec'd listener that asks for
-           no blocking capability may register on the header-modifying
-           events observe-only without the permission. "asyncBlocking"
-           is in the accepted set for Chrome-shaped callers and
-           behaves as observation-only, which is documented. */
+        
         const SPEC_KEYS = new Set([
           "blocking",
           "requestHeaders",
@@ -1113,12 +916,7 @@ export function buildApi(
                 (kind === "beforeSendHeaders" || kind === "headersReceived") &&
                 !ext.permissions.includes("webRequestBlocking")
               ) {
-                /* #521 slice 2: Firefox per-listener model — a spec'd
-                   listener that asks for NO blocking capability
-                   ("requestHeaders"/"responseHeaders" only) registers
-                   observe-only without webRequestBlocking. A "blocking"
-                   spec or a legacy no-spec registration on a
-                   header-modifying kind still requires the permission. */
+                
                 const wantsBlocking = spec === undefined || spec.includes("blocking");
                 if (wantsBlocking) {
                   throw new Error("zeolite: " + kind + " requires the 'webRequestBlocking' permission");
@@ -1128,11 +926,7 @@ export function buildApi(
               offs.set(
                 l,
                 WEBREQ.register(ext.id, kind, l as never, {
-                  /* #282: live permission view over the record the
-                     backend mutates on grant/revoke; the registry
-                     re-reads it on every delivery and blocking
-                     decision, so a revoke takes effect without a
-                     reload. */
+                  
                   perm: () => ({
                     hostPatterns: [...ext.hostPermissions],
                     canBlock: ext.permissions.includes("webRequestBlocking"),
@@ -1149,11 +943,7 @@ export function buildApi(
             hasListener: (l: unknown) => offs.has(l),
           };
         };
-        /* #521: no webRequest evaluation result is cached between
-           requests in this engine, so the flush handlerBehaviorChanged
-           asks for is a no-op by construction; the call still counts
-           against the Firefox 10-minute cap and rejects once it is
-           exhausted. */
+        
         const behaviorCalls: number[] = [];
         return {
           onBeforeRequest: reg("beforeRequest"),
@@ -1182,15 +972,7 @@ export function buildApi(
       })()
     : undefined;
 
-  /* #521: declarativeNetRequest over the engine's own fetch
-     pipeline. Mounted with "declarativeNetRequest" or
-     "declarativeNetRequestWithHostAccess" so feature detection
-     answers honestly. The live per-extension view (enabled state,
-     host permissions, declared static rulesets) comes from the
-     provider control.ts wires over the manager singleton, so rules
-     registered in one context apply to the whole tunnel and persisted
-     dynamic rules hydrate at worker boot even before any background
-     runs. */
+  
   const dnrNs =
     ext.permissions.includes("declarativeNetRequest") ||
     ext.permissions.includes("declarativeNetRequestWithHostAccess")
@@ -1206,10 +988,7 @@ export function buildApi(
           updateEnabledRulesets: (u: unknown) => DNR.updateEnabledRulesets(ext.id, u),
           getEnabledRulesets: () => Promise.resolve(DNR.getEnabledRulesets(ext.id)),
           getAvailableStaticRuleCount: () => DNR.getAvailableStaticRuleCount(ext.id),
-          /* #521 slice 4: the typed surface remainder - the reserved
-             ruleset ids, the remaining quota constants, the regex
-             support probe, per-ruleset static rule enable/disable and
-             the read-only match dry run. */
+          
           DYNAMIC_RULESET_ID,
           SESSION_RULESET_ID,
           MAX_NUMBER_OF_DYNAMIC_RULES,
@@ -1220,10 +999,7 @@ export function buildApi(
           updateStaticRules: (u: unknown) => DNR.updateStaticRules(ext.id, u),
           getDisabledRuleIds: (o: unknown) => DNR.getDisabledRuleIds(ext.id, o),
           testMatchOutcome: (req: unknown, opts?: unknown) => DNR.testMatchOutcome(ext.id, req, opts),
-          /* #521 slice 3: the debugging surface requires the
-             declarativeNetRequestFeedback permission (Chrome's
-             documented gate); absent otherwise so feature detection
-             answers honestly. */
+          
           ...(ext.permissions.includes("declarativeNetRequestFeedback")
             ? {
                 getMatchedRules: () => DNR.getMatchedRules(),
@@ -1236,9 +1012,7 @@ export function buildApi(
             : {}),
         }
       : undefined;
-  /* alarms: in-memory timers in the shared worker context (see
-     ./alarms); mounted only with the "alarms" permission so feature
-     detection answers honestly. */
+  
   const alarmsNs = ext.permissions.includes("alarms")
     ? (() => {
         const offs = new Map<unknown, () => void>();
@@ -1266,9 +1040,7 @@ export function buildApi(
         };
       })()
     : undefined;
-  /* management: self surface without a permission; the full surface
-     requires "management" (see ./management). Events fire for every
-     extension's lifecycle transitions. */
+  
   const mgr = deps.manager ?? null;
   const mgmtPerm = () => {
     if (!ext.permissions.includes("management")) {
@@ -1308,15 +1080,8 @@ export function buildApi(
     onDisabled: bridged<MgmtListener>((l) => MGMT.on("disabled", l)),
   };
 
-  /* #520/#593: browsingData over the engine-owned stores (cache,
-     cookie jar, download history, the virtual IndexedDB partition,
-     the guest service-worker realms). The host-browser-owned types
-     mount and reject honestly - see ./browsingdata. Mounted only with
-     the permission, so feature detection answers honestly. */
-  /* #520: remove(options, dataToRemove) is Firefox's compose arm over
-     the same per-type removers the named methods expose; a host-
-     browser-owned type requested here rejects exactly like its named
-     method, never silently clearing an absent store. */
+  
+  
   const browsingDataRemoveTypes: Record<string, (o: BrowsingDataOptions) => Promise<void>> = {
     appcache: () => browsingDataUnreachable("removeAppcache")(),
     cache: (o) => browsingDataRemoveCache(o),
@@ -1365,12 +1130,7 @@ export function buildApi(
       }
     : undefined;
 
-  /* #520: history over the engine-owned visit store (see ./history):
-     pages the engine serves land through the request seams, addUrl
-     records through the same store, and every query or deletion
-     answers it. Mounted only with the "history" permission so feature
-     detection answers honestly; onTitleChanged stays absent because
-     titles never reach the worker. */
+  
   const historyNs = ext.permissions.includes("history")
     ? (() => {
         return {
@@ -1402,8 +1162,7 @@ export function buildApi(
             return Promise.resolve();
           },
           deleteAll: () => Promise.resolve(HISTORY.deleteAll()),
-          /* The listener travels with its owning extension so delivery
-             re-checks the history permission (#281 pattern). */
+          
           onVisited: bridged((l: (item: HistoryItem) => void) =>
             HISTORY.onVisited((item) => {
               if (ext.permissions.includes("history")) l(item);
@@ -1416,9 +1175,7 @@ export function buildApi(
       })()
     : undefined;
 
-  /* #520: topSites ranks the same visit store; Firefox gates it on
-     the topSites permission and so does the engine. The engine has
-     no titles, so entries carry the url with the empty title. */
+  
   const topSitesNs = ext.permissions.includes("topSites")
     ? {
         get: (details?: { limit?: unknown }) =>
@@ -1429,9 +1186,7 @@ export function buildApi(
       }
     : undefined;
 
-  /* #520: bookmarks over a real per-extension tree persisted to the
-     subsystem's IndexedDB (see ./bookmarks). Mounted only with the
-     "bookmarks" permission so feature detection answers honestly. */
+  
   const bookmarksNs = ext.permissions.includes("bookmarks")
     ? (() => {
         return {
@@ -1454,8 +1209,7 @@ export function buildApi(
       })()
     : undefined;
 
-  /* #522: identity mounts only with the permission, exactly as
-     Firefox's identity.json schema gates the namespace. */
+  
   const identityExtNs = ext.permissions.includes("identity") ? identityNs(ext) : undefined;
   const browser: Record<string, unknown> = {
     runtime,
@@ -1484,11 +1238,7 @@ export function buildApi(
     ...(bookmarksNs && !isApiDetached("bookmarks") ? { bookmarks: bookmarksNs } : {}),
     ...(identityExtNs && !isApiDetached("identity") ? { identity: identityExtNs } : {}),
   };
-  /* #516 slice 3: the mounted surface validates its argument contract
-     (arg-schemas.ts) before any engine work runs. chromeApi wraps the
-     already-validated methods and pops its trailing callback first,
-     so chrome callers see the same rejections with callback-shaped
-     lastError delivery. */
+  
   installArgValidation(browser);
   /* Share implementations while honoring Chrome callbacks. */
   return { browser, chrome: chromeApi(browser) };

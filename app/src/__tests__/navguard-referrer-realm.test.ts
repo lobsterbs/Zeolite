@@ -4,12 +4,7 @@ import { applyNavGuard } from "../bootstrap/navguard";
 const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 
-/* #714 B4: document.referrer of an EMBEDDED virtual frame must report
-   the parent realm's virtual origin (__zlVO, origin-only form as a real
-   browser stamps under strict-origin-when-cross-origin), while a TOP
-   virtual frame keeps "" like a direct navigation. Minimal fake realm:
-   applyNavGuard guards every other surface, so only document + parent
-   matter here. */
+
 
 function makeEnv(parent?: Record<string, any>) {
   const w: Record<string, any> = { document: {} };

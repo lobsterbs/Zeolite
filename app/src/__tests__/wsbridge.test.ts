@@ -196,7 +196,7 @@ describe("WsBridge", () => {
     const b = new WsBridge(factory, hooks);
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
-    /* send before open buffers (WebSocket CONNECTING semantics, issue #4) */
+    
     p.onmessage?.({ data: { op: "send", data: "early" } });
     expect(sent).toEqual([]);
     handlers[0].h.onopen("chat");
@@ -268,8 +268,7 @@ describe("WsBridge", () => {
     b.open(p, "wss://auth.example/ws", ["chat"], identity);
     expect(handlers[0].url).toBe("wss://auth.example/ws");
     expect(headerSets[0]).toEqual(identity);
-    /* Absent headers degrade to the empty set: the transport default,
-       the pre-item-4 single bridge identity. */
+    
     const p2 = fakePort();
     b.open(p2, "wss://plain.example/", []);
     expect(headerSets[1]).toEqual([]);
@@ -294,11 +293,7 @@ describe("WsBridge", () => {
   });
 });
 
-/* #546 write-acceptance seam: when a transport exposes drainAt(), the
-   drain acknowledgment carries the transport's accepted-byte delta
-   instead of the bridge send size, so page bufferedAmount tracks
-   transport acceptance. Absent or null keeps the #462 send-returned
-   acknowledgment. */
+
 describe("WsHandle drainAt write-acceptance seam (#546)", () => {
   function drainFactory(drainAt: () => number | null): {
     factory: WsFactory;
@@ -331,20 +326,17 @@ describe("WsHandle drainAt write-acceptance seam (#546)", () => {
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
     handlers[0]!.h.onopen("");
-    /* The bridge-queued frame is not yet accepted by the transport:
-       the ack carries 0, the page counter keeps the 5 bytes. */
+    
     p.onmessage?.({ data: { op: "send", data: "hello" } });
     expect(drainsOf(p)).toEqual([0]);
-    /* The transport reports acceptance lazily; the next send releases
-       the previously accepted bytes first (monotone deltas). */
+    
     accepted = 5;
     p.onmessage?.({ data: { op: "send", data: "x" } });
     expect(drainsOf(p)).toEqual([0, 5]);
     accepted = 6;
     p.onmessage?.({ data: { op: "send", data: "y" } });
     expect(drainsOf(p)).toEqual([0, 5, 1]);
-    /* 7 bytes sent, 6 accepted: exactly 1 byte stays on the page
-       counter (the tail the transport has not accepted yet). */
+    
     expect(drainsOf(p).reduce((a, c) => a + c, 0)).toBe(6);
   });
 
@@ -388,9 +380,7 @@ describe("WsHandle drainAt write-acceptance seam (#546)", () => {
   });
 });
 
-/* #61 keepalive watchdog. Fake timers drive the ticks; the factory
-   below owns a controllable ping/lastPongAt seam so the watchdog runs
-   against a transport that really answers (or really stays silent). */
+
 describe("WsBridge keepalive watchdog (#61)", () => {
   afterEach(() => {
     vi.useRealTimers();

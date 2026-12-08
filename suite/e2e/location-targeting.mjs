@@ -1,18 +1,4 @@
-/* #456 gate 4 e2e: automatic location targeting, end to end. Real
-   Chromium + the built engine (app/dist through zeolite-server) +
-   loopback fixture origins. Validates the corroborated mark (own-404
-   reports from >= 2 distinct clients AND observed location-read
-   rewrites), the netlog scoreboard, the legacy -> hybrid flip made
-   observable through event-attribute semantics (legacy rewrites
-   onclick location reads, hybrid leaves them native), hostname-only
-   scoping (a second port on the same host would share one entry, so
-   the control uses a different hostname), and the zl:config kill
-   switch. The own-404 watcher is injected by initScript, so the
-   fixture title alone triggers zl:spa404; the fixture pages never
-   carry destination data in the report (it sends none).
 
-   Run: node suite/e2e/location-targeting.mjs  (repo root, after the
-   same build steps as e2e.mjs; ZL_E2E_PORT overrides the engine port). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -34,9 +20,7 @@ function eq(a, b, msg) {
   if (a !== b) throw new Error(msg + ": got " + JSON.stringify(a) + " want " + JSON.stringify(b));
 }
 
-/* The SPA-not-found shape: title/h1 match the watcher heuristic and
-   the inline read + onclick attribute give the wasm location pass
-   something to rewrite (the observed location-reads evidence). */
+
 function spaPage() {
   return [
     "<!doctype html><html><head><title>Not found</title></head><body>",
@@ -145,13 +129,7 @@ async function main() {
     await startEngine();
     browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
     context = await browser.newContext();
-    /* The pristine default is hybrid ON (#456 operator flip
-       2026-11-01); this harness pins the auto-targeting path, which
-       is observable only with the global flag deselected. The bare
-       engine page registers nothing (main.ts needs ?url=), so the
-       harness registers the SW itself and takes the #121 one-reload
-       claim path, then deselects through the host channel before
-       any proxied load in this context. */
+    
     const warm = await context.newPage();
     await warm.goto(ENGINE + "/");
     const regd = await warm.evaluate(async () => {
@@ -166,8 +144,7 @@ async function main() {
     const flagOff = await hostControl(warm, { type: "zl:config", experimental: { hybridLocation: false } });
     assert(flagOff?.ok === true, "hybridLocation deselect refused: " + JSON.stringify(flagOff));
     await warm.close();
-    /* 1st distinct client on the candidate origin: legacy semantics
-       (onclick rewritten to the virtualized path) + watcher report. */
+    
     const c1 = await openProxied(CAND + "/spa", context);
     eq(await c1.frame.evaluate(() => globalThis.__inline), "/spa", "legacy global read must be virtualized");
     eq(await attrRead(c1.frame), "/spa", "legacy event attribute must be virtualized");
@@ -178,7 +155,7 @@ async function main() {
     eq(await attrRead(c2.frame), "/spa", "still legacy before the mark lands");
     await sleep(2200);
     await c2.page.close();
-    /* Control hostname, ONE load only: reports recorded, never marked. */
+    
     const c3 = await openProxied(CTRL + "/spa", context);
     eq(await attrRead(c3.frame), "/spa", "control origin legacy");
     await sleep(2200);

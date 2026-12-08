@@ -1,8 +1,4 @@
-/* 2026-11-23 (epoxy identity lane): the TLS hello follows the armed
-   wire-default UA. epoxyIdentityForUa maps chromium-family UAs to the
-   fork's brave profile, Firefox UAs to the firefox profile, and
-   everything else (including the empty un-armed default) to the native
-   stock-rustls hello. */
+
 import { afterEach, describe, expect, it } from "vitest";
 import {
   effectiveEpoxyIdentity,
@@ -45,8 +41,7 @@ describe("epoxyIdentityForUa (UA-synced TLS hello)", () => {
   });
 
   it("does not fire on substrings that lack the version slash", () => {
-    /* "Firefox" inside a token like a product name must not shape the
-       hello; the real family strings carry Firefox/<version>. */
+    
     expect(epoxyIdentityForUa("Mozilla/5.0 (compatible; FirefoxBot/0.1)")).toBe(0);
     expect(epoxyIdentityForUa("Mozilla/5.0 (compatible; Chromebot)")).toBe(0);
   });
@@ -72,10 +67,7 @@ describe("effectiveEpoxyIdentity (#719: unpinned default stays native)", () => {
   });
 
   it("an unpinned voice resolves to the native hello even under a Chrome UA", () => {
-    /* The shipped wasm ring build cannot reach real-browser parity (no
-       X25519MLKEM768 key share, 9 of 15 ciphers), so per #719's
-       acceptance the default voice stays native until the wasm wire is
-       byte-gated against the real-browser fixtures. */
+    
     setEpoxyUserAgent(CROS_CHROME_158);
     setEpoxyIdentityVoice(null);
     expect(effectiveEpoxyIdentity()).toBe(0);

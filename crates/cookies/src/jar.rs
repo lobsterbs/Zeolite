@@ -2,18 +2,18 @@
 //!
 //! Flat-profile port of the TS jar (cookies.ts): one Vec-backed
 //! jar, identity keyed on name+domain+host_only+path, deletion
-//! honored through the same storage steps as writes, and the
+
 //! deterministic 6.1 eviction (expired first, then per-domain
 //! excess, then total excess, both by expiry then creation).
-//! The public-suffix gate is injected as a closure: the tldts
-//! dataset stays at the TS seam and the crate stays dep-free.
-//! The SameSite gate on attach stays TS-side too (it is a
+
+
+
 //! policy knob, not storage semantics).
 
 use crate::parse::{parse_set_cookie, SameSite, SetCookie};
 use crate::url::Origin;
 
-/// 6.1: at least 4096 bytes per cookie. Count caps are Chromium
+
 /// parity (kDomainMaxCookies = 180, kMaxCookies = 3300); the old
 /// 50/3000 was stricter than every shipping browser.
 pub const COOKIE_MAX_BYTES: usize = 4096;
@@ -42,7 +42,7 @@ pub enum Reject {
     ControlCharacter,
     /// 5.3 step: SameSite=None needs Secure (5.4 beta).
     SameSiteNoneWithoutSecure,
-    /// 5.3 step: Secure cookies need a secure origin, with the
+    
     /// loopback exception (the TS engine grants it).
     SecureFromInsecureOrigin,
     Domain,
@@ -51,7 +51,7 @@ pub enum Reject {
     Size,
     /// A script write targeting an HttpOnly identity.
     HttpOnlyScriptWrite,
-    /// bis 5.6 step 16: a non-Secure cookie received over a
+    
     /// non-secure connection would shadow an existing Secure
     /// cookie (leave secure cookies alone).
     SecureShadow,
@@ -79,7 +79,7 @@ fn looks_like_ip(host: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// 5.1.3: exact host match, or a domain-suffix match on a host
+
 /// that is not an IP literal.
 pub(crate) fn domain_match(host: &str, domain: &str) -> bool {
     host == domain || (host.ends_with(&format!(".{}", domain)) && !looks_like_ip(host))
@@ -105,14 +105,14 @@ fn is_secure_origin(origin: &Origin) -> bool {
     origin.secure || is_loopback_host(&origin.host)
 }
 
-/// bis 5.6 step 16: the "secure connection" test for the
+
 /// leave-secure-cookies-alone gate (the engine's UA definition
 /// includes the #191 loopback grant).
 pub(crate) fn secure_connection(origin: &Origin) -> bool {
     is_secure_origin(origin)
 }
 
-/// 5.1.4: default the path to the directory of the request URI.
+
 fn default_path(req_path: &str) -> String {
     if !req_path.starts_with('/') {
         return "/".to_string();
@@ -145,10 +145,10 @@ pub(crate) fn order_key(c: &Cookie) -> (i64, i64) {
 
 /// The shared 5.3 admission gates and fresh-cookie construction:
 /// SameSite=None needs Secure, Secure needs a secure origin, the
-/// Domain isolation gate (PSL + scoping + dotless refusal), the
-/// 6265bis name prefixes, the 6.1 size cap, expiry resolution and
-/// the deletion flag. Shared by the flat Jar and the bucketed
-/// Profile so the two storage layers cannot drift on the gates.
+
+
+
+
 pub(crate) fn build_cookie<P>(
     origin: &Origin,
     sc: &SetCookie,
@@ -174,10 +174,7 @@ where
         .clone()
         .unwrap_or_else(|| default_path(&origin.path));
     if !host_only {
-        /* bis 5.6 step 9: a public-suffix domain-attribute EQUAL to
-        the canonicalized request-host degrades to an empty
-        domain-attribute (the cookie lands host-only); only the
-        non-equal case aborts. */
+        
         if is_public_suffix(&domain) {
             if domain != host {
                 return Err(Reject::Domain);
@@ -188,9 +185,7 @@ where
             return Err(Reject::Domain);
         }
     }
-    /* 6265bis 4.1.3: the name prefixes match case-insensitively,
-    so "__secure-k" and "__HOST-k" carry the same gates as their
-    canonical spellings. */
+    
     let lname = sc.name.to_ascii_lowercase();
     if (lname.starts_with("__secure-") || lname.starts_with("__host-")) && !sc.secure {
         return Err(Reject::PrefixRequiresSecure);
@@ -202,11 +197,7 @@ where
         Some(m) => m <= 0,
         None => sc.expires.is_some_and(|t| t <= now),
     };
-    /* bis Cookie Lifetime Limits / Expires step 4 / Max-Age step 6:
-    a lifetime longer than 400 days (34560000 seconds) is reduced to
-    the limit; the TS arm caps the same way. Deletions are
-    unaffected (a non-positive Max-Age and a past Expires both stay
-    on the deletion path). */
+    
     const COOKIE_AGE_LIMIT_S: i64 = 34_560_000;
     let expiry = sc
         .max_age
@@ -216,9 +207,7 @@ where
                 .map(|t| t.min(now + COOKIE_AGE_LIMIT_S * 1000))
                 .unwrap_or(0)
         });
-    /* 6.1 size gate: UTF-8 bytes of name+value. Deletions
-    are never size-gated, so an oversized cookie can still
-    be cleaned up. */
+    
     if !is_deletion && sc.name.len() + sc.value.len() > COOKIE_MAX_BYTES {
         return Err(Reject::Size);
     }
@@ -253,7 +242,7 @@ impl Jar {
         &self.cookies
     }
 
-    /// 5.3 storage steps over a raw Set-Cookie header. `now` is
+    
     /// injected (epoch millis) so tests are deterministic; the
     /// wasm boundary passes Date.now(). `is_public_suffix` gates
     /// Domain attributes (PSL stays at the caller).
@@ -295,12 +284,7 @@ impl Jar {
             Ok(x) => x,
             Err(r) => return StoreOutcome::Rejected(r),
         };
-        /* bis 5.6 step 16 (leave secure cookies alone): a non-Secure
-        cookie received over a non-secure connection aborts when the
-        jar holds a Secure cookie of the same name whose domain
-        matches either way and whose path the new cookie's path
-        path-matches. Deletions abort under the same rule (the
-        received deletion cookie is what the step gates). */
+        
         if !fresh.secure
             && !secure_connection(origin)
             && self.cookies.iter().any(|c| {
@@ -330,9 +314,7 @@ impl Jar {
             }
             return StoreOutcome::Deleted { cookie: removed };
         }
-        /* Replacement: the earliest-created same-identity cookie
-        wins, its created time is preserved, and every other
-        same-identity duplicate collapses into its slot. */
+        
         let mut target: Option<usize> = None;
         for (i, c) in self.cookies.iter().enumerate() {
             if same_identity(c, &fresh) {
@@ -350,8 +332,7 @@ impl Jar {
                 replaced = true;
                 let mut fresh2 = fresh.clone();
                 fresh2.created = self.cookies[t].created;
-                /* Collapse duplicates: keep the target index,
-                drop every other same-identity cookie. */
+                
                 let mut kept: Vec<Cookie> = Vec::with_capacity(self.cookies.len());
                 for (i, c) in std::mem::take(&mut self.cookies).into_iter().enumerate() {
                     if i == t {
@@ -374,8 +355,8 @@ impl Jar {
 
     /// 6.1 capacity limits. The just-stored cookie is protected
     /// from its own admission eviction. Pass 1 drops the
-    /// expired; pass 2 trims per-domain excess; pass 3 trims the
-    /// total. Excess is counted over ALL cookies of the domain
+    
+    
     /// but evicted only from unprotected candidates, in order_key
     /// order (soonest expiry first, session last, ties by
     /// creation).
@@ -436,7 +417,7 @@ impl Jar {
 
     /// 5.4 matching + 5.4 attachment order (longer paths first,
     /// then earlier created first) serialized as a Cookie header,
-    /// or None when nothing matches. The Secure gate has no
+    
     /// loopback exception here (pinned #191 deviation).
     pub fn header_for(&mut self, request: &Origin, now: i64) -> Option<String> {
         self.cookies.retain(|c| c.expires == 0 || c.expires > now);

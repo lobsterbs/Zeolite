@@ -20,8 +20,7 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
 
   it("routes a relative argument through the engine codec", () => {
     const out = routeWorkerUrl(P, W, E, "lib.js");
-    /* #537: routed inputs come back as absolute engine URLs, so a
-       blob worker realm (opaque location) can resolve them too. */
+    
     expect(out.startsWith(E + P)).toBe(true);
     setScheme(P);
     expect(decodePath(out.slice(E.length))).toBe("https://api.site/lib.js");
@@ -76,7 +75,7 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
       /* No global ever carries the upstream URL (#32). */
       expect("__ZL_WORKER_URL__" in (globalThis as Record<string, unknown>)).toBe(false);
       expect((G as Record<string, unknown>).__ZL_WORKER_URL__).toBeUndefined();
-      /* Idempotent: a second init line keeps the first wiring. */
+      
       const wrapped = (globalThis as { importScripts: unknown }).importScripts;
       installWorkerPrelude(encodeDest("https://other.site/w.js"));
       expect((globalThis as { importScripts: unknown }).importScripts).toBe(wrapped);
@@ -84,8 +83,7 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
       delete G.__ZL_PREFIX__;
       if (savedIS === undefined) delete G.importScripts;
       else G.importScripts = savedIS;
-      /* the prelude also wraps fetch: restore the process default; the
-         module-level `installed` flag keeps later installs inert. */
+      
       if (savedFetch !== undefined) G.fetch = savedFetch;
       setScheme("/j/");
     }
@@ -160,9 +158,7 @@ describe("navigator.serviceWorker shim (1.6)", () => {
     swShimRegister(s, "https://a.example/", "sw.js");
     const reg = swShimGet(s, "https://a.example/");
     expect(reg?.active?.state).toBe("activated");
-    /* getRegistration takes a client URL, not a scope: a same-origin
-       path inside the registered scope matches (native behavior), a
-       foreign origin never does. */
+    
     expect(swShimGet(s, "https://a.example/", "/other")?.scope).toBe("https://a.example/");
     expect(swShimGet(s, "https://b.example/")).toBeUndefined();
   });

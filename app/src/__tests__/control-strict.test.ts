@@ -20,12 +20,7 @@ import { persistRoute } from "../request";
 import { b64uEncode, looksKeyedToken, routeCodec, setRouteKey } from "../codec";
 import { setStrictOpacity, strictOpacityEnabled } from "../swstate";
 
-/* #609: strict opaque custody. A keyless worker refuses zl:mint
-   with a named reason under strictOpacity instead of silently
-   answering a browser-decodable legacy route; the codec field
-   makes every mint's custody visible; config and ping echo the
-   toggle and the custody; the toggle persists with the route
-   shape. */
+
 
 const mkEvent = (sourceUrl: string, msg: ControlMessage) => {
   const posted: unknown[] = [];

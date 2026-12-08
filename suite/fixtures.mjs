@@ -1,21 +1,4 @@
-/* Deterministic local fixture origin for the compat suite (Phase 9,
-   1.9 Fullerene). A tiny node:http server on 127.0.0.1 serving fixed
-   bytes: an HTML document exercising links/scripts/iframes/opaque
-   hrefs, a CSS file with url() references, a JS file, redirect
-   chains, an attachment download, media bytes, error statuses and a
-   Set-Cookie endpoint. Everything is static and byte-stable, so
-   probe results against it are deterministic. Every body pins
-   Content-Length explicitly: the runner's node otherwise answers with
-   chunked framing (run 36479436783 delivered the 458B page as a 470B
-   chunked body and the 9B echo as 9\r\necho:ping\r\n0\r\n\r\n),
-   and byte-stable means byte-stable.
 
-   The engine's SSRF policy blocks loopback destinations by default;
-   the nightly compat job starts zeolite-server with
-   ZL_TEST_ALLOW_PRIVATE_DESTS=1 + ZL_TEST_EGRESS=1 (a two-key
-   test-only escape hatch in crates/zeolite-server/src/policy.rs)
-   so these fixtures can be
-   proxied. Production default stays strict. */
 
 import { createServer } from "node:http";
 

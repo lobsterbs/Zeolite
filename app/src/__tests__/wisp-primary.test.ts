@@ -1,7 +1,4 @@
-/* LobsterBrowse Settings: the active WISP server is the primary
-   transport endpoint (zl:wispPrimary). Covers the pure endpoint
-   normalization and the override state; the libcurl re-init is the
-   transport's reset path and is exercised by the wisp route suites. */
+
 
 import { afterEach, describe, expect, it } from "vitest";
 import { normalizeWispUrl, primaryWispOverrideValue, primaryWispUrl, setPrimaryWispOverride } from "../config";

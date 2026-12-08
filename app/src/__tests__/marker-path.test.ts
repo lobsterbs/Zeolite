@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #612/#634: the nav marker (/__zl_nav__/<b64u>) is engine vocabulary
-   in a PATH too. A destination whose path ends with the marker was
-   page-built by resolving the marker against a virtual origin and was
-   dialed verbatim upstream (Google 404 #612, HTTP.sys 400 #634). The
-   SW resolves the marker payload (the marker URL's own search unions
-   onto it) and serves it; a GET top-level navigation on the marker
-   route itself redirects once to the visible handle form, so the
-   document never parks on the opaque pathname and never decorates
-   the marker itself. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -64,9 +56,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  /* the module-eval routeRestore can replace the key set after this
-     file first awaits (a fresh idb mints a new key), so let it settle
-     BEFORE the key is set: the NAVH token must decode on every test. */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -80,7 +70,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  /* no cache storage: the cache-first lookup misses, the store warns once */
+  
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -143,8 +133,7 @@ describe("marker-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* cookie transport: 302 to the navset mint route (server then lands
-       the clean tail + HttpOnly cookie), no token in a committed URL */
+    
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const h = new URL(loc, ORIGIN).searchParams.get("h")!;
     expect(decodeNavHandle(h)).toBe(new URL(DEST).origin);

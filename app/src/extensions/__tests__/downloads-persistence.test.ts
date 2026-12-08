@@ -1,12 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* #541: extension download handoff persistence. downloads.download()
-   -> host zl:downloadState records write through to the extension DB's
-   download-handoffs store and rehydrate on background boot. Only state
-   is persisted (never file bytes); unfinished records recover honestly
-   with a recoveredAt marker; terminal states are final; records older
-   than the 7-day retention window are dropped. */
+
 
 import { DownloadsHost, HANDOFF_RETENTION_MS, type DownloadState, type DownloadChange } from "../downloads";
 import { openDb, idbDelete, idbGet, idbGetAllKeys, idbPut, resetDbForTests, STORE_HANDOFFS, STORE_META } from "../idb";
@@ -15,8 +10,7 @@ import type { ExtensionRecord } from "../types";
 
 const ext = (id: string): ExtensionRecord => ({ id, permissions: ["downloads"] }) as unknown as ExtensionRecord;
 
-/* fake-indexeddb commits on microtasks; give the fire-and-forget
-   write-throughs a macrotask to land. */
+
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
 const diagEventsWith = (needle: string): number =>
@@ -62,7 +56,7 @@ describe("handoff write-through (#541)", () => {
       },
     });
     try {
-      /* drop the cached connection so the stubbed open is the one used */
+      
       resetDbForTests();
       const host = new DownloadsHost();
       host.setDispatch(() => {});
@@ -90,7 +84,7 @@ describe("handoff restart recovery (#541)", () => {
     first.applyState(doneId, "done", {});
     await flush();
 
-    /* a NEW module instance, same fake IDB: the restart */
+    
     const second = new DownloadsHost();
     await second.load();
     const rows = second.search(ext("e3"));
@@ -99,11 +93,10 @@ describe("handoff restart recovery (#541)", () => {
     const live = rows.find((r) => r.id === liveId)!;
     expect(done.status).toBe("done");
     expect(done.recoveredAt).toBeUndefined();
-    /* the host never reported a terminal state for liveId: it stays
-       honestly active, no fake completion */
+    
     expect(live.status).toBe("active");
     expect(typeof live.recoveredAt).toBe("number");
-    /* ids stay unique: the next download starts past every restored id */
+    
     second.setDispatch(() => {});
     const nextId = await second.download(ext("e3"), { url: "https://x.example/next.bin" });
     expect(nextId).toBeGreaterThan(doneId);
@@ -121,7 +114,7 @@ describe("handoff restart recovery (#541)", () => {
     const before = diagEventsWith("terminal download state re-reported");
     expect(second.applyState(id, "done", {})).toBeNull();
     expect(second.applyState(id, "error", { error: "late" })).toBeNull();
-    /* exactly ONE bounded diagnostic for this id, not one per report */
+    
     expect(diagEventsWith("terminal download state re-reported")).toBe(before + 1);
   });
 
@@ -138,7 +131,7 @@ describe("handoff restart recovery (#541)", () => {
     const applied = second.applyState(id, "done", { received: 9 });
     expect(applied).not.toBeNull();
     second.notify("e5", applied!.delta);
-    /* a second identical report is a no-op: no second delta, no resurrection */
+    
     expect(second.applyState(id, "done", { received: 9 })).toBeNull();
     expect(deltas.length).toBe(1);
     await flush();
@@ -156,8 +149,7 @@ describe("handoff restart recovery (#541)", () => {
     await second.load();
     const deltas: DownloadChange[] = [];
     second.onChanged("e6", (d) => deltas.push(d));
-    /* the SW applies the state, wakes the background, then notifies
-       with the delta - the same flow after a restart */
+    
     const applied = second.applyState(id, "done", { received: 4 });
     expect(applied).not.toBeNull();
     second.notify("e6", applied!.delta);
@@ -189,7 +181,7 @@ describe("handoff restart recovery (#541)", () => {
     await host.load();
     const rows = host.search(ext("e-old"));
     expect(rows.map((r) => r.id)).toEqual([9002]);
-    /* the stale record is deleted from the store, not just skipped */
+    
     await flush();
     expect(await idbGetAllKeys(await openDb(), STORE_HANDOFFS)).toContain("9002");
     expect(await idbGetAllKeys(await openDb(), STORE_HANDOFFS)).not.toContain("9001");

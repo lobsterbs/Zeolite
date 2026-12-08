@@ -1,15 +1,4 @@
-/* Real Chromium regression for #416/#428/#553. Local HTTPS fixtures only.
-   Run: node suite/e2e/embedded-popups.mjs
-   Optional: ZL_CHROMIUM=/path/to/chromium, ZL_PLAYWRIGHT_MODULE=/path/to/index.mjs
 
-   #553 slice 2 coverage: the synchronous facade return, name reuse,
-   pid correlation, host popupState reports flipping closed, the
-   close/focus/postMessage relay ops, invalid-targetOrigin rejection,
-   and fail-closed blocked-popup semantics. Opens driven from
-   evaluate carry no user gesture and still route: the embedder host
-   owns popup policy, a documented divergence from the native popup
-   blocker. Delivery of relayed messages into the popup tab ships
-   with the host integration. */
 import { createServer } from "node:https";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

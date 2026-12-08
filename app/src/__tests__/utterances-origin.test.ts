@@ -9,13 +9,7 @@ import {
 } from "../codec";
 import { virtualUtterancesOrigin } from "../request";
 
-/* The utterances widget origin= seam (#727, the #112 co= class): the
-   utteranc.es client.js loader names the page in origin= on the
-   utterances.html widget frame from the cleaned location
-   (LegacyUnforgeable), so the frame carries the engine origin and the
-   utterances.json origins allowlist refuses every comment post. The
-   widget helper pins the issue's URL shape: /utterances.html with
-   percent-encoded parameters. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (origin: string, extra = "") =>
   "https://utteranc.es/utterances.html?origin=" +

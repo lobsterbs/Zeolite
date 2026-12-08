@@ -1,15 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-/* #726/#708: Google's botguard VM evals generated programs that
-   read local bindings and the virtual origin. The scope-breaking
-   eval Proxy (pin-230) is disarmed; the replacement lane is the
-   AST call-site wrap: the rewriter turns eval(a, ...rest) into
-   eval(__zlRG(a), ...rest) (the call stays a DIRECT eval, local
-   scope kept) and the page's fail-closed __zlRG renames the
-   program at runtime. This pins the siteconfig key parse, the
-   wasm wiring on both serve paths, and the off-by-default
-   boundary. */
+
 
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,

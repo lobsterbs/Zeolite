@@ -1,11 +1,4 @@
-/* #615: minimal WHATWG-subset URL parse for the CSP layer, the
-surface the engine-side matcher consults: scheme, host, port
-(scheme default ports dropped like the WHATWG parser, #629) and
-the raw pathname. Non-http(s) schemes parse opaquely (only the
-scheme is consulted by the callers); malformed input is an error
-instead of a panic. ponytail: ASCII host lowercasing, no IDNA and
-no percent normalization; the path compare is raw and the corpus
-is ASCII, upgrade if a live policy needs it. */
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Url {

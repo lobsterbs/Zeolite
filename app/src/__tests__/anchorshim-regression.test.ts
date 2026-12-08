@@ -1,12 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* Regression coverage for the #488/#489/#490 anchor-shim wave: scan
-   convergence past the string-memo LRU bound (#488), read-driven
-   refresh of evicted routes (#488), decode-channel teardown on every
-   settle path (#489), and coherent component reads (#490). The mock
-   set mirrors anchorshim.test.ts: the module graph pulls the
-   transport stack. */
+
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
@@ -30,12 +25,10 @@ import { b64uEncode } from "../codec";
 const ENGINE = "https://engine.host";
 const LOC = ENGINE + "/j/abc";
 
-/* b64u token for a destination string: the legacy route the page
-   can construct itself. */
+
 const tok = (dest: string) => b64uEncode(new TextEncoder().encode(dest));
 
-/* Fake DOM class, the navguard.test.ts pattern: a prototype property
-   backed by a WeakMap plus a per-instance attribute store. */
+
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
   const proto: Record<string, any> = {
@@ -66,8 +59,7 @@ function makeClass(prop: string) {
   };
 }
 
-/* The Element-proto seam: the wrapped Element.prototype.getAttribute
-   virtualizes href reads on these elements. */
+
 function makeElemProto() {
   const proto: Record<string, any> = {
     getAttribute(this: any, n: string) {
@@ -77,8 +69,7 @@ function makeElemProto() {
   return proto;
 }
 
-/* Controller stub; the optional auto-reply answers synchronously on
-   the transferred port (delivered on a later macrotask). */
+
 function stubController(reply?: (routes: string[]) => unknown[]) {
   const calls: Array<{ m: any; port: any }> = [];
   vi.stubGlobal("navigator", {
@@ -95,8 +86,7 @@ function stubController(reply?: (routes: string[]) => unknown[]) {
   return { calls };
 }
 
-/* Counting MessageChannel: records close() on both endpoints and
-   onmessage detachment, so the #489 teardown contract is testable. */
+
 function instrumentChannels() {
   const recs: Array<Record<string, any>> = [];
   const Real = MessageChannel;
@@ -129,11 +119,7 @@ async function poll(cond: () => boolean, ms: number): Promise<boolean> {
   return cond();
 }
 
-/* A 600-anchor document with distinct legacy routes: both the
-   property seam (anchor proto, raw absolute route in the href store)
-   and the getAttribute seam (Element-proto elements) are
-   represented. 600 routes x 2 forms exceed MEMO_MAX(512): the #488
-   eviction shape. */
+
 function makeDoc(n: number, tag: string) {
   const anchor = makeClass("href");
   const elemProto = makeElemProto();
@@ -162,11 +148,7 @@ function makeDoc(n: number, tag: string) {
     e._attrs = { href: attrs[i] };
     return e;
   };
-  /* the eviction probe: an Element-proto element sharing anchor 0's
-     EARLY route, visited inside the first window so it is seeded
-     together with anchor 0 and never recollected afterwards. A late
-     visitor would legitimately re-ask its (already evicted) route
-     and re-memoize it, weakening the eviction assertion. */
+  
   const gEvict = mkElem(0);
   const gLast = mkElem(n - 1);
   nodes.unshift(gEvict);
@@ -197,8 +179,7 @@ describe("scan convergence and eviction (#488)", () => {
       const { calls } = stubController((routes: string[]) =>
         routes.map((r) => doc.byRoute.get(r) ?? null),
       );
-      /* the LAST anchor and the LAST getAttribute element both
-         virtualize: full convergence, not just the first window */
+      
       const ok = await poll(
         () =>
           doc.anchors[599].href === doc.dests[599] &&
@@ -208,9 +189,7 @@ describe("scan convergence and eviction (#488)", () => {
       expect(ok).toBe(true);
       /* every batch respects the decode bound */
       for (const c of calls) expect(c.m.routes.length).toBeLessThanOrEqual(64);
-      /* 1200 routes / 64 per window plus refresh slack: bounded,
-         never a per-scan storm (the #488 regression was endless
-         rounds rescanning the evicted document prefix). */
+      
       expect(calls.length).toBeGreaterThan(0);
       expect(calls.length).toBeLessThanOrEqual(30);
       /* quiet after convergence: no further decode rounds */
@@ -229,18 +208,14 @@ describe("scan convergence and eviction (#488)", () => {
       const { calls } = stubController((routes: string[]) =>
         routes.map((r) => doc.byRoute.get(r) ?? null),
       );
-      /* route 0 left the 512-entry LRU window hundreds of inserts
-         ago; the element-associated result still answers the
-         getAttribute seam without a re-ask */
+      
       expect(doc.gEvict.getAttribute("href")).toBe(doc.dests[0]);
       expect(calls.length).toBe(0);
-      /* the property seam missed the evicted string memo: native
-         once, exactly the honest race */
+      
       const first = doc.anchors[0].href;
       expect(first).toBe(ENGINE + doc.attrs[0]);
       expect(first).not.toBe(doc.dests[0]);
-      /* the read itself drives the refresh; the second read
-         virtualizes, and getAttribute never flips back */
+      
       const ok = await poll(() => doc.anchors[0].href === doc.dests[0], 5000);
       expect(ok).toBe(true);
       expect(doc.gEvict.getAttribute("href")).toBe(doc.dests[0]);
@@ -366,7 +341,7 @@ describe("decode channel teardown (#489)", () => {
           3000,
         ),
       ).toBe(true);
-      /* honest degrade: nothing thrown to the page, reads stay native */
+      
       expect(s.el.href).toBe(s.abs);
       expect(ge.getAttribute("href")).toBe(s.attr);
     },
@@ -418,8 +393,7 @@ describe("component getters and stringifier (#490)", () => {
           },
         });
       }
-      /* the native pathname setter mutates the raw href like the
-         browser does; the shim must preserve it */
+      
       Object.defineProperty(proto, "pathname", {
         configurable: true,
         enumerable: true,
@@ -474,7 +448,7 @@ describe("component getters and stringifier (#490)", () => {
       };
       applyNavGuard(w, LOC, ENGINE);
       applyAnchorShim(w);
-      /* while pending the components read the native route value */
+      
       expect(el.hostname).toBe("engine.host");
       expect(await poll(() => ports.length === 1, 3000)).toBe(true);
       ports[0].postMessage({ ok: true, dests: [dest, dest] });

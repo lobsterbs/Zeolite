@@ -1,27 +1,4 @@
-/* Transport gate for the vendored libcurl seam (issue #11). Permanent
- * CI coverage of the wasm transport (CI runs no browser by design): the
- * real @mercuryworkshop/libcurl-transport 2.0.5 bundle connects to a
- * local zeolite-server wisp endpoint and runs:
- *
- *   1. unpatched: a control 301 (wikipedia), a control 200 (Hacker
- *      News) and craigslist's root - the close-delimited empty-body
- *      302 that dies with curl error 56 (RECV_ERROR) before any
- *      response object exists. Informational evidence; the h2 default
- *      and forced HTTP/1.1 fail identically (runs that diagnosed #11).
- *   2. patched: applies the same CurlSession.stream_response patch the
- *      engine applies at load time (keep in sync with
- *      app/src/libcurl-transport-vendored.ts) and re-runs craigslist:
- *      the 302 MUST surface, and the wikipedia control MUST hold.
- *      Anything else exits nonzero and fails the workflow.
- *
- * Node note: the bundled libcurl.js is an emscripten build with
- * -s ENVIRONMENT=web,worker. In Node it must be made to take the web
- * path: alias window/self/location/document (the probes for the web
- * environment), hide the process global (the probe for the node
- * environment, which asserts at load) and stub the few DOM methods the
- * runtime touches (createEvent/dispatchEvent for the runtime "load"
- * event). Node 22 already ships every web API the transport actually
- * uses: fetch, Request, Response, Headers, Blob, WebSocket. */
+
 
 globalThis.window = globalThis;
 globalThis.self = globalThis;
@@ -66,9 +43,7 @@ if (typeof globalThis.CloseEvent === "undefined") {
   };
 }
 
-/* Emscripten's node-environment probe asserts when the build has no
-   node support. Hide it for the whole run; nothing in the web path or
-   this script needs the process global binding. */
+
 const savedProcess = globalThis.process;
 let failures = 0;
 try {
@@ -149,8 +124,7 @@ async function runGate() {
   }
 }
 
-/* Keep in sync with applyTransportEOF in
-   app/src/libcurl-transport-vendored.ts (issue #11). */
+
 function applyEnginePatch(session) {
   const proto = Object.getPrototypeOf(Object.getPrototypeOf(session));
   if (!proto || typeof proto.stream_response !== "function") return false;

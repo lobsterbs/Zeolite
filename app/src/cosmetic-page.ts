@@ -1,29 +1,4 @@
-/* Zeolite page-side cosmetic runtime core (#551, second slice).
 
-   The engine splices the compiled artifact inline into the proxied
-   document head, right after the <style data-zl-cosmetic> element,
-   and appends one __zlCosmeticRun(payload) call. The payload carries
-   only the allowlisted scriptlet invocations the service worker
-   decided for this document. Generic class and id hide rules are
-   asked from the worker over MessageChannel: the worker owns the
-   filter engine and derives the document URL from the sender route,
-   never from a page claim, so a page cannot aim cosmetics at
-   another document.
-
-   Scriptlets: the only executed scriptlets are the four names this
-   module implements itself (set-constant, abort-on-property-read,
-   abort-on-property-write, noop). The adblocker-compiled script
-   bodies are never evaluated, and the wasm arm refuses scriptlets
-   entirely (docs/filter-compat.md). Every invocation is bounded
-   (16 per document, 4 args of 256 chars, 4-part chains) and wrapped
-   so a hostile payload cannot break the page.
-
-   Token loop: bounded (24 queries per document), debounced 750 ms,
-   MutationObserver childList and subtree only. The observer
-   disconnects at budget exhaustion or when the worker refuses, and
-   the done report is where the single bounded DIAG row for the
-   dynamic arm is emitted by the worker (counts only, never
-   selectors or tokens). */
 
 export interface ScriptletInvocation {
   name: string;
@@ -74,9 +49,7 @@ interface Reply {
   pending?: boolean;
 }
 
-/* Bounded property-chain walk for the set-constant and abort
-   families. The chain must be identifier-shaped and at most four
-   parts; intermediate objects are created only for set-constant. */
+
 function chainOwner(root: Record<string, unknown>, chain: unknown, create: boolean): { o: Record<string, unknown>; k: string } | null {
   if (typeof chain !== "string" || chain.length < 1 || chain.length > TOKEN_LEN) return null;
   const parts = chain.split(".");
@@ -100,8 +73,7 @@ function chainOwner(root: Record<string, unknown>, chain: unknown, create: boole
   return { o, k: key };
 }
 
-/* uBO set-constant value semantics, bounded: the raw arg tries
-   JSON first and stays a string when it does not parse. */
+
 function scriptValue(raw: string): unknown {
   if (raw.length > ARG_LEN) return null;
   try {
@@ -118,7 +90,7 @@ const SCRIPTLETS: Record<string, (g: Record<string, unknown>, inv: ScriptletInvo
     try {
       Object.defineProperty(where.o, where.k, { value: scriptValue(inv.args[1] ?? ""), writable: true, configurable: true });
     } catch {
-      /* frozen target: honest refusal, the page must not break */
+      
     }
   },
   "abort-on-property-read": (g, inv) => {
@@ -144,9 +116,7 @@ const SCRIPTLETS: Record<string, (g: Record<string, unknown>, inv: ScriptletInvo
   },
 };
 
-/* Runs the allowlisted scriptlets against the page realm. Anything
-   unknown, oversized, or hostile is counted as refused by the
-   worker and never evaluated here. */
+
 export function runScriptlets(g: Record<string, unknown>, list: unknown): void {
   if (!Array.isArray(list)) return;
   for (let i = 0; i < list.length && i < SCRIPTLET_MAX; i++) {
@@ -166,9 +136,7 @@ export function runScriptlets(g: Record<string, unknown>, list: unknown): void {
   }
 }
 
-/* Applies the worker-provided dynamic hide styles. The css string is
-   trusted because the worker built it from filter rules, and the
-   count is capped for the DIAG report. */
+
 function applyCss(doc: DocLike, state: { style: ElLike | null; lastCss: string; applied: number }, css: string): void {
   if (typeof css !== "string" || !css || css === state.lastCss) return;
   state.lastCss = css;
@@ -188,9 +156,7 @@ function applyCss(doc: DocLike, state: { style: ElLike | null; lastCss: string; 
   }
 }
 
-/* One full page-side session. Referenced only by the compiled
-   artifact entry (cosmetics-runtime.ts) and by the vitest stand-in
-   realm, so the shape is a plain record of well-known globals. */
+
 export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown): void {
   const g = w;
   try {

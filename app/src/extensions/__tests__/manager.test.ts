@@ -54,13 +54,11 @@ describe("ExtensionManager", () => {
     sameManifest.set("cs.js", enc.encode("// cs v2"));
     const b = await m.installFiles(sameManifest);
     expect(b.id).not.toBe(a.id);
-    /* fake-indexeddb state is shared file-wide, so earlier tests'
-       extensions may be loaded too; assert ours are both present. */
+    
     const ids = m.list().map((e: { id: string }) => e.id);
     expect(ids).toContain(a.id);
     expect(ids).toContain(b.id);
-    /* byte-identical contents in a different insertion order are still
-       the same package: duplicate detection holds. */
+    
     const reordered = new Map([...packageFiles("Alpha").entries()].reverse());
     await expect(m.installFiles(reordered)).rejects.toThrow(/already installed/);
   });

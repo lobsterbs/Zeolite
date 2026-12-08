@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #818: the rewrite pool's contract, pinned with a FakeWorker: spawn
-   sizing (one worker per POOL_SPAWN_RATIO in flight, hard cap
-   POOL_MAX_WORKERS), least-loaded round-robin spread, the memory
-   governor, saturation fallback (null), fail-open on worker error /
-   job error / timeout / spawn throw / missing Worker global, respawn
-   after a failure, and N concurrent pooled rewrites completing with
-   their payloads intact. */
+
 
 const MiB = 1024 * 1024;
 
@@ -85,7 +79,7 @@ afterEach(() => {
   resetPoolForTests();
 });
 
-/* Answer every posted job on every fake worker (manual mode). */
+
 const settle = async (ps: Promise<unknown>[]) => {
   for (const wk of FakeWorker.instances) {
     for (const m of wk.posted) wk.answer(m.id, { out: "R" + m.js.length, events: "", globalsFailed: -1 });
@@ -99,9 +93,9 @@ describe("#818 pool sizing and governor", () => {
     const ps: Promise<unknown>[] = [];
     for (let i = 0; i < POOL_MAX_INFLIGHT + 1; i++) ps.push(poolRewrite(job(100)));
     expect(FakeWorker.instances.length).toBe(POOL_MAX_WORKERS);
-    /* The least-loaded spread puts exactly POOL_SPAWN_RATIO jobs on each. */
+    
     for (const wk of FakeWorker.instances) expect(wk.posted.length).toBe(POOL_SPAWN_RATIO);
-    /* The job past the saturation point falls back (null). */
+    
     await expect(ps[POOL_MAX_INFLIGHT]).resolves.toBeNull();
     const settled = await settle(ps.slice(0, POOL_MAX_INFLIGHT));
     for (const s of settled) expect(s.status).toBe("fulfilled");
@@ -119,8 +113,7 @@ describe("#818 pool sizing and governor", () => {
   it("the governor refuses a fourth worker when in-flight bodies eat the budget", async () => {
     FakeWorker.autoAnswer = false;
     const ps: Promise<unknown>[] = [];
-    /* 15 jobs of 5 MiB retain 75 MiB; a 4th worker (128 MiB of wasm
-       allowances) plus 75 MiB would exceed the 192 MiB budget. */
+    
     for (let i = 0; i < POOL_MAX_INFLIGHT; i++) ps.push(poolRewrite(job(5 * MiB)));
     expect(FakeWorker.instances.length).toBe(POOL_MAX_WORKERS - 1);
     await settle(ps);

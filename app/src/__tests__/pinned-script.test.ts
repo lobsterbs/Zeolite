@@ -1,9 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-/* #449 unit layer: the transform seam that asks the optional wasm
-   detector, and the netLog annotation that makes the literal skip
-   explainable. The real trigger and the skip live in the rewriter
-   (Rust tests) and the browser E2E check (suite/e2e). */
+
 
 const mockState = vi.hoisted(() => ({ throwIt: false }));
 

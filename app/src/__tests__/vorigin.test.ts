@@ -291,9 +291,7 @@ describe("applyVirtualOrigin (#132 source identity)", () => {
 });
 });
 
-/* #472: the window message wrapper is keyed by (listener, capture) -
-   a repeated add reuses the wrapper and removal hits the matching
-   capture variant, not the newest one. */
+
 describe("window message wrapper identity and capture-aware removal (#472)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -323,10 +321,7 @@ describe("window message wrapper identity and capture-aware removal (#472)", () 
   });
 });
 
-/* #451: a cross-virtual-site child frame's messages arrive with the engine
-   origin natively; challenge widgets keep a provider-direct script src, so
-   they expect the sender's VIRTUAL origin. Same-virtual-site senders keep
-   the engine origin (#132 follow-up). */
+
 describe("applyVirtualOrigin (#451 ev.origin relabel for cross-virtual-site frames)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

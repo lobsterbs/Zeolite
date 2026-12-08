@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #818: rewriteJsBody routes only byte-heavy bodies through the pool;
-   small bodies and a saturated pool stay in-SW, and the site-rule
-   flags ride the pool job. The pool module is mocked so the routing
-   decision itself is pinned, not the pool internals (those live in
-   rewrite-pool.test.ts). */
+
 
 const poolState = vi.hoisted(() => ({ calls: [] as any[], result: null as any }));
 vi.mock("../rewrite-pool", () => ({

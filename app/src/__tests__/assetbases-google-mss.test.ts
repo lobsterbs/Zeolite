@@ -102,11 +102,7 @@ describe("Google AI Mode mss module recovery", () => {
   });
 });
 
-/* #710 bridge: live AI Mode capture 2026-12-03 (Xylene pin 253 fixup):
-   every token-form search-next module fetch 404s upstream (the session
-   refusal convicted in #710) while the gstatic spine the page itself
-   loaded serves the same modules context-free with the identical k=
-   version key (wire-proven by direct fetch from the engine egress). */
+
 const GSTATIC_SPINE =
   "https://www.gstatic.com/_/mss/search-next/_/js/k=search-next.aim.en_US.DrEvmsWGmck.2019.O/ck=search-next.aim.gHrEy2CO0Sc.L.B1.O/exm=AIvLTe/ed=1/cb=loaded_g_0/m=b,dpf";
 const GSTATIC_BRIDGED =

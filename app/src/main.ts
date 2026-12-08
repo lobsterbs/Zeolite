@@ -1,8 +1,4 @@
-/* Embed client: the Scramjet-compatible entry point.
-   LobsterBrowse loads <engine-origin>/?url=<target> in a tab iframe; the
-   page brings up the engine via the adapter (engine.ts), rehydrates any
-   persisted per-site toggles, then navigates the frame to the encoded
-   route so all subresource fetches are intercepted. */
+
 
 import { ZeoliteEngine } from "./engine";
 
@@ -11,11 +7,7 @@ const frame = document.getElementById("zl-frame") as HTMLIFrameElement;
 
 const target = new URLSearchParams(location.search).get("url");
 
-/* The account host must own the tab. window.top/parent/frameElement are
-   [LegacyUnforgeable]: a framed document can never look top-level, and
-   Google's BotGuard reads exactly those (its framedness test is
-   `window.location != window.parent.location`). Frames work for everything
-   else; here the proxied page becomes the top document instead. */
+
 const TOP_LEVEL_HOSTS = ["accounts.google.com"];
 function wantsTopLevel(u: string): boolean {
   try {
@@ -26,12 +18,7 @@ function wantsTopLevel(u: string): boolean {
   }
 }
 
-/* #121 refresh-spam rule: a first-ever load on this origin has no
-   controller yet, so the page must reload ONCE for the SW to take
-   control. The boot key in sessionStorage caps that at one attempt
-   per tab session: a worker that never claims shows a status message
-   instead of looping reloads. Without storage (sandboxed frame) no
-   guard can hold, so no reload is attempted at all. */
+
 const BOOT_KEY = "zl:boot-reload";
 
 if (!target) {
@@ -52,7 +39,7 @@ if (!target) {
       try {
         store = sessionStorage;
       } catch {
-        /* sandboxed: the guard could not hold across a reload */
+        
       }
       if (!store) {
         status.textContent =
@@ -65,7 +52,7 @@ if (!target) {
         return;
       }
       store.setItem(BOOT_KEY, "1");
-      // Reload once so the SW controls the page, keeping ?url intact.
+      
       location.reload();
       return;
     }
@@ -81,11 +68,7 @@ if (!target) {
     } catch { /* nothing persisted */ }
     status.style.display = "none";
     frame.style.display = "block";
-    /* #55: the frame navigates an opaque route minted by the SW, so
-       the destination never appears in a browser-visible URL.
-       #609: a refused mint (strict opacity, keyless worker) or an
-       unreachable worker fails visibly here instead of silently
-       committing a legacy route. */
+    
     try {
       const route = await engine.navigateOpaque(target);
       if (wantsTopLevel(target)) {

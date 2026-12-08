@@ -1,10 +1,4 @@
-/* Zeolite extension subsystem: content-script matching.
 
-   Implements the Firefox grammar: match patterns, exclude_matches,
-   include/exclude globs, run_at, all_frames. This module resolves
-   which scripts would run on a given URL and frame; the execution hook
-   into the sw.ts injection pipeline lands with the background runtime
-   phase, so nothing here fakes execution. */
 
 import type { ContentScriptSpec, ExtensionId, ExtensionRecord } from "./types";
 import { REGISTRATIONS } from "./registrations";
@@ -44,7 +38,7 @@ export interface ResolvedContentScripts {
   runAt: ContentScriptSpec["run_at"];
 }
 
-/* Which scripts (from enabled extensions) would run on this URL/frame. */
+
 export function resolveContentScripts(
   exts: ExtensionRecord[],
   url: string,

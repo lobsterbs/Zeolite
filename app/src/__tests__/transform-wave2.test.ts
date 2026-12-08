@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SiteRules } from "../siteconfig";
 
-/* #wave2 serve-time seams: row 2 (sentinel globals pass on the
-   /_/bscframe document's own scripts) and row 10 (import.meta
-   destination-origin override armed synchronously around each wasm
-   call). Both ride per-site keys, default off, fail-closed when the
-   wasm exports are missing. */
+
 
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,

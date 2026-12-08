@@ -1,15 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #134: a cached JS body must serve through the same specifier +
-   literal passes a fresh response takes. Entries stored by older
-   dists (before the JS transform covered script destinations) hold
-   raw upstream bodies; serving them verbatim let a module-relative
-   import() resolve against the engine route and the escaped-path
-   recovery answered the wrong destination (play2048's lazy chunk
-   loaded the site's SPA shell as JavaScript). The transport is
-   mocked to throw: a fresh cache entry must serve with no upstream
-   round trip at all. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -35,13 +27,11 @@ const MODULE = "https://site.example/assets/app.js";
 const RAW_BODY =
   'const Bg={en:()=>pt(()=>import("./index-BynxPbO3.js"),[])};';
 
-/* The engine prefix is deployment-configured (the live services run
-   /zl/, the codec default here is /j/): derive it, never hardcode. */
+
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ROUTE_TAIL = new RegExp(esc(currentPrefix()) + "([A-Za-z0-9_-]+)");
 
-/* Plain-object request/event, the request.test.ts shape: mode
-   "navigate" is constructor-illegal on a node Request. */
+
 const mkEvent = (routeUrl: string, destination: string) => {
   const armed: Promise<Response>[] = [];
   const ev = {
@@ -110,8 +100,7 @@ describe("cache-hit JS transform parity (#134)", () => {
     expect(served.status).toBe(200);
     expect(served.headers.get("content-type")).toContain("application/javascript");
     const body = await served.text();
-    /* the specifier folded into an engine route, not the escaped
-       root-relative path */
+    
     expect(body).not.toContain('import("./index-BynxPbO3.js")');
     const m = ROUTE_TAIL.exec(body);
     expect(m).toBeTruthy();

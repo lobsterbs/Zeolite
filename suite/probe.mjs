@@ -1,21 +1,4 @@
-/* Compat suite (2.5 Iodide): real-site probes through the REAL
-   transport. The 1.9 version of this file fetched
-   ${BASE}/j/<b64url> as if zeolite-server exposed an HTTP proxy
-   route. It never had one: the server is a wisp relay (exactly /wisp/
-   plus a static fallback) and all rewriting happens client-side in
-   the service worker, so those probes 404'd on the first run that
-   ever executed (36472949276) and the issues it auto-filed were
-   harness false alarms. This version probes what actually ships: a
-   wisp v2.1 session, CONNECT to site:80, one raw HTTP/1.1 request,
-   first-byte and total time, versus the same raw request over a
-   direct socket. Rewriting fidelity stays covered by the app unit
-   suite (vitest) and the wasm job; it is not observable from a node
-   probe and is never claimed here.
 
-   Report-only: probe failures never gate the run; the compat job
-   files one deduplicated issue per failing site. Failures must become
-   SiteConfig rules + a probe test, never a hardcoded engine hack.
-   Usage: node suite/probe.mjs --base http://localhost:6002 */
 
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -36,8 +19,8 @@ const SITES = [
   { name: "discord", host: "discord.com" },
   // Issue #81: google probes, report-only. Raw-HTTP rows only; the
   // browser-level rows the issue lists (image results, XHR tiles,
-  // the SW registration shim) need a real browser, which this
-  // suite forbids by design; those stay covered by the app unit
+  
+  
   // suite, never claimed here.
   { name: "google-home", host: "www.google.com", path: "/" },
   { name: "google-search", host: "www.google.com", path: "/search?q=test" },
@@ -47,7 +30,7 @@ const SITES = [
 const rawGet = (host, path = "/") =>
   `GET ${path} HTTP/1.1\r\nHost: ${host}\r\nUser-Agent: zeolite-compat/2.6\r\nAccept: */*\r\nConnection: close\r\n\r\n`;
 
-/* Direct baseline: the same raw request over a plain socket. */
+
 function directProbe(host, path = "/") {
   return new Promise((resolve) => {
     const t0 = performance.now();
@@ -74,10 +57,7 @@ function directProbe(host, path = "/") {
   });
 }
 
-/* Issue #81: honest failure categories. A failure the direct
-   baseline also sees (site gating: consent redirects, 403/429/451
-   against datacenter IPs) is an egress-gate, not an engine defect;
-   only direct-works-engine-fails rows are client defects. */
+
 function failureCategory(r) {
   const d = r.statusDirect ?? 0;
   const gated = (d >= 300 && d < 400) || d === 403 || d === 429 || d === 451;
@@ -130,9 +110,7 @@ for (const site of SITES) {
   results.push(r);
 }
 
-/* Issue #79: follow the consent.google.com redirect chain through
-   the engine and record each hop's Set-Cookie headers. Report-only;
-   raw HTTP only, no browser, per suite policy. */
+
 const consentHops = [];
 try {
   let hop = { host: "consent.google.com", path: "/" };
@@ -171,9 +149,7 @@ const scoreboard = {
     ratio: r.ttfbDirect && r.ttfbProxy ? +(r.ttfbProxy / r.ttfbDirect).toFixed(2) : null,
   })),
 };
-/* #105: resolve the scoreboard writes against this script's location,
-   not process.cwd() - the natural invocation from inside suite/ must
-   not target suite/suite/ and lose the report after a full run. */
+
 const OUT = (name) => join(dirname(fileURLToPath(import.meta.url)), name);
 writeFileSync(OUT("scoreboard.json"), JSON.stringify(scoreboard, null, 2));
 
@@ -203,7 +179,5 @@ const md = [
 ].join("\n");
 writeFileSync(OUT("scoreboard.md"), md);
 
-/* 2.5 Iodide: real-site results never gate the run. Flaky external
-   targets must not break CI; failures are recorded in the JSON and the
-   compat job files one deduplicated issue per failing site. */
+
 process.exit(0);

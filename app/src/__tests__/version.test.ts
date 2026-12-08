@@ -4,11 +4,7 @@ import swSource from "../sw.ts?raw";
 import controlSource from "../control.ts?raw";
 import updatesSource from "../updates.ts?raw";
 
-/* #617: the RUNNING build must be nameable end to end. CI stamps
-   VITE_ZEOLITE_BUILD_ID (the workflow run id, the same id the dist
-   publish step writes into the "engine bundle: build <id>" commit)
-   onto the bundle build step only, so the pristine test-env default
-   is the bare version and the composed form is gated here. */
+
 
 describe("engine build id (#617)", () => {
   it("composes the build id suffix", () => {
@@ -29,9 +25,7 @@ describe("engine build id (#617)", () => {
   });
 
   it("stays bare in the pristine test env (CI stamps the build step only)", () => {
-    /* vitest mirrors VITE_* env onto import.meta.env: a shell that
-       already exports the stamp is honored and stays internally
-       consistent; the pristine CI path is the bare string. */
+    
     expect(ZEOLITE_VERSION).toBe(withBuildId("3.4.33 Thomsonite", ZEOLITE_BUILD_ID));
     if (!import.meta.env.VITE_ZEOLITE_BUILD_ID) {
       expect(ZEOLITE_BUILD_ID).toBe("");

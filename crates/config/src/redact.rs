@@ -1,15 +1,15 @@
 //! Single-source secret redaction (port of diag.ts
 //! redactSecrets). Every diagnostic path in the engine app funnels
-//! through the one TS function; this is its exact Rust twin, so
-//! "what is a secret" has one definition and a testable, fuzzable
-//! boundary. The seven passes run in the same order with the same
-//! semantics as the TS regex chain; each is a single-pass linear
-//! scanner (no regex engine, no backtracking), so the ReDoS class
+
+
+
+
+
 //! the issue names is unrepresentable here by construction.
 //!
-//! JS \s is Unicode-aware, so the scanners match the exact
+
 //! ECMAScript whitespace set (U+00A0, U+2028, U+3000 and friends
-//! terminate values here exactly as they do in TS) and advance
+
 //! one char per step, never one byte.
 //!
 //! Passes, in TS order (all ASCII-case-insensitive):
@@ -21,8 +21,8 @@
 //!  6. bare bearer/basic + token -> [redacted]
 //!  7. token/password/secret/api[_-]?key + value -> [redacted]
 
-/// The ECMAScript \s class (WhiteSpace + LineTerminator + Zs +
-/// U+FEFF), used where the TS regexes say \s or \S.
+
+
 fn js_ws(ch: char) -> bool {
     matches!(
         ch,
@@ -37,13 +37,13 @@ fn js_ws(ch: char) -> bool {
     )
 }
 
-/// The separator class of passes 3-5 and 7: quote, apostrophe,
+
 /// ECMAScript whitespace, colon, equals.
 fn is_sep(ch: char) -> bool {
     ch == '"' || ch == '\'' || js_ws(ch) || ch == ':' || ch == '='
 }
 
-/// Length in bytes of the char starting with lead byte b.
+
 fn char_len(b: u8) -> usize {
     if b < 0x80 {
         1
@@ -56,7 +56,7 @@ fn char_len(b: u8) -> usize {
     }
 }
 
-/// The char at byte offset k (k is always a char boundary here,
+
 /// because every scanner advances by whole chars).
 fn char_at(s: &str, k: usize) -> (char, usize) {
     let ch = s[k..].chars().next().unwrap();
@@ -72,8 +72,8 @@ pub fn redact_secrets(input: &str) -> String {
     // #722: any Authorization scheme loses its credential too, not
     // just bearer/basic ("Mac abc123" included).
     let s = redact_authorization_any_scheme(&s);
-    // #722: the cookie value runs to the end of the line - every
-    // "name=value" pair after a ';' is redacted too, not just the
+    
+    
     // first.
     let s = keyword_value_pass(&s, &["cookie"], |ch| ch != '\n' && ch != '\r');
     let s = redact_bearer_token(&s);
@@ -91,7 +91,7 @@ fn is_scheme_char(b: u8) -> bool {
 }
 
 /// Pass 1: ([a-z][a-z0-9+.-]*://)[^/\s@]+ -> $1[redacted]@
-/// The JS match starts at the first ASCII letter of the scheme
+
 /// run; a non-letter prefix (1http://) is copied through intact.
 fn redact_url_userinfo(s: &str) -> String {
     let bytes = s.as_bytes();
@@ -132,7 +132,7 @@ fn redact_url_userinfo(s: &str) -> String {
 
 /// Pass 2: ([?&#]key=)[^&#\s]* -> $1[redacted]; the value may be
 /// empty ("?code=" still redacts). The JS alternation backtracks
-/// across keywords until one is followed by '=', which requiring
+
 /// the '=' per candidate reproduces exactly.
 fn redact_query_secrets(s: &str) -> String {
     const KEYS: [&str; 12] = [
@@ -251,8 +251,8 @@ fn redact_authorization(s: &str) -> String {
     out
 }
 
-/// Pass 4 (#722): authorization + ANY scheme + credential. After the
-/// keyword and its separators, consume one word (the scheme), then an
+
+
 /// optional whitespace run plus one more word (the credential).
 fn redact_authorization_any_scheme(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
@@ -316,7 +316,7 @@ fn redact_authorization_any_scheme(s: &str) -> String {
 
 /// Passes 5 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
 /// One shared scanner: keyword, one-or-more separator chars, then
-/// one-or-more value chars; on any failure the JS regex advances a
+
 /// single position, which copying one char reproduces.
 fn keyword_value_pass(s: &str, keywords: &[&str], is_value: impl Fn(char) -> bool) -> String {
     let lower = s.to_ascii_lowercase();

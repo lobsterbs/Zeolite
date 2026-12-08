@@ -1,28 +1,4 @@
-/* Zeolite extension subsystem: programmatically registered content
-   scripts (#520 wave: contentScripts.register, userScripts.register,
-   scripting.registerContentScripts/unregisterContentScripts/
-   getRegisteredContentScripts/updateContentScripts).
 
-   One persistent registration list per extension id, stored in the
-   subsystem's IndexedDB (cs-registrations) and merged into the same
-   resolution the manifest's content_scripts entries feed
-   (content-scripts.ts), so registered scripts run through the exact
-   same injection pipeline: same match grammar, same per-entry
-   bridge, same #285 file scoping, same page-world honestly that
-   manifest scripts document in compat.ts.
-
-   Firefox semantics kept:
-   - contentScripts.register/userScripts.register persist across
-     restarts by definition; the handle's unregister() is the only
-     removal surface.
-   - scripting.registerContentScripts honors persistAcrossSessions
-     (default true); false registrations live for this worker life
-     only and are answered honestly by getRegisteredContentScripts
-     until then.
-   - A scripting id must be unique per extension: a duplicate id
-     rejects instead of silently replacing.
-   - A registration with zero executable files (no js, no css)
-     rejects: Firefox refuses a script that cannot run. */
 
 import type { ContentScriptSpec, ExtensionId } from "./types";
 import { parseHostPattern } from "./permissions";
@@ -31,7 +7,7 @@ import { openDb, idbPut, idbDelete, STORE_CSREG } from "./idb";
 export type RegistrationOrigin = "contentScripts" | "scripting" | "userScripts";
 
 export interface RegisteredScript {
-  /** API id (scripting) or engine-generated opaque id (legacy APIs). */
+  
   id: string;
   origin: RegistrationOrigin;
   spec: ContentScriptSpec;
@@ -46,8 +22,7 @@ interface PersistedRecord {
 
 const CSREG_WARN = "zeolite: content-script registrations degraded to memory-only";
 
-/* The JS APIs speak camelCase; the resolution grammar speaks the
-   manifest's snake_case. Normalize once at the boundary. */
+
 export interface RegistrationOptions {
   matches?: unknown;
   excludeMatches?: unknown;
@@ -72,19 +47,14 @@ const strArray = (v: unknown): string[] | null => {
   return out;
 };
 
-/* js/css entries: {file} references into the extension package. The
-   inline {code} form is a documented ceiling (compat.ts): the bridge
-   serves package files through the #285 scoped route, so a code
-   string would need a package path to live at. Firefox's legacy
-   APIs take files only here anyway; userScripts' code form is the
-   one honest miss. */
+
 const fileList = (v: unknown, what: string): string[] => {
   if (v === undefined) return [];
   if (!Array.isArray(v)) throw new Error("zeolite: " + what + " must be an array of {file}");
   const out: string[] = [];
   for (const e of v) {
     if (typeof e === "string") {
-      /* Tolerate the shorthand some callers use: plain path strings. */
+      
       out.push(e.startsWith("/") ? e : "/" + e);
       continue;
     }
@@ -98,8 +68,7 @@ const fileList = (v: unknown, what: string): string[] => {
   return out;
 };
 
-/* Optional string arrays reject on invalid entries instead of
-   silently dropping them (the #285 lesson at the API boundary). */
+
 function mustBeStrArray(v: unknown, what: string): string[] {
   const arr = strArray(v);
   if (arr === null) {
@@ -108,8 +77,7 @@ function mustBeStrArray(v: unknown, what: string): string[] {
   return arr;
 }
 
-/** Normalize/validate one registration against the Firefox grammar.
-    Throws (rejects) on a bad one; never silently drops fields. */
+
 export function normalizeRegistration(
   opts: RegistrationOptions,
   origin: RegistrationOrigin,
@@ -198,8 +166,7 @@ export class RegistrationStore {
     }
   }
 
-  /** Register one script for an extension. Duplicate ids reject.
-      Returns the stored registration. */
+  
   register(
     extId: ExtensionId,
     opts: RegistrationOptions,
@@ -222,8 +189,7 @@ export class RegistrationStore {
     return { ...script, spec: { ...script.spec } };
   }
 
-  /** updateContentScripts: merge new fields into one id; unknown id
-      rejects (Firefox: InvalidIndex, not a silent no-op). */
+  
   update(extId: ExtensionId, opts: RegistrationOptions): RegisteredScript {
     if (typeof opts.id !== "string" || opts.id === "") {
       throw new Error("zeolite: update requires an id");
@@ -251,9 +217,7 @@ export class RegistrationStore {
     return { ...hit, spec: { ...hit.spec } };
   }
 
-  /** unregisterContentScripts(ids?)/drop: without ids every
-      registration of the extension goes. False only when nothing
-      matched (Firefox resolves false for an unknown id). */
+  
   unregister(extId: ExtensionId, ids?: string[]): boolean {
     const rec = this.byExt.get(extId);
     if (!rec) return false;
@@ -324,8 +288,7 @@ export class RegistrationStore {
   }
 }
 
-/* getAll with keys: the records themselves do not echo their key,
-   so hydrate reads entries as (key, value) pairs. */
+
 async function idbGetAllKeysSafe(db: IDBDatabase): Promise<unknown[]> {
   const store = db.transaction(STORE_CSREG, "readonly").objectStore(STORE_CSREG);
   return new Promise((resolve, reject) => {

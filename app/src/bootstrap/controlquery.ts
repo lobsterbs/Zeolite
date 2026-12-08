@@ -1,6 +1,5 @@
 import { swc } from "./siteid";
-/** One-shot page control query. Cancellation never invokes the callback.
-    Transfer does not release the local endpoint; settle closes both. */
+
 export function controlQuery(message: unknown, reply: (data: any) => void, timeout = 5000): () => void {
   const ch = new MessageChannel();
   let done = false;

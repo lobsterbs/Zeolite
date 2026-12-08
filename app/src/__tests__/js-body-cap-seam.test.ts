@@ -1,16 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #663: the JS_BODY_CAP seam at the request layer. The reported duck.ai
-   class is an entry script over the cap serving verbatim (RAW_BODY_CAP,
-   request.ts bbS.over branch, passthroughStream): the specifier, literal
-   and location passes all skip it. The 2026-11-14 cap raise (2 -> 8 MiB,
-   transform.ts JS_BODY_CAP) already covers the reported bundle (the live
-   duck.ai entry is 2.43 MiB), so the honest contract to pin here is the
-   boundary itself: under the cap the passes run (relative module
-   specifiers route), over the cap the body serves byte-identical and
-   verbatim with the RAW_BODY_CAP diag stage and the js-body-cap netlog
-   annotate. No per-site cap exception, no streaming JS rewrite pass. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -178,7 +169,7 @@ describe("#663 JS_BODY_CAP seam at the request layer", () => {
     const want = enc.encode(body);
     expect(sameBytes(out, want)).toBe(true); // byte-identical verbatim serve
     const text = new TextDecoder().decode(out);
-    // the specifier pass skipped: the relative import is still raw
+    
     expect(text).toContain('"./big-chunk.js"');
     expect(text).toContain(marker);
     // the diag stage and the netlog annotate both fired

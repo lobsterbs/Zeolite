@@ -1,5 +1,4 @@
-/* Only adapt known asynchronous methods: event registration and
-   synchronous methods also accept functions and must pass unchanged. */
+
 const CALLBACK_METHODS = new Set([
   "runtime.sendMessage",
   "runtime.getPlatformInfo",
@@ -7,7 +6,7 @@ const CALLBACK_METHODS = new Set([
   "tabs.get", "tabs.getCurrent", "tabs.query", "tabs.create", "tabs.update", "tabs.remove", "tabs.sendMessage",
   "windows.get", "windows.getCurrent", "windows.getLastFocused", "windows.getAll",
   "scripting.executeScript", "scripting.insertCSS", "scripting.removeCSS",
-  /* #519: the MV2 legacy members take a movable callback too. */
+  
   "tabs.executeScript", "tabs.insertCSS", "tabs.removeCSS",
   "contextMenus.remove", "contextMenus.removeAll", "menus.remove", "menus.removeAll",
   "action.isEnabled", "action.getTitle", "action.getBadgeText", "action.getBadgeBackgroundColor", "action.getBadgeTextColor", "action.getPopup",

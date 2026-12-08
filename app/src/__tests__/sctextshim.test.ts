@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { applySCTextShim } from "../bootstrap/sctextshim";
 
-/* Fake realm: the Chromium accessor shape - Node.prototype carries
-   textContent, HTMLScriptElement.prototype carries its OWN
-   textContent plus the "text" alias - a plain per-instance store,
-   an injectable renamer, and a self top for the frame flag. */
+
 type AnyRecord = Record<string, unknown>;
 
 function descriptor(): PropertyDescriptor {
@@ -166,9 +163,7 @@ describe("applySCTextShim (the #708 script-text lane)", () => {
   });
 
   it("falls back to the Node.prototype trap when the script prototype lacks the own accessor", () => {
-    /* the pre-79b4e449 shape: only Node.prototype carries
-       textContent; the trap installs there and the instanceof gate
-       narrows it to script elements. */
+    
     class FakeNode {
       stored = "";
       type = "";

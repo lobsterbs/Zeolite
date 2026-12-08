@@ -1,8 +1,4 @@
-/* #711 C0: event-loop lag sampler. A single setInterval probe: the
-   gap between expected and actual tick is the loop stall time, the
-   number the G1 gate needs (is rewrite CPU starving the SW loop
-   while a heavy page streams?). Numbers only: nothing writes the
-   diag ring on a timer, stats ride the zl:getDiag poll piggyback. */
+
 const PERIOD = 200;
 const CAP = 512;
 
@@ -29,8 +25,7 @@ function tick() {
   last = now;
 }
 
-/* Idempotent: the SW top level starts it on every worker start, so
-   the ring resets with the worker (generation covers the consumer). */
+
 export function startLoopLag() {
   if (timer) return;
   ring = [];

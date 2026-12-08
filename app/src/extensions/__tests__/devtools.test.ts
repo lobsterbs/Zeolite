@@ -13,8 +13,7 @@ import type { ExtensionRecord } from "../types";
 
 const enc = new TextEncoder();
 
-/* The manager refuses a duplicate install, and the singleton lives
-   across tests in this file: every install gets a unique name. */
+
 let seq = 0;
 
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
@@ -57,7 +56,7 @@ describe("#523 devtools", () => {
     expect(pageTokenDevtoolsTab(rec.id, "/devtools.html", tok)).toBe(3);
     expect(pageTokenDevtoolsTab(rec.id, "/other.html", tok)).toBeNull();
     expect(pageTokenDevtoolsTab("other-ext", "/devtools.html", tok)).toBeNull();
-    /* Without a tab id there is no devtools open. */
+    
     expect(extPageOpenUrl(rec, "devtools")).toBeNull();
     /* An extension without devtools_page has no devtools open. */
     const { id: plainId } = await extensions.installFiles(

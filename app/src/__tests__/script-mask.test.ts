@@ -2,10 +2,7 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { maskedScriptCount, maskedScriptResponse, needsScriptBodyMask, recordMaskedScript } from "../request";
 
-/* 2026-10-14 report: the #158/#159 script-body mask stays, but every
-   masked response is counted and logged. The regression harness proves
-   the mask ONLY fires on the wrong-URL shapes: a healthy module graph
-   (JS answered to a script destination) never trips it. */
+
 
 describe("script-body mask (wrong-URL visibility)", () => {
   it("masks HTML and CSS on script and worker destinations (#158/#159 shapes)", () => {

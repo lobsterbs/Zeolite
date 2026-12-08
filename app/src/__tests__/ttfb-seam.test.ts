@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 import { swScriptUrl } from "../engine";
 import { parseTtfbDeadline } from "../transport";
 
-/* #477 wedge-class test seam: the e2e shell shrinks the transport's
-   first-byte deadline through a whitelisted ttfb param on the SW
-   script URL. These gate the two pure helpers; the harness wiring is
-   covered by the torture suite. */
+
 
 describe("parseTtfbDeadline (worker side of the ttfb seam)", () => {
   it("returns undefined for an absent or empty search", () => {

@@ -11,7 +11,7 @@ vi.mock("../transport", () => ({
     },
   },
 }));
-/* This request/headers fixture does not run the browser-only rewriter. */
+
 vi.mock("../transform", () => ({
   isHtml: () => false, isCss: () => false, isJs: () => false,
   rewriteStream: () => { throw new Error("unexpected rewrite"); },

@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { anchorVirtual, applyAnchorShim } from "../bootstrap/anchorshim";
 
-/* #418: query-shape committed routes carry the handle in the
-   zlNavh query param with the real pathname untouched, so the
-   route-shape detector must classify them or the scan never asks
-   the worker oracle and the opaque engine route leaks onto the
-   page surface (Startpage breadcrumbs). The worker decode stays
-   the judge: a real-site path that false-positives decodes to
-   null and memoizes negative. */
+
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,8 +51,7 @@ describe("anchor shim query-shape routes (#418)", () => {
     }
     expect(sent.length).toBe(1);
     expect(sent[0].type).toBe("zl:decodeRoutes");
-    /* the query route was asked in both its forms; the plain
-       site href was not */
+    
     expect(sent[0].routes).toEqual([attr, abs]);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));

@@ -1,48 +1,4 @@
-/* Torture battery (issue #92): web-semantics probes that aggressively
-   exercise the browser/network behaviors most likely to break in the
-   engine, comparing DIRECT browser behavior against engine-proxied
-   behavior on the same deterministic fixtures.
 
-   This is the #35 harness's sibling, not its replacement: e2e.mjs
-   owns the routing/API/privacy checks; this battery owns the
-   compatibility matrix (methods, bodies, compression, redirects,
-   cookies, CORS/preflight, forms, edge-case HTML/CSS/JS constructs).
-   The helper set below deliberately mirrors e2e.mjs (engine boot,
-   openProxied, evalIn): the two suites run as separate CI steps with
-   their own engine processes, and sharing a module would put a
-   refactor risk on the green #35 suite for no runtime win.
-
-   Every check declares a failure CAUSE CLASS so a regression names
-   the affected compatibility category (#92 acceptance):
-   - interception  the SW never saw / mangled the request seam
-   - routing       the engine route lost or corrupted the destination
-   - transport     the wisp/libcurl layer changed wire semantics
-   - rewriting     the streaming rewriter broke a construct
-   - isolation     virtual-origin/isolation behavior diverged
-   - browser-limitation  a documented gap that is PINNED here so a
-     silent "fix" that changes page-visible behavior is caught
-
-   NativeTransit vs RewriteFallback coverage (#92 acceptance): the
-   fetch/XHR-shaped probes below exercise the NativeTransit pass-
-   through path (whose contract e2e.mjs's #96 check enforces); the
-   torture-page probes exercise RewriteFallback (the streaming
-   rewriter). A check that pins a KNOWN deviation says so in its
-   comment and asserts the deviation itself, never a fake pass.
-
-   Machine-readable output: the == E2E-JSON == line at the end carries
-   per-category pass/fail counts and failure names; CI greps [FAIL]
-   lines for annotations. Adding a regression test = one more check()
-   call; no infrastructure redesign.
-
-   Honest gaps (documented, not faked): WebSocket targets need a TLS
-   fixture (plaintext ws:// passes through since #525, but the
-   loopback fixtures are plain HTTP and a wss:// terminator is out of
-   scope here), IDN hostnames need a real domain (the fixtures are
-   loopback IPs), and downloads need a UI-observable harness (the #90
-   registry is unit-tested; a fetch-shaped attachment is just another
-   body probe). None are covered here; all are listed in README.md.
-
-   Run: node suite/e2e/torture.mjs   (same prerequisites as e2e.mjs) */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -68,21 +24,8 @@ function eq(a, b, msg) {
   if (a !== b) throw new Error(msg + " (got " + JSON.stringify(a) + ", want " + JSON.stringify(b) + ")");
 }
 
-/* Every check carries its cause class; a failure prints and records
-   it (the report groups failures per category). */
-/* #477 ship note: ONE bounded wedge-restart retest. The vendored
-   wisp transport can wedge transiently under rapid stream churn
-   (observed CI runs 1180/1181 and local runs: a probe's fetches
-   surface "zeolite: upstream fetch failed ... Could not connect to
-   server" while the engine log shows the follow-up connects never
-   arriving, and in CI every later probe then times out inside the
-   same wedge). The engine's own #119 lifecycle cannot observe this
-   wedge. Policy, printed loudly so CI output never hides it: on the
-   wedge signature, ONCE per battery, restart the engine process AND
-   the browser context (fresh SW, fresh transport) and retest the
-   SAME probe. A real regression fails identically after the restart
-   and the suite stays red; a transient wedge passes and is visible
-   as "| after one wedge restart". No result is faked or skipped. */
+
+
 let wedgeRestartUsed = false;
 
 async function wedgeRestart() {
@@ -146,15 +89,10 @@ async function frameWith(pg, sel) {
   return null;
 }
 
-/* Like e2e.mjs's openProxied but the marker selector is a parameter:
-   the torture page carries its own #zl-marker, and nested-document
-   probes (the iframe) use the inner marker. */
+
 async function openProxied(target, sel = "#zl-marker") {
   const pg = await context.newPage();
-  /* ttfb: the #477 wedge-class test seam (see engine.ts swScriptUrl):
-     a wedged vendored request fails at the shrunk engine deadline
-     instead of hanging past the case budget, so the recorded
-     reset/retry path runs inside the check. */
+  
   await pg.goto(ENGINE + "/?url=" + encodeURIComponent(target) + "&ttfb=6000");
   let frame = null;
   try {
@@ -168,8 +106,7 @@ async function openProxied(target, sel = "#zl-marker") {
   return { page: pg, frame };
 }
 
-/* Playwright treats a string argument to evaluate() as an EXPRESSION
-   (same lesson as e2e.mjs): wrap so the function is invoked. */
+
 async function evalIn(frame, label, js, timeoutMs = 30000) {
   return await Promise.race([
     frame.evaluate("(" + js + ")()"),
@@ -209,9 +146,7 @@ async function fixtureHits(fx, path) {
   return path ? hits.filter((h) => h.path === path) : hits;
 }
 
-/* The #92 comparison model: the SAME probe function runs on a direct
-   fixture-origin page (no engine anywhere) and inside the proxied
-   page; the caller compares the two records. */
+
 async function dualProbe(probeJs) {
   const directPage = await context.newPage();
   await directPage.goto(ORIGIN_A + "/dir/landing.html");
@@ -222,8 +157,7 @@ async function dualProbe(probeJs) {
   return { direct, proxied };
 }
 
-/* The rewriter checks share one direct + one proxied torture page:
-   they probe the SAME served document from both sides. */
+
 let torturePair = null;
 async function torturePages() {
   if (!torturePair) {
@@ -235,7 +169,7 @@ async function torturePages() {
   return torturePair;
 }
 
-/* Collect an image element's settled state (loaded or failed). */
+
 const IMG_STATE_JS = `
   async (id) => {
     const el = document.getElementById(id);
@@ -284,10 +218,7 @@ async function main() {
   });
 
   await check("interception", "forms: multipart FormData POST with a file lands field and file bytes", async () => {
-    /* dualProbe JSON-parses the probe's return value, so the probe
-       must return the echo's JSON TEXT - returning the parsed object
-       would die as "[object Object]" on the direct side before the
-       engine is ever tested. */
+    
     const probe = `async () => {
       const fd = new FormData();
       fd.append("zlfield", "zl-val");
@@ -306,7 +237,7 @@ async function main() {
   });
 
   await check("interception", "auth: an Authorization header reaches the upstream request line", async () => {
-    /* Same dualProbe contract: the probe returns a JSON string. */
+    
     const probe = `async () => {
       const r = await fetch("/api/methods", { headers: { authorization: "Bearer zl-tok" } });
       return JSON.stringify(JSON.parse(await r.text()).auth);
@@ -374,14 +305,7 @@ async function main() {
   });
 
   await check("rewriting", "large document: a ~2 MB streamed HTML doc parses to completion, renders progressively, and the SW stays alive (#99)", async () => {
-    /* The #99 live failure froze a large SERP mid-parse (~714 KB
-       parsed) and left the SW control plane dead. This is the CI
-       analog: a tag-dense ~2 MB document streamed in time-separated
-       chunks must (a) show its first marker strictly before its end
-       marker (streaming, not whole-body buffering), (b) parse every
-       element, (c) settle to readyState complete, and (d) leave
-       the control plane and a small fetch working afterwards. No
-       retries: a wedged engine must fail loudly, not retry green. */
+    
     const directPage = await context.newPage();
     await directPage.goto(ORIGIN_A + "/dir/bigdoc.html");
     const dEnd = await directPage.locator("#bigdoc-end").textContent({ timeout: 30000 });
@@ -397,8 +321,7 @@ async function main() {
     while (Date.now() - t0 < 60000 && !endSeen) {
       if (!firstSeen && (await frameWith(pg, "#bigdoc-first"))) {
         firstSeen = Date.now() - t0;
-        /* End marker already there in the same poll means the whole
-           doc landed at once: buffering, not streaming. */
+        
         if (await frameWith(pg, "#bigdoc-end")) endSeen = firstSeen;
       } else if (firstSeen && (await frameWith(pg, "#bigdoc-end"))) {
         endSeen = Date.now() - t0;
@@ -428,9 +351,7 @@ async function main() {
     eq(String(state.items), String(state.want), "parsed element count differs from data-count (bytes lost mid-stream)");
     eq(state.title, "zl bigdoc", "the document title was lost");
     assert(state.html > 1000000, "the rendered document lost most of its content: outerHTML " + state.html);
-    /* Control-plane liveness after the heavy load: the second #99
-       symptom is the SW no longer answering. Same mint the #35
-       suite proves on a fresh page. */
+    
     const handle = await pg.evaluate((d) => new Promise((res) => {
       const ch = new MessageChannel();
       const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
@@ -481,18 +402,7 @@ async function main() {
   });
 
   await check("transport", "redirect semantics: 301/302/303 rewrite POST to GET, 307/308 preserve method and body", async () => {
-    /* #514 diagnostics: per-code try/catch plus a bounded race. An
-       engine-side failure used to surface here as a 200 carrying the
-       SW error text, and JSON.parse turned it into a SyntaxError that
-       ate the message; a hang ate the whole 45s evaluate window. Each
-       code now records its own outcome, so a red run names the failing
-       code and the full error text: the first failing code and the
-       FULL "zeolite: upstream fetch failed: ..." suffix ride the probe
-       result as failedCode/upstreamError (bounded to 2000 chars - the
-       engine 502 body is one line, the bound only keeps a hostile
-       non-JSON body from bloating the JSON contract). The timeout
-       wording keeps the harness wedge-restart signature ("Timeout
-       NNNNNms exceeded"). */
+    
     const probe = `async () => {
       const out = {};
       let failedCode = null;
@@ -534,9 +444,7 @@ async function main() {
       return JSON.stringify(out);
     }`;
     const { direct, proxied } = await dualProbe(probe);
-    /* #514: surface the recorded per-code outcomes before any comparison,
-       with the full engine error text instead of a SyntaxError, and
-       name the failing code both sides of the wire. */
+    
     for (const side of ["direct", "proxied"]) {
       const rec = side === "direct" ? direct : proxied;
       if (rec.failedCode !== undefined) {
@@ -553,8 +461,7 @@ async function main() {
         }
       }
     }
-    /* Direct-model sanity: the browser must implement the spec table,
-       or the comparison below compares against a broken oracle. */
+    
     for (const code of [301, 302, 303]) {
       eq(direct[code].method, "GET", "direct " + code + " must land as GET (oracle sanity)");
       eq(direct[code].body, "", "direct " + code + " must drop the body (oracle sanity)");
@@ -593,11 +500,7 @@ async function main() {
   /* ---- routing ---------------------------------------------------- */
 
   await check("routing", "unicode and percent-encoded paths route exactly (encoded and literal spellings)", async () => {
-    /* The delivered BYTES are the invariant, not the content-length
-       header: the engine strips content-length by design (the
-       transport delivers decoded bodies, see HOSTILE in
-       app/src/headers.ts), so the direct oracle's header can never
-       be compared against the proxied response's. */
+    
     const probe = `async () => {
       const out = {};
       const u1 = await fetch("/dir/unicode/%C3%A5.png");
@@ -710,11 +613,10 @@ async function main() {
     `;
     const direct = JSON.parse(await directPage.evaluate("(" + collect + ")()"));
     const proxied = JSON.parse(await evalIn(prox.frame, "torture page probes", collect, 45000));
-    /* The iframe: the nested document must render through the engine. */
+    
     const nested = await waitFor("proxied torture iframe", 20000, () => frameWith(prox.page, "#zl-inner-marker"));
     assert(nested, "torture page iframe did not render the proxied inner document");
-    /* Direct sanity: every construct must serve without the engine
-       (#ss is checked by fetch, not decode - see the probe above). */
+    
     for (const id of ["crlf", "unq", "spaced", "uni"]) {
       assert(direct[id] && (direct[id].nw > 0 || (direct[id].fs === 200 && direct[id].fb > 0)), "direct model failed to load img#" + id + " (fixture regression)");
     }
@@ -727,12 +629,7 @@ async function main() {
     assert(proxied.ss && proxied.ss.set, "served page lost the srcset attribute: " + JSON.stringify(proxied.ss));
     assert(!proxied.ss.set.includes(ORIGIN_A), "served srcset kept a plaintext fixture URL: " + JSON.stringify(proxied.ss));
     assert(proxied.ss.status === 200 && proxied.ss.bytes > 0, "the served srcset candidate does not load through the engine: " + JSON.stringify(proxied.ss));
-    /* #510: the URL parse seam virtualizes route-shaped inputs on a
-       memo hit, so the href a page script resolves from a correctly
-       rewritten candidate is EITHER the engine route (decode still
-       pending: the anchorshim race) or the true destination it
-       decodes to (the known fixture URL). Any other plaintext href
-       is a wrong decode or an unrewritten attribute and fails. */
+    
     assert(
       !proxied.ss.url.includes(ORIGIN_A) || proxied.ss.url === ORIGIN_A + "/dir/img.png",
       "srcset candidate resolved to a wrong URL: " + JSON.stringify(proxied.ss),
@@ -748,10 +645,7 @@ async function main() {
 
   await check("rewriting", "JS pass: a string-literal URL in an inline script is rewritten to an engine route and loads", async () => {
     const { prox } = await torturePages();
-    /* IMG_STATE_JS takes the element id as its parameter; the old
-       .replace() stripped the parameter but kept the body, so the
-       probe died with ReferenceError: id. Keep the arrow intact and
-       stringify its object result (evalIn results are JSON-parsed). */
+    
     const probe = `async () => JSON.stringify(await (${IMG_STATE_JS})("tlit"))`;
     const state = JSON.parse(await evalIn(prox.frame, "literal img state", probe, 20000));
     assert(state && state.nw > 0, "the string-literal image did not load (rewriter URL-literal pass broken?): " + JSON.stringify(state));
@@ -787,12 +681,7 @@ async function main() {
       return JSON.stringify({ cookie: JSON.parse(await (await fetch("/api/methods")).text()).cookie });
     }`;
     const { direct, proxied } = await dualProbe(probe);
-    /* The DIRECT model: 127.0.0.1 is a trustworthy origin, so Chromium
-       stores and sends Secure cookies over plain http. The ENGINE jar
-       implements the attribute against the REAL target scheme: an
-       http destination never carries a Secure cookie. Both behaviors
-       are correct per their own rules; the divergence is the pinned,
-       documented one. If this assert ever flips, the jar changed. */
+    
     assert(String(direct.cookie).includes("zls=1"), "direct model lost the Secure cookie (oracle sanity): " + JSON.stringify(direct.cookie));
     assert(!String(proxied.cookie).includes("zls=1"), "engine attached a Secure cookie to an http target (jar behavior changed): " + JSON.stringify(proxied.cookie));
     return "documented divergence held (direct sends, jar does not)";
@@ -828,16 +717,7 @@ async function main() {
     const d = JSON.parse(await directPage.evaluate("(" + probe + ")()"));
     const px = JSON.parse(await evalIn(prox.frame, "concat img", probe, 20000));
     assert(d.nw > 0, "direct model failed the runtime-concat image (oracle sanity)");
-    /* The former pinned gap (the assembled URL is invisible to every
-       static pass, so it must fail closed) closed from two directions:
-       the JS literal pass rewrites the "/dir/" prefix to an absolute
-       engine URL (the #tlit probe pins the same pass), and an
-       assembled ABSOLUTE bare path is served to the bound client
-       anyway - the page's own runtime fetch("/dir/torture.css")
-       rides the same resolution. The pinned contract now: the
-       assembled image LOADS through the engine and never escapes
-       browser-direct. If nw drops back to 0, the literal pass or
-       the bare-path resolution regressed. */
+    
     assert(px.nw > 0, "runtime-concat image no longer loads through the engine (literal pass or bare-path resolution regressed)");
     assert(!px.src.includes(ORIGIN_A), "runtime-concat image escaped browser-direct: " + px.src);
     return "assembled URL loads via " + px.src.slice(0, 50);
@@ -848,12 +728,7 @@ async function main() {
     const px = await evalIn(prox.frame, "pathname", `async () => location.pathname`, 10000);
     const { directPage } = await torturePages();
     const d = await directPage.evaluate("(() => location.pathname)()");
-    /* window.location is LegacyUnforgeable: the engine cannot present
-       the virtual destination's path on it. The page sees the opaque
-       engine route. PINNED so a future virtualization change (which
-       must not leak destinations per #32) is caught by CI. #144 scope
-       note: this pins REGULAR engine routes; navh handle routes carry
-       the real path by recorded decision (docs/security.md). */
+    
     assert(String(px).startsWith("/"), "pathname lost its shape: " + px);
     assert(!String(px).includes("torture"), "pathname suddenly exposes the destination path: " + px);
     assert(String(d) === "/dir/torture.html", "direct pathname (oracle sanity): " + d);

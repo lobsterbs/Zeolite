@@ -10,13 +10,7 @@ import {
   setScheme,
 } from "../codec";
 
-/* Issue #54 residual 1: the page-realm mint seam. zl:mint is the
-   control message by which a proxied page asks the SW to mint an
-   opaque route for a destination. These tests pin its contract:
-   which destinations are mintable, and what the minted route
-   guarantees with and without a route key. Admitting the message
-   to proxied pages is not a capability change: the legacy codec
-   is page-public, a page can always encode a route itself. */
+
 
 beforeEach(() => {
   setScheme("/j/");
@@ -65,8 +59,7 @@ describe("minted route contract (#54 seam)", () => {
   it("a rotated key strands existing routes; a fresh mint rides the new key", () => {
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     const old = encodeDest("https://rotate.example/private");
-    /* Rotation: every route minted under the old key fails closed;
-       minting under the new one keeps working. */
+    
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => 255 - i)));
     expect(decodePath(old)).toBeNull();
     expect(decodePath(encodeDest("https://rotate.example/private"))).toBe("https://rotate.example/private");

@@ -1,14 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #129: challenge-widget frames stay engine-routed. The request
-   engine (transport mock mirroring request.test.ts) serves frame
-   NAVIGATIONS to challenge URLs through the tunnel like any other
-   document; #120's provider-direct 302 was an IP leak (the #32
-   class) and left the widget cross-origin, so its postMessage to
-   the embedder was dropped and the challenge spun. Every other
-   request shape (scripts, XHR, non-challenge frames) routes as
-   before. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -60,8 +53,7 @@ describe("isChallengeFrameUrl (#120 shapes)", () => {
 });
 
 describe("challenge frame navigation routing (#129)", () => {
-  /* Plain-object requests/events (mode "navigate" is constructor-
-     illegal on a node Request), mirroring the #110 harness. */
+  
   const mkEvent = (routeUrl: string, mode: string, destination: string, referrer: string) => {
     const armed: Promise<Response>[] = [];
     const ev = {
@@ -117,11 +109,10 @@ describe("challenge frame navigation routing (#129)", () => {
     expect(armed.length).toBe(1);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* the fetch rides the transport: the frame never goes provider-direct */
+    
     expect(transportMock.calls).toBe(1);
     expect(served.headers.get("location")).toBeNull();
-    /* the site-key domain check rides along: co= names the embedding
-       page's virtual origin, not the engine origin */
+    
     expect(transportMock.urls[0]).toContain("co=" + b64("https://www.google.com:443"));
   });
 

@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #609: under strict opacity the fallback seams keep serving (a
-   refusal would strand the page) but record one opacity-downgrade
-   diagnostic row per (seam, site) per worker lifetime. A legacy
-   route that decodes through decodePath is the canonical case:
-   the route reached the browser decodable. */
+
 
 const transportMock = vi.hoisted(() => ({ calls: 0 }));
 

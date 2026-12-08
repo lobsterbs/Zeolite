@@ -1,11 +1,4 @@
-/* Debugger wave slice 3 (#717 discriminator): with capture armed,
-   the netlog row for a dispatched request carries the first 16KB of
-   the outgoing upstream body, post-surgery, redacted at netLogPush.
-   Four proofs: the ring redacts body secrets, a driven POST records
-   the body only when armed (string and ArrayBuffer shapes), and the
-   source contract pins the seam markers in place. A one-shot
-   ReadableStream body (over-cap upload without a spool) is skipped
-   by design: reading it would consume the dispatch body. */
+
 
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";

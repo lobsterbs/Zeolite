@@ -1,7 +1,4 @@
-/* #477 P0/P1: no guest execution. Canonical registration identity and
-   scope matching only. Inputs from untrusted pages MUST first pass
-   verified client/page context gates before reaching the registry.
-   No use of short hashes, no access to kernel storage or transport. */
+
 
 export interface GuestRegistrationIdentity {
   readonly origin: string;
@@ -29,9 +26,7 @@ export function canonicalGuestRegistration(
       !/^https?:$/.test(script.protocol) || !/^https?:$/.test(scope.protocol)) {
     throw new TypeError("Service Worker script and scope must share the verified page origin");
   }
-  /* URL fragments never participate in scope identity. Encoded slash or
-     backslash is rejected because path-based scope validation can be
-     interpreted differently by a browser/server after decoding. */
+  
   const badPath = /%(?:2f|5c)/i;
   if (badPath.test(script.pathname) || badPath.test(scope.pathname) ||
       script.hash || scope.hash || scope.search || script.username || script.password) {
@@ -40,8 +35,7 @@ export function canonicalGuestRegistration(
   return { origin: page.origin, scriptURL: script.href, scope: scope.href };
 }
 
-/** Validate persisted data before exposing it; parsing a JSON object or
-    matching scope origin alone does not prove scriptURL is safe. */
+
 export function validateStoredGuestRegistration(
   pageUrl: string,
   record: unknown,
@@ -58,8 +52,7 @@ export function validateStoredGuestRegistration(
   }
 }
 
-/** Exact origin and path-prefix boundary; /app/ never captures /apple.
-    Native SW scopes identify document/client URLs, not query strings. */
+
 export function guestScopeMatches(scopeUrl: string, requestUrl: string): boolean {
   try {
     const scope = new URL(scopeUrl);
@@ -71,9 +64,7 @@ export function guestScopeMatches(scopeUrl: string, requestUrl: string): boolean
   }
 }
 
-/** Pure, bounded registry; no execution, fetch, postMessage or privileged
-    handles. The owner origin must come from the engine's verified virtual
-    context, never a script-supplied site ID. */
+
 export class GuestRegistrationRegistry {
   private readonly byKey = new Map<string, GuestRegistrationIdentity>();
   constructor(private readonly limit = 64) {}

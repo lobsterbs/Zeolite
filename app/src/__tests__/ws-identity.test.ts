@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { wsIdentityHeaders, wsTargetForLookups, type WsIdentityProfile } from "../wsidentity";
 
-/* Per-origin virtual WS identities (deep-integration item 4): the
-   bridged ws handshake must carry the initiator's origin, the jar's
-   cookies for the target and the per-site UA - not the single bridge
-   identity every site used to share. All lookups are injected, so no
-   jar/rules state is needed here. */
+
 
 const uaFor = (url: string) => (url.includes("auth.example") ? "SiteUA/1.0" : null);
 const cookieFor = (url: string) => (url.includes("auth.example") ? "sid=1; theme=dark" : null);

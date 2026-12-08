@@ -5,10 +5,7 @@ const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 const REAL = "https://real.site/x";
 
-/* #116: the four child-document residuals, each with a test that
-   fails before its fix. Fake-realm harness mirrors
-   navguard.test.ts (plain-object classes, observer list, child
-   realm with anchor + location + navigation). */
+
 
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
@@ -118,8 +115,7 @@ describe("shadow-root frames (#116 residual 2)", () => {
     applyNavGuard(e.w, LOC, ENGINE);
     const root = (e.w.Element.prototype.attachShadow as any).call({}, { mode: "open" });
     const installs = e.observers.filter((o) => o.target === root);
-    /* the re-guard installs its own observer on the root; the hook
-       itself is not wrapped twice */
+    
     expect((e.w.Element.prototype.attachShadow as any).__zlShadow).toBe(true);
     expect(installs.length).toBe(1);
     expect(e.observers.length).toBe(before + 2); /* documentElement + root */
@@ -197,8 +193,7 @@ describe("child realm race (#116 residual 4)", () => {
     const f = e.iframe.make();
     const win = (f as any).contentWindow;
     expect(win).toBe(e.child.win);
-    /* the child guard landed synchronously: a navigation seam the
-       child script commits in the same task now rides the marker */
+    
     const a = e.child.anchor.make();
     a.href = REAL;
     expect(e.child.anchor.read(a)).toBe(navEncode(REAL));
@@ -262,13 +257,7 @@ describe("unquoted srcdoc values (#116 residual 3)", () => {
   });
 });
 
-/* #536: pre-existing OPEN shadow roots. A root that existed before
-   the guard installed escaped both the observer and the attachShadow
-   hook, so its frames loaded browser-direct. The sweep now joins
-   every visible root to the same observer contract and gives its
-   frames the same pass; CLOSED roots are invisible to page script
-   by browser rule (.shadowRoot is null) and stay the documented
-   boundary; the sweep is bounded. */
+
 describe("pre-existing open shadow root sweep (#536)", () => {
   function makeSweepEnv(hosts: Array<{ el: any; root: any | null }>) {
     const observers: Array<{ cb: (muts: any[]) => void; target: any; opts: any }> = [];

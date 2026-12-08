@@ -44,8 +44,7 @@ describe("CSP deny-only translation safety subset (#452)", () => {
       "upgrade-insecure-requests",
       "connect-src 'none'",
       "frame-ancestors 'none'",
-      /* worker-src/frame-src/child-src 'none' moved to the audited
-         representable set on 2026-10-28; see the audit tests below. */
+      
       "report-uri https://report.example/csp",
       "report-to security",
     ]) {
@@ -146,10 +145,7 @@ describe("CSP deny-only translation safety subset (#452)", () => {
   });
 
   it("keeps the audited-unsupported directives rejected with typed reasons (#452 audit)", () => {
-    /* frame-ancestors: the engine embeds proxied pages in its own UI frame;
-       connect-src: the page runtime fetches minted engine routes;
-       nonce/hash: injected scripts cannot carry the upstream nonce and
-       the rewriter mutates inline bodies. */
+    
     for (const d of ["frame-ancestors", "connect-src", "script-src", "img-src", "sandbox", "report-uri"]) {
       expect(planCspTranslation(d + " 'none'")).toEqual({ kind: "unsupported", reason: "unsupported-directive" });
     }

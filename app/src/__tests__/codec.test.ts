@@ -20,8 +20,7 @@ import {
   unwrapDest,
 } from "../codec";
 
-/* codec keeps rotatable module state (prefix, #55 route key): reset
-   between tests so an order-dependent leak cannot hide a defect. */
+
 beforeEach(() => {
   setScheme("/j/");
   setRouteKey(null);
@@ -40,7 +39,7 @@ describe("unwrapDest", () => {
   });
 
   it("peels a multi-layer nested chain down to the real destination", () => {
-    // Mirrors the live bug: 4+ layers of /zl/<b64> bound to www.google.com.
+    
     let cur = "https://www.google.com/search?q=test";
     for (let i = 0; i < 4; i++) {
       cur = "https://www.google.com" + encodeDest(cur);
@@ -54,12 +53,10 @@ describe("unwrapDest", () => {
   });
 
   it("stops at the last decodable layer", () => {
-    /* #73: a legacy layer whose tail decodes to a non-http(s) string
-       no longer decodes at all (fail-closed like keyedDecode), so the
-       peel stops and the wrapped route is returned unchanged. */
+    
     const bad = "https://example.com" + encodeDest("hello");
     expect(unwrapDest(bad)).toBe(bad);
-    // A layer whose base64 tail cannot decode at all is left unchanged.
+    
     const undecodable = "https://example.com/j/aGVsbG8~~~~~~";
     expect(unwrapDest(undecodable)).toBe(undecodable);
   });
@@ -68,15 +65,12 @@ describe("unwrapDest", () => {
     expect(decodePath(encodeDestLegacy("file:///etc/passwd"))).toBeNull();
     expect(decodePath(encodeDestLegacy("javascript:alert(1)"))).toBeNull();
     expect(decodePath(encodeDestLegacy("wss://attacker/"))).toBeNull();
-    // Invalid UTF-8 tail: the strict decoder fails closed, no mojibake.
+    
     expect(decodePath("/j/-A")).toBeNull();
   });
 
   it("a mid-path prefix never decodes as a route", () => {
-    /* Anchored tail: only a path that starts with the scheme prefix
-       is an engine route. A path that merely contains the prefix
-       must decode to nothing; hostile-tail recovery is recoverPath,
-       with its keyed gates. */
+    
     setScheme("/j/");
     expect(decodePath("/assets" + encodeDestLegacy("https://example.com/"))).toBeNull();
   });
@@ -95,9 +89,7 @@ describe("referrerDest", () => {
   });
 
   it("resolves a directory-relative tail against the referrer's page URL", () => {
-    /* Bug-scout regression: relative tails used to resolve against
-       the origin root, so /dir/page.html referencing img/x.png
-       recovered /img/x.png instead of /dir/img/x.png. */
+    
     const page = "https://engine.dev" + encodeDest("https://target.dev/some/dir/page.html");
     expect(referrerDest(page, "img/logo.png")).toBe("https://target.dev/some/dir/img/logo.png");
   });
@@ -136,7 +128,7 @@ describe("isEngineAsset", () => {
     expect(isEngineAsset("/")).toBe(false);
     expect(isEngineAsset("/rules.json")).toBe(false);
     expect(isEngineAsset("/sw.js.bak")).toBe(false);
-    /* #595: the unwired wisp-wasm crate is no longer a served asset. */
+    
     expect(isEngineAsset("/wisp_wasm.js")).toBe(false);
     expect(isEngineAsset("/wisp_wasm_bg.wasm")).toBe(false);
   });
@@ -179,10 +171,7 @@ describe("mirror scheme removal (issue #32)", () => {
 });
 
 describe("keyed opaque routes (issue #55)", () => {
-  /* Pinned interop vector, mirrored by the Rust codec test
-     (crates/rewriter/src/encode.rs): key 00..0f, destination below.
-     Routes live in history and bookmarks, so the token format is
-     frozen - this token must survive every refactor byte for byte. */
+  
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
   const DEST = "https://example.com/path?q=1";
   const PINNED = "/j/AfhHzGwm0S7HzQm7oCo2BuN_M9rWothiobfdMNe-Tw2pTYP-gQpzwm3EC7Hy";
@@ -204,18 +193,16 @@ describe("keyed opaque routes (issue #55)", () => {
     const wrong = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
     setRouteKey(wrong);
     expect(decodePath(PINNED)).toBeNull();
-    // Token-shaped junk: first byte 1, 16 IV bytes, 2 body bytes.
+    
     const junk = "/j/" + b64uEncode(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 65, 66]));
     expect(decodePath(junk)).toBeNull();
-    // A key that is not 16 bytes degrades to legacy, never half-keyed.
+    
     setRouteKey(b64uEncode(new Uint8Array(8)));
     expect(encodeDest(DEST)).toBe(encodeDestLegacy(DEST));
   });
 
   it("still rejects a token whose last MAC byte differs (#203 fold, not early exit)", () => {
-    /* The MAC check now folds all 16 bytes before deciding (#203);
-       the rejection behavior must be identical, including for a
-       single-byte mismatch at the very last IV position. */
+    
     setRouteKey(KEY);
     const raw = b64uDecode(PINNED.slice(3));
     expect(raw).not.toBeNull();
@@ -242,14 +229,7 @@ describe("keyed opaque routes (issue #55)", () => {
   });
 
   it("roundtrips a >512-byte destination (#100 long-dest interop vector)", () => {
-    /* Pinned interop with the Rust codec (crates/rewriter/src/
-       encode.rs): same key, same 639-byte destination, same token.
-       A long destination spans many keystream blocks, so the token
-       format is pinned at that shape too - and the MAC message
-       crosses the 256-byte line where the length word's u64
-       shift truncates it to its low byte (#100: an unmasked
-       BigInt kept the high bits, so TS-minted long destinations
-       carried an IV the Rust decode rejected as a rotation). */
+    
     const LONG = "https://example.com/long/destination?q=" + "x".repeat(600);
     setRouteKey(KEY);
     const route = encodeDest(LONG);
@@ -264,8 +244,8 @@ describe("keyed opaque routes (issue #55)", () => {
     expect(looksKeyedToken(encodeDest(DEST))).toBe(true);
     expect(looksKeyedToken(encodeDestLegacy(DEST))).toBe(false);
     setRouteKey(null);
-    // A route stranded by a key rotation is still token-shaped, so the
-    // SW 404 reason can single it out from a plain bad tail.
+    
+    
     expect(looksKeyedToken(PINNED)).toBe(true);
     expect(looksKeyedToken("/j/aGVsbG8")).toBe(false);
     expect(looksKeyedToken("/j/AQ")).toBe(false);
@@ -274,11 +254,7 @@ describe("keyed opaque routes (issue #55)", () => {
 });
 
 describe("recoverPath (concatenated tails)", () => {
-  /* The JS literal pass mints a keyed route for a URL-shaped literal
-     that is only a fragment; runtime concatenation appends the rest
-     after the token, so the request path is <token><plaintext> and
-     decodePath 404s. recoverPath retries every prefix as a
-     MAC-verified token and appends the remainder verbatim. */
+  
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
   const R = "/zl/";
 
@@ -327,23 +303,17 @@ describe("recoverPath (concatenated tails)", () => {
   });
 
   it("rejects a hostile token-shaped tail fast, not quadratic", () => {
-    /* Availability regression: the old per-L rescan re-decoded the
-       tail for every prefix length with a per-byte SipHash; a single
-       crafted request could freeze the shared worker for seconds.
-       The gate must kill a wrong-key tail in constant time. */
+    
     setScheme(R);
     setRouteKeys([KEY]);
     const t0 = Date.now();
-    /* "AQ" decodes to a 0x01 lead byte, so the shape check passes and
-       the wrong-key gate is what must reject it, fast. */
+    
     expect(recoverPath(R + "AQ" + "A".repeat(2000))).toBeNull();
     expect(Date.now() - t0).toBeLessThan(500);
   });
 
   it("rejects a hostile tail when the plaintext carries non-b64u chars", () => {
-    /* The appended plaintext after a real token contains "/" and "."
-       (not b64u): recovery must still find the token prefix before
-       the first invalid char. */
+    
     setScheme(R);
     setRouteKeys([KEY]);
     const token = encodeDest("https://example.com/a/b.png").slice(R.length);
@@ -351,12 +321,7 @@ describe("recoverPath (concatenated tails)", () => {
   });
 
   it("decodes the script-src split route (origin token + visible path, #296 class)", () => {
-    /* The HTML rewriter mints script src/href attrs as
-       /zl/<keyed-token(origin)><real path> - pages validate the SHAPE
-       of their loader src path (YouTube ytembeds requires "/_/js/" and
-       "/k=" before defining writeEmbed). decodePath rejects the tail
-       (the "/" after the token is not b64u); recoverPath must own the
-       decode at every fetch seam. */
+    
     setScheme(R);
     setRouteKeys([KEY]);
     const token = encodeDest("https://www.youtube.com").slice(R.length);
@@ -364,18 +329,14 @@ describe("recoverPath (concatenated tails)", () => {
     const route = R + token + path;
     expect(decodePath(route)).toBeNull();
     expect(recoverPath(route)).toBe("https://www.youtube.com" + path);
-    /* The query rides in the route search; the fetch seam composes
-       it with mergeRouteSearch (request.ts), which appends to a
-       query-free decode. */
+    
     expect(recoverPath(route) + "?cb=42").toBe(
       "https://www.youtube.com" + path + "?cb=42",
     );
   });
 });
 
-/* #389: the fail-closed gate needs a shape-only route test - the
-   fetch handler must never pass a path it could have minted to the
-   origin, while the embedder app's own assets keep passing. */
+
 describe("legacyRouteShaped (#389)", () => {
   it("accepts the reserved zl segment without decoding", () => {
     expect(legacyRouteShaped("/zl/aHR0cHM6Ly93aWtpcGVkaWEub3Jn")).toBe(true);
@@ -396,12 +357,7 @@ describe("legacyRouteShaped (#389)", () => {
 });
 
 describe("decodeClientUrl split-route recovery (#732)", () => {
-  /* The rewriter mints keyed JS literals with a non-root path as the
-     path-preserving split route /j/<origin-token><verbatim path>.
-     Strict decodePath rejects the tail (the "/" after the token is
-     not b64u); decodeClientUrl must fall back to recoverPath exactly
-     like the fetch seam does, or zl:decodeRoutes nulls routes the SW
-     can actually fetch. */
+  
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
 
   it("decodes a file-shaped literal split route to its destination", () => {
@@ -436,13 +392,7 @@ describe("decodeClientUrl split-route recovery (#732)", () => {
 });
 
 describe("recoverJoinedPath (origin-joined routes, #751)", () => {
-  /* Discord's runtime read the rewriter's absolute split-route literal
-     (window.GLOBAL_ENV.API_ENDPOINT) and joined it with its own
-     location.origin plus a slash, so the request path carries a
-     "/https://<authority>" head ahead of the embedded engine route -
-     and the same embedded shape reaches zl:mint as the destination.
-     The recovery is MAC-verified: garbage and foreign-key tails stay
-     null and the caller keeps its native behavior. */
+  
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
   const R = "/zl/";
 
@@ -498,11 +448,7 @@ describe("recoverJoinedPath (origin-joined routes, #751)", () => {
 });
 
 describe("recoverSchemeGlued (scheme-glued origin-joins, #755)", () => {
-  /* Page JS wrote "https://" + location.origin + <rewritten route
-     path> (Discord's /api/v9/experiments class): the URL parser
-     splits that as host "https" and pathname "//<engine>/<route>/<tail>".
-     Only a MAC-verified embedded route recovers; everything else
-     stays null (fail closed, the caller keeps native behavior). */
+  
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 11 + 5));
   const R = "/zl/";
 

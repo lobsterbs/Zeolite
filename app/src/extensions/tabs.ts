@@ -1,16 +1,4 @@
-/* Zeolite extension subsystem: tabs bridge.
 
-   The UI (LobsterBrowse) owns the real tab model. The engine's service
-   worker learns about tabs through a UI -> SW sync channel (the
-   zl:tabs control message) and extensions observe and request changes
-   through the same channel in the opposite direction: create/update/
-   remove are dispatched to the engine UI clients as zl:tabsOp
-   postMessages, and their promises resolve when the requested change
-   shows up in a later sync Ã¢ÂÂ the UI never needs a direct reply.
-
-   Permission semantics follow Firefox: url/title visibility in Tab
-   objects and changeInfo requires the "tabs" permission or a matching
-   host permission, enforced in tabView/changeView at the API layer. */
 
 import type { ExtensionRecord } from "./types";
 import { hostPatternsMatch } from "./permissions";
@@ -74,14 +62,7 @@ function validUrl(url: string): boolean {
   }
 }
 
-/** #518: a ROOTED extension-page URL with a valid zlExt/zlPageTok pair
-    is a granted navigation — the exact gate zl:openExtPage serves the
-    host (5-minute token, per extension+path), so runtime.openOptionsPage
-    can traverse the same tabs bridge. Anything else rooted stays
-    invalid: tabs.create must never become a navigation escape onto
-    engine routes. ponytail: checkPageToken does not consume the token
-    (granted navigations re-check it for subresources), so a tab the
-    host actually opens still passes its own first navigation. */
+
 function validExtPageUrl(url: string): boolean {
   if (!url.startsWith("/")) return false;
   let u: URL;
@@ -98,8 +79,7 @@ function validExtPageUrl(url: string): boolean {
 
 type PendingUpdate = { want: UpdateProps; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
-/* #283: UI tab-op acknowledgement deadline; a host that never
-   syncs settles the promise instead of leaving it pending forever. */
+
 const OP_DEADLINE_MS = 30000;
 
 export class TabRegistry {
@@ -125,23 +105,14 @@ export class TabRegistry {
     this.dispatch = fn;
   }
 
-  /** Engine hook: where background -> content-script messages go. The
-      host (SW) addresses pages by destination, so the target tab's
-      url travels with every delivery. */
+  
   setMessageDispatch(
     fn: ((tabId: number, tabUrl: string, extId: string, payload: TabMessage) => void) | null,
   ): void {
     this.messageDispatch = fn;
   }
 
-  /** tabs.sendMessage: deliver to a tab's content scripts and resolve
-      with the first listener reply. Firefox semantics: a matching
-      host permission is required; a missing tab or a missing dispatch
-      host rejects honestly. Frame targeting is not supported (see
-      ./compat), and a caller that asks for one is rejected instead of
-      having the option silently ignored. A tab whose page never
-      answers rejects on the 30s timeout â or immediately when the tab
-      is removed, whichever comes first. */
+  
   sendMessage(
     ext: ExtensionRecord,
     tabId: number,
@@ -164,9 +135,7 @@ export class TabRegistry {
       return Promise.reject(new Error("zeolite: no tab host attached to this engine"));
     }
     const dispatch = this.messageDispatch;
-    /* #185: a predictable "zl-m<n>" nonce let any content script
-       guess or brute-force another extension's reply nonces; a
-       per-send random nonce makes them unguessable. */
+    
     const nonce =
       "zl-m-" +
       (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -194,8 +163,7 @@ export class TabRegistry {
     });
   }
 
-  /** Tab removed: every still-pending sendMessage to it fails now,
-      not on the 30s timeout â the page that would answer is gone. */
+  
   private rejectPendingForTab(tabId: number): void {
     for (const [nonce, p] of this.pendingMessages) {
       if (p.tabId !== tabId) continue;
@@ -204,19 +172,16 @@ export class TabRegistry {
     }
   }
 
-  /** Content-script reply routed back through the SW (zl:ext
-      __zlTabReply). Only the first reply to a nonce resolves. */
+  
   resolveTabMessage(nonce: string, extId: string, response: unknown): void {
     const p = this.pendingMessages.get(nonce);
-    /* #185: the reply binds to the extension that sent the message;
-       another extension answering with the same nonce is a no-op. */
+    
     if (!p || p.extId !== extId) return;
     this.pendingMessages.delete(nonce);
     p.resolve(response);
   }
 
-  /** Content-script error report (zl:ext __zlTabError): the bridge
-      answers honestly when no listener is registered. */
+  
   rejectTabMessage(nonce: string, extId: string, error: string): void {
     const p = this.pendingMessages.get(nonce);
     /* #185: same binding as resolveTabMessage. */
@@ -246,8 +211,7 @@ export class TabRegistry {
     return null;
   }
 
-  /* #286: WebExtension title patterns are glob-style (a "*" matches any
-     run of characters); a pattern without "*" is an exact match. */
+  
   private titleMatch(pat: string, title: string): boolean {
     if (!pat.includes("*")) return pat === title;
     const re = new RegExp(
@@ -278,8 +242,7 @@ export class TabRegistry {
     return out.sort((a, b) => a.index - b.index);
   }
 
-  /** UI -> SW authoritative sync. Diffs against the previous state,
-      fires tab events, and resolves pending extension ops. */
+  
   syncFromUi(incoming: UiTab[]): void {
     const next = new Map<number, UiTab>();
     for (const raw of incoming) {
@@ -298,7 +261,7 @@ export class TabRegistry {
           w.done();
         }
       }
-      /* #283: a closed tab settles its still-pending updates too. */
+      
       const ups = this.pendingUpdate.get(id);
       if (ups) {
         this.pendingUpdate.delete(id);
@@ -328,8 +291,7 @@ export class TabRegistry {
     }
     this.tabs.clear();
     for (const [id, t] of next) this.tabs.set(id, t);
-    /* Pending creates resolve when the new tab arrives carrying the
-       op nonce; the marker never stays in registry state. */
+    
     for (const t of this.tabs.values()) {
       if (typeof t.nonce !== "string") continue;
       const resolve = this.pendingCreate.get(t.nonce);
@@ -365,7 +327,7 @@ export class TabRegistry {
       return Promise.reject(new Error("zeolite: tabs.create: unsupported URL: " + String(props.url)));
     }
     const nonce = "zl-c" + ++this.nonceSeq;
-    /* #283: the op settles even when no UI sync ever acknowledges it. */
+    
     const p = new Promise<UiTab>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pendingCreate.delete(nonce)) {
@@ -396,8 +358,7 @@ export class TabRegistry {
         waits = [];
         this.pendingUpdate.set(id, waits);
       }
-      /* #283: a pending update that never becomes true rejects on the
-         deadline instead of living in the map forever. */
+      
       const timer = setTimeout(() => {
         const list = this.pendingUpdate.get(id);
         if (!list) return;
@@ -426,8 +387,7 @@ export class TabRegistry {
           waits = [];
           this.pendingRemove.set(id, waits);
         }
-        /* #283: per-tab removal deadline keeps the map bounded when a
-           tab host never acknowledges the op. */
+        
         const timer = setTimeout(() => {
           const list = this.pendingRemove.get(id);
           if (!list) return;
@@ -468,9 +428,7 @@ function canSeeUrl(ext: ExtensionRecord, url: string): boolean {
   return ext.permissions.includes("tabs") || hostPatternsMatch(ext.hostPermissions, url);
 }
 
-/** The Tab object one extension is allowed to see (Firefox permission
-    semantics: url/title only with the tabs or a matching host
-    permission). */
+
 export function tabView(ext: ExtensionRecord, tab: UiTab): Record<string, unknown> {
   const allowed = canSeeUrl(ext, tab.url);
   return {
@@ -484,9 +442,7 @@ export function tabView(ext: ExtensionRecord, tab: UiTab): Record<string, unknow
   };
 }
 
-/** changeInfo view (#271): url/title visibility is gated against the
-    tab's CURRENT url, not only change.url - a title-only change on a
-    page the extension cannot see must not leak the new title. */
+
 export function changeView(
   ext: ExtensionRecord,
   change: TabChangeInfo,

@@ -1,21 +1,4 @@
-/* Encrypted session export/import (Phase 7, 1.7 Sulfide).
 
-   A session blob is a self-describing, encrypted JSON envelope:
-
-     { zlSession: 1, alg: "AES-256-GCM/PBKDF2-SHA256",
-       iter: 120000, salt: b64, iv: b64, data: b64 }
-
-   The plaintext payload (cookies, tabs, caller-supplied extras) never
-   appears in the blob: only the WebCrypto ciphertext does. The key is
-   never stored - it is derived from the passphrase with PBKDF2-SHA256
-   on both export and import, so a blob without its passphrase is
-   indistinguishable from noise. GCM's tag makes tampering detectable.
-
-   This format is a user session artifact, clearly separate from
-   engine configuration (config keys, wisp endpoints, extension
-   registrations): it never carries those. Base64 uses a hand-rolled
-   alphabet encoder so no environment (worker, test runner) needs
-   btoa/atob. */
 
 const ALG = "AES-256-GCM/PBKDF2-SHA256";
 export const SESSION_ITERATIONS = 120_000;
@@ -34,7 +17,7 @@ const dec = new TextDecoder();
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/* Base64 without btoa: three bytes in, four chars out. */
+
 export function b64encode(bytes: Uint8Array): string {
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
@@ -52,7 +35,7 @@ export function b64encode(bytes: Uint8Array): string {
 export function b64decode(s: string): Uint8Array {
   const stripped = s.replace(/=+$/, "");
   if (/[^A-Za-z0-9+/]/.test(stripped)) throw new Error("bad base64");
-  // Issue #228: a stripped length of 4k+1 is undecodable base64; the
+  
   // trailing 6-bit group used to be silently dropped.
   if (stripped.length % 4 === 1) throw new Error("bad base64");
   const out = new Uint8Array(Math.floor((stripped.length * 3) / 4));
@@ -103,17 +86,11 @@ export async function encryptSession(passphrase: string, payload: unknown): Prom
   };
 }
 
-/** Decrypt and validate a session blob. Throws on wrong passphrase,
-    tampering, or anything that is not a Zeolite session blob. */
+
 export async function decryptSession(passphrase: string, blob: unknown): Promise<unknown> {
   if (typeof blob !== "object" || blob === null) throw new Error("not a session blob");
   const b = blob as Partial<SessionBlob>;
-  /* b.iter is bounded BEFORE deriveKey runs: [1, 1_000_000]. The
-     ceiling caps a crafted blob at ~1M PBKDF2-SHA256 rounds (well
-     under a second), so import cannot be stalled. Deliberately no
-     SESSION_ITERATIONS floor: a weaker count gains the blob author
-     nothing (they already control the content) and a floor would
-     break imported blobs if SESSION_ITERATIONS ever rises (#146). */
+  
   if (b.zlSession !== 1 || b.alg !== ALG || typeof b.iter !== "number" || b.iter < 1 || b.iter > 1_000_000) {
     throw new Error("not a Zeolite session blob");
   }

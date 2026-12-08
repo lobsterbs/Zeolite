@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "../telemetry-scrub";
 
-/* #720: play.google.com/log and the jserror/gen_204 error reporters
-   must not carry engine-minted facts (engine origin, zlNavh tokens,
-   __zl route markers) upstream where the sign-in risk engine can
-   correlate them with the identifier RPC. */
+
 
 const ENGINE = "https://engine.example";
 const VIRTUAL = "https://accounts.google.com";
@@ -83,7 +80,7 @@ describe("scrubTelemetryBody (#720)", () => {
     expect(out).not.toContain("abcDEF_123-");
     expect(out).not.toContain("__zl_prel__");
     expect(out).toContain(VIRTUAL);
-    /* still valid JSON with the token value emptied, not deleted */
+    
     const parsed = JSON.parse(out);
     expect(parsed.zlNavh).toBe("");
   });

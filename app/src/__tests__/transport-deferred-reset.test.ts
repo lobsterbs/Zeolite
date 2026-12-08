@@ -1,11 +1,4 @@
-/* #514 regression: a connect-class or stall failure that is not
-   retried (isolated list loads, non-idempotent requests) used to
-   throw without any state hygiene, leaving the wedged singleton
-   serving every later request: the redirect/RSPOOL cascades where
-   one failed POST is followed by "Failed to fetch" for everything.
-   The reset is deferred to the last in-flight request leaving, so
-   in-flight page requests (#577) are never killed. The vendored
-   module is mocked, same harness as transport-shared-reset. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,12 +58,12 @@ describe("deferred reset for non-retried transport failures (#514)", () => {
     await expect(
       wispTransport.fetch("https://a.example/echo", { method: "POST", body: "x" }),
     ).rejects.toThrow(/websocket did not open/);
-    /* the deferred reset fired at idle, inside the failing request's own leave */
+    
     expect(h.resets).toBe(1);
-    /* the cascade is gone: the next POST succeeds on the first attempt */
+    
     const r = await wispTransport.fetch("https://a.example/echo", { method: "POST", body: "y" });
     expect(r.status).toBe(200);
-    expect(h.calls).toBe(2); /* 1 failed attempt + 1 fresh success, no retry storm */
+    expect(h.calls).toBe(2); 
   });
 
   it("an isolated failure defers the reset until the last in-flight request leaves", async () => {
@@ -89,7 +82,7 @@ describe("deferred reset for non-retried transport failures (#514)", () => {
     /* the isolated list load fails first */
     h.pending[0].reject(new Error("websocket did not open"));
     await expect(isolated).rejects.toThrow(/websocket did not open/);
-    /* in-flight page request still rides the client: no reset yet */
+    
     expect(h.resets).toBe(0);
     h.pending[1].resolve(new Response("p", { status: 200 }));
     expect((await page).status).toBe(200);

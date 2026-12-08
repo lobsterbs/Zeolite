@@ -78,8 +78,7 @@ describe("parseManifest MV3", () => {
         { resources: ["open/*"] },
       ],
     });
-    /* #51: entries with matches are scoped, not open globs; entries
-       without matches warn that they stay glob-exposed. */
+    
     expect(parsed?.webAccessibleResources).toEqual(["open/*"]);
     expect(parsed?.webAccessibleScoped).toEqual([
       { resources: ["r/*"], matches: ["https://example.com/*"] },
@@ -106,8 +105,7 @@ describe("parseManifest MV3", () => {
     });
     expect(parsed?.geckoId).toBe("{12345678-1234-1234-1234-123456789abc}");
     expect(parsed?.geckoMinVersion).toBe("109.0");
-    /* "128.*" is a Firefox-legal bound but not purely dotted: recorded
-       as-is with a warning, the engine does not enforce the range. */
+    
     expect(parsed?.geckoMaxVersion).toBe("128.*");
     expect(diags.warnings.some((w) => w.includes("strict_max_version"))).toBe(true);
   });

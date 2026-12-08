@@ -2,10 +2,7 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { loadRouteHistory, loadRouteKey, saveRouteKey } from "../routekey";
 
-/* #399: a transient storage failure is not first boot.
-   loadRouteHistory must answer null (the caller keeps its in-memory
-   keys and retries) instead of [] (the caller would mint a fresh
-   key and strand every route minted before the restart). */
+
 
 describe("route key storage (#399)", () => {
   it("answers null, not [], when storage fails", async () => {

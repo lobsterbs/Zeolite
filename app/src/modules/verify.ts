@@ -1,8 +1,4 @@
-/* Signature layer (#542): Ed25519 over the canonical manifest text,
-   verified only against the first-party signer keys compiled into the
-   engine. Fail-closed everywhere: an unavailable WebCrypto Ed25519
-   (older runtimes), a malformed signature, or a foreign key all
-   verify to null, never throw, and the caller keeps no state. */
+
 
 import { canonicalManifest } from "./schema";
 
@@ -11,10 +7,7 @@ export interface SignerKey {
   publicHex: string;
 }
 
-/* The roots of trust. sample-1 is the sample/test anchor shipped with
-   the fixtures; production module distributions get their own
-   operator-held pair appended here (rotation is an explicit engine
-   change by design, never an automatic one). */
+
 export const SIGNER_KEYS: readonly SignerKey[] = [
   { id: "sample-1", publicHex: "2d3d29b13c777507626bc238e7a38a77c2b243b67ff88f94c91e33f15aa12ded" },
 ];
@@ -31,10 +24,7 @@ export function hexToBytes(hex: string): Uint8Array | null {
   return out;
 }
 
-/** Verifies sigHex against the canonical manifest text and returns the
-    id of the matching compiled-in signer key, or null on any failure.
-    Verifiable with any subset of keys (tests inject throwaway pairs);
-    production callers pass SIGNER_KEYS. */
+
 export async function verifyWithKeys(
   keys: readonly SignerKey[],
   canonical: string,
@@ -65,8 +55,7 @@ export async function verifyWithKeys(
   return null;
 }
 
-/** Production verification: the canonical manifest text must carry a
-    valid signature from one of the compiled-in first-party keys. */
+
 export async function verifyManifest(manifest: unknown, sigHex: string): Promise<string | null> {
   return verifyWithKeys(SIGNER_KEYS, canonicalManifest(manifest), sigHex);
 }

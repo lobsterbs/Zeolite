@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #456: the serve-seam half of the total candidate buffering bound.
-   The wasm raw-pass half is pinned in Rust (html/mod.rs raw_pass
-   tests); these tests pin the bounded lookahead contract: under the
-   cap the body resolves to bytes, over the cap nothing is buffered
-   whole, the passthrough stream is byte-faithful and cancel reaches
-   the upstream reader. */
+
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
@@ -87,9 +82,7 @@ describe("boundedBody (#456 buffering bound)", () => {
     const out = await readAll(passthroughStream(null, bb.head, bb.rest));
     expect(out.byteLength).toBe(JS_BODY_CAP + 1 + 4);
     expect(new TextDecoder().decode(out.subarray(JS_BODY_CAP + 1))).toBe("tail");
-    /* #644/#99: the passthrough pump arms the SW heartbeat for the
-       whole drain and settles it on close — a slow page consumer
-       would otherwise leave the worker dispatching no events. */
+    
     expect(activeStreams()).toBe(0);
   });
 

@@ -1,19 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Issue #682: worker main-thread starvation during rewrite storms stalls
-   same-origin passthrough fetches (/build, relay renewals). The rewrite
-   pumps in transform.ts loop on `await reader.read()`; when the upstream
-   body is already buffered (transport spool, page cache, a Response the
-   transport handed over whole) every read resolves in a MICROtask, so the
-   whole document rewrite runs inside ONE macrotask and the worker never
-   dispatches another fetch event until the storm drain finishes. The
-   browser queues the /build FetchEvent behind that giant task - the
-   observed "status 0, ms -1 forever" rows.
 
-   These tests pin the contract: the pump must hand the event loop back
-   (macrotask turns) between rewrite chunks, so a passthrough fetch event
-   dispatched mid-storm is answered before the storm drains. */
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -37,8 +25,7 @@ vi.mock("../transport", () => ({
   },
 }));
 
-/* Identity rewriter: the tests pin orchestration (event-loop yields), not
-   wasm output - same mock shape as transform.test.ts. */
+
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
     process(s: string) {
@@ -142,9 +129,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
   });
 
   it("rewriteStream hands the event loop back between chunks of a buffered body", async () => {
-    /* A fully-buffered document (transport spool / cache shape): every
-       upstream read resolves in a microtask. Count macrotask turns while
-       the pump drains; a pump that never yields completes with zero. */
+    
     const chunks: string[] = ["<!DOCTYPE html><html><head></head><body>"];
     for (let i = 0; i < 600; i++) chunks.push("<div>" + "x".repeat(512) + "</div>");
     let turns = 0;
@@ -158,16 +143,12 @@ describe("rewrite pump event-loop yields (#682)", () => {
     turnsWhenDrained = turns;
     await sleep(20);
     expect(out.length).toBeGreaterThan(0);
-    /* The regression: before the #682 fix the whole buffered drain ran in
-       one macrotask, so not a single timer turn happened mid-pump. */
+    
     expect(turnsWhenDrained).toBeGreaterThan(0);
   });
 
   it("a same-origin passthrough fetch dispatched mid-storm is answered before the storm drains", async () => {
-    /* The issue's exact symptom: the embedder's GET /build (and the
-       /zlrelay renewals) sit pending while rewrite work runs. The browser
-       dispatches that FetchEvent as a task queued behind the storm task;
-       simulate it with a setTimeout, the way the event loop would. */
+    
     const fetchCalls: string[] = [];
     let buildIssuedBeforeStormDrained = false;
     let stormDone = false;
@@ -181,9 +162,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
               ? String((input as { url: unknown }).url)
               : String(input);
       fetchCalls.push(u);
-      /* The escape branch calls fetch(e.request): the moment the browser
-         would actually issue the network request (the netlog row starts
-         moving instead of sitting at status 0, ms -1). */
+      
       if (u.includes("/build") && !stormDone) buildIssuedBeforeStormDrained = true;
       return new Response("build-ok", { headers: { "content-type": "text/plain" } });
     });
@@ -220,8 +199,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
     handleFetch(nav.ev);
     expect(nav.armed.length).toBe(1);
 
-    /* The embedder's same-origin passthrough fetch, dispatched as a later
-       task while the storm is draining. */
+    
     const buildArmed: Promise<Response>[] = [];
     setTimeout(() => {
       const build = mkEvent(ORIGIN + "/build", "shell-1", "cors", "fetch");
@@ -238,9 +216,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
     const buildResp = await buildArmed[0]!;
     expect(buildResp.status).toBe(200);
     expect(fetchCalls.some((u) => u.includes("/build"))).toBe(true);
-    /* Before the #682 fix the /build event was dispatched only after the
-       whole document drained in one macrotask: the netlog row stayed
-       pending for the full storm (status 0, ms -1). */
+    
     expect(buildIssuedBeforeStormDrained).toBe(true);
   });
 });

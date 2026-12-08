@@ -9,12 +9,7 @@ import {
 } from "../codec";
 import { virtualHcaptchaHost } from "../request";
 
-/* The hCaptcha host= seam (#112 co= class, #433): the SDK builds
-   host= from window.location.hostname (LegacyUnforgeable), so a
-   virtualized page names the engine host and hCaptcha's sitekey
-   hostname validation rejects every widget render. Pass-through
-   cases first; the referrer arms below pin every route family the
-   engine serves documents from. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const frame = (host: string) =>
   "https://newassets.hcaptcha.com/captcha/v1/abc123/static/hcaptcha.html?frame=iframe&render=explicit&host=" +
@@ -72,7 +67,7 @@ describe("virtualHcaptchaHost (#433 hcaptcha class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/search";
     expect(virtualHcaptchaHost(frame(ENGINE), ref, ENGINE))
       .toBe(frame("www.google.com"));

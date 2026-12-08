@@ -1,19 +1,4 @@
-/* Issue #789: the /zl-rw/ sentinel-rewrite route, armed at the top of
-   the fetch listener in sw.ts (before the stray-load recapture gates and
-   handleFetch) because the route is engine-local. The page-side
-   docwrite hook (bootstrap/navguard.ts) POSTs each inline or blob:/data:
-   script body of a docwrite'd subframe realm here and gets back the body
-   with bare top/parent reads renamed to the __zlAnc stand-in (the
-   topmost same-origin ancestor, which owns the resolver). A subframe
-   realm whose native top is cross-origin (the split shell) cannot read
-   top.currentResolve - the read throws SecurityError and the runner
-   promise never settles, so the benchmark's magic frame hung forever.
-   blob:/data: script srcs never surface as fetch events, hence the
-   page-side rewrite at document.write time.
 
-   Fail closed: non-POST answers 404, an over-cap body 413, an unreadable
-   body 400, and a missing sentinel export or rewriter failure serves the
-   input unchanged - never a hung promise, never a rejected respondWith. */
 
 import { decodeBody, utf8ContentType } from "./headers";
 import { DIAG } from "./diag";
@@ -38,8 +23,7 @@ function rowFail(e: FetchEvent, url: URL, stage: string, status: number, err: un
   });
 }
 
-/** Arm the /zl-rw/ route on e when it targets this worker's own origin.
-    Returns true when the request was taken (respondWith armed). */
+
 export function zlRwArm(e: FetchEvent, boot: Promise<void> | null): boolean {
   let url: URL;
   try {

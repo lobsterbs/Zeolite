@@ -4,9 +4,7 @@ import { compilePolicy } from "../policy";
 import * as transport from "../transport";
 
 const policy = compilePolicy('rule "alternate" { route "wisp" }');
-/* The recovery seam invokes upstreamFetch directly; its public asset
-   type only mentions GET headers, while the underlying request seam
-   also accepts the body/signal exercised by these delivery fixtures. */
+
 const fetchUpstream = () => recoveryUpstream(policy, "fetch", "policy-replay-fixture") as (
   url: string, init: { method: string; headers: Headers; body?: BodyInit; signal?: AbortSignal },
 ) => Promise<Response>;

@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { activeStreams, heartbeatArmed, streamAlive, streamDone } from "../streams-alive";
 
-/* #99: the heartbeat arms while streams pump and stops when the last
-   one settles. The ping payload is not under test - only the counter
-   and the interval lifecycle. Every test ends with the heartbeat
-   disarmed, so no interval outlives the run. */
+
 
 describe("streams-alive (#99 keepalive)", () => {
   it("closes both heartbeat ports only after the last stream and recreates them next time", () => {

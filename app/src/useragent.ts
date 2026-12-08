@@ -1,4 +1,4 @@
-/* Shared UA identity for wire/window/worker. No physical-device reads or TLS claims. */
+
 export interface UaBrand { brand: string; version: string }
 export interface UaIdentity {
   brands: UaBrand[]; mobile: boolean; platform: string;
@@ -11,18 +11,15 @@ function chPlatform(ua: string): string {
   if (/Windows NT/.test(ua)) return "Windows";
   if (/Android/.test(ua)) return "Android";
   if (/CrOS/.test(ua)) return "Chrome OS";
-  // iOS Chromium UAs carry "like Mac OS X": the iOS check must precede
-  // the Mac branch or iPhone/iPad UAs report themselves as macOS.
+  
+  
   if (/iPhone|iPad/.test(ua)) return "iOS";
   if (/Macintosh|Mac OS X/.test(ua)) return "macOS";
   if (/Linux|X11/.test(ua)) return "Linux";
   return "";
 }
 
-/* #540: platformVersion is a deterministic function of the UA's OS
-   marker (Windows NT 10.0 -> "10.0.0", Android 13 -> "13.0.0",
-   Mac OS X 10_15_7 -> "10.15.7"). CrOS build numbers and iOS are
-   not derivable from a UA: they stay absent, never physical. */
+
 function platformVersionForUa(ua: string): string | undefined {
   let m = /Windows NT (\d+)\.(\d+)/.exec(ua);
   if (m) return m[1] + "." + m[2] + ".0";
@@ -33,12 +30,7 @@ function platformVersionForUa(ua: string): string | undefined {
   return undefined;
 }
 
-/* Chromium's GREASE brand and the brand-list order are deterministic
-   functions of the major version (verified against
-   components/embedder_support/user_agent_utils.cc:
-   GetGreasedUserAgentBrandVersion, GetRandomOrder, ShuffleBrandList).
-   A fixed "Not_A Brand";v="8" in a fixed order is a list no real
-   Chromium of that major ever sends, a #160-class fingerprint tell. */
+
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
 
@@ -52,10 +44,7 @@ function greasedBrand(major: number): string {
   );
 }
 
-/* Chromium builds [grease, Chromium, own brand] and permutes it with a
-   fixed table indexed by major % 6 (size 3; size 2 uses
-   [seed % 2, (seed + 1) % 2]). Placement direction:
-   out[order[i]] = list[i]. */
+
 function shuffledBrands<T>(list: T[], major: number): T[] {
   const orders3 = [
     [0, 1, 2],
@@ -72,12 +61,7 @@ function shuffledBrands<T>(list: T[], major: number): T[] {
   return out;
 }
 
-/* fullVersionHint (#540): a caller-supplied physical build of the
-   SAME major (normally the engine runtime's own Chrome version). A
-   reduced "Chrome/159.0.0.0" claim otherwise derives the implausible
-   "159.0.0.0" full version that no real Chromium of that major
-   reports; the same-major physical build is the one honest value.
-   Mismatched majors are ignored; no other physical fact enters. */
+
 export function clientHintsForUa(userAgent: string, fullVersionHint?: string | null): UaIdentity | null {
   const m = /(?:Chrome|Chromium)\/(\d+(?:\.\d+){0,3})(?=[^\d.]|$)/.exec(userAgent);
   if (!m) return null;
@@ -104,23 +88,18 @@ export function clientHintsForUa(userAgent: string, fullVersionHint?: string | n
     data.uaFullVersion = full;
     data.fullVersionList = brands.map((b) => ({ brand: b.brand, version: b.brand === "Chromium" || b.brand === "Google Chrome" ? full : b.version + ".0.0.0" }));
   }
-  // Only explicit CPU markers are useful; OS/model values are frequently frozen.
+  
   if (/aarch64|arm64/i.test(userAgent)) { data.architecture = "arm"; data.bitness = "64"; }
   else if (/x64|x86_64|amd64/i.test(userAgent)) { data.architecture = "x86"; data.bitness = "64"; }
   else if (/i[3-6]86/.test(userAgent)) { data.architecture = "x86"; data.bitness = "32"; }
-  /* #540: the fields the bg programs read. platformVersion derives
-     from the OS marker, a desktop model is always "" and Win64
-     reports wow64 false - derivations, not inventions. Mobile model
-     strings stay absent: "" would be a lie a real phone never tells. */
+  
   const platformVersion = platformVersionForUa(userAgent);
   if (platformVersion !== undefined) data.platformVersion = platformVersion;
   if (platform === "Windows" || platform === "macOS" || platform === "Linux" || platform === "Chrome OS") data.model = "";
   if (platform === "Windows") data.wow64 = /WOW64/i.test(userAgent);
   return data;
 }
-/* Full 4-part Chromium version of a UA string, or null. A pure
-   string parse: callers decide whose UA they read (normally the
-   engine's own runtime), this module never touches a device. */
+
 export function chromeFullVersionOf(userAgent: string): string | null {
   const m = /(?:Chrome|Chromium)\/(\d+(?:\.\d+){3})(?![\d.])/.exec(userAgent);
   return m ? m[1] : null;
@@ -130,11 +109,7 @@ export function formatUaBrands(brands: UaBrand[]): string {
   return brands.map((b) => JSON.stringify(b.brand) + ";v=" + JSON.stringify(b.version)).join(", ");
 }
 
-/** Patch the NavigatorUAData prototype. Chromium hands out a fresh
-    instance on every navigator.userAgentData read, so an instance
-    patch never reaches later reads; the shared prototype covers every
-    instance the page will ever see. Unknown high-entropy values stay
-    absent, never physical. */
+
 export function userAgentDataScript(userAgent: string, navigatorPrototype: string, fullVersionHint?: string | null): string {
   const data = clientHintsForUa(userAgent, fullVersionHint);
   if (!data) return `if ("userAgentData" in globalThis.navigator) prop(${navigatorPrototype}, "userAgentData", function () { return undefined; });`;

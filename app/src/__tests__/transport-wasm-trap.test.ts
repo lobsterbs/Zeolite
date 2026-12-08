@@ -1,15 +1,4 @@
-/* #514 regression: a wasm trap inside the vendored singleton (a
-   RuntimeError, "memory access out of bounds" and the emscripten trap
-   family) poisons the client for every later request. The trap must be
-   classified connect-class so wispFetch resets the singleton: idempotent
-   requests get the one reset+retry, non-idempotent requests fail
-   honestly ONCE and schedule the deferred reset - instead of the
-   pre-fix behavior where the trap matched no class, no reset was ever
-   scheduled, and every later fetch/navigation died with the same trap
-   (the CI "upstream fetch failed -> goto-timeout cascade").
 
-   The vendored module is mocked except isConnectClassError, which is
-   the REAL classifier under test. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,8 +71,7 @@ describe("#514 wasm trap classification", () => {
     expect(err).toBeInstanceOf(TransportDeliveryError);
     expect(deliveryStateOf(err)).toBe("delivery-unknown");
     expect(h.calls).toBe(1);
-    /* the deferred reset runs once the load drains (the finally in
-       wispFetch), un-wedging the singleton for later requests */
+    
     await new Promise((r) => setTimeout(r, 50));
     expect(h.resets).toBe(1);
   });

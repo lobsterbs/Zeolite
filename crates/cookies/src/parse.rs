@@ -1,6 +1,6 @@
 //! RFC 6265 5.2 Set-Cookie parsing into typed attributes.
 //!
-//! Attributes land in struct fields, never in strings: the #599
+
 //! attribute-smuggling class is unrepresentable at this boundary
 //! instead of being filtered downstream.
 
@@ -13,7 +13,7 @@ pub enum SameSite {
     None,
 }
 
-/// The parsed 5.2 output: name, value and the typed attributes.
+
 /// Optional attributes absent from the header are None.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetCookie {
@@ -29,7 +29,7 @@ pub struct SetCookie {
 }
 
 impl SetCookie {
-    /// The facade boundary (#599): a name and a value with no
+    
     /// attribute interpretation at all, for callers that hold the
     /// parts separately (cookieStore.set). A value like
     /// "; Secure" stays a literal value.
@@ -58,7 +58,7 @@ fn has_control_char(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f)
 }
 
-/// ^-?\d+$ with the value clamped so a later now + max_age*1000
+
 /// cannot overflow i64 (an absurd delta saturates instead of
 /// panicking, the same effective behavior Number() gives).
 fn parse_max_age(val: &str) -> Option<i64> {
@@ -70,17 +70,16 @@ fn parse_max_age(val: &str) -> Option<i64> {
         return None;
     }
     let v: i128 = digits.bytes().fold(0i128, |acc, b| {
-        /* saturating: a hostile Max-Age with hundreds of digits must
-        clamp, not overflow (debug builds panic on i128 wrap). */
+        
         acc.saturating_mul(10).saturating_add(i128::from(b - b'0'))
     });
     let bound = i128::from((i64::MAX - 1) / 1000);
     Some((v.clamp(-bound, bound) * sign) as i64)
 }
 
-/// RFC 6265 5.2. Rejects a nameless pair (malformed) and control
-/// characters in the name or value (#349: a CRLF in a stored value
-/// poisons every later Cookie header built from it). Unknown or
+
+
+
 /// undecodable attributes are ignored per 5.2.
 pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
     let semi = header.find(';');
@@ -126,13 +125,7 @@ pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
         };
         match key.as_str() {
             "domain" => {
-                /* 5.2.3 + bis 5.6 steps 7+10: an empty Domain is
-                ignored (host-only); so is a value that is empty
-                AFTER the one leading-dot strip ("Domain=." is an
-                empty domain-attribute -> the cookie lands
-                host-only, never parent-scoped), and a value
-                outside the grammar (control characters) is
-                ignored too, never ingested into the jar. */
+                
                 if !val.is_empty() && !has_control_char(val) {
                     let d = val.strip_prefix('.').unwrap_or(val);
                     if !d.is_empty() {
@@ -141,8 +134,7 @@ pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
                 }
             }
             "path" => {
-                /* 5.2.4: only an attribute value that starts with
-                "/" and carries no control characters is a Path. */
+                
                 if val.starts_with('/') && !has_control_char(val) {
                     out.path = Some(val.to_string());
                 }

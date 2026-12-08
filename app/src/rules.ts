@@ -1,23 +1,4 @@
-/* Interception rules engine (Phase 1, 1.1 Oxide). Data-driven
-   block / allow / rewrite / modify lists with optional resource-type
-   filters, compiled once per SW lifetime. The default /rules.kdl
-   ships the ad + tracker host lists migrated from the browser app's
-   server-side engine; Ghostery adds EasyList-compatible network
-   matches alongside those local host rules.
 
-   Grammar (KDL v2 subset, parser in kdl.ts):
-     block   "doubleclick.net"                  // every type
-     allow   "challenges.cloudflare.com"
-     block   "ads.example" { types "script" }   // filtered
-     rewrite "http://insecure.example/" "https://insecure.example/"
-     modify  "news.example" { types "fetch"; header "x-rule" "1" }
-
-   Host matching follows the siteconfig grammar: exact hostname or
-   any parent domain. allow beats block (captcha hosts must never be
-   stripped). The host app toggles both block sources via the
-   zl:adblock control message and pushes per-site overrides (host,
-   adblock, user-agent) via zl:rules; disabled rules are a no-op, the
-   matcher stays in service-worker memory. See docs/interception.md. */
 
 import { parseKdl, type KdlNode } from "./kdl";
 import { activeSeam } from "./seam";
@@ -98,7 +79,7 @@ function compileHosts(list?: HostEntry[]): CompiledHost[] {
     }));
 }
 
-/** Compile rule data once; matching later touches only Sets. */
+
 export function compileRules(data: RulesData | null | undefined): CompiledRules {
   return {
     block: compileHosts(data?.block),
@@ -132,9 +113,7 @@ function hostOf(url: string): string | null {
   }
 }
 
-/** #621: a trailing dot is DNS-identical to the bare host (the URL
-    standard preserves it), so a dotted request host must not bypass
-    a rule; strip both sides at compare time. */
+
 function undotHost(h: string): string {
   return h.endsWith(".") ? h.slice(0, -1) : h;
 }
@@ -151,24 +130,17 @@ function typeOk(types: Set<ResourceType> | null, rtype: ResourceType): boolean {
 
 let rulesEnabled = true;
 
-/** Host toggle (zl:adblock control message). Resets to enabled on SW
-    restart; the host re-sends on boot. */
+
 export function setRulesEnabled(enabled: boolean): void {
   rulesEnabled = enabled;
 }
 
-/** Current global toggle state (#551): the cosmetic injection gate in
-    cosmetics.ts reads the same flag the network block evaluation
-    short-circuits on, so zl:adblock disables both together. */
+
 export function isRulesEnabled(): boolean {
   return rulesEnabled;
 }
 
-/** Allow-listed host for a URL, or null: the same compiled allow list
-    the block evaluation checks (allow beats block). Ghostery cosmetic
-    injection reuses this single source of truth so the shipped
-    captcha/anti-bot allowlist takes precedence over cosmetics without
-    a second list to keep in sync (#551). */
+
 export function allowlistedHostFor(
   r: CompiledRules,
   url: string,
@@ -182,8 +154,7 @@ export function allowlistedHostFor(
   return null;
 }
 
-/** Evaluate all lists against one request. Deterministic order: allow
-    beats block; rewrite and modify accumulate. */
+
 export function applyRules(
   r: CompiledRules,
   url: string,
@@ -202,9 +173,7 @@ export function applyRules(
       break;
     }
   }
-  /* A per-site override with adblock false (zl:rules) spares this
-     host's requests from the block list; the allow list and the
-     rewrite/modify passes are unchanged. */
+  
   if (dec.action !== "allow" && siteOverrideFor(url)?.adblock !== false) {
     for (const e of r.block) {
       if (matchesHost(e, host) && typeOk(e.types, rtype)) {
@@ -225,10 +194,7 @@ export function applyRules(
   let u = url;
   for (const e of r.rewrite) {
     if (!u.startsWith(e.from)) continue;
-    /* #295: a from naming an origin must not prefix-match a
-       different host (http://a.com silently rewrote
-       http://a.community.com); unparsable froms keep the raw
-       string prefix semantics. */
+    
     if (e.fromUrl && hostOf(u) !== e.fromUrl.hostname) continue;
     if (typeOk(e.types, rtype)) {
       u = e.to + u.slice(e.from.length);
@@ -243,16 +209,13 @@ export function applyRules(
   return dec;
 }
 
-/** Resource-type filter of an entry node: the `types` child node's
-    string args; undefined when absent. */
+
 function typesOf(node: KdlNode): ResourceType[] | undefined {
   const t = node.children.find((c) => c.name === "types");
   return t ? t.args.filter((a): a is ResourceType => typeof a === "string") : undefined;
 }
 
-/** Parse the rules.kdl grammar into compileRules input. Unknown node
-    names are skipped, like the old JSON parser ignored unknown
-    fields; a bad file still means "no rules". */
+
 function parseRulesKdl(doc: KdlNode[]): RulesData {
   const data: RulesData = {};
   for (const node of doc) {
@@ -292,16 +255,14 @@ let cached: Promise<CompiledRules> | null = null;
 let doctorState: "not-loaded" | "loaded" | "missing" | "invalid" | "unavailable" = "not-loaded";
 export function rulesDoctorState(): typeof doctorState { return doctorState; }
 
-/** Fetch (and memoize for the SW lifetime) /rules.kdl. A missing or
-    malformed file means "no rules": the engine must still work. */
+
 export function loadRules(): Promise<CompiledRules> {
   if (!cached) {
     cached = (async () => {
       let parsing = false;
       try {
         const resp = await fetch("/rules.kdl", { cache: "no-cache" });
-        /* 5xx is transient: forget the memo so the next call retries.
-           A 404 (no rules file) stays memoized. */
+        
         if (resp.status >= 500) cached = null;
         if (!resp.ok) { doctorState = resp.status === 404 ? "missing" : "unavailable"; return compileRules(null); }
         const body = await resp.text();
@@ -328,28 +289,20 @@ export function loadRules(): Promise<CompiledRules> {
   return cached;
 }
 
-/* ---- Runtime per-site overrides (host app, zl:rules) --------------
-   The host app pushes per-site decisions at runtime, beside the
-   static /rules.kdl data: a host-scoped adblock override and a
-   User-Agent string (plus a default UA for hosts without an
-   override). Same host grammar as the static lists: exact hostname
-   or any parent domain, longest suffix wins. Ephemeral like the
-   zl:adblock toggle - the SW resets on restart and the host re-sends
-   on boot. */
+
 
 export interface SiteOverrideEntry {
   host: string;
-  /** false = the block list never matches this host (allow still wins). */
+  
   adblock?: boolean;
-  /** Outgoing user-agent for this host; omitted inherits the default. */
+  
   ua?: string | null;
 }
 
 let overrides: SiteOverrideEntry[] = [];
 let defaultUa: string | null = null;
 
-/** Replace the override set (and the default UA). Returns the stored
-    entry count; non-array input means "no overrides", never a crash. */
+
 export function setSiteOverrides(
   list: SiteOverrideEntry[] | null | undefined,
   ua?: unknown,
@@ -366,7 +319,7 @@ export function setSiteOverrides(
   return overrides.length;
 }
 
-/** Longest host-suffix override for a target URL, or null. */
+
 export function siteOverrideFor(url: string): SiteOverrideEntry | null {
   let host: string;
   try {
@@ -385,8 +338,7 @@ export function siteOverrideFor(url: string): SiteOverrideEntry | null {
   return best;
 }
 
-/** Effective outgoing user-agent for a target URL, or null for the
-    browser default. A matching override wins over the default UA. */
+
 export function siteUaFor(url: string): string | null {
   return siteOverrideFor(url)?.ua ?? defaultUa;
 }

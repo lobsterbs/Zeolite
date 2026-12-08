@@ -1,8 +1,4 @@
-/* #538 regression tests: the guest network bridge. A guest realm's
-   fetch() travels the guest port to the kernel and then through the
-   engine bridge; every malformed or uncertain path fails closed,
-   forbidden header names never cross the boundary, and the outer
-   bridge budget is hard. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_NETFETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
@@ -284,7 +280,7 @@ describe("GuestKernel guest fetch bridge (#538)", () => {
     kernel.terminate(ORIGIN);
     expect(kernel.pendingNetFetches()).toBe(0);
     vi.advanceTimersByTime(GUEST_NETFETCH_BUDGET_MS + 1);
-    /* The terminated realm got no result frame past its own port. */
+    
     expect(lastResult(guest)).toBeUndefined();
   });
 });

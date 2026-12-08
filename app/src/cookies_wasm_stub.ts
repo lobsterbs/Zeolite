@@ -1,9 +1,4 @@
-/* Deterministic stand-in for the CI-generated zeolite-cookies-wasm
-   glue (the seam_wasm_stub.ts pattern). One deliberate difference:
-   EVERY export throws, including the default init. The cookie seam is
-   fail-safe, so in test environments initCookiesWasmGlue() must reject
-   and every jar seam stays on its TS body in cookies.ts. Where the
-   real glue exists (CI), the vite resolver never loads this file. */
+
 function missing(): never {
   throw new Error(
     "zeolite: cookies wasm glue is not generated in this environment " +

@@ -2,9 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { applyEvalShim } from "../bootstrap/evalshim";
 
-/* #wave2 rows 11/12: the eval shim installs the perf/stack relabel
-   seam from the window.__ZL init mark when perf-stack is "on", in any
-   virtual-origin realm, independent of the eval lane keys. */
+
 
 function makeWin(perfStack?: "on") {
   const w: Record<string, unknown> = {

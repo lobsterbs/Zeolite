@@ -24,7 +24,7 @@ async function install(name: string, hosts: string[]): Promise<ExtensionRecord> 
   return extensions.get(id)!;
 }
 
-/* Each test gets a clean jar; names give unique ids. */
+
 beforeEach(() => {
   jarClear();
   cookiesResetForTests();
@@ -117,14 +117,14 @@ describe("cookies.onChanged jar seam (#520)", () => {
     );
     expect(results[0]?.rejected).toBeTruthy();
     expect(events).toHaveLength(0);
-    // a deletion Set-Cookie for an identity that never existed: no event
+    
     applySetCookie(
       "https://www.example.com/",
       new Headers([["set-cookie", "ghost=; Max-Age=0; Path=/"]]),
     );
     expect(events).toHaveLength(0);
     // a session-profile admission never reaches extension listeners:
-    // the seam sees it (with its namespace), the bridge filters it
+    
     const { onCookieJarChange, setJarProfile } = await import("../../cookies");
     setJarProfile("session", "rootA");
     const probe: JarCookieChange[] = [];

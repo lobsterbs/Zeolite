@@ -1,14 +1,4 @@
-/* #510: Brave's SERP infobox website row renders
-   truncate40(new URL(infobox.website_url).hostname minus www)
-   from a hydration data island whose URL literals the rewriter
-   minted as engine routes, so the parse surfaced the engine host
-   on the fact card instead of telegram.org. The seam: the
-   document scan harvests route-shaped literals from inline
-   script text, the worker decode fills the memo before the page
-   reads, and the wrapped URL constructor serves the decoded
-   virtual destination - a parse miss keeps the native route
-   (the anchorshim race), non-route strings parse untouched, and
-   engine internals keep the captured NativeURL. */
+
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyAnchorShim, applyUrlShim, urlVirtual } from "../bootstrap/anchorshim";
@@ -61,12 +51,11 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     };
     applyAnchorShim(w);
     applyUrlShim(w);
-    /* the scan harvests the island literal and asks the worker */
+    
     expect(await settle(() => sent.length === 1)).toBe(true);
     expect(sent[0].type).toBe("zl:decodeRoutes");
     expect(sent[0].routes).toEqual([route]);
-    /* a read before the reply lands keeps the native route (the
-       anchorshim race, not a hang) */
+    
     expect(new (w.URL as new (i: string) => URL)(route).hostname).toBe("engine.host");
     ports[0].postMessage({ ok: true, dests: ["https://telegram.org/"] });
     expect(await settle(() => urlVirtual(route) === "https://telegram.org/")).toBe(true);
@@ -90,7 +79,7 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     };
     applyAnchorShim(w);
     applyUrlShim(w);
-    /* a data route the scan never saw: the first parse is native */
+    
     expect(new (w.URL as new (i: string) => URL)(route).href).toBe(route);
     expect(await settle(() => sent.length >= 1)).toBe(true);
     ports[ports.length - 1].postMessage({ ok: true, dests: ["https://web.telegram.org/"] });
@@ -141,9 +130,7 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     const sent: Array<{ type: string; routes: string[] }> = [];
     const ports: Array<{ postMessage: (p: unknown) => void }> = [];
     stubController(sent, ports);
-    /* the page route never joins the memo (no anchor or island
-       carries it), the script route does - the CI shape that threw
-       TypeError Origin when the shim parsed through the seam */
+    
     const pageRoute = "https://engine.host/zl/PageRouteToken1XyZq";
     const swRoute = "https://engine.host/zl/SwScriptRoute01XyZq";
     const script = { textContent: "x=" + JSON.stringify(swRoute) };

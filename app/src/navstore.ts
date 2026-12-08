@@ -1,30 +1,4 @@
-/* Nav-handle store (#731, #714 run-25 conviction, #728 residual).
-   The committed URL of a proxied navigation is the CLEAN real
-   path+query; the origin-only MAC handle token must live somewhere the
-   page cannot read. A cookie is not an option: Chromium never exposes
-   the Cookie header to a service-worker fetch handler (verified on this
-   machine: event.request.headers.get("cookie") is null on navigations
-   even after an HttpOnly Set-Cookie from the network), and an
-   SW-synthesized Set-Cookie is ignored outright. So the SW keeps the
-   token itself: an in-memory map for the live worker lifetime plus an
-   IndexedDB write-through so a clean-URL reload still resolves after a
-   worker restart.
 
-   Two key scopes:
-   - client-scoped ("c:"+clientId+"|"+path+search): exact, used for
-     in-tab requests and reloads (clientIds are stable across SW
-     restarts). Always unambiguous.
-   - global path ("p:"+path+search): serves contextless requests (a
-     fresh tab / URL-bar load of a deep link has a new clientId and no
-     virtual context yet). If two different target origins ever mint
-     the same engine path, the global entry is marked ambiguous and
-     contextless lookups fail closed (in-tab lookups still work).
-
-   Reads are MAC-verified by the caller (codec.decodeCommittedHandle /
-   decodeNavHandle), so a page that can open this same-origin DB cannot
-   forge an entry. Records outlive their TTL on purpose: the
-   expired-but-MAC-valid recovery (#633/#385) re-mints on reload.
-   Records older than 7 days are pruned at hydration. */
 
 export interface NavRec {
   token: string;
@@ -33,7 +7,7 @@ export interface NavRec {
   root?: string;
   /** Target origin the token names. */
   origin: string;
-  /** When the record was written (ms epoch), for pruning. */
+  
   at: number;
 }
 
@@ -74,13 +48,7 @@ function ckey(clientId: string, u: URL): string {
 function pkey(u: URL): string {
   return "p:" + u.pathname + u.search;
 }
-/* #708: pathname scope (search-less). A committed path's record keys
-   on the full path+search, but a prel whose parent is the bare
-   pathname (the iframe-src guard emits no search, and sentinel
-   frames send no referrer) cannot reconstruct it - the live
-   21-39-18-821Z strand /v3/signin/identifier/__zl_prel__/%2F_%2Fbscframe
-   missed both exact keys. navPut records the pathname scope too, with
-   the same ambiguity rule as the global path scope. */
+
 function ppkey(u: URL): string {
   return "pp:" + u.pathname;
 }
@@ -91,15 +59,14 @@ function readRec(v: NavRec | GlobalRec | undefined): NavRec | null {
   return v;
 }
 
-/** Sync map read: client scope first, then the global path scope. */
+
 export function navGetSync(clientId: string, u: URL): NavRec | null {
   const hit = readRec(mem.get(ckey(clientId, u)));
   if (hit) return hit;
   return readRec(mem.get(pkey(u)));
 }
 
-/** Async read: memory first, then IndexedDB (worker restarted since the
-   mint). */
+
 export async function navGet(clientId: string, u: URL): Promise<NavRec | null> {
   const hit = navGetSync(clientId, u);
   if (hit) return hit;
@@ -124,10 +91,7 @@ export async function navGet(clientId: string, u: URL): Promise<NavRec | null> {
   }
 }
 
-/** #708 pathname-scope read for the NAVP fallback: the committed search
-    is unrecoverable from the strand, so the lookup keys the pathname
-    alone. Same trust as every other read: the caller MAC-verifies the
-    record's token. */
+
 export async function navGetPath(u: URL): Promise<NavRec | null> {
   const k = ppkey(u);
   const hit = readRec(mem.get(k));
@@ -148,12 +112,7 @@ export async function navGetPath(u: URL): Promise<NavRec | null> {
   }
 }
 
-/** Record a minted handle for a clean committed URL. The memory copy is
-   written synchronously and stays the primary serve path; the IndexedDB
-   write-through is returned as a promise that resolves on commit (or on
-   best-effort failure) and NEVER rejects. #827: the mint+302 hop
-   awaits it, so a worker restart right after the mint still resolves the
-   clean-URL reload from IDB. */
+
 export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
   const ck = ckey(clientId, u);
   const pk = pkey(u);
@@ -169,9 +128,7 @@ export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
     g = { rec, ambiguous: false };
   }
   mem.set(pk, g);
-  /* #708: the pathname scope, same ambiguity merge as the global path
-     key - two origins committing the same pathname mark it ambiguous
-     and every contextless read fails closed. */
+  
   const ppk = ppkey(u);
   const ppPrev = mem.get(ppk);
   let ppg: GlobalRec;
@@ -203,9 +160,7 @@ export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
     });
 }
 
-/** Hydrate the memory map after worker activation. Prunes records older
-   than PRUNE_AFTER_MS. Best-effort: a missing DB just leaves the map
-   empty and the next mint re-populates it. */
+
 export async function navHydrate(): Promise<void> {
   if (typeof indexedDB === "undefined") return;
   try {
@@ -246,8 +201,7 @@ export async function navHydrate(): Promise<void> {
   }
 }
 
-/** Test hook: drop the memory map (and the cached DB handle) between
-   unit tests. */
+
 export function navStoreReset(): void {
   mem.clear();
   dbP = null;

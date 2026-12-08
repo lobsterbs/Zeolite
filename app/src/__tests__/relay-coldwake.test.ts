@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-/* #391: an idle-restarted worker asks its clients to re-register at
-   worker start, before the first relay fetch pays the 3s wait and
-   the 30s backoff (live-measured pre-fix recovery: 33.9s).
-   #464: the wake is HOST-ONLY - a proxied page can never register
-   the relay (the control gate), so asking it would be noise and a
-   privilege-boundary smear. */
+
 import { relayColdWake } from "../relayfetch";
 
 describe("relay cold-wake broadcast (#391)", () => {

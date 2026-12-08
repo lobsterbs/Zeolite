@@ -1,13 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* Page-cache behavior seams: the stale-while-revalidate refresh must
-   not block the response it serves, and #115 makes the cache
-   conditional - validators ride the refresh, a 304 keeps the stored
-   body, and no-cache revalidates before use. The transport is mocked
-   with a configurable handler so tests can answer 304 or 200 and
-   inspect the conditional headers; the node test environment has
-   neither caches nor self, so both are provided per test. */
+
 
 const { gate, transport } = vi.hoisted(() => {
   let release: () => void = () => {};
@@ -94,8 +88,7 @@ describe("pageCacheMatch stale serving", () => {
       keys: async () => [] as Request[],
     };
     (globalThis as { caches?: unknown }).caches = { open: async () => fake };
-    /* pageCacheStore reads self.location.origin when it stores the
-       refreshed copy; the node environment has no self. */
+    
     (globalThis as { self?: unknown }).self = {
       location: { origin: "https://zl.test" },
     };
@@ -103,8 +96,7 @@ describe("pageCacheMatch stale serving", () => {
     const kept: Promise<unknown>[] = [];
     const hit = await pageCacheMatch(new Request("https://e.example/p"), (p) => void kept.push(p));
     if (!hit) throw new Error("expected the stale copy to be served");
-    /* The gated upstream fetch has not settled, yet the stale copy is
-       here: the refresh no longer blocks the response. */
+    
     expect(await hit.clone().text()).toBe("stale");
     expect(kept.length).toBe(1);
 
@@ -151,8 +143,7 @@ describe("pageCacheMatch stale serving", () => {
     /* the refresh was conditional */
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBe('"v1"');
-    /* 304: the stored body went back with a bumped stored-at, not the
-       empty 304 and not a fresh transfer */
+    
     expect(puts.length).toBe(1);
     expect(await puts[0].clone().text()).toBe("stale");
     expect(Number(puts[0].headers.get("x-zl-cached-at"))).toBeGreaterThan(
@@ -196,8 +187,7 @@ describe("pageCacheMatch stale serving", () => {
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBeNull();
     expect(seen[0].get("if-modified-since")).toBeNull();
-    /* validators absent: the unconditional behavior is unchanged - a
-       200 stores the fresh copy */
+    
     expect(puts.length).toBe(1);
     expect(await puts[0].clone().text()).toBe("fresh2");
   });
@@ -232,12 +222,11 @@ describe("pageCacheMatch stale serving", () => {
 
     const served = await pageCacheMatch(new Request("https://e.example/p"));
     if (!served) throw new Error("expected the revalidated copy to be served");
-    /* revalidate-before-use: the conditional fetch happened, then the
-       stored body was served without a fresh transfer */
+    
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBe('"v1"');
     expect(await served.clone().text()).toBe("stale");
-    /* the 304's updated validator landed on the stored view */
+    
     expect(puts.length).toBe(1);
     expect(puts[0].headers.get("etag")).toBe('"v2"');
   });
@@ -292,16 +281,12 @@ describe("pageCacheMatch stale serving", () => {
         keys: async () => [] as Request[],
       }),
     };
-    /* the stale copy must NOT be served without a successful
-       revalidation: the honest result comes from the live path */
+    
     expect(await pageCacheMatch(new Request("https://e.example/p"))).toBeNull();
   });
 });
 
-/* #204: a Range request must never slice a rewritable entry - the
-   stored document/stylesheet copy is the raw upstream body, so the
-   origin owns range semantics for it. Non-rewritable types keep the
-   206 slice. */
+
 describe("pageCacheMatch Range on rewritable types (#204)", () => {
   afterEach(() => {
     delete (globalThis as { caches?: unknown }).caches;
@@ -361,11 +346,7 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
   it("private and Vary: * stay uncacheable; supported Vary is storable (#179, #557)", () => {
     expect(cacheStorable(new Headers({ "cache-control": "private" }))).toBe(false);
     expect(cacheStorable(new Headers({ "cache-control": "max-age=60, private" }))).toBe(false);
-    /* #557: variant metadata rides the entry (x-zl-vary plus the
-       selecting request's values, compared on lookup), so supported
-       Vary is storable; only "*" is unrepresentable. Credential
-       isolation is unchanged (#179): credentialed requests bypass the
-       cache in both directions. */
+    
     expect(cacheStorable(new Headers({ vary: "Cookie" }))).toBe(true);
     expect(cacheStorable(new Headers({ vary: "Accept-Encoding" }))).toBe(true);
     expect(cacheStorable(new Headers({ vary: "User-Agent" }))).toBe(true);
@@ -383,9 +364,7 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
     );
   });
 
-  /* #688: navigate-mode requests are not constructible in Node; the
-     fake pins the oversized case to the PAGE bucket and its 4 MiB
-     per-entry cap. */
+  
   const navReq = (url: string): Request =>
     ({ url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request);
 
@@ -431,9 +410,7 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
       }),
     };
     await pageCacheClear();
-    /* #688: the clear walks both buckets; this stub aliases every
-       open() to one map, so each of the 2 keys deletes once per
-       bucket. A regression that skips a bucket drops back to 2. */
+    
     expect(deleted.length).toBe(4);
   });
 
@@ -536,8 +513,7 @@ describe("pageCacheMatch If-Range (#341)", () => {
   });
 });
 
-/* #468: If-Range is a STRONG comparison (RFC 9110 13.1.5); #469:
-   the empty 416 must not advertise the stored length. */
+
 describe("If-Range strength and the empty 416 (#468, #469)", () => {
   it("ifRangeAccepts: strong tags only, exact last-modified (#468)", () => {
     expect(ifRangeAccepts('"v1"', '"v1"', null)).toBe(true);

@@ -1,7 +1,4 @@
-/* #477 P3 regression tests: the URL-scope router the live request
-   path calls before the ordinary engine pipeline. Scope matching is
-   the real service-worker contract (origin equality plus path
-   prefix); no match fails closed to the ordinary path. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuestKernel } from "../kernel/guests/executor";
@@ -79,7 +76,7 @@ describe("GuestKernel.dispatchFetchForUrl (#477 P3 scope router)", () => {
     const url = "https://other.example/x";
     const pr = kernel.dispatchFetchForUrl(url, { url, method: "GET" });
     await expect(pr).resolves.toEqual({ handled: false });
-    /* No synthetic event may reach the guest for another origin. */
+    
     expect(guest.sent).toEqual([
       { zl: "guestEvent", type: "install" },
       { zl: "guestEvent", type: "activate" },

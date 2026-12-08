@@ -1,37 +1,13 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Torture round for the service-worker entrypoint and composition
-   root (app/src/sw.ts). Every earlier round tested the modules the
-   entrypoint composes; this file imports the REAL sw.ts under a
-   stubbed worker world and drives the four listeners it wires -
-   install, activate, fetch (the withCorp respondWith funnel) and
-   message (the control plane) - plus the boot seams the composition
-   root owns:
 
-   - arming guarantee: every request that is engine work gets
-     respondWith armed synchronously and exactly once;
-   - never-rejecting respondWith: the armed promise always settles to
-     a Response the browser can serve, never a rejection (a rejected
-     respondWith is a hard net::ERR_FAILED for the page);
-   - lifecycle blast radius: a failed activate step must not skip the
-     steps after it (each activate step is best-effort by design);
-   - control plane: the real wiring answers every message and never
-     leaves an unhandled rejection;
-   - worker prelude hygiene: the prelude asset cache never poisons
-     itself with a non-2xx body.
 
-   The transport module is mocked like control.test.ts mocks it: the
-   vendored libcurl bundle is a browser/wasm artifact. The rewriter
-   wasm resolves through the vite config's throwing stub, which is
-   exactly the degradation the entrypoint must survive. */
 
-/* ---- transport mock (full surface used by sw/request/control) ---- */
 const transportSpy = vi.hoisted(() => ({ readyCalls: 0, fetchCalls: 0 }));
 
 vi.mock("../transport", () => ({
-  /* The complete export surface of ./transport, mocked benignly: the
-     vendored libcurl bundle is a browser/wasm artifact. */
+  
   currentEngine: () => "libcurl",
   openWebSocket: () => {
     throw new Error("torture: no transport socket");
@@ -118,16 +94,13 @@ vi.stubGlobal(
     keys: async () => [],
   },
 );
-/* The update poll must not leave a live 5-minute interval in the
-   test process. */
+
 vi.stubGlobal("setInterval", (fn: () => void) => {
   workerWorld.intervals.push(fn);
   return workerWorld.intervals.length;
 });
 
-/* The mutable global fetch impl: engineSha (activate broadcast), the
-   worker-prelude asset fetch, host passthrough arms and the ghostery
-   list fetch all ride it. Per-test swap, never a live network. */
+
 const fetchState = vi.hoisted(() => ({ impl: null as null | ((...a: unknown[]) => unknown) }));
 vi.stubGlobal("fetch", (...a: unknown[]) => {
   const impl =
@@ -141,10 +114,7 @@ import { workerPrelude } from "../transform";
 import * as cookiesMod from "../cookies";
 
 import { b64uEncode, setRouteKey, setScheme } from "../codec";
-/* A hand-rolled request stub for the branches that only read
-   url/method/destination/headers before answering (the opaque-scheme
-   arms): undici's Request constructor rejects blob:/about: URLs, but
-   a real browser fetch event carries them. */
+
 const stubRequest = (url: string, opts: { destination?: string; method?: string } = {}): Request =>
   ({
     url,
@@ -156,8 +126,7 @@ const stubRequest = (url: string, opts: { destination?: string; method?: string 
     signal: new AbortController().signal,
   }) as unknown as Request;
 
-/* The composition root itself - imported once, after the worker
-   world exists, exactly the way a real worker evaluates it. */
+
 const sw = await import("../sw");
 
 const listener = (type: string): ((e: unknown) => void) => {
@@ -234,9 +203,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/* ==================================================================
-   A. Import-time wiring of the real composition root
-   ================================================================== */
+
 describe("composition root wiring (real sw.ts import)", () => {
   it("registers exactly one install/activate/fetch/message listener each", () => {
     for (const t of ["install", "activate", "fetch", "message"]) {
@@ -246,14 +213,12 @@ describe("composition root wiring (real sw.ts import)", () => {
 
   it("the update poll ran once at module evaluation; the loop-lag sampler adds the only other live interval (#711 C0)", () => {
     expect(workerWorld.registrationUpdateCalls).toBe(1);
-    /* #711 C0: startLoopLag() installs a second top-level interval (the 200ms loop-lag sampler). */
+    
     expect(workerWorld.intervals.length).toBe(2);
   });
 });
 
-/* ==================================================================
-   B. Activate composition: every step is best-effort
-   ================================================================== */
+
 describe("activate composition", () => {
   const mkActivate = (): { held: Promise<unknown>[] } => {
     const held: Promise<unknown>[] = [];
@@ -268,8 +233,7 @@ describe("activate composition", () => {
     workerWorld.windows = [win as never];
     const { held } = mkActivate();
     await drain(held);
-    /* broadcast: engineSha fetches the worker script (stubbed fetch),
-       then posts zl:engineUpdate to every window client */
+    
     expect(messages.length).toBe(1);
     expect((messages[0] as { type?: string }).type).toBe("zl:engineUpdate");
     expect(transportSpy.readyCalls).toBe(1);
@@ -298,9 +262,7 @@ describe("activate composition", () => {
   });
 });
 
-/* ==================================================================
-   C. Install composition: the real prewarm settles, never fails
-   ================================================================== */
+
 describe("install composition", () => {
   it("skipWaiting stays and the real (throwing wasm stub) prewarm settles to undefined", async () => {
     const held: Promise<unknown>[] = [];
@@ -320,13 +282,10 @@ describe("install composition", () => {
   });
 });
 
-/* ==================================================================
-   D2. Honest failure for the worker-script branches
-   ================================================================== */
+
 describe("worker script branches answer honestly instead of rejecting", () => {
   it("/zl-bw/ with a failing prelude asset answers a Response, never a rejection", async () => {
-    /* runs before the battery warmed the prelude cache: the asset
-       fetch itself fails, which used to reject the respondWith promise */
+    
     fetchState.impl = async () => {
       throw new Error("asset store unreachable");
     };
@@ -351,10 +310,7 @@ describe("worker script branches answer honestly instead of rejecting", () => {
   });
 });
 
-/* ==================================================================
-   D3. Worker prelude hygiene (runs AFTER the failure pins: the module-level
-   prelude cache is process state, and the success case warms it)
-   ================================================================== */
+
 describe("workerPrelude asset hygiene", () => {
   it("a non-2xx asset body is never cached as the prelude; the next call retries", async () => {
     let calls = 0;
@@ -374,9 +330,7 @@ describe("workerPrelude asset hygiene", () => {
   });
 });
 
-/* ==================================================================
-   D. The respondWith funnel: every engine response rides withCorp
-   ================================================================== */
+
 describe("respondWith funnel (withCorp at the composition root)", () => {
   it("a foreign host-traffic passthrough gains CORP and keeps its body", async () => {
     fetchState.impl = async () =>
@@ -440,9 +394,7 @@ describe("respondWith funnel (withCorp at the composition root)", () => {
   });
 });
 
-/* ==================================================================
-   E. The message plane: the real wiring answers everything
-   ================================================================== */
+
 describe("control plane through the composition root", () => {
   it("zl:ping from a host page answers the live shape", async () => {
     const { replies, held } = fireMessage({ type: "zl:ping" }, { senderUrl: ORIGIN + "/" });
@@ -466,8 +418,7 @@ describe("control plane through the composition root", () => {
     for (const data of payloads) {
       const { held } = fireMessage(data, { senderUrl: ORIGIN + "/" });
       const settled = await drain(held);
-      /* every event resolved (the #250 catch keeps rejections from
-         surfacing) */
+      
       for (const s of settled) expect(s.status).toBe("fulfilled");
     }
   });
@@ -494,9 +445,7 @@ describe("control plane through the composition root", () => {
   });
 });
 
-/* ==================================================================
-   E2. The orchestration body never arms a rejected respondWith
-   ================================================================== */
+
 describe("orchestration failure answers honestly (outer catch)", () => {
   it("a rejected boot gate lands as the engine's honest 502, never net::ERR_FAILED", async () => {
     const spy = vi
@@ -523,8 +472,7 @@ describe("orchestration failure answers honestly (outer catch)", () => {
       .mockImplementation(() => Promise.reject(new Error("torture: boot gate rejected")));
     let f: ReturnType<typeof fireFetch>;
     try {
-      /* a real navigation carries mode "navigate" (undici honors it in
-         the constructor); the outer catch branches on the mode */
+      
       const nav = new Request("https://target.example/doc", { headers: { "sec-fetch-dest": "document" } });
       Object.defineProperty(nav, "mode", { value: "navigate" });
       f = fireFetch(nav);
@@ -542,9 +490,7 @@ describe("orchestration failure answers honestly (outer catch)", () => {
 /* ==================================================================
    F. Arming guarantee + never-rejecting respondWith
    ================================================================== */
-/* The classes that are INTENTIONALLY browser-owned (respondWith must
-   stay unarmed): opaque schemes whose destination is not a worker
-   script, and the /wisp/ transport endpoint. */
+
 const UNARMED_CASES: Array<{ name: string; req: Request }> = [
   { name: "data: url", req: stubRequest("data:text/plain,hi") },
   { name: "blob: url (non-worker destination)", req: stubRequest("blob:" + ORIGIN + "/9ab") },
@@ -589,9 +535,7 @@ const deterministicCases = (): Case[] => {
   cases.push({ name: "foreign post", make: () => req("https://target.example/api", { method: "POST", body: "k=v" }) });
   cases.push({ name: "foreign preflight", make: () => req("https://target.example/api", { method: "OPTIONS", headers: { "access-control-request-method": "POST" } }) });
   cases.push({ name: "foreign opaque port", make: () => req("https://target.example:8642/x") });
-  /* Blob worker script (engine-owned prelude branch). The battery
-     runs after the hygiene section, so the prelude asset cache is
-     warm and the branch answers from it. */
+  
   cases.push({ name: "blob worker script GET (prelude cached)", make: () => stubRequest("blob:" + ORIGIN + "/worker-1", { destination: "worker" }) });
   return cases;
 };
@@ -620,9 +564,7 @@ describe("arming + never-rejecting respondWith (deterministic battery)", () => {
   }
 });
 
-/* Seeded LCG fuzz over hostile URL/request space. Every deviation from
-   the two invariants is a finding: arming class violated, armed promise
-   rejected, or a non-Response answer. */
+
 describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
   const mulberry32 = (seed: number) => () => {
     seed |= 0;
@@ -670,8 +612,7 @@ describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
         continue; /* Request constructor rejected: not an engine case */
       }
       if (method === "OPTIONS") request.headers.set("access-control-request-method", "POST");
-      /* every fuzz template is http(s) engine work: /wisp/ and the
-         opaque schemes are covered by the deterministic battery */
+      
       const f = fireFetch(request);
       try {
         f.fire();
@@ -710,9 +651,7 @@ describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
   });
 });
 
-/* ==================================================================
-   I. The update poll degrades without a usable registration
-   ================================================================== */
+
 describe("startUpdateChecks registration degradation", () => {
   it("a worker world without registration.update() must not throw at module scope", async () => {
     vi.resetModules();

@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZeoliteEngine } from "../engine";
 
-/* #609: navigateOpaque() enforces policy instead of silently
-   minting a legacy route in the page realm. A refused mint
-   (strict opacity, keyless worker), an unreachable worker (no
-   controller) and a malformed reply all reject with the worker's
-   named reason; a compat-mode legacy answer is the worker's own
-   visible policy choice and resolves. */
+
 
 interface PortLike {
   postMessage(msg: unknown): void;

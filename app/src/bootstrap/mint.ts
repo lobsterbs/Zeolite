@@ -1,25 +1,4 @@
-/* Page-realm mint client + re-emission patch (#54 residuals 2-3).
 
-   The zl:mint seam (#60) lets the engine mint a keyed engine route
-   for a destination, the key never leaving the worker realm. This
-   module is the page-side consumer half:
-
-   - mintRoute(dest) asks the engine controller for an opaque route.
-     Every caller falls back to the legacy-decodable route when the
-     mint fails (no controller, timeout, refusal): the fallback is the
-     documented degrade, never a hang.
-   - applyReemit(w) wraps the page's subresource seams (fetch,
-     navigator.sendBeacon, XMLHttpRequest, EventSource) so their
-     inputs are minted routes and the plaintext destination leaves no
-     browser-visible request record (CDP, devtools, performance
-     entries). The engine's fetch handler intercepts cross-origin
-     subresources from controlled pages regardless; re-emission's
-     value is the records. Honest residuals stay classified: sync
-     XHR, Request-object inputs, mint-failure fallbacks.
-
-   Successes memoize per destination (in-flight calls share one
-   request); a failed mint is deleted from the memo so a retry after
-   the worker settles can succeed. */
 
 import { makeRel, navExcluded, navqToken, tokenShaped } from "./navguard";
 import { NativeURL } from "./anchorshim";
@@ -27,20 +6,13 @@ import { controlQuery } from "./controlquery";
 
 type AnyRecord = Record<string, any>;
 
-/* #294: the worker realm's exact class (#229) - a long-lived SPA
-   mints keyed/query-stringed endpoints and the memo grew without
-   bound for the document's lifetime. Capped, LRU eviction; a
-   dropped entry only costs a re-mint round trip. */
+
 const MINT_MEMO_CAP = 256;
 const memo = new Map<string, Promise<string | null>>();
 
-/** Mint an engine route for an absolute http(s) destination. Resolves
-    the route, or null when no controller exists, the reply is
-    malformed, or the engine refuses. */
+
 export function mintRoute(dest: string, nav = false, timeout = 5000): Promise<string | null> {
-  /* #511: the two callers need different shapes for the same dest -
-     a navigation write wants the query handle, a re-emission input
-     must stay opaque - so the memo key carries the shape. */
+  
   const key = nav ? "nav:" + dest : dest;
   const hit = memo.get(key);
   if (hit) {
@@ -60,21 +32,13 @@ export function mintRoute(dest: string, nav = false, timeout = 5000): Promise<st
   }
   memo.set(key, p);
   p.then((route) => {
-    /* #459: delete only OUR entry - an evicted promise settling
-       after a newer mint for the same dest must not drop it. */
+    
     if (!route && memo.get(key) === p) memo.delete(key);
   });
   return p;
 }
 
-/** #157: the top-level proxied page anchors its own re-emissions
-    the same way the nav guard anchors a child realm. An
-    engine-route-shaped pathname anchors (a /__zl_ marker route or
-    a token-bearing scheme route); a non-route same-origin context
-    (the demo page, devtools) stays inert. #511: a query-shape
-    committed page (real path + zlNavh in the search) anchors too;
-    its token arm owns the re-emit (makeRel), the search token
-    itself never enters the anchor. */
+
 export function routeAnchor(loc: string): string | undefined {
   let u: URL;
   try {
@@ -84,10 +48,7 @@ export function routeAnchor(loc: string): string | undefined {
   }
   const p = u.pathname;
   if (p.startsWith("/__zl_") || tokenShaped(p)) return p;
-  /* #511 fail-closed: an engine surface (devtools, bootstrap, the
-     reserved roots) is never a re-emit anchor, token or not - an
-     impostor query token on an engine page must not turn its
-     passes-through fetches into prel bad-routes. */
+  
   if (navExcluded(p)) return undefined;
   return navqToken(u.search) !== null ? p : undefined;
 }
@@ -99,8 +60,7 @@ export function applyReemit(
 ): void {
   const loc = w.location as { href: string; origin: string } | undefined;
   if (!loc || typeof loc.href !== "string") return;
-  /* Absolute http(s) URL off the page origin, resolved against the
-     page URL - or null (engine-local, relative, opaque, garbage). */
+  
   const crossDest = (v: string): string | null => {
     let u: URL;
     try {
@@ -113,18 +73,7 @@ export function applyReemit(
     return u.href;
   };
 
-  /* #101: a same-origin child realm (an about:blank iframe the
-     page's own JS created) carries no virtual context and its
-     about:blank referrer is undecodable, so root-relative and
-     relative inputs used to escape to the engine origin and 404.
-     Anchored to the parent page's engine route path, such inputs
-     re-emit as <parent route>/<NAVP>/<encodeURIComponent(input)>:
-     the SW decodes the parent route and resolves the tail against
-     its destination. Absolute and scheme inputs are unchanged
-     (crossDest / native), engine-route-shaped paths stay native,
-     and without an anchor nothing changes. #511: when the parent
-     is a query-shape committed page, the live zlNavh token
-     anchors the tail instead of the prefix (makeRel token arm). */
+  
   const relRoute = makeRel(parentRoutePath, loc.origin, parentNavq);
 
   /* Internal label stays on engine-routed requests. */
@@ -134,8 +83,7 @@ export function applyReemit(
     return { ...init, headers };
   };
 
-  /* Request-object inputs keep their one-shot/native semantics; URL
-     inputs can be labeled after an engine route is known. */
+  
   const OF = w.fetch as typeof fetch | undefined;
   if (typeof OF === "function") {
     w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
@@ -152,20 +100,13 @@ export function applyReemit(
     };
   }
 
-  /* sendBeacon(): the native contract queues and returns true, it
-     does not deliver; the shim keeps the optimistic true and posts
-     on the minted route (keepalive). A refused mint falls back to
-     the native beacon (no first request left the page), and so does
-     a beacon fired during unload: a deferred mint cannot land once
-     the page is torn down, but the native beacon is queued past it.
-     A rejected POST is never replayed (#457): delivery uncertain. */
+  
   /* pagehide (not unload: also covers the back/forward cache). */
   let unloading = false;
   const wadd = (w as { addEventListener?: (t: string, l: () => void) => void })
     .addEventListener;
   if (typeof wadd === "function") wadd.call(w, "pagehide", () => { unloading = true; });
-  /* #458: pageshow clears the latch - a bfcache-restored page keeps
-     minting instead of falling back to the native beacon forever. */
+  
   if (typeof wadd === "function") wadd.call(w, "pageshow", () => { unloading = false; });
   const navg = w.navigator as
     | { sendBeacon?: (u: string | URL, d?: BodyInit | null) => boolean }
@@ -182,15 +123,11 @@ export function applyReemit(
     navg.sendBeacon = function (u: string | URL, d?: BodyInit | null): boolean {
       const s = typeof u === "string" ? u : u instanceof URL ? u.href : null;
       if (s === null || unloading) return native(u, d);
-      /* one POST helper for the minted and the #101 parent-relative
-         path: optimistic true, native fallback on a refused POST */
+      
       const post = (t: string): boolean => {
         if (!OF) return false;
         OF(t, mark({ method: "POST", body: d ?? null, keepalive: true }, "beacon")).catch(() => {
-          /* #457: a rejected POST may already be accepted upstream;
-             replaying a non-idempotent beacon natively risks a double
-             write. One attempt: the beacon is honestly lost on
-             uncertain delivery. */
+          
         });
         return true;
       };
@@ -205,10 +142,7 @@ export function applyReemit(
     };
   }
 
-  /* XMLHttpRequest: the open is deferred to send() and re-opened on
-     the minted route; queued headers flush in order. Sync XHR cannot
-     wait (native, documented residual); engine-local opens go
-     native. A second open cancels a pending re-emit. */
+  
   const OX = w.XMLHttpRequest as AnyRecord | undefined;
   if (OX && typeof OX.prototype.open === "function") {
     type Pend = {
@@ -230,9 +164,7 @@ export function applyReemit(
       if (!dest) {
         pend.delete(this);
         delete this.readyState;
-        /* #101: a parent-relative open rewrites the URL directly;
-           no mint, no deferred re-open - the SW decodes the parent
-           route. Sync opens stay native (the async flag is a[2]). */
+        
         const rel = isAsync ? relRoute(s) : null;
         const result = rel
           ? OOpen.call(this, a[0], rel, a[2], a[3], a[4])
@@ -246,13 +178,7 @@ export function applyReemit(
         pw: a[4] == null ? null : String(a[4]),
         headers: [],
       });
-      /* Native open() reports OPENED synchronously; the deferred
-         re-open would leave readyState at UNSENT until the mint
-         lands, a visible drift for apps polling it. An own getter
-         shadows the prototype's until the minted re-open, a
-         canceling open() or an abort() deletes it. The rest of the
-         response surface (status, responseText) keeps its native
-         UNSENT behavior, a documented residual. */
+      
       Object.defineProperty(this, "readyState", {
         configurable: true,
         enumerable: false,
@@ -281,13 +207,7 @@ export function applyReemit(
         OSend.apply(self, a);
       });
     };
-    /* abort() during a pending re-emit cancels it: without this the
-       mint would resolve and re-open a request the app aborted. The
-       own OPENED patch above is removed first, so the native abort
-       sees the real UNSENT state; deleting an absent own prop is a
-       no-op. The native abort is optional: the wrapped constructor
-       may lack one (the test realm's fake does), and the cancel
-       itself must not throw. */
+    
     const OAbort = OX.prototype.abort as ((...a: unknown[]) => unknown) | undefined;
     OX.prototype.abort = function (this: AnyRecord, ...a: unknown[]) {
       pend.delete(this);
@@ -296,10 +216,7 @@ export function applyReemit(
     };
   }
 
-  /* EventSource: the constructor defers to the minted route; a close
-     before the mint lands constructs nothing (no request at all,
-     not a native one). on* handlers and listeners forward to the
-     real source when it exists. */
+  
   const OES = w.EventSource as
     | (new (u: string, o?: { withCredentials?: boolean }) => EventSource)
     | undefined;
@@ -308,9 +225,7 @@ export function applyReemit(
     const SHIM = function (this: AnyRecord, target0: string, o?: { withCredentials?: boolean }) {
       const es = new EventTarget() as AnyRecord;
       const on: Record<string, ((e: unknown) => unknown) | undefined> = {};
-      /* #274: a removable registry maps every shim listener (function or
-         EventListener object, keyed by type+listener+capture like the
-         native list) to one native wrapper on the real source. */
+      
       type Reg = {
         type: string;
         l: EventListenerOrEventListenerObject;
@@ -340,15 +255,7 @@ export function applyReemit(
       };
       const nativeAdd = es.addEventListener.bind(es) as (...a: unknown[]) => void;
       const nativeRemove = es.removeEventListener.bind(es) as (...a: unknown[]) => void;
-      /* instanceof parity: the EventTarget keeps its internal slots
-         and adopts the real prototype (SHIM.prototype is that same
-         prototype); the own on-handler, readyState, url and close
-         props below shadow its brand-checked accessors. The swap
-         lands after the native listener is bound: until the own
-         patches exist the EventTarget methods are only reachable
-         through the prototype chain, and a replaced constructor's
-         prototype need not extend EventTarget (the test realm's
-         does not). */
+      
       Object.setPrototypeOf(es, CES.prototype);
       const isListener = (l: unknown): l is EventListenerOrEventListenerObject =>
         typeof l === "function" ||

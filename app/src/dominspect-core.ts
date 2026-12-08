@@ -1,61 +1,6 @@
-/* Zeolite page-side Tier 2 DOM inspection bridge (#550, ships 1+2).
 
-   Shipped on demand like the in-page finder (#29): this module is a
-   PAGE-side artifact, not bootstrap code - the SW attaches its
-   compiled bundle (dist/dominspect.js, a sibling of sw.js) to the
-   authorize ctl message and the bootstrap loader (findload.ts)
-   evaluates it once per document, handing over the event that
-   carried the code. Keeping it out of the static bootstrap bundle
-   is also the smaller security surface: a document that was never
-   authorized never even holds the inspector code.
 
-   The devtools page never touches page DOM directly (power-features
-   spec par 2): the controlling service worker relays inspection requests
-   here and this module answers with PLAIN SERIALIZED DATA ONLY - no
-   Window, Element or style object ever crosses the relay.
 
-   Authorization shape: the bridge is OFF until the SW pushes
-   zl:domInspectCtl {on:true} - the SW only sends that after the host
-   page authorized an inspection session for this exact client (the
-   host-only zl:domInspect control message, engine-side session
-   registry). Teardown: on {on:false} (console restored, ring and
-   snapshot cache dropped, highlight overlay removed) and on
-   navigation (a new document realm evaluates this module fresh,
-   unauthorized).
-
-   Generation stamp (netlog stampNetGeneration mirror): the module
-   eval stamps one per document realm; every reply carries it, the
-   engine pins it at authorize time and discards replies whose
-   generation no longer matches - a stale devtools cannot inspect a
-   later document.
-
-   Ship 2 ops:
-   - highlight: one overlay element (data-zl-di-hl) pinned to the
-     snapshot node's getBoundingClientRect, position fixed,
-     pointer-events none, set through the CSSOM only (never a style
-     attribute, so page CSP cannot break it and the page cannot
-     style it). Re-highlight replaces the one overlay; a request
-     without a nodeId clears it; revoke/teardown removes it.
-   - storage: the page realm's localStorage and sessionStorage ONLY,
-     and only when the authorize ctl message carried storage:true
-     (the engine-side session refuses otherwise, defense in depth).
-     128 keys per store, 128-char keys, 500-char values, every
-     string through the redaction mirror. document.cookie is NEVER
-     read by this module. A store that throws (blocked, opaque
-     origin) is reported unavailable, never guessed.
-
-   Bounds: snapshot depth 12 / 500 nodes (truncation counted, not
-   silent), computed styles capped at 64 properties, console ring 128
-   entries with 8 args x 500 chars each and objects flattened to
-   "[object <class>]". input/textarea VALUES are never read and a
-   fixed sensitive attribute set is never serialized. Console text
-   passes a compact redaction mirroring diag.ts redactSecrets; the
-   engine re-runs the authoritative redactSecrets on every string it
-   relays, so the page-side pass is defense in depth. */
-
-/* Compact mirror of the diag.ts redactSecrets patterns (SW-side keeps
-   the authoritative one): query-string credentials, authorization
-   material and token/password/secret assignments. */
 const REDACT_QS =
   /([?&#](?:code|state|nonce|code_verifier|id_token|access_token|refresh_token|session_token|credential|g-recaptcha-response|h-captcha-response|cf-turnstile-response)=)[^&#\s]*/gi;
 const REDACT_AUTH = /((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi;
@@ -69,8 +14,7 @@ function red(s: string): string {
     .replace(REDACT_KV, "$1[redacted]");
 }
 
-/* One string per argument; objects never serialize beyond their class
-   name, so rendered secrets (input values, tokens) cannot ride along. */
+
 function flatArg(v: unknown): string {
   const t = typeof v;
   if (t === "string") return red(v as string);
@@ -91,12 +35,9 @@ const STYLE_CAP = 64;
 const STORAGE_KEYS_CAP = 128;
 const STORAGE_KEY_LEN = 128;
 const STORAGE_VALUE_LEN = 500;
-/* Bounded key sweep: a hostile page can stuff arbitrarily many keys,
-   and the sort needs the raw keys before the window is chosen. */
+
 const STORAGE_ENUM_CEILING = 4096;
-/* Form state that a serialized attribute copy could leak: named, but
-   never read (and the .value/.checked properties are never touched
-   anywhere in this module). */
+
 const SENSITIVE_ATTRS: Record<string, boolean> = {
   value: true,
   checked: true,
@@ -133,8 +74,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
       }
     | undefined;
   const sw = nav && nav.serviceWorker;
-  /* #708: the sw shim shadows controller to null once the virtual
-     base resolves off the engine origin; the engine handle wins. */
+  
   const ctl = (w as unknown as { __zlSwCtl?: unknown }).__zlSwCtl || (sw && sw.controller);
   if (!sw || !ctl) return;
 
@@ -143,8 +83,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
   let storageOk = false;
   let ring: Array<{ level: string; ts: number; args: string[] }> = [];
   let ringDropped = 0;
-  /* Elements of the LAST snapshot, page-side only (never posted). The
-     styles/highlight ops address them by snapshot index. */
+  
   let nodes: Array<Record<string, unknown>> = [];
   /* The one highlight overlay (data-zl-di-hl). Null when cleared. */
   let hl: Record<string, unknown> | null = null;
@@ -172,7 +111,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
           try {
             capture(level, args);
           } catch {
-            /* a hostile argument shape must not break the page's own log */
+            
           }
           return (originals[level] as (...a: unknown[]) => unknown).apply(this, args);
         };
@@ -183,9 +122,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     }
   }
 
-  /* Highlight overlay: CSSOM only (el.style.x assignments, never a
-     style attribute), so a page CSP without unsafe-inline cannot
-     break it and page CSS cannot restyle the attribute selector. */
+  
   function clearHighlight(): void {
     if (!hl) return;
     try {
@@ -239,9 +176,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     return true;
   }
 
-  /* Storage view: the page realm's own localStorage/sessionStorage
-     ONLY. document.cookie is never read anywhere in this module. A
-     store that throws is reported unavailable, never guessed. */
+  
   function readStore(s: unknown): StorageView {
     if (!s || typeof (s as { length?: unknown }).length !== "number") {
       return { entries: [], truncated: false, unavailable: true };
@@ -249,13 +184,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     const store = s as unknown as StoreLike;
     try {
       const len = store.length;
-      /* The engine-backed facade does NOT enumerate in insertion
-         order (observed live as hash order: a 128-cap view lost the
-         first-written key, nondeterministically, #550 follow-up), so
-         the capped view sorts: the same store always yields the same
-         view. Raw keys are swept (bounded), sorted, and only the kept
-         window is read - via the raw key, so an over-length display
-         key still finds its value. */
+      
       const sweep = Math.min(len, STORAGE_ENUM_CEILING);
       const keys: string[] = [];
       for (let i = 0; i < sweep; i++) {
@@ -354,9 +283,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     return out;
   }
 
-  /* The loader hands the event that carried the code to this same
-     handler (a listener added during dispatch never sees the
-     in-flight event, so this is the authorize message's only pass). */
+  
   function handle(ev: MessageEvent): void {
     if (ev.source !== ctl) return;
     const m = ev.data as CtlMessage | null;
@@ -369,7 +296,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
         patch(true);
         if (port) port.postMessage({ ok: true, gen });
       } else {
-        /* Teardown on revoke: the page-side view of the session ends. */
+        
         auth = false;
         storageOk = false;
         clearHighlight();
@@ -382,9 +309,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
       return;
     }
     if (m.type !== "zl:domInspectReq" || !auth) return;
-    /* The bridge only answers requests the engine relayed for an
-       authorized session; a page script cannot mint these (they come
-       from the SW, verified by ev.source above). */
+    
     const port = ev.ports && ev.ports[0];
     if (!port) return;
     if (m.op === "snapshot") {
@@ -426,8 +351,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
         port.postMessage({ ok: false, gen, error: "storage view not granted" });
         return;
       }
-      /* The page realm's own stores only; cookie jars are engine-owned
-         and document.cookie is never read. */
+      
       const local = readStore(w.localStorage);
       const session = readStore(w.sessionStorage);
       port.postMessage({ ok: true, gen, local, session });

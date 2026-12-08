@@ -1,21 +1,9 @@
-/* #487 phases 2-4 regression tests.
 
-   Phase 2: planJsServeOutcome proves the ACTUAL transformation class
-   per pass (a textual no-diff is never site-level proof; a skipped
-   literal pass claims no proof at all).
-   Phase 3: the per-origin evidence store is observe-only, bounded,
-   hostname + counters only, TTL-pruned.
-   Phase 4: the literal-pass demotion needs corroboration (>=3
-   failures across >=2 distinct traces), is opt-in behind the
-   swstate adaptiveTransit flag, and the kill switch restores the
-   pass. The serve path records outcomes end to end. */
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* The transform module keeps its pure exports; only the two
-   wasm-backed functions are stubbed - these tests pin the serve-path
-   evidence wiring, not the rewriter itself. */
+
 const transformMock = vi.hoisted(() => ({
   rewriteCalls: 0,
   suffix: "",
@@ -74,8 +62,7 @@ describe("planJsServeOutcome (#487 phase 2)", () => {
       literalSkipped: false,
       provenUnchanged: true,
     });
-    /* A changed specifier is a real transformation, not proof of
-       an unchanged body. */
+    
     const spec = planJsServeOutcome("s", "s1", "s1");
     expect(spec.specifierChanged).toBe(true);
     expect(spec.provenUnchanged).toBe(false);
@@ -146,8 +133,7 @@ describe("learned literal-pass demotion (#487 phase 4)", () => {
     recordBodyPassFailure("https://c.example/a.js", "t1");
     recordBodyPassFailure("https://c.example/a.js", "t1");
     recordBodyPassFailure("https://c.example/a.js", "t1");
-    /* 3 failures but one trace: one flaky wasm load never changes
-       behavior. */
+    
     expect(literalPassDemotion("https://c.example/a.js")).toBe(false);
     recordBodyPassFailure("https://c.example/a.js", "t2");
     expect(literalPassDemotion("https://c.example/a.js")).toBe(true);
@@ -245,8 +231,7 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
   });
 
   it("corroborated failures demote only when opted in; the kill switch restores the pass", async () => {
-    /* Three failing serves on three distinct clientIds: the specifier
-       output still serves, the failures corroborate. */
+    
     transformMock.fail = true;
     for (let i = 0; i < 3; i++) {
       const served = await serve("c-f" + i);
@@ -255,14 +240,12 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
     expect(transformMock.rewriteCalls).toBe(3);
     expect(literalPassDemotion("https://js.example/app.js")).toBe(true);
 
-    /* Demotion is OFF by default: the next serve still runs the
-       literal pass. */
+    
     transformMock.fail = false;
     await (await serve("c-f3")).text();
     expect(transformMock.rewriteCalls).toBe(4);
 
-    /* Opt in: the next serve skips the literal pass and records the
-       demotion served. */
+    
     setAdaptiveTransit(true);
     const demoted = await serve("c-f4");
     expect((await demoted).status).toBe(200);
@@ -270,7 +253,7 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
     const e = adaptiveEvidenceSnapshot().entries.find((x) => x.origin === "js.example")!;
     expect(e.demotionsServed).toBe(1);
 
-    /* Kill switch off: the pass runs again on the very next serve. */
+    
     setAdaptiveTransit(false);
     await (await serve("c-f5")).text();
     expect(transformMock.rewriteCalls).toBe(5);
@@ -317,8 +300,7 @@ describe("failure-source classification and version invalidation (#539)", () => 
     expect(e!.challengePages).toBe(50);
     expect(e!.transportErrors).toBe(50);
     expect(e!.rewriteStageErrors).toBe(50);
-    /* Corroborated body-pass failures on the same origin still demote:
-       the observe-only classes stay independent of the demotion gate. */
+    
     recordBodyPassFailure("https://n.example/app.js", "t0");
     recordBodyPassFailure("https://n.example/app.js", "t1");
     recordBodyPassFailure("https://n.example/app.js", "t1");

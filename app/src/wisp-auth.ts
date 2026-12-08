@@ -1,33 +1,4 @@
-/* WISP v2.1 password authentication, client side (#496). The server offers
-   PasswordAuth as INFO extension 0x02 with a [required u8] payload; the
-   client answers with an INFO whose 0x02 payload is [user_len
-   u8][user][password] (wisp-core extension.rs/frame.rs, the canonical codec).
-   The shipped SW wisp client lives inside the vendored libcurl-transport
-   bundle and creates its wisp WebSocket through this scope's WebSocket
-   constructor, the seam the #74 watcher wraps.
-   Two adapter modes, selected by the caller's subprotocols:
-   - v1 upgrade (both shipped engines open streams with v1 CONNECT packets):
-     the wrapper appends the "wisp" subprotocol so the server speaks v2,
-     answers the opening INFO itself with a PasswordAuth client INFO, holds
-     every vendor frame until the handshake CONTINUE, then releases them in
-     order. Handshake frames propagate to the vendor: its v1 state machine
-     tolerates them (unknown INFO is a warning, CONTINUE on stream 0 sets its
-     send buffer) and it flips connected on its FIRST message
-     (libcurl-transport WispConnection). The v1 flow has no CONTINUE frames,
-     so the wrapper grants the v2 server per-stream send credits on the
-     vendor's behalf (without credits no DATA relays).
-   - v2 native (a future vendor requesting "wisp" itself): the first outgoing
-     frame is rewritten when it is a decodable v2 client INFO on stream 0,
-     preserving the vendor's extensions and appending PasswordAuth; later
-     frames pass through untouched.
-   Fail-closed (#496): credentials memory-only (a restart drops them, the host
-   re-pushes); ws:// loopback only, wss:// elsewhere; an endpoint that cannot
-   complete an authenticated v2 handshake inside the deadline is closed, never
-   downgraded silently. The secret never enters URLs, subprotocols,
-   diagnostics or replies: zl:wispAuth and zl:ping report mode, endpoint and
-   the last redacted outcome only. Close reasons: 0xc0 invalid-credential,
-   0xc2 auth-required, 0xc1 auth-unsupported.
- */
+
 
 import { normalizeWispUrl } from "./config";
 import { DIAG } from "./diag";
@@ -38,10 +9,9 @@ export interface WispAuthStatus {
   mode: "none" | "password";
   /** Matching endpoint (origin + pathname), never the secret. */
   endpoint: string | null;
-  /** True when the endpoint is wss://; loopback ws:// is allowed for
-      local test fixtures and reported honestly as false. */
+  
   secure: boolean;
-  /** Last server close outcome observed on a credentialed socket. */
+  
   lastOutcome: WispAuthOutcome | null;
 }
 
@@ -57,11 +27,7 @@ const CLOSE_AUTH_REQUIRED = 0xc2;
 /** No v2 INFO/CONTINUE within this window: fail closed. */
 const HANDSHAKE_TIMEOUT_MS = 10000;
 
-/** v1 has no flow control, but the v2 server only relays DATA while
-    its per-stream send window has credits (zeolite-server Window:
-    one credit spent per DATA packet, credits arrive only from client
-    CONTINUE packets). In upgrade mode the wrapper grants credits on
-    the vendor's behalf and tops the window up at half. */
+
 export const WISP_GRANT_PACKETS = 0x10000;
 
 const enc = new TextEncoder();
@@ -79,9 +45,7 @@ function outcome(o: WispAuthOutcome): void {
   });
 }
 
-/** origin + pathname; the #133 bustWispUrl generation bust rides the
-    query and must not defeat the endpoint match. null when the URL
-    does not parse. */
+
 function endpointKey(url: string): string | null {
   try {
     const u = new URL(url);
@@ -100,9 +64,7 @@ function isLoopback(url: string): boolean {
   }
 }
 
-/** Configure password credentials for one wisp endpoint (#496).
-    Memory-only. Fails closed on a non-ws(s) endpoint, on ws://
-    outside loopback, and on empty or out-of-bounds credentials. */
+
 export function configureWispAuth(
   endpoint: string,
   user: string,
@@ -127,15 +89,12 @@ export function configureWispAuth(
   return { ok: true };
 }
 
-/** Drop the credentials (explicit host action). New sockets connect
-    unauthenticated, which is the host's expressed intent; an armed
-    in-flight socket is closed fail-closed by the wrapper. */
+
 export function clearWispAuth(): void {
   cred = null;
 }
 
-/** Redacted status surface for zl:wispAuth / zl:ping. Never includes
-    the secret. */
+
 export function wispAuthStatus(): WispAuthStatus {
   return {
     mode: cred ? "password" : "none",
@@ -145,9 +104,7 @@ export function wispAuthStatus(): WispAuthStatus {
   };
 }
 
-/** Pure: the PasswordAuth client payload [user_len u8][user][password]
-    (wisp-core extension.rs password_auth_client). null on bounds
-    violations. */
+
 export function passwordAuthPayload(user: string, password: string): Uint8Array | null {
   const u = enc.encode(user);
   const p = enc.encode(password);
@@ -159,9 +116,7 @@ export function passwordAuthPayload(user: string, password: string): Uint8Array 
   return out;
 }
 
-/** Pure: a complete wisp v2 client INFO carrying only the
-    PasswordAuth extension, the wrapper's own handshake answer for a
-    v1 vendor (#496 upgrade mode). */
+
 export function clientInfoWithAuth(user: string, password: string): Uint8Array | null {
   const auth = passwordAuthPayload(user, password);
   if (!auth) return null;
@@ -183,12 +138,7 @@ function u32le(b: Uint8Array, p: number): number {
   return b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24);
 }
 
-/** Pure: append the PasswordAuth extension to a wisp v2 client INFO
-    frame. Frame layout (wisp-core frame.rs encode_packet): [type
-    0x05][stream u32 LE][major u8][minor u8][per extension: id u8,
-    len u32 LE, meta]. Strict bounds: stream must be 0, at most 64
-    extensions, 4096 metadata bytes each, no trailing bytes. Returns
-    null when the frame is not a decodable v2 INFO. */
+
 export function appendPasswordAuth(
   frame: Uint8Array,
   user: string,
@@ -225,13 +175,7 @@ export function appendPasswordAuth(
   return out;
 }
 
-/** Pure: translate a wisp v1 CONNECT frame into the v2 layout.
-    The only wire difference between the versions is the CONNECT
-    hostname field: v1 sends the raw hostname to the end of the
-    payload, v2 prefixes it with a u8 length (wisp-core frame.rs
-    parse_hostname; DATA, CONTINUE and CLOSE payloads are identical
-    in both versions). Frame layout: [type][stream u32 LE][kind u8]
-    [port u16 LE][host]. Returns null on malformed input. */
+
 export function upgradeConnectFrame(frame: Uint8Array): Uint8Array | null {
   if (frame.length < 8 || frame[0] !== PKT_CONNECT) return null;
   const hostLen = frame.length - 8;
@@ -243,8 +187,7 @@ export function upgradeConnectFrame(frame: Uint8Array): Uint8Array | null {
   return out;
 }
 
-/** Pure: map a wisp CLOSE frame (stream 0) reason byte to a stable
-    redacted auth outcome; null for every other frame or reason. */
+
 export function closeAuthOutcome(frame: Uint8Array): WispAuthOutcome | null {
   if (frame.length < 6 || frame[0] !== PKT_CLOSE) return null;
   if (u32le(frame, 1) !== 0) return null;
@@ -278,11 +221,7 @@ function toBytes(d: unknown): Uint8Array | null {
 
 type HsState = "wait-info" | "wait-continue" | "done";
 
-/** Wrap the scope's WebSocket so sockets to the credentialed endpoint
-    complete a PasswordAuth v2 handshake (#496). Idempotent; a no-op
-    where no WebSocket exists (tests, non-SW hosts). Composes with
-    the #74 wisp watcher wrapper: each subclass calls the constructor
-    it found, so either install order works. */
+
 export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal): void {
   const Orig = g.WebSocket;
   if (!Orig || (Orig as unknown as Record<string, unknown>)[AUTH_FLAG]) return;
@@ -293,8 +232,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
     private hs: HsState = "wait-info";
     private rewrote = false;
     private held: Uint8Array[] = [];
-    /* Upgrade-mode flow-control accounting: per stream, DATA packets
-       forwarded since the last credit grant. */
+    
     private credits = new Map<number, number>();
     private timer: ReturnType<typeof setTimeout> | null = null;
     constructor(url: string | URL, protocols?: string | string[]) {
@@ -316,9 +254,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       this.timer = setTimeout(() => {
         if (this.hs !== "done") this.failClosed("auth-unsupported");
       }, HANDSHAKE_TIMEOUT_MS);
-      /* Registered before the transport's own listeners (the vendor
-         adds its message listener after construction), so the wrapper
-         answers the handshake before the vendor reacts to it. */
+      
       this.addEventListener("message", (ev: MessageEvent) => this.onAuthMessage(ev));
     }
     private onAuthMessage(ev: MessageEvent): void {
@@ -326,9 +262,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       if (!bytes) return;
       const o = closeAuthOutcome(bytes);
       if (o) {
-        /* The server closed; the vendor sees the close too. A close
-           before the handshake completed also drops the held frames
-           and stops the deadline timer. */
+        
         outcome(o);
         if (this.hs !== "done") this.failClosed();
         return;
@@ -339,10 +273,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       }
       if (this.hs === "wait-info") {
         if (bytes[0] !== PKT_INFO || u32le(bytes, 1) !== 0) return;
-        /* The frame still propagates: the vendor's v1 state machine
-           tolerates it (unknown packet type is a warning) and flips
-           connected on its first message, which is what unblocks
-           its stream creation (WispConnection). */
+        
         this.hs = "wait-continue";
         const c = cred;
         const info = c ? clientInfoWithAuth(c.user, c.password) : null;
@@ -353,9 +284,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         super.send(info);
         return;
       }
-      /* wait-continue: the handshake CONTINUE on stream 0 ends it.
-         It also propagates: the vendor reads it as its stream-0
-         send-buffer grant (v2 semantics it already implements). */
+      
       if (bytes[0] === PKT_CONTINUE && u32le(bytes, 1) === 0) {
         const c = cred;
         this.hs = "done";
@@ -366,8 +295,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
           this.failClosed();
           return;
         }
-        /* The vendor speaks v1 frames: each held CONNECT is
-           translated into the v2 layout on release. */
+        
         for (const f of this.held) {
           const up = f[0] === PKT_CONNECT ? upgradeConnectFrame(f) : f;
           if (!up) {
@@ -395,16 +323,14 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         const bytes = toBytes(data);
         const rewritten = c && bytes ? appendPasswordAuth(bytes, c.user, c.password) : null;
         if (!rewritten) {
-          /* Fail closed (#496): an undecodable or non-synchronously-
-             readable first frame never goes out unauthenticated. */
+          
           this.failClosed("auth-unsupported");
           return;
         }
         super.send(rewritten);
         return;
       }
-      /* v1 vendor upgrade: hold everything until the handshake is
-         done, then translate CONNECTs and pass the rest through. */
+      
       const bytes = toBytes(data);
       if (!bytes) {
         this.failClosed("auth-unsupported");
@@ -425,12 +351,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       }
       super.send(data);
     }
-    /** Upgrade-mode flow-control shim (#496): a v1 vendor never sends
-        CONTINUE, so without client credits the v2 server relays
-        nothing after CONNECT. One grant per stream on first sight,
-        topped up at half the window; counted in DATA packets to match
-        the server's spend rule. Stream 0 window updates need no
-        credit. No-op for native v2 vendors, which speak full v2. */
+    
     private maybeGrant(bytes: Uint8Array): void {
       if (!this.armed || this.nativeV2 || bytes.length < 5) return;
       const t = bytes[0];

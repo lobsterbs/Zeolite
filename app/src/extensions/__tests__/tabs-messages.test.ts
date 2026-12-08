@@ -14,8 +14,7 @@ function tab(id: number, url: string, extra: Partial<UiTab> = {}): UiTab {
   return { id, index: id, url, title: "t" + id, active: false, ...extra };
 }
 
-/** Only the fields tabs.sendMessage consults; the registry never
-    touches the rest of the record. */
+
 function fakeExt(hostPermissions: string[]): ExtensionRecord {
   return { id: "test-ext", hostPermissions } as unknown as ExtensionRecord;
 }
@@ -92,13 +91,13 @@ describe("TabRegistry.sendMessage", () => {
     const p = r.sendMessage(fakeExt(["<all_urls>"]), 6, "x");
     const pOther = r.sendMessage(fakeExt(["<all_urls>"]), 7, "y");
     expect(nonces).toHaveLength(2);
-    // UI sync drops tab 6: its pending reply must fail now, not at the
+    
     // 30s timeout; tab 7's pending message must be untouched.
     r.syncFromUi([tab(7, "https://g.example/")]);
     await expect(p).rejects.toThrow(/tab closed before a content script replied/);
     r.resolveTabMessage(nonces[1], "test-ext", { ok: true });
     await expect(pOther).resolves.toEqual({ ok: true });
-    // The removed tab's stale nonce and unknown nonces stay no-ops.
+    
     r.resolveTabMessage(nonces[0], "test-ext", { ignored: true });
     r.rejectTabMessage("nope", "test-ext", "never registered");
   });

@@ -3,14 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { relayFetch, relayRegister } from "../relayfetch";
 import { applySetCookie, cookieHeaderFor, cookiesResetForTests, jarHeaders } from "../cookies";
 
-/* #633 seam (d) regression: the relay chain must carry Set-Cookie into
-   the jar and the jar must attach it to the sign-in RPCs. The relay
-   response's set-cookie rides the rawHeaders view (Response construction
-   drops the forbidden header name, #10); jarHeaders rebuilds a readable
-   Headers; applySetCookie admits; cookieHeaderFor attaches on the next
-   request. The batchexecute POST and /restart are exactly the requests
-   Google answered 400 in the field capture - if this pipeline dropped
-   them the flow goes upstream cookieless. */
+
 
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
@@ -58,7 +51,7 @@ describe("relay Set-Cookie -> jar -> Cookie header (#633 seam d)", () => {
     relayRegister(p as unknown as MessagePort);
     const resp = await relayedServiceLogin(p);
 
-    /* the rawHeaders view is what the jar reads (#10) */
+    
     const raw = (resp as unknown as { rawHeaders?: Array<[string, string]> }).rawHeaders ?? [];
     const sc = raw.filter(([k]) => k.toLowerCase() === "set-cookie").map(([, v]) => v);
     expect(sc).toHaveLength(3);
@@ -69,8 +62,7 @@ describe("relay Set-Cookie -> jar -> Cookie header (#633 seam d)", () => {
       ["HSID", "SID", "__Secure-OSID"],
     );
 
-    /* the attach seam on the exact requests Google 400ed: the
-       identifier batchexecute POST and /restart */
+    
     const rpc = cookieHeaderFor("https://accounts.google.com/batchexecute?rpcids=MI613e", {
       initiator: ACCTS,
     });
@@ -83,8 +75,7 @@ describe("relay Set-Cookie -> jar -> Cookie header (#633 seam d)", () => {
     );
     expect(restart).toContain("SID=g.a000xyz");
 
-    /* domain scoping stays honest: .google.com cookies ride
-       www.google.com, the host-only SID does not */
+    
     const www = cookieHeaderFor("https://www.google.com/", { initiator: ACCTS });
     expect(www).toContain("__Secure-OSID=osid123");
     expect(www).not.toContain("SID=g.a000xyz");

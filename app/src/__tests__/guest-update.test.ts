@@ -1,8 +1,4 @@
-/* #538 regression tests: registration.update(). The script refetch
-   rides the engine bridge (never a raw path); identical bytes answer
-   no-change; changed bytes resolve the caller, terminate the old
-   realm, and spawn the replacement over the same record with the
-   site's caches preserved. Every failure fails closed. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_NETFETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
@@ -88,7 +84,7 @@ describe("registration.update() (#538)", () => {
       if (r.url === ORIGIN + "/sw.js") return { status: 200, headers: {}, body: NEW_SCRIPT };
       return { status: 200, headers: {}, body: "sub" };
     });
-    /* Seed one cache entry so the swap's preservation is observable. */
+    
     guest.onmessage!({
       data: { zl: "guestCaches", id: 10, op: "open", payload: { name: "v1" } },
     });
@@ -103,7 +99,7 @@ describe("registration.update() (#538)", () => {
     guest.onmessage!({ data: { zl: "guestControl", op: "update", id: 3 } });
     await vi.advanceTimersByTimeAsync(0);
     expect(updateResult(guest)?.ok).toBe(true);
-    /* The replacement is deferred one tick after the reply. */
+    
     vi.advanceTimersByTime(1);
     const spawnFrames = host.sent.filter((m) => (m as { op?: string }).op === "spawn") as Array<{
       origin: string;
@@ -113,7 +109,7 @@ describe("registration.update() (#538)", () => {
     expect(spawnFrames[1].script).toContain(NEW_SCRIPT);
     expect(spawnFrames[1].script).not.toContain(OLD_SCRIPT);
     expect(spawnFrames[1].script.startsWith(guestHarness(ORIGIN + "/", ORIGIN + "/sw.js"))).toBe(true);
-    /* The new realm handshakes to running over the same record. */
+    
     const reborn = mkPort();
     host.onmessage!({ data: { kind: "zl:guestSpawned", origin: ORIGIN, port: reborn } });
     expect(kernel.active()).toEqual([{ origin: ORIGIN, state: "running" }]);

@@ -1,18 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-/* #634/#431 codec-seam repro: the exact route shapes captured in the
-   Microsoft login flow, decoded through the engine codec:
 
-   1. The escaped nav marker: /__zl_nav__/<b64u(authorize URL)> with the
-      page-JS `?sso_reload=true` decoration appended (the captured
-      1175-char single-segment payload that HTTP.sys rejected with 400).
-   2. The query-handle shape: real authorize pathname + full authorize
-      query + zlNavh token (the in-frame chain's referrer/origin source
-      for the virtualAuthorizeRedirect seams).
-   3. The outer-search append onto a token-encoded query (the
-      AADSTS900144 strand): mergeRouteSearch unions, never drops.
-*/
 
 import {
   b64uEncode,
@@ -28,8 +17,7 @@ import { mergeRouteSearch } from "../request";
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i + 1));
 
-/* The captured MSAL authorize request (client_id etc., ~1175 chars as
-   one path segment once b64u'd). */
+
 const AUTHORIZE =
   "https://login.microsoftonline.com/common/oauth2/v2.0/authorize" +
   "?client_id=9199bf20-a13f-4107-85dc-02114787ef48" +
@@ -75,9 +63,7 @@ describe("MSAL route shapes through the codec (#634/#431)", () => {
   it("keeps the token-encoded authorize query when page JS appends ?iframe-request-id (AADSTS900144 strand)", () => {
     const dest = AUTHORIZE + "&iframe-request-id=cf4f4f92";
     expect(mergeRouteSearch(AUTHORIZE, "?iframe-request-id=cf4f4f92")).toBe(dest);
-    /* union semantics: a conflicting outer key wins per key, others
-       survive (a conflict rebuilds via URLSearchParams, so compare
-       parsed params, not raw bytes) */
+    
     const merged = mergeRouteSearch(AUTHORIZE, "?prompt=none&x=1");
     const p = new URL(merged).searchParams;
     expect(p.get("prompt")).toBe("none");

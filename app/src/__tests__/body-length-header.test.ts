@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contentLengthHeader, emptyBodyLengthHeader, libcurlRequest, orderWireHeaders } from "../libcurl-transport-vendored";
 
-/* #736 red-proof: an empty-body POST/PUT/PATCH/DELETE through the
-   libcurl/wisp transport left the wire without Content-Length (the fork
-   arms CURLOPT_CUSTOMREQUEST + CURLOPT_POSTFIELDS only for non-empty
-   bodies), and length-requiring origins (Microsoft/IIS-class) answer
-   411. The header pair is appended only when it is missing and the
-   upload seam is not armed. */
+
 
 describe("emptyBodyLengthHeader (#736)", () => {
   const CL: [string, string] = ["content-length", "0"];

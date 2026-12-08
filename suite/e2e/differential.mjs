@@ -1,33 +1,4 @@
-/* Injector differential suite: the same reference pages through the
-   engine in BOTH committed-route shapes - queryRoutes off (the NAVH
-   path form) and on (the query shape) - asserting that page-observed
-   behavior is IDENTICAL across modes, that the committed URL shape
-   differs exactly as designed, that a NATIVE (unrenamed) location
-   pathname read sees the real destination path only in the query
-   shape (the LegacyUnforgeable constraint: no shim can fix pathname
-   reads, only the committed-URL shape can), and that neither shape
-   leaks a destination or answers an engine error page.
 
-   Reference case: the #236 pathname-routed SPA fixture (the modeled
-   Brave Ask class - an inline router matching location.pathname), so
-   history virtualization, the decode seams and the deep-link
-   recovery are all exercised in both shapes. The #180 anchor read
-   virtualization is asserted in both shapes too. A fresh-page load
-   of the pushed route (no settled page context) is the URL-bar /
-   deep-link escape check, the e293ecc5 seam class.
-
-   Differential fallout: a CDP recorder watches every mode's
-   requests - zero browser-direct fixture requests and zero 5xx
-   responses are the cross-mode invariants, and the fixture wire log
-   must show no engine-origin referer (the #34 escape oracle).
-
-   Conventions mirror e2e.mjs: zeolite-server on 127.0.0.1:6002 with
-   the two-key test-only SSRF hatch (#213), the fixture origin on
-   7101, run from the repo root after `cargo build -p zeolite-server
-   --release`, an app/dist build (with the wasm artifacts and the
-   vendored transports), `npm install` in suite/e2e and
-   `npx playwright install chromium`. ZL_STATIC overrides the served
-   bundle directory for local runs. */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -77,9 +48,7 @@ async function waitFor(label, timeoutMs, fn) {
   throw new Error("timeout waiting for " + label + (last ? "; last error: " + last : ""));
 }
 
-/* CDP recorder, the e2e.mjs #35 shape: fromServiceWorker + status on
-   every request, so the fallout check sees browser-direct escapes
-   and 5xx answers without touching page JavaScript. */
+
 function attachRecorder(ctx, pg) {
   const rec = { requests: [] };
   (async () => {
@@ -111,9 +80,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", "6002", "--static", STATIC], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch: the engine may reach the loopback
-         fixture origins. Same two-key escape the compat job uses
-         (#213: one variable alone must never disable the policy). */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
@@ -131,8 +98,7 @@ async function startEngine() {
   });
 }
 
-/* Control-plane round trip from a host page at the engine root: the
-   same MessageChannel postMessage the LB UI and games-play use. */
+
 function send(pg, msg, timeoutMs = 10000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
@@ -144,11 +110,7 @@ function send(pg, msg, timeoutMs = 10000) {
   }), [msg, timeoutMs]);
 }
 
-/* A controlled host page at the engine root. The engine's own index
-   registers the worker; the explicit module registration is the
-   idempotent fallback (a half-loaded index would otherwise burn the
-   whole controller timeout - the first browser-run lesson in
-   e2e.mjs). */
+
 async function controlledHost(ctx) {
   const pg = await ctx.newPage();
   await pg.goto(ENGINE + "/", { waitUntil: "domcontentloaded", timeout: 45000 });
@@ -162,11 +124,7 @@ async function controlledHost(ctx) {
   throw new Error("the service worker never controlled the host page");
 }
 
-/* One mode pass: a fresh context (its own SW registration, its own
-   route key in its own storage), the config flip, then every
-   differential check inside it. Checks after a failed mode-echo are
-   skipped: they all burn a 45s timeout on the same broken
-   registration and say nothing new. */
+
 async function runMode(mode) {
   const label = mode ? "on" : "off";
   const ctx = await browser.newContext();
@@ -204,8 +162,7 @@ async function runMode(mode) {
     spaHandle = h.url;
     if (mode) {
       const u = new URL(ENGINE + h.url);
-      /* stored-handle transport: query mode mints the navset route; the token
-         is in h=, never in a page-visible committed URL */
+      
       eq(u.pathname, "/zlsw/navset", "mint route is not the navset route: " + h.url);
       assert(u.searchParams.get("h"), "navset handle token missing: " + h.url);
       assert(!String(h.url).includes("zlNavh="), "query token in the mint route: " + h.url);
@@ -228,10 +185,7 @@ async function runMode(mode) {
       pg.locator("#zl-spa-route").textContent().then((x) => (x === "/spa/home" ? x : null)),
     );
     eq(route, "/spa/home", "router matched the virtual path");
-    /* Native (unrenamed) pathname read: window["location"] defeats
-       the #235 identifier rename, so this is what unshimmed page
-       code and third-party scripts actually see. THE differential:
-       opaque in the path form, the real path in the query form. */
+    
     const natPath = await pg.evaluate(() => window["location"].pathname);
     if (mode) {
       eq(natPath, "/spa/home", "native pathname read is not the real path: " + natPath);
@@ -241,7 +195,7 @@ async function runMode(mode) {
     const committed = new URL(pg.url());
     if (mode) {
       eq(committed.pathname, "/spa/home", "committed pathname after navigation");
-      /* stored-handle transport: no token in the committed query at all */
+      
       assert(!committed.searchParams.has("zlNavh"), "token in the committed query: " + committed.search);
     } else {
       assert(committed.pathname.startsWith("/__zl_navh__/"), "committed route after navigation: " + pg.url());
@@ -273,8 +227,7 @@ async function runMode(mode) {
       assert(pushedUrl.includes("/__zl_prel__/"), "pushState did not re-anchor: " + pushedUrl);
       assert(String(natPath).startsWith("/__zl_navh__/"), "native pathname after pushState: " + natPath);
     }
-    /* the eval counter proves the same document routed in-app: a
-       fallback document reload would reset it to 1 */
+    
     const n = await pg.evaluate(() => window.__zlSpaN);
     eq(n, 1, "the document reloaded instead of routing in-app");
     return route + (mode ? " @ " + u.pathname + u.search.slice(0, 20) + "..." : " @ prel re-anchor");
@@ -310,8 +263,7 @@ async function runMode(mode) {
     await waitFor("page marker", 45000, () =>
       pg.locator("#zl-marker").textContent().then((x) => (x === "zl-fixture-page" ? x : null)),
     );
-    /* the anchor scan debounces 200ms and decodes in bounded batches;
-       6 anchors on this page, so a couple of seconds covers it */
+    
     const out = await waitFor("anchor decode", 20000, () =>
       pg.evaluate(() => {
         const a = document.getElementById("rel");
@@ -347,9 +299,7 @@ async function main() {
   await runMode(false);
   await runMode(true);
 
-  /* Cross-mode wire oracle (#34): the fixture's own hit log must show
-     no engine-origin referer in EITHER shape - a route-shape change
-     must not open an escape. */
+  
   await check("cross-mode: the fixture wire log shows no browser-direct hits in either shape (#34)", async () => {
     const hits = await (await fetch(fixtureA.origin + "/__hits")).json();
     const bad = hits.filter((h) => (h.referer ?? "").includes("127.0.0.1:6002") || (h.referer ?? "").includes("/j/"));

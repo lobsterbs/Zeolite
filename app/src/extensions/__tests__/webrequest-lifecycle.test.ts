@@ -56,8 +56,7 @@ describe("WebRequestRegistry observe lifecycle (#521)", () => {
     WEBREQ.resetForTests();
     const seen: WrSendDetails[] = [];
     const off1 = WEBREQ.register("e1", "sendHeaders", (d: WrSendDetails) => {
-      /* Snapshot BEFORE the mutation: the registry must hand each
-         listener its own fresh pair list (#272 contract). */
+      
       seen.push({ ...d, requestHeaders: [...(d.requestHeaders ?? [])] });
       d.requestHeaders!.length = 0;
     }, opts(["<all_urls>"]));
@@ -164,7 +163,7 @@ describe("webRequest surface: observe events, extraInfoSpec, handlerBehaviorChan
     expect(() => wr.onBeforeRequest.addListener(l, undefined, "blocking")).toThrow(/array of strings/);
     /* Unknown spec string: refuses. */
     expect(() => wr.onBeforeRequest.addListener(l, undefined, ["nonsense"])).toThrow(/unknown extraInfoSpec 'nonsense'/);
-    /* The known set registers silently and is recorded per listener. */
+    
     wr.onBeforeRequest.addListener(l, undefined, ["blocking", "requestHeaders"]);
     expect(wr.onBeforeRequest.hasListener(l)).toBe(true);
     wr.onBeforeRequest.removeListener(l);
@@ -182,10 +181,7 @@ describe("webRequest surface: observe events, extraInfoSpec, handlerBehaviorChan
   });
 });
 
-/* #521 slice 2: per-listener extraInfoSpec enforcement. Legacy no-spec
-   registrations keep the MV2 blanket model (capability follows the
-   webRequestBlocking permission); a spec'd listener gets Firefox's
-   per-listener opt-in semantics instead. */
+
 describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
   const optsSpec = (hostPatterns: string[], canBlock: boolean, spec?: string[], urls: string[] = []) =>
     ({ perm: () => ({ hostPatterns, canBlock }), urls, spec });
@@ -211,8 +207,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     WEBREQ.resetForTests();
     const h = new Headers({ accept: "text/html" });
     const seen: string[] = [];
-    /* ['requestHeaders'] only, canBlock: delivered WITH the field,
-       its replacement ignored — the originals go out untouched. */
+    
     const offO = WEBREQ.register("e-obs", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push((d.requestHeaders ?? []).map((p) => p.name).join(","));
       return { requestHeaders: [{ name: "x-zl-hack", value: "1" } as WrHeaderPair] };
@@ -222,8 +217,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     expect(h.get("x-zl-hack")).toBeNull();
     offO();
     seen.length = 0;
-    /* ['blocking'] only: may replace, but sees NO requestHeaders
-       field (Firefox omits it without the "requestHeaders" opt-in). */
+    
     const offB = WEBREQ.register("e-blk", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push("requestHeaders" in d ? "field" : "nofield");
       return { requestHeaders: [{ name: "x-zl-test", value: "1" } as WrHeaderPair] };
@@ -233,15 +227,12 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     expect(out!.get("x-zl-test")).toBe("1");
     offB();
     seen.length = 0;
-    /* Legacy no-spec on a NON-blocking extension: not delivered at
-       all (unchanged from the pre-spec model). */
+    
     const offL = WEBREQ.register("e-leg", "beforeSendHeaders", () => { seen.push("delivered"); }, optsSpec(["<all_urls>"], false));
     expect(WEBREQ.beforeSendHeaders(details(), h)).toBeNull();
     expect(seen).toEqual([]);
     offL();
-    /* Spec'd observe-only on a NON-blocking extension: delivered,
-       mutation still ignored (the permission is the gate the spec
-       cannot lift). */
+    
     const offN = WEBREQ.register("e-nb", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push("delivered:" + ((d.requestHeaders ?? []).length > 0));
       return { requestHeaders: [{ name: "x-zl-hack", value: "1" } as WrHeaderPair] };
@@ -257,8 +248,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     WEBREQ.resetForTests();
     const h = new Headers({ "content-type": "text/html" });
     const seen: string[] = [];
-    /* Legacy non-blocking: silent (the pipeline test pins this
-       end-to-end too). */
+    
     const offL = WEBREQ.register("e-leg", "headersReceived", () => { seen.push("legacy"); }, optsSpec(["<all_urls>"], false));
     /* Spec'd ['responseHeaders'] non-blocking: delivered observe-only. */
     const offO = WEBREQ.register("e-obs", "headersReceived", (d: WrReceiveDetails) => {
@@ -318,8 +308,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     const l = () => {};
     /* Legacy no-spec registration still throws. */
     expect(() => wr.onHeadersReceived.addListener(l)).toThrow(/webRequestBlocking/);
-    /* A blocking spec still throws without the permission: the spec
-       cannot grant a capability the manifest does not carry. */
+    
     expect(() => wr.onHeadersReceived.addListener(l, undefined, ["blocking"])).toThrow(/webRequestBlocking/);
     /* An observe-only spec registers without the permission. */
     wr.onHeadersReceived.addListener(l, undefined, ["responseHeaders"]);

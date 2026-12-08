@@ -123,12 +123,11 @@ describe("applyFindLoad", () => {
     e.fire(e.ctl, ctlMsg);
     expect(e.evals).toEqual(["..."]);
     expect(e.forwarded.length).toBe(1);
-    /* A later ctl (re-authorize): already installed, the module's own
-       listener owns the wire - no re-eval, no second handover. */
+    
     e.fire(e.ctl, { ...ctlMsg });
     expect(e.evals.length).toBe(1);
     expect(e.forwarded.length).toBe(1);
-    /* Revoke carries no code: nothing to evaluate, nothing to hand over. */
+    
     e.fire(e.ctl, { type: "zl:domInspectCtl", on: false });
     expect(e.evals.length).toBe(1);
     expect(e.forwarded.length).toBe(1);

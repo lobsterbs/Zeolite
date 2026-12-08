@@ -1,18 +1,4 @@
-/* Issue #789: the /zl-rw/ sentinel-rewrite route (zlrw.ts, armed at
-   the top of sw.ts's fetch listener). The page-side docwrite hook
-   (bootstrap/navguard.ts) POSTs each inline or blob:/data: script body
-   of a docwrite'd subframe realm here and expects the body back with
-   bare top/parent reads renamed to __zlAnc. Contract pinned here:
-   non-/zl-rw/ and foreign requests are left alone, POST-only (404
-   otherwise, with a netlog row), body cap (413 over JS_BODY_CAP),
-   unreadable body 400, 200 text/javascript no-store under the cap,
-   sentinel rename when the rewriter exports it, and fail-closed
-   verbatim pass-through when the rewriter has no sentinel export or
-   cannot init - never a rejected respondWith. The rewriter seam is
-   mocked so the rename branch is deterministic in every environment:
-   under vitest the wasm asset cannot be instantiated (the fetch shim
-   serves the .wasm as text/javascript), so the real rewriter always
-   fails here and only the mock can exercise the rename. */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,8 +11,7 @@ vi.mock("../transport", () => ({
   },
 }));
 
-/* Controllable rewriter seam: zlrw.ts calls rewriter() from
-   ../transform; each test picks the module (or the init failure). */
+
 const mockRwCtl = vi.hoisted(() => ({ mod: null as unknown, err: null as unknown }));
 vi.mock("../transform", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../transform")>();
@@ -63,8 +48,7 @@ const post = (body: string, method = "POST") =>
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
 
-/* The sentinel rename exactly the way the wasm rewriteGlobalsSentinel
-   performs it on bare top. reads. */
+
 const sentinel = (js: string): string => js.split("top.").join("__zlAnc.");
 
 describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
@@ -157,8 +141,7 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
   });
 
   it("answers an unreadable body with 400, never a rejected respondWith", async () => {
-    /* A hand-rolled stub whose body read rejects, like a stream that
-       dies mid-POST. */
+    
     const broken = {
       url: ORIGIN + "/zl-rw/",
       method: "POST",

@@ -1,19 +1,4 @@
-/* Issue #535 (#549 child): real-Chromium acceptance for virtual
-   client context rehydration after a service-worker restart. The unit
-   suites cover the pure map in isolation; this suite proves the whole
-   loop through a genuine browser: two tabs on two different virtual
-   sites, both controlled by the one engine worker, lose their
-   in-memory contexts when Chromium stops the worker (CDP
-   ServiceWorker.stopWorker) while the pages stay open, and the next
-   same-origin relative subresource of each tab must rehydrate its own
-   context from its own browser-committed client URL. The two tabs must
-   never inherit each other's contexts: site A serves a 1x1 own.png and
-   no cross.png, site B serves a 3x5 own.png and a 7x2 cross.png, and
-   each tab must keep seeing only its own origin's bytes. A
-   referrer-allowed page rides along as the compatibility control (the
-   referrer fallback path must not regress). Everything is loopback
-   fixtures only; ports 6034/7134/7135 never collide with e2e.mjs
-   (6002/7101), guest-sw (6009/7109) or computed-sinks. */
+
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -69,12 +54,7 @@ async function waitFor(label, timeoutMs, fn) {
 
 /* ---- fixture origins ------------------------------------------------ */
 
-/* Runtime-built paths (array join, not a URL-shaped literal) dodge the
-   JS-literal rewrite on purpose: the requests must arrive as bare
-   engine-origin paths so only the worker's context chain can route
-   them. Every load carries a unique cache-buster so Chromium cannot
-   answer from its HTTP cache - the post-restart probe must hit the
-   network. */
+
 
 function pageHtml(noReferrer) {
   const meta = noReferrer ? '<meta name="referrer" content="no-referrer">' : "";
@@ -147,8 +127,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", String(ENGINE_PORT), "--static", resolve("app/dist")], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch: the engine may reach the loopback fixture
-         origins. Same two-key escape the compat job uses. */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
@@ -209,8 +188,7 @@ async function main() {
     return JSON.stringify(baseB);
   });
 
-  /* The referrer-allowed control page: the compat fallback must keep
-     working for pages that do send a referrer. */
+  
   const tabC = await openProxied(context, FXA + "/dir/page.html?ref=1");
   await check("baseline: referrer-allowed control page loads its own bytes", async () => {
     baseC = await tabC.frame.evaluate(() => window.__run());
@@ -218,9 +196,7 @@ async function main() {
     return JSON.stringify(baseC);
   });
 
-  /* The restart: stop the one engine worker both tabs are controlled
-     by, with every page left open. The in-memory context map dies with
-     the worker; the pages must recover through #535 rehydration. */
+  
   await check("engine worker stopped via CDP while all three pages stay open", async () => {
     const cdp = await context.newCDPSession(tabA.page);
     await cdp.send("ServiceWorker.enable");
@@ -264,9 +240,7 @@ async function main() {
     return JSON.stringify(postC);
   });
   await check("post-restart: worker script loads from the rehydrated site (A tab)", () => {
-    /* A dedicated worker script request is another bare-path shape the
-       context chain must route; the marker proves the bytes came from
-       site A's origin, not B's. */
+    
     if (postA.worker !== "WORKER-up-a") throw new Error("worker=" + postA.worker);
     return postA.worker;
   });

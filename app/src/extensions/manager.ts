@@ -1,11 +1,4 @@
-/* Zeolite extension subsystem: manager.
 
-   Owns the lifecycle (installing, installed, starting, running,
-   stopping, disabled, uninstalled, error), persistence of package
-   files and metadata (IndexedDB: service workers have no filesystem),
-   and every public operation. A malformed package or a failing
-   operation lands that one extension in ERROR; the manager itself
-   never takes the host down with it. */
 
 import {
   idbDelete,
@@ -77,19 +70,13 @@ export class ExtensionManager {
         if (rec) this.exts.set(rec.id, rec);
       }
     } catch (e) {
-      /* Persistence unavailable: run with nothing installed rather
-         than failing the host. */
+      
       this.exts.clear();
       void e;
     }
   }
 
-  /* #287: identity derives from the canonical package contents, not
-     the manifest alone - two packages with identical manifests but
-     different scripts/resources are different extensions, and a
-     script-only change produces a new identity. Root-relative paths
-     are sorted so file order never changes the digest; each entry is
-     [path, byteLength, content] so concatenation cannot collide. */
+  
   private async deriveId(
     files: Map<string, Uint8Array>,
     rel: (p: string) => string,
@@ -123,7 +110,7 @@ export class ExtensionManager {
     return this.installFiles(files);
   }
 
-  /* Install from an unpacked directory listing (path -> bytes). */
+  
   async installFiles(files: Map<string, Uint8Array>): Promise<InstallResult> {
     const loc = locateManifest(files);
     if (!loc) throw new Error("zeolite: no manifest.json found in package");
@@ -139,9 +126,7 @@ export class ExtensionManager {
     if (!ok || parsed === null) {
       throw new Error("zeolite: manifest invalid: " + diags.errors.join("; "));
     }
-    /* #504: resolve __MSG_*__ placeholders in name/description from
-       the package's own _locales/<default_locale>/messages.json,
-       which lives next to the manifest in the raw zip paths. */
+    
     const readPkg = (p: string): Uint8Array | undefined => {
       const cands = loc.root !== "" ? [p, "/" + p, loc.root + p, loc.root + "/" + p] : [p, "/" + p];
       for (const c of cands) {
@@ -151,9 +136,7 @@ export class ExtensionManager {
       return undefined;
     };
     resolveManifestI18n(raw as Record<string, unknown>, parsed, readPkg, diags);
-    /* #523: the i18n pass can raise Firefox-grade errors of its own
-       (a __MSG_*__ manifest without default_locale); those fail the
-       install exactly like parse errors. */
+    
     if (diags.errors.length > 0) {
       throw new Error("zeolite: manifest invalid: " + diags.errors.join("; "));
     }
@@ -204,10 +187,7 @@ export class ExtensionManager {
   async uninstall(id: ExtensionId): Promise<void> {
     const rec = this.exts.get(id);
     if (!rec) throw new Error("zeolite: no such extension: " + id);
-    /* #518: Firefox/Chrome open the stored uninstall URL when the
-       browser uninstalls the extension; this engine delivers it
-       through the real tabs bridge as the uninstall runs. Best
-       effort: a dead tab host never blocks the uninstall. */
+    
     const bye = uninstallUrlOf(id);
     if (bye) void TABS.create({ url: bye }).catch(() => undefined);
     dropUninstallUrl(id);
@@ -219,8 +199,7 @@ export class ExtensionManager {
     }
     rec.state = "uninstalled";
     rec.enabled = false;
-    /* Lifecycle fires before the record leaves the map so
-       management/extension events observe the transition. */
+    
     this.changed(id);
     this.exts.delete(id);
     ALARMS.drop(id);
@@ -228,11 +207,9 @@ export class ExtensionManager {
     BOOKMARKS.drop(id);
     /* #519: the toolbar action registry is per-extension state. */
     ACTION.drop(id);
-    /* #520: a fresh install of the same identity starts from the
-       Firefox default session access level (trusted contexts only). */
+    
     dropSessionAccess(id);
-    /* #521: the declarativeNetRequest rule registry entry plus its
-       persisted dynamic rules and enabled static-ruleset snapshot. */
+    
     await DNR.drop(id);
   }
 
@@ -262,8 +239,7 @@ export class ExtensionManager {
       this.changed(id);
       throw new Error("zeolite: reload failed: manifest no longer valid");
     }
-    /* #504: stored file keys are root-relative, so both the bare and
-       leading-slash forms resolve. */
+    
     resolveManifestI18n(mraw, parsed, (p) => files.get(p) ?? files.get(p.slice(1)), diags);
     if (diags.errors.length > 0) {
       rec.state = "error";
@@ -279,9 +255,7 @@ export class ExtensionManager {
     this.changed(id);
   }
 
-  /* Lifecycle state transition from the runtime (background boot,
-     crash capture). Persists so DevTools/UI can show it after a SW
-     restart. */
+  
   setState(
     id: ExtensionId,
     state: ExtensionRecord["state"],
@@ -297,11 +271,7 @@ export class ExtensionManager {
       .catch(() => undefined);
   }
 
-  /* Advanced permissions: grant/revoke of manifest optional
-     permissions. Firefox asks the user; the engine has no prompt UI,
-     so request() auto-grants anything the manifest declared optional
-     (documented in ./compat). Anything NOT declared optional is
-     refused - permissions can never be self-escalated. */
+  
   async grantOptional(
     id: ExtensionId,
     perms: { permissions?: string[]; origins?: string[] },
@@ -353,20 +323,14 @@ export class ExtensionManager {
     return rec ? { ...rec } : null;
   }
 
-  /* Resource resolution through the extension origin. Websites only
-     reach paths the manifest exposes via web_accessible_resources;
-     extension contexts can reach everything. */
+  
   async getResource(
     id: ExtensionId,
     path: string,
     opts: {
       fromWeb: boolean;
       pageUrl?: string | null;
-      /* #524: the registered page-client extension id of the
-         requesting client, when the requester is itself an extension
-         page (SW-observed, never page-supplied). MV3 extension_ids
-         entries admit this requester even when the page URL does not
-         match the entry's matches. */
+      
       fromExtensionId?: string | null;
     }
   ): Promise<Uint8Array | null> {
@@ -375,23 +339,14 @@ export class ExtensionManager {
     const norm = normalizeExtensionPath(path.startsWith("/") ? path : "/" + path);
     if (norm === null) return null;
     if (opts.fromWeb) {
-      /* WAR globs are package-root-relative while globToRegExp is
-         anchored (^...$), so test both the origin-absolute and the
-         root-relative form of the path: MV2 globs like "public/*"
-         must match "/public/x.js". */
+      
       const warGlobHit = (g: string): boolean => {
         const re = globToRegExp(g);
         return re.test(norm) || re.test(norm.slice(1));
       };
       const okWar = rec.webAccessibleResources.some(warGlobHit);
       if (!okWar) {
-        /* #51: MV3 web_accessible_resources entries with "matches" are
-           scope-bound to the requesting page. The page destination is
-           SW-observed only; without one this fails closed.
-           #524: an entry's extension_ids admits a registered page
-           client of a listed extension ("*" admits every extension)
-           even when the page URL does not match. An entry with only
-           extension_ids (no matches) is extension-gated only. */
+        
         const pageUrl = opts.pageUrl;
         const reqExt = opts.fromExtensionId ?? null;
         let okScoped = false;
@@ -410,9 +365,7 @@ export class ExtensionManager {
       }
     }
     const db = await openDb();
-    /* Package paths are stored without the leading slash; the origin
-       normalizer adds one. Accept both so manifest-relative and
-       origin-absolute lookups both resolve. */
+    
     let val = await idbGet(db, STORE_FILES, id + ":" + norm);
     if (val === undefined) val = await idbGet(db, STORE_FILES, id + ":" + norm.slice(1));
     return val instanceof Uint8Array ? val : null;

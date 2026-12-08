@@ -20,8 +20,7 @@ function pkg(name: string, perms: string[], files: Record<string, string> = {}):
   return m;
 }
 
-/* Installs into the singleton manager so the singleton-backed hosts
-   (scripting reads files through it) see the package. */
+
 async function install(name: string, perms: string[], files: Record<string, string> = {}): Promise<{ rec: ExtensionRecord; api: { browser: Record<string, unknown>; chrome: Record<string, unknown> } }> {
   await extensions.startup();
   const { id } = await extensions.installFiles(pkg(name, perms, files));
@@ -47,8 +46,7 @@ describe("browser.scripting", () => {
     syncTab(1, "https://example.com/page");
     const { rec, api } = await install("Scripty", ["scripting", "https://example.com/*"], { "inj.js": "// injected" });
     const sent: Array<{ m: { type: string; extId: string; dest: string; js: string[]; css: string[] }; reply: MessagePort | null }> = [];
-    /* #517: executeScript awaits the page's results reply; the fake
-       dispatch answers once, which is what LISTENER_SOURCE does. */
+    
     SCRIPTING.setDispatch((m, reply) => sent.push({ m, reply }));
     const scripting = api.browser.scripting as Record<string, unknown>;
     const p = (scripting.executeScript as (i: unknown) => Promise<unknown>)({ target: { tabId: 1 }, files: ["inj.js"] });
@@ -217,7 +215,7 @@ describe("browser.downloads", () => {
     /* terminal is final: later reports are refused */
     expect(DOWNLOADS.applyState(id, "error", { error: "late" })).toBeNull();
     expect(DOWNLOADS.applyState(id + 999, "done", {})).toBeNull();
-    /* search answers with the extension's own handoffs, newest first */
+    
     const rows = await (dl.search as (q?: Record<string, unknown>) => Promise<unknown[]>)();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id, extId: rec.id, status: "done", received: 10, url: "https://example.com/s.bin" });

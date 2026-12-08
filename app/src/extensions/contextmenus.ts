@@ -1,12 +1,4 @@
-/* Zeolite extension subsystem: contextMenus (and the menus alias).
 
-   The registry is real: extensions register items, and clicks
-   arrive from the UI host through the zl:menuClick control message,
-   which resolves the page's tab through the tabs bridge before
-   delivery. The host lists the registry through zl:listMenus (#45)
-   so it can render the real surface. The visible menu UI ships with
-   the LobsterBrowse integration; until then items register but no
-   menu renders, and the compat matrix says exactly that. */
 
 import type { ExtensionId, ExtensionRecord } from "./types";
 
@@ -16,7 +8,7 @@ export interface MenuItem {
   title: string;
   contexts: string[];
   enabled: boolean;
-  /** #45: nesting parent within the same extension, or null. */
+  
   parentId: string | null;
   /** "normal" | "checkbox" | "radio" | "separator". */
   type: string;
@@ -27,9 +19,7 @@ export interface MenuItem {
 export interface MenuClickInfo {
   menuItemId: string;
   pageUrl: string;
-  /** #519: enrichment from the host report + registry state. Firefox's
-      OnClickData carries these when applicable; the registry only
-      forwards fields the host actually sent, with type validation. */
+  
   parentId?: string;
   checked?: boolean;
   wasChecked?: boolean;
@@ -46,8 +36,7 @@ export interface MenuClickInfo {
 
 export type MenuClickedListener = (info: MenuClickInfo, tab: unknown) => void;
 
-/** Firefox's OnClickData modifier vocabulary; anything else in the
-    host report is dropped rather than delivered. */
+
 const MENU_MODIFIERS = new Set(["Command", "Ctrl", "Shift", "Alt", "MacCtrl"]);
 
 const MENU_STRING_FIELDS = [
@@ -78,15 +67,12 @@ export class ContextMenusHost {
       list = [];
       this.items.set(ext.id, list);
     }
-    /* #45: parentId/type/checked round-trip through the registry so
-       the host listing (zl:listMenus) can render the real shape. The
-       parent must already exist in this extension's own items. */
+    
     const parentId = props.parentId == null ? null : String(props.parentId);
     if (parentId !== null && !list.some((x) => x.id === parentId)) {
       throw new Error("zeolite: menus.create parentId not found for this extension");
     }
-    /* #519: Firefox rejects a duplicate id in the same extension's
-       item space instead of silently shadowing the first item. */
+    
     if (list.some((x) => x.id === String(id))) {
       throw new Error("zeolite: menus.create duplicate id '" + String(id) + "' for this extension");
     }
@@ -108,10 +94,7 @@ export class ContextMenusHost {
     return id;
   }
 
-  /** #519: Firefox menus.update - merge the given properties into the
-      item; unknown ids reject. parentId must exist and re-rooting
-      cannot create a cycle. type/checked follow Firefox: switching a
-      normal item to checkbox/radio adopts the given checked state. */
+  
   update(extId: ExtensionId, id: string, props: Record<string, unknown>): void {
     const list = this.items.get(extId);
     const item = list?.find((x) => x.id === id);
@@ -143,8 +126,7 @@ export class ContextMenusHost {
       if (parentId !== null) {
         const parent = list!.find((x) => x.id === parentId);
         if (!parent) throw new Error("zeolite: menus.update: parentId not found for this extension");
-        /* Walk to the root: re-parenting under a descendant would
-           orphan a cycle into the registry. */
+        
         let cursor: string | null = parent.parentId;
         while (cursor !== null) {
           if (cursor === id) throw new Error("zeolite: menus.update: cannot re-parent under a descendant");
@@ -155,9 +137,7 @@ export class ContextMenusHost {
     }
   }
 
-  /** #519: Firefox remove semantics - an unknown id rejects (Chrome
-      reports the error through lastError), and removing a parent
-      removes its whole subtree. */
+  
   remove(extId: ExtensionId, id: string): void {
     const list = this.items.get(extId);
     if (!list || !list.some((x) => x.id === id)) {
@@ -195,10 +175,7 @@ export class ContextMenusHost {
     return () => set?.delete(l);
   }
 
-  /** #519: click delivery with Firefox state semantics - checkboxes
-      toggle, radios take exclusive checked state within the same
-      parent, and the OnClickData info carries the resulting
-      checked/wasChecked plus the validated host-reported fields. */
+  
   click(extId: ExtensionId, info: MenuClickInfo, tab: unknown): void {
     const list = this.items.get(extId);
     const item = list?.find((x) => x.id === info.menuItemId);

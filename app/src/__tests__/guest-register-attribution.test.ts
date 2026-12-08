@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #745: register outcomes must be attributed to the requesting
-   document. The kernel's own rows stay worker-global, but the
-   control-plane register path answers one specific page, so its DIAG
-   rows carry that page's sender trace: the scoped ring and a "this
-   document" export then name the exact register step that failed
-   instead of showing nothing. */
+
 
 const fetchState = vi.hoisted(() => ({ status: 404, body: "" }));
 const scriptFetch = vi.hoisted(() =>
@@ -126,7 +121,7 @@ describe("#745 register outcomes are attributed to the requesting document", () 
   it("acceptance and the spawn handshake outcome are scoped to the document too", async () => {
     fetchState.status = 200;
     fetchState.body = "self.x = 1;";
-    /* a live guest host page holds a control port */
+    
     const host = mkEvent(ORIGIN + "/guest-host.html", { type: "zl:guestHost" }, { sourceId: "c745-host" });
     await handleControlEvent(host.ev, mkDeps());
     expect(host.posted[0]).toEqual({ ok: true });
@@ -135,7 +130,7 @@ describe("#745 register outcomes are attributed to the requesting document", () 
     establishContext(VCTX, sid, "https://x.com/", "window", true);
     const ev = mkEvent(ORIGIN + "/", registerMsg, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
-    /* confirm:true defers the reply until the host answers the spawn */
+    
     const spawnMsg = host.portState!.posted.find(
       (m) => (m as { op?: string }).op === "spawn",
     ) as { id: number; origin: string; scope: string } | undefined;
@@ -144,7 +139,7 @@ describe("#745 register outcomes are attributed to the requesting document", () 
     expect(accepted).toBeDefined();
     expect(accepted!.clientId).toBe(sid);
 
-    /* the host reports a spawn failure: the reply and a scoped row */
+    
     host.port!.onmessage!({
       data: {
         kind: "zl:guestSpawnFailed",

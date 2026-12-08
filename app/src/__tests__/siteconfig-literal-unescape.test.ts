@@ -1,15 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-/* #714 token-diff: the accounts.google.com CheckConnection handshake
-   URL literal (ds:5 AF_initDataCallback jsdata) carries JSON-style
-   \uXXXX escapes, so the default literal pass kept it verbatim and the
-   page's own postMessage origin comparison dropped the iframe reply
-   (MI613e args[23][0] = ""). This pins the siteconfig key parse, the
-   wasm wiring on both serve paths, and the off-by-default boundary.
 
-   The Rust behavior lives in crates/rewriter (js/literals.rs) and the
-   browser E2E marker is the next live run's decoded MI613e body. */
 
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,

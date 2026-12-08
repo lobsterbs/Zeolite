@@ -55,10 +55,7 @@ describe("set-cookie admission", () => {
   });
 
   it("captures every Set-Cookie of a multi-cookie transport response (__Host-GAPS and __Secure-ENID together)", () => {
-    /* A response whose raw header pairs carry two set-cookie lines must
-       admit both; the old Headers.get fallback joined them into one
-       blob and dropped every cookie after the first. Simulate a
-       runtime without getSetCookie to pin the raw-list path. */
+    
     const fakeResp = {
       headers: new Headers(),
       rawHeaders: [
@@ -75,7 +72,7 @@ describe("set-cookie admission", () => {
     const header = cookieHeaderFor("https://accounts.google.com/_/signin/v1/lookup");
     expect(header).toContain("__Host-GAPS=abc:def");
     expect(header).toContain("__Secure-ENID=xyz");
-    /* the .google.com domain cookie also attaches to sibling hosts */
+    
     expect(cookieHeaderFor("https://play.google.com/log")).toContain("__Secure-ENID=xyz");
   });
 
@@ -247,7 +244,7 @@ describe("samesite policy knob (2.2)", () => {
   it("approx: a cross-scheme initiator is cross-site (schemeful #534)", () => {
     setSameSitePolicy("approx");
     applySetCookie("https://a.example/", resp(["s=1; SameSite=Strict", "l=2; SameSite=Lax"]));
-    /* http vs https on the same registrable domain: cross-site. */
+    
     expect(cookieHeaderFor("https://a.example/", { initiator: "http://a.example/x" })).toBeNull();
     expect(cookieHeaderFor("https://a.example/", { initiator: "http://a.example/x", navigation: true })).toBe("l=2");
   });
@@ -355,10 +352,7 @@ describe("jar merge mode (2.2)", () => {
   });
 
   it("detects identity conflicts across buckets, never duplicating an identity", () => {
-    /* A Domain cookie admitted via www.example.com lives in that
-       origin's bucket; merging the same identity under the apex
-       bucket must conflict, not add a second copy that would attach
-       twice in the Cookie header. */
+    
     applySetCookie("https://www.example.com/", resp(["k=v1; Domain=example.com"]));
     const apexId = registerOrigin("https://example.com").id;
     const imported: Array<[string, unknown[]]> = [
@@ -391,12 +385,7 @@ describe("jarHeaders (issue #10: transport set-cookie visibility)", () => {
     (h as Headers & { getSetCookie?: () => string[] }).getSetCookie;
 
   it("documents that Headers keeps every raw set-cookie pair", () => {
-    /* Headers keep every set-cookie entry even though Chromium drops
-       them when a Response is constructed (fetch spec: set-cookie is a
-       forbidden response-header name). undici/vitest does not implement
-       that guard, so the drop cannot be asserted here; that is exactly
-       why jarHeaders reads the transport rawHeaders expando instead of
-       trusting resp.headers. */
+    
     const h = new Headers();
     h.append("set-cookie", "a=1; Path=/");
     h.append("set-cookie", "b=2; Path=/");
@@ -495,30 +484,26 @@ describe("RFC 6265 5.1.1 cookie-date parser", () => {
     /* RFC 6265 5.1.1 examples */
     expect(parseCookieDate("Wed, 09 Jun 2021 10:18:14 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Tue, 29 Oct 2024 23:12:12 GMT")).toBe(Date.UTC(2024, 9, 29, 23, 12, 12));
-    /* rfc1123 with 2-digit day and dashes (dashes are RFC delimiters) */
+    
     expect(parseCookieDate("Wed, 09-Jun-2021 10:18:14 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 14));
     /* non-delimiter garbage rejected */
     expect(parseCookieDate("not a date at all")).toBeNull();
     /* year below 1601 fails closed */
     expect(parseCookieDate("Wed, 09 Jun 1500 10:18:14 GMT")).toBeNull();
-    /* 2-digit year windowing: 70-99 -> 1900s, 0-69 -> 2000s */
+    
     expect(parseCookieDate("Thu, 01 Jan 70 00:00:00 GMT")).toBe(Date.UTC(1970, 0, 1));
-    /* 69 lands in the 2000s per the RFC windowing rule */
+    
     expect(parseCookieDate("Thu, 01 Jan 69 00:00:00 GMT")).toBe(Date.UTC(2069, 0, 1));
-    /* out-of-range day rejected, not clamped into a wrong month */
+    
     expect(parseCookieDate("Sun, 32 Jun 2021 10:18:14 GMT")).toBeNull();
-    /* seconds are optional per the hms-time production (default 0) */
+    
     expect(parseCookieDate("09 Jun 2021 10:18 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 0));
-    /* overflow day rule (tough-cookie recycle): 70 -> day 69-1... no:
-       values 60-99 recycle as day-1 for legacy GoAnimate-style dates */
+    
     expect(parseCookieDate("Wed, 09 Jun 2021 10:18:14 GMT")).not.toBeNull();
   });
 });
 
-/* #191: RFC 6265bis 4.1.3 name prefixes and the Secure origin rule.
-   A __Secure- cookie needs Secure; a __Host- cookie needs Secure,
-   Path=/ and no Domain (host-only). Secure cookies are only admitted
-   from a secure response origin (https, or a localhost loopback). */
+
 describe("RFC 6265bis cookie prefixes and Secure origin (#191)", () => {
   it("__Secure- without the Secure attribute is rejected", () => {
     const r = applySetCookie("https://a.example/", resp(["__Secure-sid=1; Path=/"]));

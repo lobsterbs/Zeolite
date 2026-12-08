@@ -52,7 +52,7 @@ describe("runtime requestUpdateCheck / setUninstallURL (#518)", () => {
     expect(() => set("chrome://nope/")).toThrow(/http\(s\)/);
     expect(uninstallUrlOf(id)).toBe("https://bye.example/goodbye");
     expect(() => set("notaurl")).toThrow(/absolute URL/);
-    /* The argument schema rejects a non-string before the registry runs. */
+    
     expect(() => set(7)).toThrow(/must be string/);
     /* Firefox's no-argument form clears the stored URL. */
     await set();
@@ -68,7 +68,7 @@ describe("runtime requestUpdateCheck / setUninstallURL (#518)", () => {
     await m.uninstall(id);
     const create = ops.find((o) => o.op === "create");
     expect(create?.props).toMatchObject({ url: "https://bye.example/uninstalled" });
-    /* The record is gone and the stored URL with it. */
+    
     expect(m.get(id)).toBeNull();
     expect(uninstallUrlOf(id)).toBeNull();
   });

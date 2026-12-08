@@ -17,8 +17,7 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* The same fake provider wiring dnr.test.ts uses, so these tests
-   exercise exactly the view control.ts wires in production. */
+
 let fakeExts: Array<{ id: string; hosts: string[]; withHostAccess: boolean; enabled: boolean; rulesets: { id: string; path: string; enabled: boolean }[] }> = [];
 function wireFake(): void {
   DNR.setPermProvider(() =>
@@ -35,7 +34,7 @@ function addExt(id: string): void {
   fakeExts.push({ id, hosts: [], withHostAccess: false, enabled: true, rulesets: [] });
 }
 
-/* The same view the manager singleton yields in production. */
+
 function wireManagerOf(m: ExtensionManager): void {
   DNR.setPermProvider(() =>
     m.list().map((rec) => ({
@@ -114,9 +113,7 @@ describe("isRegexSupported (#521 slice 4)", () => {
 });
 
 describe("static rule enable/disable (#521 slice 4)", () => {
-  /* The subsystem IDB persists installs across managers, so every
-     setup lands in one shared store: the urlFilters must be unique
-     per setup or an earlier test's extension keeps matching. */
+  
   async function setup(): Promise<{ m: ExtensionManager; id: string; tag: string }> {
     const tag = "t" + Math.random().toString(36).slice(2, 8);
     const m = new ExtensionManager();
@@ -155,8 +152,7 @@ describe("static rule enable/disable (#521 slice 4)", () => {
   });
 
   it("the disabled set survives a worker restart", async () => {
-    /* Same pattern as the persistence tests: the manager view stays,
-       the registry memory dies with resetForTests, the store survives. */
+    
     const { m, id, tag } = await setup();
     await DNR.updateStaticRules(id, { rulesetId: "rs1", disableRuleIds: [1, 3] });
     await DNR.flushForTests();

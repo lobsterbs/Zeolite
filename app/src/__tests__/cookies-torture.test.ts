@@ -22,39 +22,7 @@ import {
   cookieStoreOp,
 } from "../cookies";
 
-/* Cookie-jar torture suite.
 
-   Three layers:
-   - deterministic edge cases for the seams the reading found risky
-     (identity across origin buckets, expiry precedence, corrupt
-     persistence, import-key injection, capacity policy #598 and
-     facade grammar #599);
-   - a seeded fuzz of the date parser and the admission/assembly path
-     differentially tested against tough-cookie, with every deviation
-     classified: the suite fails on any UNCLASSIFIED deviation;
-   - pinned "deliberate delta" behavior where this jar follows the
-     RFC/browsers and tough-cookie does not (the same policy
-     cookies-oracle.test.ts documents), plus pinned known limitations.
-
-   Delta classes the fuzz accepts, each with its reason:
-   - samesite-none-without-secure: RFC 6265bis hard gate, tough admits.
-   - __Secure-/__Host- prefix rules: ours enforces, tough ignores.
-   - Secure from an insecure origin: ours refuses, tough admits.
-     (For all three: ours refuses the whole header, so it also never
-     applies a replace/delete that header would have carried - tough
-     does. The fuzz classifier accepts any divergence whose involved
-     cookie names are all gated-header names.)
-   - host-only vs Domain coexistence: RFC 6265 5.3 step 11 makes the
-     host-only flag part of cookie identity, so both cookies live and
-     both attach; tough-cookie collapses them into one.
-   - empty Path attribute: ours ignores it per RFC 6265 5.2.4; tough
-     lets the empty path win, which then matches every request path.
-   - same-millisecond creation ties: RFC 6265 5.4 orders equal-path
-     cookies by creation time but leaves ms ties unspecified; ours
-     breaks them by admission order, tough by its internal order.
-   - dates: RFC-optional seconds, day-shaped tokens outside 1-31, the
-     '.' delimiter splitting fractional seconds, and day-of-month
-     overflow (ours normalizes like Firefox, tough rejects). */
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
@@ -76,10 +44,7 @@ function ours(url: string, ctx?: { initiator?: string; navigation?: boolean }): 
 /* ------------------------------------------------------------------ */
 
 describe("cookie identity across origin buckets (RFC 6265 5.3 step 11)", () => {
-  /* The jar stores cookies in per-origin buckets, but cookie identity
-     is (name, domain, host-only, path) - scheme, port and admitting
-     subdomain are NOT part of it. Replacement and deletion must
-     therefore consider every bucket of the profile. */
+  
 
   it("replaces the same identity set via http and https", () => {
     admit("https://a.example/", "b=1");
@@ -216,8 +181,7 @@ describe("persistence torture", () => {
     ]);
     cookiesResetForTests();
     await jarLoad();
-    /* the good row still restores its cookies; the bad rows are
-       skipped, and the restore must not abort halfway */
+    
     expect(ours("https://good.example/")).toBe("seed=1");
   });
 
@@ -319,8 +283,7 @@ describe("capacity and boundary pins", () => {
     headers.push("soon=1; Max-Age=60");
     for (let i = 0; i < 179; i++) headers.push(`s${i}=v`);
     applySetCookie("https://a.example/", resp(headers));
-    /* the just-stored identity is protected from its own admission's
-       pass, so the soonest-expiring EXISTING cookie goes first */
+    
     admit("https://a.example/", "extra=1");
     expect(ours("https://a.example/")).not.toContain("soon=1");
     expect(ours("https://a.example/")).toContain("s0=");
@@ -360,14 +323,13 @@ describe("capacity and boundary pins", () => {
       entries.push([id, list]);
     }
     jarReplace(entries);
-    /* one admission over the 3600-cookie import triggers the sweep */
+    
     admit("https://h19.example/", "trigger=1");
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
     expect(total).toBe(3300);
     expect(ours("https://h0.example/")).toBe("");
-    /* h19 was already at its per-domain cap: the protected trigger
-       stays, the domain's oldest cookie pays for it */
+    
     expect(ours("https://h19.example/")).toContain("trigger=1");
     expect(ours("https://h19.example/")).not.toContain("d19c0=");
   });
@@ -400,11 +362,7 @@ describe("capacity and boundary pins", () => {
   });
 
   it("control characters are refused in names and values (page seam)", () => {
-    /* The response seam cannot carry CTLs through Node's Headers (undici
-       rejects them first); the page seam - documentCookieWrite - is where
-       they actually reach the parser, #349. Edge whitespace CTLs are
-       trimmed away first (browser behavior); CTLs inside the name or
-       value are refused. */
+    
     for (const bad of ["a\x00b=1", "a=1\x7f", "a=1\r\nb", "a\tb=1", "=\x01"]) {
       const r = documentCookieWrite("https://a.example/", bad);
       expect(r.stored).toBe(false);
@@ -435,7 +393,7 @@ describe("capacity and boundary pins", () => {
     expect(ours("https://a.example/b/q")).toBe("x=1");
     expect(ours("https://a.example/a/q")).toBe("");
     admit("https://a.example/d/p", "y=1; Path=");
-    /* empty Path attribute is ignored -> default path /d */
+    
     expect(ours("https://a.example/d/q")).toBe("y=1");
   });
 
@@ -473,8 +431,7 @@ describe("capacity and boundary pins", () => {
   });
 
   it("cookieStore.set rejects names/values that could smuggle attributes (#599)", () => {
-    /* the crafted value that used to land a cross-subdomain Secure
-       cookie now dies at the facade boundary with TypeError */
+    
     expect(() =>
       cookieStoreOp("set", { name: "inj", value: "1; Domain=example.com; Secure" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
@@ -482,15 +439,14 @@ describe("capacity and boundary pins", () => {
     expect(() =>
       cookieStoreOp("set", { name: "sn", value: "1; SameSite=None" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
-    /* the grammar invariant: ';' is neither a token char nor a
-       cookie-octet, so no smuggle string can pass validation */
+    
     for (const bad of ["1; Domain=x", "1; Secure", "a,b", 'q"q', "a\\b", " v", "v ", "x\x00y", "x\x7f"]) {
       expect(() => cookieStoreOp("set", { name: "n", value: bad }, "https://a.example/")).toThrow(TypeError);
     }
     for (const badName of ["k; Path=/wrong", "a b", "k=v", "", "x\x00y", "(k)", "k@l"]) {
       expect(() => cookieStoreOp("set", { name: badName, value: "1" }, "https://a.example/")).toThrow(TypeError);
     }
-    /* a crafted path is the same smuggle vector: refused */
+    
     expect(() =>
       cookieStoreOp("set", { name: "p", value: "1", path: "/x; Domain=example.com" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
@@ -501,8 +457,7 @@ describe("capacity and boundary pins", () => {
 
   it("cookieStore.delete with an unround-trippable name rejects loudly (#599)", () => {
     cookieStoreOp("set", { name: "k", value: "1", path: "/d" }, "https://a.example/d/p");
-    /* the crafted name used to serialize into a malformed pair and
-       silently drop the deletion; now it rejects */
+    
     expect(() => cookieStoreOp("delete", { name: "k; Path=/wrong" }, "https://a.example/d/p")).toThrow(TypeError);
     expect(ours("https://a.example/d/q")).toBe("k=1");
     /* a valid delete still deletes */
@@ -526,7 +481,7 @@ describe("capacity and boundary pins", () => {
 /* ------------------------------------------------------------------ */
 
 describe("parseCookieDate fuzz (tough-cookie differential)", () => {
-  /* deterministic LCG so a failure is reproducible from the seed */
+  
   let seed = 0x600d1e;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
@@ -557,17 +512,7 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
 
   const DELIM = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/;
   const toks = (s: string): string[] => s.split(DELIM).filter(Boolean);
-  /* Divergence shapes where ours legitimately differs from tough-cookie
-     on garbage dates (all documented in the suite header):
-     - a time token without seconds (RFC makes them optional; tough
-       requires hh:mm:ss);
-     - a standalone day-shaped token outside 1-31 (0, 32-99): the RFC
-       grammar has no range check, so whether such a token becomes day,
-       year or nothing is implementation freedom;
-     - a '.' anywhere: the RFC delimiter set splits fractional seconds
-       into two tokens, tough does not;
-     - a day token 29-31 paired with a short month: ours normalizes the
-       overflow like Date.UTC/Firefox, tough rejects the date. */
+  
   const SHORT_MONTHS = /^(feb|apr|jun|sep|nov)$/i;
   const divergentShape = (s: string): boolean => {
     const t = toks(s);
@@ -608,8 +553,7 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
       ["Sun, 06 Nov 9999 08:49:37 GMT", 253397494177000],
       ["Wed, 21 Oct 2015 07:28 GMT", 1445412480000],
       ["Sun, 94 Nov 06 08:49:37 1994", 784111777000],
-      /* day-of-month overflow normalizes like Date.UTC (Firefox-style);
-         tough-cookie rejects these outright - documented divergence */
+      
       ["31 Sep 06 07:28:00", Date.UTC(2006, 8, 31, 7, 28)],
       ["Feb 30 2015 00:00:00 GMT", Date.UTC(2015, 1, 30)],
       ["Sun, 42 May 06 07:28:00 06", Date.UTC(2042, 4, 6, 7, 28)],
@@ -667,8 +611,7 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
     return last <= 0 ? "/" : p.slice(0, last);
   }
 
-  /** Static detector for the gates where this jar follows the
-      RFC/browsers and tough-cookie admits anyway. */
+  
   function gateFires(header: string, url: string): boolean {
     const semi = header.indexOf(";");
     const pair = (semi < 0 ? header : header.slice(0, semi)).trim();
@@ -690,7 +633,7 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
   function toughHeader(seq: Array<[string, string]>, url: string): string {
     const jar = new CookieJar();
     for (const [h, u] of seq) {
-      try { jar.setCookieSync(h, u, { http: true }); } catch { /* tough refuses some headers ours admits and vice versa */ }
+      try { jar.setCookieSync(h, u, { http: true }); } catch {  }
     }
     return jar.getCookieStringSync(url, { http: true });
   }
@@ -729,8 +672,7 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
         const eq = pair.indexOf("=");
         return eq > 0 ? pair.slice(0, eq).trim() : "";
       };
-      /* Multiplicity-aware name diffs: which cookie names ours holds
-         more/less of than the reference, and by how many. */
+      
       const count = (xs: string[]): Map<string, number> => {
         const m = new Map<string, number>();
         for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
@@ -743,46 +685,30 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
       for (const [n, c] of oc) for (let i = 0; i < c - (rc.get(n) ?? 0); i++) oursOnly.push(n);
       for (const [n, c] of rc) for (let i = 0; i < c - (oc.get(n) ?? 0); i++) refOnly.push(n);
       const involved = new Set<string>([...oursOnly, ...refOnly]);
-      /* Names whose value multisets differ (a gated replace changed a
-         value in the reference but not in ours) also count as involved. */
+      
       for (const n of new Set([...oc.keys(), ...rc.keys()])) {
         const ov = om.filter((t) => t.split("=")[0] === n);
         const rv = rm.filter((t) => t.split("=")[0] === n);
         if (ov.length === rv.length && ov.some((t, j) => t !== rv[j])) involved.add(n);
       }
 
-      /* Gated headers (where ours follows the RFC/browsers and tough
-         admits): ours refuses the whole header, so it neither stores
-         the new cookie, nor replaces/deletes a pre-existing identity
-         of that name - tough does all three. Any divergence whose
-         involved names are all gated-header names is explained. */
+      
       const gatedNames = new Set(seq.filter(([h, u]) => gateFires(h, u)).map(([h]) => headerName(h)));
       if (gatedNames.size > 0 && involved.size > 0 && [...involved].every((nm) => gatedNames.has(nm))) continue;
 
-      /* bis 5.6 step 16 (leave secure cookies alone): ours refuses a
-         non-secure write that would shadow an already-stored Secure
-         cookie of the same name (domain chain either way, path-match);
-         tough has no such rule and stores or overwrites. The refusal
-         is state-dependent, so the class is fed by the admission's own
-         rejected:"secure shadow" results rather than by header shape. */
+      
       const shadowNames = new Set(
         seq.filter((_, i) => rejections[i] === "secure shadow").map(([h]) => headerName(h)),
       );
       if (shadowNames.size > 0 && involved.size > 0 && [...involved].every((nm) => shadowNames.has(nm))) continue;
 
-      /* An empty Path attribute: RFC 6265 5.2.4 says ignore it, ours
-         keeps the earlier/default path; tough lets the empty value
-         win, and an empty cookie path then matches every request path
-         in tough. */
+      
       const emptyPathNames = new Set(
         seq.filter(([h]) => /;\s*path\s*=\s*(;|$)/i.test(h)).map(([h]) => headerName(h)),
       );
       if (emptyPathNames.size > 0 && involved.size > 0 && [...involved].every((nm) => emptyPathNames.has(nm))) continue;
 
-      /* tough-cookie collapses a host-only cookie and a Domain cookie
-         of the same name into one identity; RFC 6265 5.3 step 11 keeps
-         them distinct, so ours legitimately holds BOTH. Anything else
-         ours holds on top of the reference is a real finding. */
+      
       const collapseLegit = oursOnly.length > 0 && refOnly.length === 0 && oursOnly.every((nm) =>
         seq.some(([h]) => headerName(h) === nm && /;\s*domain\s*=/i.test(h)) &&
         seq.some(([h]) => headerName(h) === nm && !/;\s*domain\s*=/i.test(h)));

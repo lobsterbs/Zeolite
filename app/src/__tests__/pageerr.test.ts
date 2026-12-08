@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyPageErrors } from "../bootstrap/pageerr";
 
-/* The page-realm reporter: errors and rejections reach the held
-   controller as zl:pageError, capped per page, never throwing. */
+
 describe("applyPageErrors", () => {
   afterEach(() => vi.unstubAllGlobals());
 

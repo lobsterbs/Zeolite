@@ -17,10 +17,7 @@ import {
 } from "../cookies";
 import { openDb, idbGet, STORE_COOKIES } from "../extensions/idb";
 
-/* Jar profiles (zl:jarProfile): the host app switches the whole jar
-   between the durable default profile and a throwaway session profile
-   (incognito isolation). Session cookies are in-memory only and die
-   on switch-away or SW restart. */
+
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
@@ -35,7 +32,7 @@ describe("jar profiles (zl:jarProfile)", () => {
   it("a session profile isolates cookies from the default jar", () => {
     applySetCookie("https://a.example/", resp(["normal=1"]));
     expect(setJarProfile("inc-session")).toEqual({ ok: true, profile: "inc-session" });
-    /* the default jar's cookie does not attach in the session */
+    
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     applySetCookie("https://a.example/", resp(["inc=1"]));
     expect(cookieHeaderFor("https://a.example/")).toBe("inc=1");
@@ -89,7 +86,7 @@ describe("jar profiles (zl:jarProfile)", () => {
     applySetCookie("https://a.example/", resp(["inc=6"]));
     const r = setJarProfile("");
     expect(r.profile).toBe("default");
-    /* an empty-string switch away from a session profile drops it */
+    
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     expect(setJarProfile(42 as never).profile).toBe("default");
   });
@@ -119,7 +116,7 @@ describe("jar profiles (zl:jarProfile)", () => {
     ]);
     expect(cookieHeaderFor("https://a.example/")).toBe("imp=x");
     setJarProfile("default");
-    /* the default jar was not replaced by the session-profile import */
+    
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=4");
   });
 });
@@ -204,9 +201,7 @@ describe("jar enumeration + scoped clear (#41)", () => {
   });
 });
 
-/* #289: a session (incognito) profile visit registers its origin in
-   the in-memory id -> origin map, but the persisted "origins" record
-   must only ever contain origins with durable default-profile jars. */
+
 describe("persisted origin metadata (#289)", () => {
   it("keeps incognito-only origins out of the persisted origins record", async () => {
     applySetCookie("https://public.example/", resp(["pub=1"]));

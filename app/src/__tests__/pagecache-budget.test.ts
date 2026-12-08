@@ -44,8 +44,7 @@ function setup(): void {
 
 const headers = { "cache-control": "max-age=600", "content-type": "text/plain" };
 
-/* #688: navigate-mode requests are not constructible in Node; the fake
-   pins these stores to the PAGE bucket and its 4 MiB / 60-entry budget. */
+
 function navReq(url: string): Request {
   return { url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request;
 }

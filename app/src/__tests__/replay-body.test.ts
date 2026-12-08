@@ -2,18 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #155: the upstreamFetch choke point buffers a POST body that
-   arrives as a ReadableStream exactly once, so the relay can carry
-   it (#137 accepts string/ArrayBuffer only) and the transport retry
-   (#74) replays it instead of dying on a disturbed stream.
 
-   The hop-level #556 cases below drive the real handleFetch loop, so
-   the two browser-bound modules request.ts pulls are mocked the same
-   way request.test.ts mocks the transport: the vendored bundle is a
-   browser/wasm artifact (its absence is exactly why this file could
-   not collect before), and the wasm rewriter is irrelevant to the
-   redirect-replay contract under test - the stubs pass bodies through
-   untouched. */
 
 const hopMock = vi.hoisted(() => ({
   urls: [] as string[],
@@ -28,7 +17,7 @@ vi.mock("../transport", () => ({
     ready: async () => {},
     fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {
       hopMock.urls.push(url);
-      /* snapshot: the hop loop mutates one shared Headers object */
+      
       hopMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);
       if (hopMock.failCall !== null && hopMock.urls.length === hopMock.failCall) {
         throw new Error("Could not connect to server");
@@ -110,7 +99,7 @@ describe("replayableInit (#155 stream-body buffering)", () => {
     expect(new TextDecoder().decode(first.value as Uint8Array)).toBe("hello");
   });
 
-  /* 2026-10-14 report: buffer only when a replay path can fire. */
+  
   it("unannounced stream with no relay: passes through untouched (chunked/duplex class)", async () => {
     const init = {
       method: "POST",
@@ -166,9 +155,7 @@ describe("replayableInit (#155 stream-body buffering)", () => {
   });
 });
 
-/* #556: the host-authorized OPFS spool branch of replayableInit.
-   Only the hop path spools (the relay keeps its string/ArrayBuffer
-   contract); the fake root mirrors the real handle surface. */
+
 function spoolTestRoot(): SpoolRoot {
   const files = new Map<string, Uint8Array[]>();
   const mkHandle = (name: string): SpoolFileHandle => ({
@@ -231,7 +218,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
     );
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
-    /* the announced length is replaced by the spooled truth */
+    
     expect(out.headers.get("content-length")).toBe("5");
     const bytes = new Uint8Array(await (out.body as File).arrayBuffer());
     expect(new TextDecoder().decode(bytes)).toBe("hello");
@@ -259,7 +246,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
     const out = await replayableInit(init, { hopReplay: true, spoolAuthorized: true });
     expect(out).toBe(init);
     const events = DIAG.snapshot(0).events.slice(before);
-    /* the fallback is recorded, never silent (#556 honesty layer) */
+    
     expect(events.some((e) => /replay spool unavailable/.test(e.message))).toBe(true);
   });
 
@@ -270,7 +257,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
       { method: "POST", headers: new Headers(), body: streamOf(["chunked"]) },
       { hopReplay: true, spoolAuthorized: true, traceId: "zl-test-745" },
     );
-    /* no upfront OPFS spool on the small-body path anymore */
+    
     expect(out.spool).toBeUndefined();
     expect(out.body).toBeInstanceOf(ArrayBuffer);
     const bytes = new Uint8Array(out.body as ArrayBuffer);
@@ -332,7 +319,7 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
 
   it("materializes a spooled File body as a byte-exact ArrayBuffer", async () => {
     setSpoolRootForTests(spoolTestRoot());
-    /* announced over-cap: the spool branch (unchanged by #745) owns it */
+    
     const out = await replayableInit(
       {
         method: "POST",
@@ -357,7 +344,7 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
     await expect(materializeBlobBody(init)).rejects.toThrow(
       "request body exceeds the transport body bound"
     );
-    /* the strand is counted in the diag ring, never silent */
+    
     const events = DIAG.snapshot(0).events.slice(before);
     expect(events.some((e) => /transport body bound/.test(e.message))).toBe(true);
   });
@@ -375,11 +362,7 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
   });
 });
 
-/* #556 relay follow-up: a relay-routed request may hand the embedder
-   a spooled File body across the port (structured clone), so the
-   relay signal - and only the relay signal - opens the spool paths
-   for non-hop requests; the wisp routes keep the documented memory
-   paths and the transport seam bounds its own copy. */
+
 describe("replayableInit relay File routing (#556 relay follow-up)", () => {
   afterEach(() => {
     setSpoolRootForTests(null);
@@ -398,7 +381,7 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
     );
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
-    /* the announced length is replaced by the spooled truth */
+    
     expect(out.headers.get("content-length")).toBe("7");
     const bytes = new Uint8Array(await (out.body as File).arrayBuffer());
     expect(new TextDecoder().decode(bytes)).toBe("relayme");
@@ -426,7 +409,7 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
       },
       { relayPossible: true, relayFilePossible: true, spoolAuthorized: true },
     );
-    /* the overflowing chunk rode the prefix handover: nothing lost */
+    
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
     expect(out.spool!.bytes).toBe(512 * 1024 + 512 * 1024 + 1);
@@ -461,24 +444,17 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
       body: streamOf(["x"]),
     };
     const out = await replayableInit(init, { relayPossible: true, spoolAuthorized: true });
-    /* wisp keeps the documented paths: one-shot streaming, never a File */
+    
     expect(out).toBe(init);
   });
 });
 
-/* #556 follow-up: the spool is the default upload-replay path, so the
-   hop LOOP (not only replayableInit) must follow over-cap redirects
-   with byte-identical replay. These cases drive the real handleFetch
-   hop chain against the in-memory spool root; the cap is tightened so
-   the unit stays fast (the 32 MiB default is covered by the e2e
-   suite). */
+
 describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
   const ORIGIN = "https://w.example.org";
   const HALF = 512 * 1024;
 
-  /* deterministic 1.5 MiB pattern: an announced content-length over the
-     tightened 1 MiB cap, which is also the real page-traffic shape
-     once Chromium's missing Content-Length is taken into account */
+  
   const pattern = (n: number): Uint8Array => {
     const u8 = new Uint8Array(n);
     for (let i = 0; i < n; i++) u8[i] = (i * 7 + 13) & 255;
@@ -555,7 +531,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     );
     handleFetch(ev);
     const served = await armed[0]!;
-    /* settle the fetch-event lifetime: the spool release rides waitUntil */
+    
     await Promise.allSettled(awaited);
     expect(served.status).toBe(200);
     expect(hopMock.urls).toEqual([
@@ -564,11 +540,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
       "https://site.example/final",
     ]);
     expect(hopMock.inits.map((i) => i?.method)).toEqual(["POST", "POST", "POST"]);
-    /* #556 relay follow-up: every hop carried the spooled File itself
-       (the relay port takes it by structured clone; a wisp dispatch
-       materializes its own bounded copy via transport-body.ts),
-       byte-identical: the announced length was replaced by the
-       spooled truth */
+    
     for (const init of hopMock.inits) {
       expect(init?.body).toBeInstanceOf(File);
       const bytes = new Uint8Array(await (init?.body as File).arrayBuffer());
@@ -589,10 +561,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     expect(spoolUploadsEnabled()).toBe(true);
   });
 
-  /* #514 regression: the re-issue path replays the SAME buffered copy
-     across the full hop cap - byte equality on every re-issue, and the
-     original request stream is never handed to the transport again
-     (every hop body is the one ArrayBuffer, by reference). */
+  
   it("replays a 307 POST across the 10-hop cap byte-identically without re-consuming the original stream", async () => {
     setSpoolUploads(false); /* pure memory replay, no OPFS in the loop */
     setSpoolRootForTests(null);
@@ -625,14 +594,11 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
       expect(await sha256(b)).toBe(expected);
       expect((b as ArrayBuffer).byteLength).toBe(N);
     }
-    /* one shared buffered copy: the loop re-issues the identical
-       instance instead of re-reading the original stream */
+    
     for (const b of bodies) expect(b).toBe(bodies[0]);
   });
 
-  /* #514: an upstream failure on a RE-ISSUE hop is a bounded,
-     attributable diagnostic (hop index + the status that redirected),
-     never a body and never a URL. */
+  
   it("records a bounded UPSTREAM warning when a re-issue hop fails, then serves the honest error", async () => {
     setSpoolUploads(false);
     setSpoolRootForTests(null);

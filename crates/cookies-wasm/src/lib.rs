@@ -1,25 +1,25 @@
 //! #614 wiring: the wasm-bindgen wrapper over zeolite-cookies.
 //!
-//! This crate is the WORKING jar the service worker drives: one
-//! Profile per cookie namespace, mirroring the TS jars map split
+
+
 //! by namespace key. The TS seam (cookies.ts) keeps persistence,
 //! profile assignment and every facade surface; it calls these
-//! exports and falls back to its own TS body whenever the module
-//! is missing, older, or its init failed, exactly like the
+
+
 //! rewriter/seam/adblock precedents.
 //!
 //! Boundary contract: every export is strings-in/JSON-out with
 //! the camelCase cookie shape the TS seam already stores
 //! (name, value, domain, hostOnly, path, secure, httpOnly,
-//! sameSite, expires, created) and the TS reject strings, so the
+
 //! TS arm maps outcomes without translation. The public-suffix
-//! gate is injected at init (setPsl): unset or throwing fails
-//! CLOSED (treated as a public suffix) so a broken PSL can never
+
+
 //! widen the Domain gate.
 //!
-//! The storage admission contract of the Profile holds here too:
-//! every Stored outcome runs the capacity sweep with the fresh
-//! identity protected and reports the evicted cookies, so the TS
+
+
+
 //! arm can note evictions exactly like its own sweepJarLimits.
 
 use std::cell::RefCell;
@@ -41,7 +41,7 @@ thread_local! {
 }
 
 /// The injected PSL predicate. Unset, throwing or non-boolean
-/// answers count as a public suffix: the Domain gate refuses.
+
 fn is_public_suffix(domain: &str) -> bool {
     PSL.with(|cell| {
         let f = cell.borrow().clone();
@@ -53,8 +53,8 @@ fn is_public_suffix(domain: &str) -> bool {
     })
 }
 
-/// Run f against the namespace profile. init inserts an empty
-/// profile for a missing namespace (mutating calls); reads on a
+
+
 /// missing namespace answer None and the caller fails safe.
 fn with_ns<R>(ns: &str, init: bool, f: impl FnOnce(&mut Profile) -> R) -> Option<R> {
     REGISTRY.with(|cell| {
@@ -94,7 +94,7 @@ fn cookie_json(c: &Cookie) -> Value {
     })
 }
 
-/// The TS isStoredCookie gate: a record missing any of the
+
 /// storage fields (value included) is dropped, never admitted.
 fn cookie_from_json(v: &Value) -> Option<Cookie> {
     let name = v.get("name")?.as_str()?;
@@ -116,10 +116,7 @@ fn cookie_from_json(v: &Value) -> Option<Cookie> {
         },
         _ => return None,
     };
-    /* The #349 class behind admission: these records bypass
-    parse_set_cookie, so a control character in any stored string
-    would poison every later Cookie header built from the jar. The
-    same content gate the TS isStoredCookie applies. */
+    
     let ctl = |s: &str| s.bytes().any(|b| b < 0x20 || b == 0x7f);
     if ctl(name) || ctl(value) || ctl(domain) || ctl(path) {
         return None;
@@ -138,8 +135,8 @@ fn cookie_from_json(v: &Value) -> Option<Cookie> {
     })
 }
 
-/// Best-effort name for an outcome: the token before the first
-/// equals sign of the first pair. Rejected headers still report a
+
+
 /// name so the TS arm can shape its SetCookieResult.
 fn header_name(header: &str) -> String {
     let first = header.split(';').next().unwrap_or("");
@@ -170,9 +167,9 @@ fn reject_str(r: &Reject) -> &'static str {
 }
 
 /// The SetCookieResult shape the TS arm consumes: stored carries
-/// the fresh cookie, the replaced flag and the admission sweep's
+
 /// evicted list; deleted carries the earliest-created retired copy
-/// and replaced: true (TS parity); rejected carries the TS reason
+
 /// string.
 fn outcome_json(name: &str, out: &StoreOutcome, evicted: &[Cookie]) -> Value {
     match out {
@@ -225,14 +222,14 @@ fn profile_entries(p: &Profile) -> Value {
     )
 }
 
-/// The tldts predicate, injected once at init before any store.
+
 #[wasm_bindgen(js_name = "setPsl")]
 pub fn set_psl(f: js_sys::Function) {
     PSL.with(|cell| *cell.borrow_mut() = Some(f));
 }
 
-/// Admit a batch of raw Set-Cookie headers for one response
-/// origin into one bucket. Returns the outcome array in header
+
+
 /// order. Malformed arguments fail safe: no admissions, [].
 #[wasm_bindgen(js_name = "storeBatch")]
 pub fn store_batch(
@@ -270,8 +267,8 @@ pub fn store_batch(
     .unwrap_or_else(|| "[]".to_string())
 }
 
-/// RFC 6265 5.4 request matching: the matched cookies in 5.4
-/// order plus the lazily purged expired ones (the TS seam
+
+
 /// reschedules persistence when purged is non-empty).
 #[wasm_bindgen(js_name = "matchRequest")]
 pub fn match_request_js(ns: &str, request_url: &str, now: f64) -> String {
@@ -375,7 +372,7 @@ pub fn export_all_js() -> String {
 
 /// Replace a whole namespace from the export shape. Malformed
 /// records are dropped, never admitted; empty buckets drop, like
-/// the TS seams that never store empty jars. Returns how many
+
 /// cookies the namespace now holds.
 #[wasm_bindgen(js_name = "replaceNs")]
 pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
@@ -403,7 +400,7 @@ pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
 
 /// Session-import merge (jarMerge): bucket-local conflicts resolve
 /// by the rule ("import-wins" default, "keep-newest" the other).
-/// Returns { jars, cookies, conflicts } like the TS seam.
+
 #[wasm_bindgen(js_name = "mergeNs")]
 pub fn merge_ns_js(ns: &str, entries_json: &str, rule: &str) -> String {
     let rule = match rule {
@@ -449,7 +446,7 @@ pub fn clear_bucket_js(ns: &str, bucket: &str) -> usize {
     with_ns(ns, false, |p| p.clear_bucket(bucket)).unwrap_or(0)
 }
 
-/// Clear every cookie whose scope applies to the host, across the
+
 /// namespace's buckets (#337/#49); { jars, cookies } JSON.
 #[wasm_bindgen(js_name = "clearScoped")]
 pub fn clear_scoped_js(ns: &str, host: &str) -> String {
@@ -460,8 +457,8 @@ pub fn clear_scoped_js(ns: &str, host: &str) -> String {
     .unwrap_or_else(|| json!({"jars": 0, "cookies": 0}).to_string())
 }
 
-/// Teardown: cookies do not survive an engine switch. The PSL
-/// predicate stays: it is an init-time injection, not jar state.
+
+
 #[wasm_bindgen(js_name = "clearAll")]
 pub fn clear_all_js() {
     REGISTRY.with(|cell| cell.borrow_mut().clear());
@@ -478,8 +475,7 @@ mod tests {
         serde_json::from_str(s).unwrap()
     }
 
-    /* JSON headers composed at runtime: the source carries no
-    string-literal escapes. */
+    
     fn headers(list: &[&str]) -> String {
         serde_json::to_string(list).unwrap()
     }
@@ -585,8 +581,7 @@ mod tests {
 
     #[test]
     fn control_character_reject_uses_ts_string() {
-        /* The raw control character is composed at runtime so the
-        source carries no escape sequences. */
+        
         let bad = format!("k{}=1", char::from_u32(1).unwrap());
         let headers = serde_json::to_string(&vec![bad]).unwrap();
         let out = store_batch(
@@ -842,9 +837,7 @@ mod tests {
 
     #[test]
     fn import_gates_drop_control_characters() {
-        /* the #349 class behind admission: jarReplace/jarMerge/jarLoad
-        records bypass parse_set_cookie, so the import gate carries the
-        control-character rejection itself */
+        
         let bad = json!({
             "name": "sid", "value": "1\r\nX-Evil: 1", "domain": "a.example.com",
             "hostOnly": true, "path": "/", "secure": false, "httpOnly": false,
@@ -868,12 +861,7 @@ mod tests {
 
     #[test]
     fn clear_scoped_counts_and_isolates_honestly() {
-        /* the test registry's PSL is unset and the predicate fails
-        CLOSED (an unset PSL treats every domain as a public suffix),
-        so Domain attributes are refused here: this seam probe uses
-        host-only scopes and pins the honest counts; the cross-bucket
-        Domain-cookie span is pinned at the Profile layer
-        (bugscout3.rs, injectable PSL) and on the TS arm (real tldts). */
+        
         store_batch(
             "nsclr",
             "A",

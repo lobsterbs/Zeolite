@@ -14,10 +14,7 @@ import {
   utf8ContentType,
 } from "../headers";
 
-/* Issue #32 acceptance: the real destination string must be absent
-   from every page-visible surface the engine produces: routes in the
-   address bar and history, the injected init script, navigation-guard
-   markers in DOM attributes, and the engine-owned error page. */
+
 const TARGET = "https://leaky.example.org/private/page?secret=1";
 
 describe("page-visible surfaces never carry the plaintext destination (#32)", () => {
@@ -44,10 +41,7 @@ describe("page-visible surfaces never carry the plaintext destination (#32)", ()
   });
 
   it("b64u is obfuscation, not encryption: the codec decodes its own routes", () => {
-    /* Honest bound, not a flaw: decodePath is as public as the route
-       scheme itself. #32 removes the plaintext from every
-       page-visible surface; it does not make the target secret from
-       whoever already holds the route. */
+    
     expect(decodePath(encodeDest(TARGET))).toBe(TARGET);
   });
 });
@@ -93,10 +87,7 @@ describe("response-header surgery never carries the plaintext destination", () =
   });
 
   it("unresolvable Refresh url= fails closed", () => {
-    /* port > 65535: the WHATWG parser rejects it, so the fail-closed
-     branch is the oracle here (a scheme-less value resolves as a
-     relative path instead and gets encoded, which is fine - the
-     output is still a route, never a plaintext target). */
+    
     const h = new Headers({ refresh: "5; url=https://leaky.example.org:99999" });
     mapRefreshHeader(h, "https://leaky.example.org/private/page");
     expect(h.get("refresh")).toBeNull();
@@ -140,11 +131,7 @@ describe("response-header surgery never carries the plaintext destination", () =
   });
 });
 
-/* Issue B: a rewritten body decodes with the upstream charset
-   (header, BOM, meta/@charset prescan, spec default) and the served
-   copy is re-encoded UTF-8 with the header saying so. Legacy encodings
-   must round-trip; the old always-UTF-8 decode turned them into
-   replacement-character garbage. */
+
 describe("destination fragments ride committed routes raw (#543)", () => {
   it("navEncode keeps the fragment off the marker payload", () => {
     const m = navEncode("https://leaky.example.org/private/page#sec");
@@ -242,7 +229,7 @@ describe("charset resolution (issue B)", () => {
   });
 
   it("legacy encodings round-trip instead of mangling", () => {
-    /* "café" as latin-1: the old always-UTF-8 decode dropped the E9. */
+    
     expect(makeDecoder("windows-1252").decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9]))).toBe("café");
     expect(makeDecoder("shift_jis").decode(new Uint8Array([0x93, 0xfa, 0x96, 0x7b]))).toBe("日本");
     expect(decodeBody(new Uint8Array([0x63, 0x61, 0x66, 0xe9]).buffer, "text/html; charset=windows-1252")).toBe("café");

@@ -5,7 +5,7 @@ import { DIAG } from "../diag";
 const mkResp = (status: number, ct: string) =>
   new Response("body", { status, headers: { "content-type": ct } });
 
-/* one tick past the module's 8s per-candidate bound (BUG-13) */
+
 const RECOVERY_TEST_ADVANCE = 8_100;
 
 describe("asset base registry (#134)", () => {
@@ -87,11 +87,7 @@ describe("asset base registry (#134)", () => {
   });
 
   it("retries a same-origin flat miss against recorded script directories (beta report 2026-11-14, play.xbox.com)", async () => {
-    /* The rolldown runtime resolves its bare chunk name against the
-       page origin and 404s there; the real chunk sits in the same
-       /assets/ directory the entry scripts loaded from. The #134
-       registry skips same-origin bases, so the #296 script URLs must
-       feed the generic flat recovery too. */
+    
     recordScriptUrl("https://play.example/", "https://play.example/assets/main-Q1w2e3r4.js");
     const seen: string[] = [];
     const rec = await recoverFlatAsset(
@@ -142,13 +138,12 @@ describe("asset base registry (#134)", () => {
         return mkResp(404, "text/plain");
       },
     );
-    /* Only the freshest bases are tried, newest first: cdn4 (refreshed),
-       cdn5, then cdn3 - the cap keeps 4 and the refresh moved cdn4. */
+    
     expect(order[0]).toContain("https://cdn4.example/assets/flat.css");
     expect(order[1]).toContain("https://cdn5.example/assets/flat.css");
     expect(order[2]).toContain("https://cdn3.example/assets/flat.css");
     expect(order[3]).toContain("https://cdn2.example/assets/flat.css");
-    /* #259: maxTries now walks every recorded base (the per-origin cap). */
+    
     expect(order.length).toBe(4);
   });
 
@@ -260,7 +255,7 @@ describe("asset base registry (#134)", () => {
   it("bounds each recovery candidate and continues to the next base (BUG-13)", async () => {
     vi.useFakeTimers();
     try {
-      /* slow base is first in the LRU (recorded last), fast second */
+      
       recordAssetBase("https://p.example/", "https://fast.example/assets/x.js");
       recordAssetBase("https://p.example/", "https://slow.example/assets/x.js");
       const seen: string[] = [];
@@ -470,7 +465,7 @@ describe("flag-surgery script recovery (#296)", () => {
     const seen: string[] = [];
     const fetchUpstream = async (u: string) => {
       seen.push(u);
-      /* the full observed tail 404s under the bg directory */
+      
       if (u === "https://www.google.com/sorry/bg/sorry/httpd=1/cb=loaded_undefined_9/m=ipDJ1")
         return mkResp(404, "text/plain");
       return mkResp(200, "text/javascript");
@@ -493,7 +488,7 @@ describe("flag-surgery script recovery (#296)", () => {
       throw new Error("must not fetch");
     };
     recordScriptUrl("https://www.google.com/search?q=dfgh", "https://www.google.com/xjs/s/20261015/mm/x.js");
-    /* an ordinary script 404 is NOT the flag-surgery class: no retry */
+    
     expect(
       await recoverFlagSurgeryScript(
         "https://www.google.com/search?q=dfgh",
@@ -502,7 +497,7 @@ describe("flag-surgery script recovery (#296)", () => {
         boom,
       ),
     ).toBeNull();
-    /* an origin that never served a script has no bases to try */
+    
     expect(
       await recoverFlagSurgeryScript(
         "https://other.example/",
@@ -511,7 +506,7 @@ describe("flag-surgery script recovery (#296)", () => {
         boom,
       ),
     ).toBeNull();
-    /* a 200 HTML answer is a soft-404 shape, not a recovered script */
+    
     expect(
       await recoverFlagSurgeryScript(
         "https://www.google.com/search?q=dfgh",
@@ -540,9 +535,9 @@ describe("script URL registry keeps the hottest origin under churn (#358)", () =
     const jsUrl = "https://a.example/x/httpd=1/cb=1/m=x.js";
     recordScriptUrl("https://a.example/p", jsUrl);
     for (let i = 0; i < 63; i++) recordScriptUrl(`https://o${i}.example/`, "https://o.example/x.js");
-    /* re-touch the hot origin: its recency must refresh (delete-then-set) */
+    
     recordScriptUrl("https://a.example/p", jsUrl);
-    /* one more origin trips the cap: the cold o0 must be evicted, not a.example */
+    
     recordScriptUrl("https://new.example/", "https://new.example/y.js");
     const rec = await recoverFlagSurgeryScript(
       "https://a.example/p",

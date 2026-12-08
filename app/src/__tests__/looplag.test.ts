@@ -1,8 +1,4 @@
-/* #711 C0 gate: the lag sampler must compute honest percentiles
-   from a bounded ring and never drift. lagStatsFrom is pure math
-   (known arrays); the live sampler is exercised with real timers
-   (a few 200ms ticks) asserting shape and bounds only - in a
-   loaded CI runner exact lag values would flake. */
+
 import { describe, expect, it } from "vitest";
 import { lagStatsFrom, loopLagStats, startLoopLag } from "../looplag";
 

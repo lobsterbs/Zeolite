@@ -1,14 +1,4 @@
-/* Zeolite extension subsystem: the human-readable gap report (#516).
 
-   docs/firefox-api-gaps.md is GENERATED from the same machine-readable
-   facts the conformance tests hold fresh: firefoxGapReport() over the
-   real mounted surface. The staleness test (gaps-doc.test.ts) renders
-   this function and compares it against the committed file, so the
-   document cannot drift from the inventory - CI fails when a slice
-   changes the mounted surface or the gap tables without regenerating
-   the doc. Regenerate with:
-     ZL_UPDATE_GAPS_DOC=1 npx vitest run src/extensions/__tests__/gaps-doc.test.ts
-   from app/. */
 
 import { FIREFOX_MEMBER_GAP_REASONS, type FirefoxGapReport } from "./firefox-inventory";
 import type { InventoryNamespace } from "./inventory";
@@ -17,8 +7,7 @@ function esc(s: string): string {
   return s.replace(/\|/g, "\\|");
 }
 
-/** Render the gap report (plus the mounted-surface summary) as the
-    committed markdown document. */
+
 export function renderGapsDoc(report: FirefoxGapReport, mounted: InventoryNamespace[]): string {
   const lines: string[] = [];
   const memberCount = mounted.reduce((n, ns) => n + ns.members.length, 0);

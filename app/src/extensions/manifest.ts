@@ -1,14 +1,4 @@
-/* Zeolite extension subsystem: manifest.json parsing.
 
-   Targets Firefox-style WebExtensions, MV2 and MV3. Firefox MV3 is NOT
-   Chrome MV3: notably Firefox runs background scripts (persistent
-   background pages) where Chrome uses a service worker, and treats
-   web_accessible_resources differently. The parser encodes those
-   differences explicitly instead of assuming parity.
-
-   Unknown fields never fail an install: the raw manifest is preserved
-   and unknown field names are reported through diagnostics. Required
-   fields (manifest_version, name, version) produce hard errors. */
 
 import type {
   ActionSpec,
@@ -57,8 +47,7 @@ function iconMap(v: unknown): Record<string, string> {
   return out;
 }
 
-/* Looks like a Firefox host pattern rather than a named permission:
-   "<all_urls>", or anything containing "://", or a bare "*." host. */
+
 export function looksLikeHostPattern(p: string): boolean {
   return p === "<all_urls>" || p.includes("://") || p.startsWith("*.");
 }
@@ -77,25 +66,19 @@ const KNOWN_FIELDS = new Set([
   "incognito", "offline_enabled", "optional_host_permissions",
   "granted_host_permissions", "hidden", "user_scripts", "export",
   "default_icon",
-  /* #524: Firefox keys parsed below. theme/dictionaries are recorded
-     on the record (no theme or spellcheck host yet — compat.ts says
-     so); developer is plain metadata; lwt_* ride static themes. */
+  
   "theme", "dictionaries", "developer", "lwt_background", "lwt_alpha",
   /* #521: parsed into the record's declarativeNetRequest field. */
   "declarative_net_request",
 ]);
 
-/** #524: Firefox accepts a GUID ({8-4-4-4-12} hex) or an id that looks
-    like add-on@example.org. Anything else is a hard install error, as
-    in Firefox ("The extension ID is invalid"). */
+
 function validGeckoId(id: string): boolean {
   if (/^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$/.test(id)) return true;
   return /^[a-zA-Z0-9-._]+@[a-zA-Z0-9-._]+$/.test(id);
 }
 
-/** #524: dotted version bounds ("109.0", "128.0.1"); Firefox rejects
-    non-numeric components. A malformed value warns and is recorded
-    as-is — the engine does not enforce Gecko version ranges. */
+
 function dottedVersion(v: unknown): string | null {
   if (typeof v !== "string" || v.length === 0) return null;
   return /^\d+(\.\d+)*$/.test(v) ? v : null;
@@ -129,9 +112,7 @@ function parseContentScripts(v: unknown, diags: ManifestDiagnostics): ContentScr
   return out;
 }
 
-/* #521: declarative_net_request.rule_resources. Static rulesets are
-   package files the DNR registry loads lazily; the manifest only has
-   to name them honestly. */
+
 function parseDnr(v: unknown, diags: ManifestDiagnostics): DnrManifestSpec | null {
   if (v === undefined || v === null) return null;
   if (!isObj(v)) {
@@ -207,8 +188,7 @@ function parseAction(
       enabled: true,
     };
   };
-  /* Field precedence per manifest version: MV3 leads with action,
-     Firefox MV2 with browser_action; page_action is the fallback. */
+  
   const order: ActionSpec["kind"][] =
     mv === 3 ? ["action", "browser_action", "page_action"] : ["browser_action", "action", "page_action"];
   for (const kind of order) {
@@ -235,14 +215,7 @@ function parseWebAccessible(
   if (Array.isArray(v)) {
     /* MV2: plain string globs. */
     if (mv === 2) return { globs: strArr(v), scoped: [] };
-    /* MV3: array of { resources, matches, extension_ids, use_dynamic_url }.
-       Entries with matches are scope-bound to the requesting page (#51);
-       #524: entries with extension_ids are admitted to registered page
-       clients of the listed extensions ("*" admits every extension);
-       an entry with neither matches nor extension_ids keeps the
-       MV2-style open glob exposure, with a warning that it is not
-       destination-scoped. use_dynamic_url is recorded but not
-       enforced (same-origin serving has no dynamic origin to bind). */
+    
     const globs: string[] = [];
     const scoped: Array<{
       resources: string[];
@@ -316,10 +289,7 @@ export function parseManifest(
       : null;
   const gecko = bss && isObj(bss.gecko) ? (bss.gecko as Record<string, unknown>) : null;
   const geckoId = gecko && typeof gecko.id === "string" ? gecko.id : null;
-  /* #524: browser_specific_settings.gecko validation. A malformed id is
-     a Firefox-style hard error; malformed version bounds warn (the
-     engine records but does not enforce Gecko version ranges); engine
-     keys other than gecko/gecko_android have no Zeolite support. */
+  
   if (geckoId !== null && !validGeckoId(geckoId)) {
     diags.errors.push(
       "browser_specific_settings.gecko.id: '" + geckoId + "' is not a valid extension ID (a GUID like {12345678-...} or an id like add-on@example.org)",
@@ -339,9 +309,7 @@ export function parseManifest(
       }
     }
   }
-  /* Firefox-legal non-dotted bounds like "128.*" are recorded as-is
-     with a warning; dropping the value would lose manifest truth, and
-     the engine does not enforce Gecko version ranges anyway. */
+  
   const geckoMinVersion =
     gecko && typeof gecko.strict_min_version === "string" && gecko.strict_min_version.length > 0
       ? gecko.strict_min_version
@@ -356,8 +324,7 @@ export function parseManifest(
   if (gecko?.strict_max_version !== undefined && dottedVersion(gecko.strict_max_version) === null) {
     diags.warnings.push("browser_specific_settings.gecko.strict_max_version: '" + String(gecko.strict_max_version) + "' is not a dotted version, recorded as-is");
   }
-  /* #524: static theme (Firefox "theme" key) parsed and recorded; the
-     engine has no theme host, so nothing consumes it yet. */
+  
   const themeRaw = isObj(raw.theme) ? (raw.theme as Record<string, unknown>) : null;
   const theme = themeRaw
     ? {
@@ -365,8 +332,7 @@ export function parseManifest(
         images: isObj(themeRaw.images) ? { ...(themeRaw.images as Record<string, unknown>) } : {},
       }
     : null;
-  /* #524: dictionaries map locale -> spellcheck dictionary path;
-     recorded for the host, no spellcheck integration yet. */
+  
   const dictionaries = isObj(raw.dictionaries)
     ? Object.fromEntries(
         Object.entries(raw.dictionaries as Record<string, unknown>).filter(
@@ -393,8 +359,7 @@ export function parseManifest(
     diags.warnings.push("options: page path missing");
   }
 
-  /* #523: the devtools_page path; the devtools.* surface mounts only
-     for clients bound as this extension's devtools page. */
+  
   const devtoolsPage =
     typeof raw.devtools_page === "string" && raw.devtools_page.trim() !== ""
       ? raw.devtools_page
@@ -427,8 +392,7 @@ export function parseManifest(
     if (!KNOWN_FIELDS.has(key)) diags.unsupportedFields.push(key);
   }
 
-  /* #51: WAR globs and MV3 matches-scoped entries are tracked
-     separately; see getResource's fromWeb gate. */
+  
   const war = parseWebAccessible(raw.web_accessible_resources, mv, diags);
   const parsed: ParsedExtension = {
     name,
@@ -463,28 +427,7 @@ export function parseManifest(
 }
 
 
-/* #504: Chrome and Firefox resolve __MSG_<name>__ placeholders in
-   manifest strings against _locales/<locale>/messages.json. The
-   engine's honest equivalent is the manifest's own default_locale
-   (the browser UI locale is not observable from a worker). Resolves
-   the surfaced name and description in place, on the parsed record
-   and the raw manifest copy the detail surfaces read; an unresolved
-   placeholder (missing file, missing key, bad JSON) keeps its
-   literal bytes and reports one warning per field. Message-name
-   substitution only: $placeholder$ variables inside the message
-   text are left as written (extName-class fields do not use them).
-   Identity is untouched: the digest is over package bytes, so i18n
-   resolution never changes the extension id.
 
-   #523: the substituted field set now covers the user-visible
-   surface beyond name/description - short_name, the action family's
-   default_title (raw blocks and the parsed precedence winner),
-   sidebar_action.default_title, and commands descriptions. Message
-   names fold case-insensitively, as Chrome folds them at runtime.
-   #523: Firefox rejects a manifest that uses __MSG_*__ without a
-   default_locale; that is a hard install error here too. A missing
-   file or key stays a warning with the literal kept (the engine's
-   documented lenience for real-world packages). */
 export function resolveManifestI18n(
   raw: Record<string, unknown>,
   parsed: ParsedExtension,
@@ -492,8 +435,7 @@ export function resolveManifestI18n(
   diags: ManifestDiagnostics,
 ): void {
   const locale = typeof raw.default_locale === "string" ? raw.default_locale : "";
-  /* Cached folded view of the default_locale messages: keys lowercase,
-     values kept raw (string shorthand or {message}). */
+  
   let folded: Record<string, unknown> | null = null;
   let looked = false;
   const loadMessages = (): Record<string, unknown> | null => {
@@ -557,10 +499,7 @@ export function resolveManifestI18n(
   };
   apply("name", parsed.name, (t) => {
     parsed.name = t;
-    /* #523: the raw copy IS the manifest the detail surfaces expose
-       (rec.manifest, runtime.getManifest, the pagejs bridge); leaving
-       the token there rendered Tampermonkey 5.5.0's own options
-       header as "__MSG_extName__ by Jan Biniok". */
+    
     raw.name = t;
   });
   if (typeof raw.description === "string") {
@@ -573,9 +512,7 @@ export function resolveManifestI18n(
       raw.short_name = t;
     });
   }
-  /* The action family: every raw block is substituted (manifest
-     truth), and the parsed precedence winner so the record surfaces
-     the resolved title. */
+  
   for (const key of ["action", "browser_action", "page_action"]) {
     const block = isObj(raw[key]) ? (raw[key] as Record<string, unknown>) : null;
     if (block && typeof block.default_title === "string") {

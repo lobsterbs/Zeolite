@@ -1,4 +1,4 @@
-//! wasm-bindgen entry for the service worker. Streaming: the SW feeds
+
 //! response body chunks in, gets rewritten chunks out.
 
 use crate::config::RewriteConfig;
@@ -7,11 +7,11 @@ use crate::html::Rewriter;
 use wasm_bindgen::prelude::*;
 
 /// Route scheme selector: "mirror" emits path-mirror routes (/m/...),
-/// anything else base64url under the configured prefix, or the keyed
-/// opaque codec when a 16-byte route key is passed (#55). The
-/// rewriter must emit routes in the scheme the SW decodes: a mirror
-/// deployment that gets b64u routes serves links the SW can never
-/// decode (#20), and a keyless SW getting keyed routes serves links
+
+
+
+
+
 /// it can never decode either (#55).
 fn codec_for(prefix: String, scheme: String, key: Option<String>) -> Codec {
     if scheme == "mirror" {
@@ -31,10 +31,10 @@ pub struct JsRewriter {
 #[wasm_bindgen]
 impl JsRewriter {
     /// origin: engine origin, e.g. "https://jet.example.com"
-    /// base: the real destination URL of the page being rewritten
+    
     /// prefix: codec path prefix (default "/j/")
     /// scheme: route scheme ("mirror" or the b64u default)
-    /// key: base64url 16-byte opaque route key (#55); None = legacy
+    
     #[wasm_bindgen(constructor)]
     pub fn new(
         origin: String,
@@ -65,7 +65,7 @@ impl JsRewriter {
         self.inner.set_frame_globals(on);
     }
 
-    /// #618: opt out of the #449 origin-pinning literal skip (the
+    
     /// owner page host decided; see app/src/transform.ts).
     pub fn set_origin_pinning_skip(&mut self, on: bool) {
         self.inner.set_origin_pinning_skip(on);
@@ -113,15 +113,15 @@ impl JsRewriter {
     }
 
     /// #532: the folded absolute upstream base once the first
-    /// <base href> was seen (None when no base element appeared).
-    /// The serve seam drains it per chunk and posts the hostless
-    /// form to the page so the virtual location view can serve
+    
+    
+    
     /// document.baseURI reads.
     pub fn take_base(&self) -> Option<String> {
         self.inner.effective_base()
     }
 
-    /// Feed one body chunk, get back everything that can be emitted now.
+    
     pub fn process(&mut self, chunk: String) -> String {
         self.inner.process(&chunk)
     }
@@ -131,7 +131,7 @@ impl JsRewriter {
         self.inner.finish()
     }
 
-    /// Phase 3 injection hooks: add a script path injected into <head>
+    
     /// of this page (per-site, userscript-style).
     pub fn add_injection(&mut self, path: String) {
         self.inner.add_injection(&path);
@@ -139,7 +139,7 @@ impl JsRewriter {
 
     /// Phase 3 ad/tracker blocking: hosts whose subresource tags are
     /// dropped at rewrite time.
-    // js_name matches the add_injection style (snake_case) on the JS side.
+    
     #[wasm_bindgen(js_name = "set_blocked_hosts")]
     pub fn set_blocked_hosts(&mut self, hosts: Vec<String>) {
         self.inner.set_blocked_hosts(hosts);
@@ -161,8 +161,8 @@ impl JsRewriter {
     }
 
     /// #529: drain this instance's aggregated (pass, decision)
-    /// counters as a deterministic JSON array and reset them. Fixed
-    /// vocabulary only - no source text or URL ever appears.
+    
+    
     #[wasm_bindgen(js_name = "take_trace")]
     pub fn take_trace(&self) -> String {
         self.inner.take_trace()
@@ -181,16 +181,16 @@ impl JsRewriter {
     }
 }
 
-/// The CSS url() encoder shared by the one-shot pass and the streaming
+
 /// rewriter: engine routes are unwrapped to the innermost destination
 /// and re-emitted once, everything else resolves against the stylesheet
-/// base and encodes to an engine route (issue #1 finding 4).
+
 fn css_enc(cfg: RewriteConfig, base: String) -> Box<dyn Fn(&str) -> String> {
     Box::new(move |u: &str| -> String {
         // The fragment is client-side and is re-attached after the
         // route, on both the engine-route unwrap branch and the
-        // ordinary branch below. Route decoding stops at '#', so the
-        // fragment is split from the route part only, never lost.
+        
+        
         let (target, frag) = match u.split_once('#') {
             Some((b, f)) => (b, format!("#{}", f)),
             None => (u, String::new()),
@@ -205,7 +205,7 @@ fn css_enc(cfg: RewriteConfig, base: String) -> Box<dyn Fn(&str) -> String> {
         let abs = crate::encode::resolve(u, &base);
         // #199: fragments are client-side only (SVG sprite symbol
         // selection, in-page anchors): they must never become part of
-        // the encoded target - every "#symbol" variant of one sprite
+        
         // is the same network resource. Same invariant as
         // Rewriter::enc_route, which the HTML path already keeps.
         if abs.is_empty() || abs.starts_with('#') {
@@ -246,7 +246,7 @@ pub fn rewrite_js_body_export(
     r.rewrite_js_body(&js)
 }
 
-/// #449: does this script body pin its generated URLs with an
+
 /// anchored ^https?: regex? Pinned bodies keep their URL literals
 /// verbatim in rewriteJsBody (the loader validates them); the SW
 /// records the machine-readable literal-skip reason when this fires.
@@ -256,23 +256,23 @@ pub fn has_origin_pinning_regex(js: String) -> bool {
 }
 
 /// #726 (runtime eval virtualization): the location-read rename
-/// pass alone, exposed for the page-side eval shim. URL literals,
-/// frame-buster passes and every other seam stay untouched - the
-/// eval'd program keeps its exact network shape, only location /
-/// document.URL reads rename to the __zl view, exactly as a served
+
+
+
+
 /// script body gets them. Fail-closed by construction: the export
-/// carries no context to get wrong, and the shim only calls it on
+
 /// sites that opted into virtual origin reporting (#725).
 #[wasm_bindgen(js_name = "rewriteGlobals")]
 pub fn rewrite_globals_export(js: String) -> String {
     crate::js::globals::rewrite_globals(&js)
 }
 
-/// #726 run 17: the frame-realm variant of the globals pass for the
+
 /// page-side eval shim: a subframe realm keeps top/parent.location
 /// reads native (frame-detection checks must answer like a real
-/// browser: the embedder's location is not this realm's own), while
-/// its own location reads rename to __zl exactly as in top mode.
+
+
 #[wasm_bindgen(js_name = "rewriteGlobalsFrame")]
 pub fn rewrite_globals_frame_export(js: String) -> String {
     crate::js::globals::rewrite_globals_frame(&js)
@@ -283,7 +283,7 @@ pub fn rewrite_globals_frame_export(js: String) -> String {
 /// (window.top/parent are [LegacyUnforgeable] - no defineProperty can
 /// shadow them), whose location reports the realm's virtual origin.
 /// top.location === location stays false: the stand-in's location is
-/// a separate object from __zl (the run-16 frame lie must not return).
+
 #[wasm_bindgen(js_name = "rewriteGlobalsSentinel")]
 pub fn rewrite_globals_sentinel_export(js: String) -> String {
     crate::js::globals::rewrite_globals_sentinel(&js)
@@ -310,9 +310,9 @@ pub fn rewrite_css(
 }
 
 /// Streaming CSS rewriter for standalone stylesheet bodies (2.4
-/// Bromide): the SW feeds response chunks in, gets rewritten chunks
-/// out. No whole-body buffering, so large CSS does not delay first
-/// paint, and no document init is injected (CSS is not a document).
+
+
+
 #[wasm_bindgen]
 pub struct JsCssRewriter {
     inner: crate::html::css::CssRewriter,
@@ -338,7 +338,7 @@ impl JsCssRewriter {
         }
     }
 
-    /// Feed one body chunk, get back everything that can be emitted now.
+    
     pub fn process(&mut self, chunk: String) -> String {
         self.inner.process(&chunk)
     }
@@ -360,7 +360,7 @@ pub fn globals_stats() -> String {
 mod tests {
     use super::*;
 
-    /// #199: a css url() with a fragment keeps the fragment
+    
     /// client-side: the encoded token never contains it, so every
     /// "#symbol" variant of one sprite stays one network identity.
     #[test]
@@ -389,8 +389,8 @@ mod tests {
     }
 
     /// #199 regression: the streaming CSS path (JsCssRewriter's engine)
-    /// must keep fragments client-side at every chunk split, both for
-    /// a plain sprite reference and for an already-encoded engine route
+    
+    
     /// carrying a fragment (the unwrap branch must re-attach it).
     #[test]
     fn css_url_fragments_hold_across_every_chunk_split() {

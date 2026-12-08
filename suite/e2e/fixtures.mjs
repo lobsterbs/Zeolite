@@ -1,28 +1,4 @@
-/* Deterministic dual fixture origins for the browser E2E suite
-   (issue #35). Two node:http servers on fixed loopback ports so page
-   content can embed both origins byte-stably:
 
-   - A = http://127.0.0.1:7101  (the proxied site under test)
-   - B = http://localhost:7102  (a second host and port: cross-origin
-     requests, beacons, EventSource, virtual-context isolation)
-
-   /api/data deliberately sends NO Access-Control-Allow-Origin: a
-   browser-direct cross-origin fetch/XHR/EventSource from the engine
-   page fails CORS and the page cannot read it. Only an engine-served
-   response (applyEngineCors stamps the engine's own CORS facts) is
-   readable - that asymmetry is the #34 canary.
-
-   Every hit is recorded with its Referer. The engine rebuilds the
-   Referer from the real destination (forwardedHeaders drops the
-   page's engine-origin referer and re-stamps it), so a hit whose
-   Referer mentions the engine origin or a /j/ route is a
-   browser-direct escape: the wire log is the second, wire-level
-   escape gate, independent of CDP semantics.
-
-   The engine's SSRF policy blocks loopback by default; the harness
-   starts zeolite-server with ZL_TEST_ALLOW_PRIVATE_DESTS=1 +
-   ZL_TEST_EGRESS=1 (the same two-key test-only hatch the compat job
-   uses). */
 
 import { createServer } from "node:http";
 import { createServer as createTlsServer } from "node:https";
@@ -38,35 +14,24 @@ export const PORT_B = 7102;
 export const ORIGIN_A = `http://127.0.0.1:${PORT_A}`;
 export const ORIGIN_B = `http://localhost:${PORT_B}`;
 
-/* #544: a third, TLS fixture origin with a self-signed cert, so the
-   browser suite can exercise wss:// direct-vs-proxied. The wasm
-   transport cannot verify this cert: the proxied arm must fail
-   honestly (the bridge open deadline), the direct arm (launched with
-   ignoreHTTPSErrors) echoes. */
+
 export const PORT_T = 7103;
 export const ORIGIN_T = "https://127.0.0.1:" + PORT_T;
 
-/* 1x1 transparent PNG (naturalWidth > 0 asserts the image decoded). */
+
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64",
 );
 
-/* #96: fixed probe body + etag for the pass-through invariant
-   (single-range slicing + conditional GETs behave like a spec origin). */
+
 const PT_BODY = Buffer.from(
   "zl-pt-abcdefghijklmnopqrstuvwxyz-0123456789-ABCDEFGHIJKLMNOPQRSTUV",
   "utf8",
 );
 const PT_ETAG = '"zl-pt-1"';
 
-/* #99: large-document fixture. ~2.2 MB of tag-dense HTML built once
-   per fixture process and sliced at fixed byte offsets so multi-byte
-   UTF-8 sequences land split across chunk boundaries (the
-   incremental rewriter decoder has to flush them). Served with no
-   content-length (chunked framing) and cache-control: no-store so
-   the engine page cache never answers it: the load always rides
-   the wisp transport and the streaming rewriter. */
+
 const BIGDOC_ITEMS = 20000;
 let bigdocChunks = null;
 function buildBigdoc() {
@@ -119,10 +84,7 @@ function send(res, type, body, extra) {
   res.end(body);
 }
 
-/* #544: a minimal RFC 6455 echo endpoint. Client frames are masked;
-   the reply echoes the same opcode and payload, close frames are
-   answered, pings are ponged. Enough for echo round trips - no
-   fragmentation of control frames, no extensions, by design. */
+
 const WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const CRLF = String.fromCharCode(13, 10);
 function wsEchoUpgrade(server) {
@@ -164,10 +126,7 @@ function wsEchoUpgrade(server) {
   });
 }
 
-/* #544: the TLS fixture. Self-signed cert minted at start (openssl,
-   one-day validity, SAN covers localhost and 127.0.0.1), removed at
-   stop. Any GET serves a minimal page so a direct context can land
-   on it; the ws echo upgrade rides the same listener. */
+
 export async function startTlsFixture(port) {
   const tmp = mkdtempSync(join(tmpdir(), "zl-ws-tls-"));
   const keyPath = join(tmp, "key.pem");
@@ -190,20 +149,14 @@ export async function startTlsFixture(port) {
 }
 
 export function startFixture(port) {
-  /* #556 harness bug: the redirect endpoints must stamp the fixture's
-     ACTUAL serving origin, not the shared 7101/7102 defaults - replay-spool
-     starts its fixtures on 7125/7126 to avoid colliding with the other
-     suites, so every /api/redirbody Location pointed at a dead 7101 and the
-     direct oracle fetch rejected with ERR_CONNECTION_REFUSED ("Failed to
-     fetch", 6/6 in CI whenever no leftover 7101 listener was still up). */
+  
   const origin = "http://" + (port === PORT_B ? "localhost:" : "127.0.0.1:") + port;
   const hits = [];
   const sseStreams = [];
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
     let body = "";
-    /* #556: the exact request bytes for the echohash endpoint; the
-       string copy above is lossy for binary bodies. */
+    
     const bufs = [];
     req.on("data", (c) => {
       body += c;
@@ -249,14 +202,10 @@ export function startFixture(port) {
       } else if (path === "/dir/initiator-nav.html") {
         send(res, "text/html; charset=utf-8", `<!doctype html><html><body><p id="initiator-nav-marker">navigation initiator</p></body></html>`);
       } else if (path === "/dir/refresh.html") {
-        /* #36: the meta refresh target must be rewritten to an engine
-           route, otherwise the refresh navigates the proxied frame
-           browser-direct and escapes the engine entirely. */
+        
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><meta http-equiv="refresh" content="0; url=landing.html"></head><body>refreshing</body></html>`);
       } else if (path === "/dir/based.html") {
-        /* #36: <base href> must fold later relative URLs. The SVG has
-           an intrinsic width of 7 and only exists under /sub/, so only
-           a base-folded load can ever produce naturalWidth 7. */
+        
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><base href="/sub/"></head><body><p id="zl-based">based</p><img id="bi" src="logo.svg" alt="b"></body></html>`);
       } else if (path === "/sub/logo.svg") {
         send(res, "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="7" height="7"><rect width="7" height="7" fill="#333"/></svg>`);
@@ -294,9 +243,7 @@ export function startFixture(port) {
           `fetch("${ORIGIN_B}/api/data").then(r => r.json()).then(j => { self.__zlConfig.fetched = j.zl; }).catch(() => { self.__zlConfig.fetched = "failed"; });`,
         ].join("\n"));
       } else if (path === "/dir/shared-identity.js") {
-        /* #453/#547: one ID per worker global. The storage probe uses
-           the site's worker-scoped IndexedDB wrapper installed by the
-           prelude, while the fetch observes the worker's cookie jar. */
+        
         send(res, "text/javascript", [
           `const sharedId = Date.now().toString(36) + "." + Math.random().toString(36);`,
           `let connectionCount = 0;`,
@@ -304,17 +251,10 @@ export function startFixture(port) {
           `self.onconnect = (e) => { connectionCount++; const p = e.ports[0]; p.onmessage = async (m) => { if (m.data === "id") { p.postMessage({ id: sharedId }); return; } const d = m.data || {}; if (d.op === "context") { try { const ns = await namespaceId(); const r = await fetch("/api/worker-context?kind=sharedworker", { cache: "no-store" }); const cookie = await r.json(); p.postMessage({ nonce: d.nonce, value: { id: sharedId, connections: connectionCount, namespace: ns, cookie: cookie.cookie } }); } catch (err) { p.postMessage({ nonce: d.nonce, error: String(err) }); } } else if (d.op === "ping") { p.postMessage({ nonce: d.nonce, value: { id: sharedId, connections: connectionCount } }); } }; p.start(); };`,
         ].join("\n"));
       } else if (path === "/dir/pinned.html") {
-        /* #449: a page whose loader script pins its generated URLs
-           with an anchored origin regex. */
+        
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><title>zl pinned</title></head><body><p id="zl-pinned">zl-pinned-page</p><script src="pinned.js"></script></body></html>`);
       } else if (path === "/dir/pinned.js") {
-        /* #449: a gapi-shaped origin-pinning loader. The rewriter
-           must skip the URL-literal pass for this body (the pin regex
-           rejects route tokens, the loader throws "Bad hint" before
-           any fetch), while the runtime seams (fetch shim, anchor
-           nav guard, window.open guard) keep every destination on
-           the engine. The popup stays open: the E2E check inspects
-           its URL before closing it. */
+        
         send(res, "text/javascript", [
           `var va=/^https?:\\/\\/[a-z0-9_.-]+(:[0-9]+)?\\/dir\\/[a-z-]+\\.html$/;`,
           `var u="http://127.0.0.1:7101/dir/anchor-pinned.html";`,
@@ -330,7 +270,7 @@ export function startFixture(port) {
       } else if (path === "/dir/popup-pinned.html") {
         send(res, "text/html; charset=utf-8", `<!doctype html><p id="zl-pp">popup-target</p>`);
       } else if (path === "/api/data") {
-        /* No CORS headers: the #34 canary. Browser-direct = unreadable. */
+        
         send(res, "application/json", `{"zl":"api"}`);
       } else if (path === "/api/worker-context") {
         send(res, "application/json", JSON.stringify({ cookie: req.headers.cookie ?? "" }), { "cache-control": "no-store" });
@@ -348,11 +288,7 @@ export function startFixture(port) {
           send(res, "text/plain; charset=utf-8", "initiator-ok", { "cache-control": "no-store" });
         }
       } else if (path === "/api/echohash") {
-        /* #556: reads the whole request body and answers its SHA-256
-           plus the request facts, so a redirect-replayed upload is
-           verified by content hash, not just status. ACAO * so the
-           direct oracle can read a cross-origin hop's echo; no-store
-           so an echoed upload never enters the page cache. */
+        
         const bytes = Buffer.concat(bufs);
         res.writeHead(200, {
           "content-type": "application/json",
@@ -368,12 +304,7 @@ export function startFixture(port) {
           authorization: req.headers["authorization"] ?? "",
         }));
       } else if (path.startsWith("/api/redirbody/")) {
-        /* #556: one endpoint per redirect kind, landing on the hash
-           echo. 307/308 replay the body; 301/302/303 convert to GET
-           (dropping POST bodies) exactly like the fetch spec, so the
-           direct oracle shows the expected method and the engine is
-           compared against it. ?to= points the hop at another fixture
-           origin for the cross-origin matrix. */
+        
         const code = Number(path.slice("/api/redirbody/".length));
         if ([301, 302, 303, 307, 308].includes(code)) {
           const to = new URL(req.url ?? "/", origin).searchParams.get("to");
@@ -384,8 +315,7 @@ export function startFixture(port) {
           res.end("bad redirect code");
         }
       } else if (path.startsWith("/api/echo")) {
-        /* #38: echoes the request line the engine actually forwarded - a
-           doubled or dropped query is visible in req.url. */
+        
         send(res, "application/json", JSON.stringify({ zl: "echo", url: req.url }));
       } else if (path === "/data.json") {
         send(res, "application/json", `{"zl":"root"}`);
@@ -396,11 +326,7 @@ export function startFixture(port) {
         res.write("data: zl-sse-2\n\n");
         sseStreams.push(res);
       } else if (path === "/api/passthrough") {
-        /* #96: pass-through invariant probe. Echoes the request facts the
-           NativeTransit contract must preserve (method, content-type,
-           origin, cookie) and owns range + conditional semantics like a
-           spec origin. The E2E harness fetches the exact same probes
-           browser-direct and engine-proxied and compares the two. */
+        
         const range = req.headers.range;
         const inm = req.headers["if-none-match"];
         if (range) {
@@ -440,8 +366,7 @@ export function startFixture(port) {
           );
         }
       } else if (path === "/api/stream") {
-        /* #96: three time-separated chunks - the pass-through invariant
-           is that streaming stays streaming, not buffered whole. */
+        
         res.writeHead(200, { "content-type": "text/plain", "x-zl-fx": "passthrough" });
         let i = 0;
         const tick = () => {
@@ -463,24 +388,16 @@ export function startFixture(port) {
       } else if (path === "/setcookie") {
         send(res, "text/plain", "cookie-set", { "set-cookie": "fx=1; Path=/" });
       } else if (path === "/setcookie2") {
-        /* #96: a distinct cookie so the pass-through probe never rides
-           another check's cached /setcookie response (the engine page
-           cache would serve it without an upstream hit, so the jar
-           admission the probe needs would never run). */
+        
         send(res, "text/plain", "cookie-set", { "set-cookie": "fx2=1; Path=/" });
       } else if (path === "/setcookie3") {
-        /* #534: a readable cookie for the cookieStore change-event
-           check; one Set-Cookie per response so the answer never
-           depends on how a multi-header value was joined. */
+        
         send(res, "text/plain", "cookie-set", { "set-cookie": "fxs=1; Path=/" });
       } else if (path === "/setcookie4") {
-        /* #534: an HttpOnly cookie the facade and document.cookie must
-           both hide. */
+        
         send(res, "text/plain", "cookie-set", { "set-cookie": "fxh=1; Path=/; HttpOnly" });
       } else if (path === "/setsamesite") {
-        /* #534: one SameSite matrix cookie per call (c=strict|lax|none).
-           None carries Secure; loopback origins are trustworthy, so
-           Chromium stores it and so does the jar admission. */
+        
         const c = (req.url ?? "").split("?")[1]?.split("=")[1];
         const ck = c === "strict" ? "ssStrict=1; Path=/; SameSite=Strict"
           : c === "lax" ? "ssLax=1; Path=/; SameSite=Lax"
@@ -493,18 +410,13 @@ export function startFixture(port) {
         send(res, "application/json", JSON.stringify({ cookie: req.headers.cookie ?? "" }),
           { "cache-control": "no-store" });
       } else if (path === "/nav-cookie.html") {
-        /* #534: top-level navigation attachment proof: the fixture
-           renders the Cookie header of the navigation request itself
-           into the document. */
+        
         send(res, "text/html; charset=utf-8",
           `<!doctype html><p id="zl-nav-cookie">${(req.headers.cookie ?? "").replace(/</g, "&lt;")}</p>`);
       } else if (path === "/sw-probe.js") {
         send(res, "text/javascript", "self.addEventListener('install', () => {});\n");
       } else if (path === "/api/methods") {
-        /* #92 torture battery: full-fidelity echo (method, selected
-           request headers, body) with REAL CORS answers so the direct
-           model can preflight. OPTIONS answers the preflight; the
-           actual response echoes the request Origin when present. */
+        
         if (req.method === "OPTIONS") {
           res.writeHead(204, {
             "access-control-allow-origin": req.headers.origin ?? "*",
@@ -514,11 +426,7 @@ export function startFixture(port) {
           });
           res.end();
         } else {
-          /* no-store: the engine page cache is cache-first with a
-             10-minute fallback TTL when no Cache-Control is present,
-             so a cached echo would answer the cookie-lifecycle reads
-             without an upstream hit and the jar admission under test
-             would never run. The echo must always hit the fixture. */
+          
           const extra = { "cache-control": "no-store" };
           if (req.headers.origin) {
             extra["access-control-allow-origin"] = req.headers.origin;
@@ -536,19 +444,15 @@ export function startFixture(port) {
           }), extra);
         }
       } else if (path === "/api/upload") {
-        /* #92: multipart echo. The boundary differs per request, so the
-           battery compares the semantic fields, not the raw bytes.
-           no-store for the same page-cache reason as /api/methods. */
+        
         send(res, "application/json", JSON.stringify({ zl: "upload", ct: req.headers["content-type"] ?? null, body }), { "cache-control": "no-store" });
       } else if (path === "/api/gzip") {
-        /* #92: content-encoding body. The invariant is the DECODED text
-           the page reads, whichever layer ends up decoding. */
+        
         const gz = gzipSync(Buffer.from("zl-gzip-body-0123456789", "utf8"));
         res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip", "content-length": gz.length });
         res.end(gz);
       } else if (path === "/api/bigbody") {
-        /* #92: ~1 MiB deterministic body in 12 time-separated writes
-           with no content-length (chunked framing, EOF-delimited). */
+        
         const line = "zl-big-0123456789abcdef\r\n";
         const block = Buffer.from(line.repeat(4096)); /* 96 KiB */
         res.writeHead(200, { "content-type": "text/plain", "x-zl-fx": "big" });
@@ -564,9 +468,7 @@ export function startFixture(port) {
         };
         tick();
       } else if (path === "/dir/bigdoc.html") {
-        /* #99: first chunk goes out immediately (TTFB), then 150 ms
-           gaps make the progressive parse observable; chunked
-           framing, no-store. */
+        
         const chunks = bigdocChunks ?? buildBigdoc();
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         let i = 0;
@@ -581,7 +483,7 @@ export function startFixture(port) {
         };
         tick();
       } else if (path === "/api/slow") {
-        /* #92: 700ms TTFB - slow responses must complete, not time out. */
+        
         setTimeout(() => send(res, "text/plain", "zl-slow-ok"), 700);
       } else if (path === "/api/teapot") {
         res.writeHead(418, { "content-type": "text/plain", "content-length": 6 });
@@ -590,9 +492,7 @@ export function startFixture(port) {
         res.writeHead(500, { "content-type": "text/plain", "content-length": 11 });
         res.end("server-boom");
       } else if (path.startsWith("/api/redir")) {
-        /* #92: one endpoint per redirect code, all landing on the echo.
-           The battery POSTs to each and compares the method/body the
-           spec says the redirect must produce. */
+        
         const code = Number(path.slice("/api/redir".length));
         if ([301, 302, 303, 307, 308].includes(code)) {
           res.writeHead(code, { location: `${origin}/api/methods` });
@@ -602,9 +502,7 @@ export function startFixture(port) {
           res.end("nope");
         }
       } else if (path.startsWith("/api/chain/")) {
-        /* #92: N-hop 302 chain. 5 stays inside the engine's hop cap, 15
-           crosses it: the engine surfaces the 11th hop with a mapped
-           Location and the browser re-enters the engine for the rest. */
+        
         const n = Number(path.slice("/api/chain/".length));
         if (Number.isInteger(n) && n >= 0) {
           res.writeHead(302, { location: n === 0 ? `${origin}/api/methods` : `${origin}/api/chain/${n - 1}` });
@@ -614,29 +512,18 @@ export function startFixture(port) {
           res.end("nope");
         }
       } else if (path === "/api/cookiestart") {
-        /* no-store: a page-cached Set-Cookie response would be served
-           without an upstream hit, so the jar admission under test
-           would never run. */
+        
         send(res, "text/plain", "cookie-set", { "cache-control": "no-store", "set-cookie": "zlt=1; Path=/" });
       } else if (path === "/api/cookiedel") {
         send(res, "text/plain", "cookie-del", { "cache-control": "no-store", "set-cookie": "zlt=; Path=/; Max-Age=0" });
       } else if (path === "/api/cookiesecure") {
-        /* #92: Secure+SameSite=Strict cookie. Loopback is a trustworthy
-           origin so the DIRECT browser stores and sends it over plain
-           http; the engine jar honors the Secure attribute against the
-           real target scheme and does not attach it - the battery pins
-           that divergence as documented behavior. */
+        
         send(res, "text/plain", "cookie-secure", { "cache-control": "no-store", "set-cookie": "zls=1; Path=/; Secure; SameSite=Strict" });
       } else if (path === "/dir/unicode/%C3%A5.png") {
         res.writeHead(200, { "content-type": "image/png", "content-length": PNG.length });
         res.end(PNG);
       } else if (path === "/dir/torture.html") {
-        /* #92: the rewriter torture page. Edge constructs on purpose:
-           a CRLF inside a tag, an unquoted attribute value, padded
-           attribute spacing, a unicode path, srcset, an iframe, a
-           relative anchor, a JS string-literal URL (rewriter pass)
-           and a runtime-concatenated URL (the honest gap: no static
-           pass can see it). */
+        
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><title>zl torture</title>
 <link rel="stylesheet" href="torture.css">
 <style>.tl-inl{background:url("img.png")}</style>
@@ -673,12 +560,7 @@ var pre = "/dir/"; var im3 = new Image(); im3.id = "concat"; im3.src = pre + "im
         res.writeHead(200, { "content-type": "font/woff2", "content-length": woff.length });
         res.end(woff);
       } else if (path === "/spa/home" || path.startsWith("/spa/")) {
-        /* #236: pathname-routed SPA fixture. The same shell answers
-           every route; the inline router matches location.pathname
-           (the #235 rename turns that read into the bootstrap's
-           virtual location) and renders the matched path, so the
-           engine either hands the router the real path or the
-           fixture degrades exactly like an unpatched SPA. */
+        
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><title>zl spa</title></head><body>
 <p id="zl-spa-marker">zl-spa-page</p>
 <p id="zl-spa-route"></p>
@@ -707,10 +589,7 @@ document.getElementById("zl-spa-go").addEventListener("click", function () {
   });
   wsEchoUpgrade(server);
   return new Promise((resolve) => {
-    /* #534: dual-stack loopback. The *.localhost cross-site fixture
-     hostname resolves to ::1 first on glibc (nss myhostname) and to
-     127.0.0.1 inside Chromium; binding "::" serves both without
-     changing the 127.0.0.1 origins every other check uses. */
+    
   server.listen(port, "::", () => {
       resolve({
         server,

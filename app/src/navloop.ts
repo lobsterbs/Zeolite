@@ -1,16 +1,4 @@
-/* #745 pin 277: navigation-loop detector. The x.com reload spam reloads
-   the document every few seconds, so the rows that explain the reload
-   belong to dead generations and never reach the spamming document's
-   own scoped export. This detector keeps a sliding window of decoded
-   navigate-mode requests ACROSS generations and, once a destination
-   repeats enough inside the window, emits a NAVIGATION warning row
-   scoped to the CURRENT navigation's client (the minted trace carries
-   the client id, so the row lands in the live generation's "this
-   document" export). The same row carries the count of upstream
-   requests that dispatched but never produced a response row, which
-   is the "the boot API call hung" signature. Hot path stays cheap:
-   one ring push per navigation, one DIAG row per navigation once the
-   threshold is met, one bounded ring scan per verdict. */
+
 import { DIAG, type DiagEvent } from "./diag";
 
 export const NAVLOOP_WINDOW_MS = 30_000;
@@ -27,15 +15,13 @@ export interface NavLoopHit {
   clientId: string;
   destination: string;
   traceId?: string;
-  /* #745 follow-up: true when the navigation carried Sec-Fetch-User: ?1
-     (a human-initiated reload). Scripted location.reload() loops do
-     not send it. */
+  
   user?: boolean;
 }
 
 let hits: NavLoopHit[] = [];
 
-/** Pure verdict: how many hits for dest are inside the window at now. */
+
 export function navLoopVerdict(
   windowHits: NavLoopHit[],
   dest: string,
@@ -46,9 +32,7 @@ export function navLoopVerdict(
   return { count: same.length, spanMs: now - same[0].ts };
 }
 
-/** Upstream requests that dispatched but never produced a later row on
-   the same trace. Heuristic by design: the ring is the only evidence,
-   and a row that arrived late still counts as answered. */
+
 export function unansweredUpstreams(now: number): { total: number; samples: string[] } {
   const all = DIAG.eventsSince(0);
   const byTrace = new Map<string, DiagEvent[]>();
@@ -122,13 +106,7 @@ export function recordNavigation(
   recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId, user);
 }
 
-/* #745 follow-up (reload-loop breaker): once the detector fires for a
-   destination, the navigate handler answers further document navigations
-   to it with an engine interstitial instead of proxying the document
-   again, so a page that reloads itself in a tight loop stops spamming
-   upstream. The interstitial offers a one-shot manual reload: it posts
-   zl:navLoopBypass, the worker arms the bypass for that destination, and
-   the next navigation proxies normally (consuming the bypass). */
+
 const NAVLOOP_BYPASS_CAP = 64;
 const bypasses = new Set<string>();
 
@@ -141,18 +119,7 @@ export function armNavLoopBypass(dest: string): void {
   }
 }
 
-/** True when dest is looping inside the window and no one-shot bypass is
-    armed for it. An armed bypass is consumed (one manual reload).
 
-    Live evidence (2026-12-05, pin 282 probe24): a same-frame
-    location.reload() loop keeps ONE client id across generations
-    (35 reloads in 45s, all the same client). Verdict: threshold met
-    inside the window AND at least one client repeated the destination
-    (a loop repeats per client; one-shot loads of the same URL by many
-    distinct clients are fan-out, not a loop, e.g. benchmarks loading
-    the same fixture in a fresh iframe every iteration) AND the latest
-    hit is not user-initiated (Sec-Fetch-User: ?1, which a human F5
-    sends and a scripted reload does not). */
 export function navLoopBlockedAt(dest: string, now: number): boolean {
   if (bypasses.has(dest)) {
     bypasses.delete(dest);
@@ -160,10 +127,7 @@ export function navLoopBlockedAt(dest: string, now: number): boolean {
   }
   const same = hits.filter((h) => h.url === dest && now - h.ts <= NAVLOOP_WINDOW_MS);
   if (same.length < NAVLOOP_THRESHOLD) return false;
-  /* A loop repeats per client: a same-frame location.reload keeps one
-     client id, a spamming pane reloads itself. One-shot loads of the
-     same URL by distinct clients are fan-out (benchmark iframes), not
-     a loop. */
+  
   const perClient = new Map<string, number>();
   for (const h of same) {
     if (h.clientId === "") continue;
@@ -190,8 +154,7 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** Minimal interstitial for a broken reload loop. The button arms a
-    one-shot bypass over the control port, then reloads once. */
+
 export function navLoopBreakHtml(dest: string): string {
   const safe = JSON.stringify(dest);
   return "<!doctype html><meta charset=utf-8><title>Reload loop paused</title>" +

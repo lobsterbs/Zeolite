@@ -126,10 +126,7 @@ describe("mounted-surface conformance (#516 seed)", () => {
   });
 });
 
-/* #516 slice 2: the mounted surface diffed against the exhaustive
-   Firefox inventory (firefox-inventory.ts). The action family mounts
-   one namespace per manifest kind, so the union of three fixtures is
-   the full mountable surface. */
+
 describe("Firefox API inventory conformance (#516 slice 2)", () => {
   const FB_PERMISSIONS = [...ALL_NS_PERMISSIONS, "declarativeNetRequestFeedback"];
 
@@ -211,9 +208,7 @@ describe("Firefox API inventory conformance (#516 slice 2)", () => {
   it("the gap report answers the documented honest gaps (#517-#524 diff baseline)", async () => {
     const { browser } = await mountSurface();
     const report = firefoxGapReport(browser);
-    /* unmounted namespaces come with reasons. bookmarks no longer
-       belongs here: the #520 slice mounts it (drop it from this list
-       when a namespace gains its implementation). */
+    
     const absent = new Map(report.absentNamespaces.map((a) => [a.name, a.reason]));
     for (const ns of ["idle", "sessions", "sidebarAction", "userScripts"]) {
       expect(absent.get(ns)?.length, `${ns} absent without a reason`).toBeGreaterThan(0);
@@ -222,19 +217,15 @@ describe("Firefox API inventory conformance (#516 slice 2)", () => {
     expect(absent.has("history"), "history mounted by the #520 slice").toBe(false);
     expect(absent.has("topSites"), "topSites mounted by the #520 slice").toBe(false);
     expect(absent.has("identity"), "identity mounted by the #522 slice").toBe(false);
-    /* member-level gaps the compat matrix documents; storage.managed
-       left the list when the #520 slice mounted the read-only
-       enterprise-policy area. */
+    
     const missingOf = (ns: string) => report.missingMembers.find((m) => m.namespace === ns)?.members ?? [];
     expect(missingOf("i18n")).toContain("detectLanguage");
     expect(missingOf("storage"), "managed mounted by the #520 slice").toEqual([]);
-    /* requestUpdateCheck/setUninstallURL left the runtime list in the
-       #518 slice; the native-messaging and page surfaces stay open. */
+    
     expect(missingOf("runtime")).toContain("connectNative");
     expect(missingOf("runtime")).not.toContain("setUninstallURL");
     expect(missingOf("runtime")).not.toContain("requestUpdateCheck");
-    /* duplicate/highlight/TAB_ID_NONE left the tabs list in the #519
-       slice; reload and friends stay open. */
+    
     expect(missingOf("tabs")).toContain("reload");
     expect(missingOf("tabs")).not.toContain("duplicate");
     expect(missingOf("tabs")).not.toContain("highlight");

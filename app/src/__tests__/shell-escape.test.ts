@@ -2,17 +2,7 @@ import "fake-indexeddb/auto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #416 slice 1: the shell navigation lockdown. A hijacked top-level
-   navigation is the one request shape whose committed URL the host UI
-   itself owns, and the fetch spec exposes the hijack precisely: the
-   initiator (clientId) is the nested pane while the window being
-   replaced (replacesClientId) is the shell. These tests pin both call
-   sites of the recapture (the foreign branch for cross-origin
-   targets, the engine path right before the disabled-site gate for
-   decoded routes) and every fail-closed exclusion. The transport
-   mock, self and caches stubs mirror request.test.ts: the vendored
-   libcurl bundle never loads under vitest and these tests pin
-   classification, not transport. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -45,10 +35,7 @@ import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../code
 describe("shell escape recapture (#416 slice 1)", () => {
   const ORIGIN = "https://shell.example";
   const KEY = b64uEncode(Uint8Array.from({ length: 16 }, (_, i) => i));
-  /* The parked-page shape of the MSAL/AAD authorize hijack: the
-     committed query route carries the engine-origin redirect_uri the
-     page minted (Arm B of the login-host fix passes it through, and
-     the recapture must reopen exactly what the ladder decoded). */
+  
   const PAGE =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=cid&redirect_uri=" +
     encodeURIComponent(ORIGIN + "/mail/") +
@@ -86,8 +73,7 @@ describe("shell escape recapture (#416 slice 1)", () => {
     return { ev, armed };
   };
 
-  /* The boot route restore mints and installs its own key when the
-     key history is empty; every key the tests set must outlive it. */
+  
   beforeAll(async () => {
     await routeReady;
   });
@@ -198,10 +184,7 @@ describe("shell escape recapture (#416 slice 1)", () => {
   });
 
   it("serves when the replaced top document is on another origin", async () => {
-    /* the cross-origin class falls through to the #101 passthrough,
-    which hands the request to the browser's own fetch; that fetch is
-    stubbed the same way request.test.ts stubs its passthrough class:
-    vitest's real network fetch must never answer a test. */
+    
     const fetchStub = vi.fn(async () => new Response("origin", { status: 200 }));
     vi.stubGlobal("fetch", fetchStub);
     clients["shell-1"] = shellClient("top-level", "https://other.example/");
@@ -225,12 +208,7 @@ describe("shell escape recapture (#416 slice 1)", () => {
     expect(transportMock.urls).toEqual([PAGE]);
   });
 
-  /* #416 follow-up: the retest capture escaped with no evidence row,
-     so the gate consultation now records one row per navigate
-     document GET, the two client ids and the decision embedded in the
-     verdict. These tests pin the row for each decisive outcome: the
-     ids must surface even when the gate fails closed, because the
-     ids are the only field-level record a KDL export will carry. */
+  
   const gateRows = () =>
     netLog.filter((r) => typeof r.verdict === "string" && r.verdict.startsWith("escape-gate "));
   const lastGate = () => gateRows()[gateRows().length - 1]?.verdict;

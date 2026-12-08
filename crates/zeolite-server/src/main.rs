@@ -1,19 +1,10 @@
-//! Thin entrypoint: all logic lives in the library so the tests can
+
 //! exercise it. See `zeolite_server` docs for the architecture.
 
 use std::io::Write;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 
-/* Logs must never stall serving. tracing_subscriber::fmt() writes
- * each event with a blocking write on the caller thread, and on the
- * async runtime that thread is a tokio worker. A stdout consumer that
- * stops draining (a harness spawning the server with piped stdio it
- * never reads, a paused container log driver) fills the OS pipe and
- * wedges the whole server: in the reproduction every request, static
- * files included, froze once ~400 wisp upgrades had logged. Each event
- * now goes through a bounded channel to one drain thread. A full
- * buffer DROPS the event: a lost log line is honest, a blocked
- * runtime worker is not. */
+
 struct NonBlockingWriter {
     tx: SyncSender<Vec<u8>>,
 }
@@ -74,10 +65,10 @@ async fn main() {
         .init();
 
     // Fail closed: a half-set or malformed auth configuration must
-    // never turn into an open server that only looks configured.
+    
     // Config layering: defaults < KDL file (ZL_CONFIG / --config)
-    // < environment < CLI flags. The file is parsed before the env
-    // overlay so the environment still wins over it; a missing or
+    
+    
     // malformed file refuses to start instead of running defaults.
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut cfg = match config_path(&argv) {
@@ -91,11 +82,11 @@ async fn main() {
         None => zeolite_server::Config::from_env().unwrap_or_else(|e| abort(&e)),
     };
     // --port, --static, --bind and --config are parsed here (file,
-    // env and defaults apply below them; Config is validated before
-    // the flags, and a bad value must fail loudly). Both flags were
+    
+    
     // once silently ignored: every compat fixture server bound the
-    // 6002 default and died on bind with AddrInUse against the base
-    // server, and three CI runs blamed the runner for squatting the
+    
+    
     // fixed ports before anyone checked whether the flag worked.
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -124,13 +115,13 @@ async fn main() {
     let bind = cfg.bind.clone();
     let app = zeolite_server::build_app(zeolite_server::Shared::new(cfg));
 
-    // Loopback by default (Config::bind): the relay is an open proxy
-    // to the public internet, so binding every interface is the
+    
+    
     // operator's explicit choice (ZL_BIND / --bind).
     let addr = format!("{}:{}", bind, port);
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
-    // Log the bound address, not the requested port: --port 0 lets the
-    // kernel pick a free port on a shared host, and the compat suite
+    
+    
     // parses this line to learn the real port.
     let local = listener.local_addr().expect("local_addr");
     let version = env!("CARGO_PKG_VERSION");
@@ -144,7 +135,7 @@ async fn main() {
     .expect("serve");
 }
 
-/// Locate the KDL config file, if any. `--config <path>` beats the
+
 /// ZL_CONFIG environment variable; an empty ZL_CONFIG means none.
 fn config_path(argv: &[String]) -> Option<String> {
     if let Some(i) = argv.iter().position(|a| a == "--config") {
@@ -157,7 +148,7 @@ fn config_path(argv: &[String]) -> Option<String> {
     std::env::var("ZL_CONFIG").ok().filter(|v| !v.is_empty())
 }
 
-/// A configuration error is fatal: refuse to start rather than run
+
 /// with settings that only look right.
 fn abort(msg: &str) -> ! {
     eprintln!("zeolite-server: {msg}");

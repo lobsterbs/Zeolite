@@ -120,9 +120,7 @@ describe("browser.tabs (buildApi)", () => {
     const tabsOf = (a: { api: { browser: Record<string, unknown> } }) =>
       a.api.browser.tabs as Record<string, unknown>;
 
-    /* #516 slice 3: tabs.query takes the Firefox queryInfo object -
-       an empty object queries everything (the array form was a
-       degenerate accident, now rejected by the argument schema). */
+    
     const qAll = (await (tabsOf(withPerm).query as (q?: unknown) => Promise<Record<string, unknown>[]>)({})) as Record<string, unknown>[];
     expect(qAll[0]).toMatchObject({ id: 10, url: "https://example.com/" });
 
@@ -138,8 +136,7 @@ describe("browser.tabs (buildApi)", () => {
     await expect((tabsOf(bare).get as (id: number) => Promise<unknown>)(10)).resolves.toMatchObject({ id: 10 });
     await expect((tabsOf(bare).get as (id: number) => Promise<unknown>)(99)).rejects.toThrow(/Invalid tab ID/);
     await expect((tabsOf(bare).getCurrent as () => Promise<unknown>)()).rejects.toThrow(/tab context/);
-    /* #278: filtered queries no longer reject; they resolve to
-       host-visible tabs only (bare: none, host: the matching tab). */
+    
     await expect(
       (tabsOf(bare).query as (q?: unknown) => Promise<Record<string, unknown>[]>)({ url: "https://example.com/*" }),
     ).resolves.toHaveLength(0);
@@ -209,8 +206,7 @@ describe("browser.tabs (buildApi)", () => {
   });
 });
 
-/* #271: a title-only change must not leak title/url to an extension
-   without visibility of the tab's CURRENT url. */
+
 describe("tabs.onUpdated changeInfo gating (#271)", () => {
   it("hides title changes on tabs outside host grants", async () => {
     TABS.setDispatch(() => undefined);
@@ -225,8 +221,7 @@ describe("tabs.onUpdated changeInfo gating (#271)", () => {
       }).addListener((...args) => sink.push(args));
     onUpdated(bare, seenBare);
     onUpdated(host, seenHost);
-    /* Title-only change: changeInfo has no url; the tab's current url
-       is https://example.com/ which bare cannot see. */
+    
     TABS.syncFromUi([tab(50, "https://example.com/", { active: true, title: "new title" })]);
     expect(seenBare).toHaveLength(0);
     expect(seenHost).toHaveLength(1);
@@ -234,7 +229,7 @@ describe("tabs.onUpdated changeInfo gating (#271)", () => {
   });
 });
 
-/* #286: query supports title glob patterns (string or array). */
+
 describe("tabs.query title patterns (#286)", () => {
   it("filters by title glob", async () => {
     TABS.setDispatch(() => undefined);
@@ -250,8 +245,7 @@ describe("tabs.query title patterns (#286)", () => {
   });
 });
 
-/* #283: create/update/remove ops settle on a deadline even with no
-   UI acknowledgement, and a closed tab rejects its pending updates. */
+
 describe("tabs op deadlines (#283)", () => {
   afterEach(() => { vi.useRealTimers(); TABS.setDispatch(null); });
 

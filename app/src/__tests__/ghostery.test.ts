@@ -1,6 +1,4 @@
-/* Ghostery adapter seams (#363): the list-fetch URL guard and the
-   applyRules integration. The filter engine is mocked; only the
-   adapter's own logic runs. */
+
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -40,13 +38,11 @@ async function prime(): Promise<void> {
     cap.inits.push(init);
     return Promise.resolve(new Response("ok", { status: 200 }));
   });
-  /* #577: the kick gates on the first proxied body having settled;
-     the real streams-alive pair stands in for that first body. */
+  
   streamAlive("https://page.example/doc.html");
   streamDone("https://page.example/doc.html");
   ghosteryBlock(LIST_URL, "script");
-  /* #577: the idle-gated kick needs two consecutive quiet
-     samples 250ms apart, so the first load starts at ~250ms. */
+  
   await new Promise<void>((r) => setTimeout(r, 300));
   const pending = ghosteryLoadInProgress();
   if (pending) await pending;

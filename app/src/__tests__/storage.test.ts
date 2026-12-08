@@ -27,8 +27,7 @@ describe("document.cookie virtualization (1.5)", () => {
   it("round-trips name=value through the jar", () => {
     const r = documentCookieWrite("https://a.example/x/y", "sid=1");
     expect(r.stored).toBe(true);
-    /* 2026-10 audit: RFC 6265 5.4 path scope - the cookie lives under
-       /x, so only a read under /x sees it. */
+    
     expect(documentCookieRead("https://a.example/x/z")).toBe("sid=1");
     expect(documentCookieRead("https://a.example/other")).toBe("");
   });

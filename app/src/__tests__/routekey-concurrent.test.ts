@@ -3,10 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { b64uEncode, decodePath, encodeDest, setRouteKey, setRouteKeys } from "../codec";
 import { loadRouteHistory, saveRouteKey } from "../routekey";
 
-/* #828: saveRouteKey does the history read and both writes in one
-   readwrite transaction, so overlapping saves (boot mint + rotation)
-   cannot interleave and drop a key; routes minted under every surviving
-   key stay decodable. */
+
 
 const key = (n: number) => new Uint8Array(16).map((_, i) => (i * 7 + n) % 256);
 
@@ -21,8 +18,7 @@ describe("#828 concurrent saveRouteKey keeps every key in the history", () => {
     for (const k of keys) {
       expect(hist!.some((h) => b64uEncode(h) === b64uEncode(k))).toBe(true);
     }
-    /* Mint one route under each key, then decode all of them against the
-       merged history (newest first). */
+    
     const urls: string[] = [];
     const routes: string[] = [];
     for (const k of keys) {

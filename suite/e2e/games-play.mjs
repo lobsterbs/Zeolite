@@ -1,25 +1,4 @@
-/* Games-play e2e: actually PLAY games through the engine, not just
-   load them. Each check drives real input (keyboard, mouse drag) and
-   verifies the game state responded. Proven-stable checks ship:
-   the original 2048 on GitHub Pages (arrow keys change tiles/score;
-   play2048.co regressed upstream 2026-10-12: it now serves a shell
-   with empty iframes whose game JS never mounts, even direct, no
-   engine involvement) and lichess.org/editor (drag g2-g4 changes the
-   FEN; Stockfish wasm runs in-page).
-   Games whose failures are upstream bot walls are deliberately NOT
-   asserted: cookieclicker (Cloudflare interstitial), skribbl.io (join
-   assets 403 behind bot management), typeracer (race UI behind a
-   challenge platform) -- honest upstream rejects, not engine defects
-   (wave-16 evidence, issue #149).
-   Lessons baked in: first paint through the tunnel can take 90s+
-   (waitUntil commit, then poll for the board AND for the FEN input
-   before dragging); chessground ignores click-click but accepts a
-   real drag, identically direct and through the engine (always run a
-   direct control before blaming the engine).
-   Env style mirrors extension-runtime.mjs: ZL_ENGINE (default
-   http://127.0.0.1:6010), ZL_BIN, ZL_STATIC (default ../../app/dist),
-   ZL_OUT, ZL_SRVLOG. Run from a directory with playwright in
-   node_modules. */
+
 import { spawn } from 'node:child_process';
 import { openSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -61,9 +40,7 @@ async function check(name, fn) {
   }
 }
 
-/* NAVH top-level navigation, the same flow the crawl and the
-   extension-runtime harness use (game JS needs the top-level page,
-   not an embed subframe). */
+
 const browser = await chromium.launch({ headless: true });
 async function play(dest) {
   const ctx = await browser.newContext();
@@ -139,8 +116,7 @@ await check('lichess editor: drag g2-g4 changes the FEN', async () => {
       await sleep(5000);
     }
     if (!board) throw new Error('board never rendered (goto through the tunnel can take 90s+)');
-    /* the editor panel inputs mount after the board; wait for a FEN
-       field before dragging so the oracle exists up front */
+    
     let fen0 = '';
     for (let i = 0; i < 30; i++) {
       fen0 = await readFen();

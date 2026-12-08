@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { applyCookie, deletionShaped } from "../bootstrap/cookie";
 
-/* #534: the document.cookie optimistic copy must honor a
-   deletion-shaped write immediately (the consistency contract), and
-   the jar-reply refresh keeps the copy eventually consistent. The
-   channel plumbing runs against the real MessageChannel the shim
-   creates; the fake controller only captures the transferred port. */
+
 
 type PortLike = { onmessage: ((ev: { data: unknown }) => void) | null; postMessage(d: unknown): void };
 
@@ -33,10 +29,7 @@ function installRealm(): { jarPort: PortLike | null; doc: Record<string, unknown
 
 const settle = () => new Promise<void>((res) => setTimeout(res, 0));
 
-/* CI timing (run 41224320035, app job): a MessagePort reply in Node is
-   a macrotask drained after the timers phase, so a single setTimeout(0)
-   tick can lose the race on a loaded runner and the jar view reads
-   empty. Poll bounded ticks until the reply condition holds. */
+
 async function ticks(until?: () => boolean, max = 200): Promise<void> {
   for (let i = 0; i < max && !(until && until()); i++) await settle();
 }
@@ -73,7 +66,7 @@ describe("document.cookie optimistic copy (#534)", () => {
     jarPort!.postMessage({ cookie: "a=1; b=2" });
     await ticks(() => (doc as unknown as Document).cookie === "a=1; b=2");
     (doc as unknown as Document).cookie = "b=; Max-Age=0";
-    /* no jar reply has landed: the stale value must already be gone */
+    
     expect((doc as unknown as Document).cookie).toBe("a=1");
   });
 

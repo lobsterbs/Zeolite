@@ -1,8 +1,4 @@
-/* #613: the wasm arm of the cosmetic document seam. ../ghostery is
-   mocked (arm preference lives in ghostery-wasm-arm.test.ts);
-   the fake WasmAdblockLike answers from a canned cosmetic JSON
-   in exactly the shape the CI-built Rust engine returns, so
-   only the adapter's own mapping runs. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,8 +59,7 @@ describe("cosmetics wasm arm (#613)", () => {
     expect(row[0].message).toContain("for document");
     expect(row[0].message).toContain("1 applied");
     expect(row[0].message).toContain("2 unsupported");
-    /* No generic base stylesheet rides the wasm arm: the wording
-       must not claim one. */
+    
     expect(row[0].message).not.toContain("+base stylesheet");
     expect(row[0].message).not.toContain(".ad");
   });

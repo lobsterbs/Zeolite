@@ -3,8 +3,8 @@
 
 use crate::encode::Codec;
 
-/// Per-site overrides discovered by the compat suite. Every compat failure
-/// becomes a rule here (or a JSON site config loaded at runtime), never a
+
+
 /// hardcoded branch inside the rewriter.
 #[derive(Debug, Clone)]
 pub struct RewriteConfig {
@@ -30,20 +30,20 @@ pub struct RewriteConfig {
     /// lack one, so below-the-fold images defer until they approach
     /// the viewport. Off by default; a host toggle.
     pub lazy_images: bool,
-    /// #235: rename location reads in script bodies to the bootstrap's
+    
     /// virtual location global (#236). Parse failures fall back
     /// unchanged, never broken JS.
     pub rewrite_globals: bool,
-    /// #714 gsign-b11: frame mode for the globals pass - the document
+    
     /// runs inside a (cross-origin) frame, so top/parent location reads
-    /// must stay native: the browser allows a cross-origin Window read
+    
     /// of .location, but any other property (the renamed
     /// Symbol.for("__zlLocation") dispatch) throws SecurityError, and
-    /// the frame's own embedder reads (top.location) are how the page
+    
     /// legitimately sees its ancestor. The frame's OWN location reads
     /// still rename (the same virtual view).
     pub frame_globals: bool,
-    /// Hybrid policy limits only the location AST pass, not other rewrites.
+    
     pub location_max_bytes: usize,
     pub location_event_attributes: bool,
 }
@@ -97,14 +97,14 @@ impl RewriteConfig {
     /// Recognize an already-encoded engine route and return the
     /// INNERMOST destination it encodes, peeling every layer.
     ///
-    /// Issue #1 finding 4 (live on google.com): a route can be bound to
+    
     /// the TARGET host (https://target/zl/<b64>) - the browser requests
-    /// it cross-origin and the target's 404 page answers - and every
-    /// rewrite pass adds one more layer. The loop must be killed for ALL
+    
+    
     /// host bindings, so recognition accepts three forms: engine-origin-
     /// absolute, root-relative, and any-host path-prefixed. Iterative:
-    /// a decoded layer that is itself a route is peeled again (bounded).
-    /// Never returns None: a URL whose tail does not decode is itself
+    
+    
     /// the final destination and is returned unchanged.
     pub fn unwrap_engine_route(&self, url: &str) -> Option<String> {
         let mut current = url.to_string();
@@ -120,7 +120,7 @@ impl RewriteConfig {
     /// Decode ONE already-encoded engine route layer: root-relative
     /// ("/zl/<b64>"), engine-origin-absolute, or bound to any host
     /// ("https://target/zl/<b64>", the form the double-wrap loop
-    /// produces). None when the URL carries no decodable route layer.
+    
     pub fn decode_engine_route(&self, url: &str) -> Option<String> {
         // Engine-origin-absolute routes strip the origin; any-host routes
         // (https://target/zl/<b64>) drop their scheme://host authority
@@ -144,7 +144,7 @@ impl RewriteConfig {
             Codec::PathMirror => local.strip_prefix("/m/")?,
         };
         // Mirror tails carry the destination verbatim, query included:
-        // only a fragment ends that payload. b64u tails stop at the
+        
         // first '?' or '#' (issue #20).
         match &self.codec {
             Codec::Base64Url { .. } | Codec::Keyed { .. } => {
@@ -157,9 +157,9 @@ impl RewriteConfig {
         }
     }
 
-    /// True when the host of `url` matches a block_hosts entry (exact or
+    
     /// parent-domain suffix). Blocking happens at rewrite time: the
-    /// tag never reaches the DOM, so no request is ever issued.
+    
     pub fn is_blocked(&self, url: &str) -> bool {
         let Some(host) = crate::encode::url_host(url) else {
             return false;
@@ -172,10 +172,10 @@ impl RewriteConfig {
     }
 }
 
-/// Index of the "://" that ends a real scheme at the start of `url`.
-/// A mirror payload is itself a URL, so a root-relative mirror route
+
+
 /// (/m/https://host/...) carries "://" inside its own path; only a
-/// scheme at the start makes a URL absolute (issue #20).
+
 fn absolute_scheme_end(url: &str) -> Option<usize> {
     let i = url.find("://")?;
     crate::encode::is_scheme(&url[..i]).then_some(i)
@@ -217,8 +217,8 @@ mod tests {
         assert_eq!(c.unwrap_engine_route(&nested).as_deref(), Some(dest2));
     }
 
-    /// Issue #20: mirror tails are the destination verbatim, so the
-    /// query is payload (only a fragment ends it), unlike b64u tails.
+    
+    
     #[test]
     fn mirror_scheme_routes_decode_for_the_rewrap_guard() {
         let c = RewriteConfig {
@@ -246,7 +246,7 @@ mod tests {
                 .as_deref(),
             Some("https://a.dev/p?q=1")
         );
-        // A plain destination URL is not a route, even though its
+        
         // own :// looks like an authority marker.
         assert_eq!(c.decode_engine_route("https://plain.dev/p?q=1"), None);
         let bound = "https://b.dev/m/https://a.dev/p?q=1";
@@ -259,8 +259,8 @@ mod tests {
     }
 
     /// #55: the keyed codec round-trips through the rewrap guard;
-    /// legacy tails still unwrap under it so old routes do not
-    /// double-wrap, and a keyed token fails closed without the key.
+    
+    
     #[test]
     fn keyed_routes_decode_for_the_rewrap_guard() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);

@@ -1,9 +1,4 @@
-/* #477 wave 2 regression tests: the kernel-side synthetic fetch
-   dispatch seam. Every uncertain path fails closed to the engine path;
-   the 250 ms budget is enforced; the harness exposes a bounded fetch
-   event facade (plain request + respondWith) and a no-handler fast
-   reply. The seam is not wired into the live engine request path yet;
-   that wiring (Zeolite SSRF, cookies, policy) is the next wave. */
+
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_FETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
@@ -63,9 +58,7 @@ describe("guest fetch harness facade (#477 wave 2)", () => {
   it("gives fetch events a plain request and a respondWith that posts one bounded reply", async () => {
     const self: Record<string, unknown> = {};
     const bridge: Record<string, unknown> = {};
-    /* Seed a capturing addEventListener: the harness registers its
-       message bridge through the ambient global before replacing it
-       with its own listener capture. */
+    
     self.addEventListener = (t: string, f: unknown) => {
       bridge[t] = f;
     };
@@ -117,12 +110,10 @@ describe("GuestKernel.dispatchFetch (#477 wave 2)", () => {
     const guest = mkPort();
     kernel.registerHost(host);
     kernel.spawn({ pageUrl: ORIGIN + "/", scriptURL: ORIGIN + "/sw.js", script: "" }, () => {});
-    /* Still in the spawning state: no synthetic dispatch may leak. */
+    
     expect(await kernel.dispatchFetch(ORIGIN, req)).toEqual({ handled: false });
     host.onmessage!({ data: { kind: "zl:guestSpawned", origin: ORIGIN, port: guest } });
-    /* Running with no listener: the harness no-handler fast fail is
-       covered at the harness level; here the kernel must still fail
-       closed within the budget. */
+    
     const pr = kernel.dispatchFetch(ORIGIN, req);
     await vi.advanceTimersByTimeAsync(GUEST_FETCH_BUDGET_MS + 10);
     await expect(pr).resolves.toEqual({ handled: false });

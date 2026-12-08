@@ -13,16 +13,7 @@ import { DIAG } from "../diag";
 import { b64uEncode, buildNavHandleUrl, setRouteKey, setScheme } from "../codec";
 import type { ActionOp, DevtoolsOp, DownloadOp, NotifyOp, ScriptingMessage, TabMessage, TabsOp } from "../extensions";
 
-/* #243-#247: the service-worker security and lifecycle contracts
-   from the sw.ts review, pinned as tests:
 
-   - client isolation: host-only ops never reach proxied clients;
-   - page-targeted delivery: tabs.sendMessage and scripting payloads
-     reach only the client whose decoded destination matches;
-   - install lifetime: the async prewarm is held by waitUntil and a
-     rejection degrades instead of failing install;
-   - partial extension failure: each boot phase fails independently
-     with a diagnostic, and later phases still run. */
 
 const ORIGIN = "https://engine.test";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -350,8 +341,7 @@ describe("dispatch wiring (#243)", () => {
     expect(pageMessages).toHaveLength(1);
     expect(transfers[0]).toEqual([port]);
     expect(otherMessages).toHaveLength(0);
-    /* No matching client: the port is closed instead of leaking, so
-       the sender's answer window resolves rather than hanging. */
+    
     const port2 = { close: vi.fn() } as unknown as MessagePort;
     captured.scripting!(
       { type: "zl:scripting", extId: "ext0", dest: "https://nowhere.example/", js: ["1"], css: [], wantResult: true },
@@ -362,11 +352,7 @@ describe("dispatch wiring (#243)", () => {
   });
 });
 
-/* #249: bounded boot. A hung boot step (storage open, extension
-   phase) must never wedge the fetch handler or the control plane:
-   raceBoot resolves degraded past its deadline, install bounds its
-   prewarm, and a wedged extension phase does not block the phases
-   after it. */
+
 describe("bounded boot gates (#249)", () => {
   it("raceBoot passes a settled value through and propagates rejection", async () => {
     expect(await raceBoot(Promise.resolve(7), "settled", 1000)).toBe(7);

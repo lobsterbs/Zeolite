@@ -1,14 +1,4 @@
-/* #733 (Discord login burst, diag 2026-12-01): a first-load
-   burst of about a thousand CONNECTs wedges the public relay; the
-   silently dropped streams eat the full TTFB deadline, and the
-   reset+retry rode the wedged wisp socket even while the storm
-   cooldown those stalls armed said relay-first - so the honest 502s
-   killed page chunks the site loader never retries. Two contracts
-   pin the fix: the post-reset retry honors the cooldown
-   (relay-first), and the dispatch gate bounds the burst without
-   ever deadlocking it. The vendored module is mocked: these tests
-   exercise the gate and the storm state machine, not the wasm
-   transport. */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -81,9 +71,9 @@ describe("dispatch gate (#733)", () => {
     const reqs = Array.from({ length: 300 }, (_, i) =>
       wispTransport.fetch("https://a.example/" + i).then(() => "ok", (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 150));
-    /* every request dispatched: the queued tail failed open past its budget */
+    
     expect(h.calls).toBe(300);
-    /* bounded settle: each dispatch stalls, resets, retries once, rejects */
+    
     await Promise.allSettled(reqs);
     expect(h.calls).toBe(600);
   });
@@ -93,20 +83,15 @@ describe("retry honors the stall-storm cooldown (#733)", () => {
   it("a request whose stall arms the cooldown sends its retry relay-first", async () => {
     transportResetForTests(15);
     h.fetchImpl = () => new Promise<Response>(() => {});
-    /* one wedged request contributes two stalls (attempt + retry) and
-       rejects: the threshold is 3, so the cooldown is not armed yet */
+    
     await Promise.allSettled([wispTransport.fetch("https://a.example/arm1")]);
     expect(h.calls).toBe(2);
-    /* the next wedged request arms the cooldown with its own first
-       stall; on the old code the post-reset retry still called the
-       wisp fetcher directly (the bypass) and stalled twice more; on
-       the new code the retry goes relay-first */
+    
     relayRegister(new FakePort() as unknown as MessagePort);
     const resp = await wispTransport.fetch("https://a.example/arm2");
     expect(resp.status).toBe(200);
     expect(await resp.text()).toBe("");
-    /* two wisp dispatches for the first request, exactly one for the
-       second: its retry rode the relay */
+    
     expect(h.calls).toBe(3);
   });
 });
@@ -120,16 +105,14 @@ describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, goo
       wispTransport.fetch("https://a.example/" + i).then((r) => r.text(), (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 10));
     expect(h.calls).toBe(128); /* 128 dispatched, 2 queued */
-    /* drain every dispatch, including the two woken waiters, which push
-       fresh resolvers when they dispatch */
+    
     for (let round = 0; round < 8 && resolvers.length; round++) {
       for (const res of resolvers.splice(0)) res();
       await new Promise<void>((r) => setTimeout(r, 5));
     }
     await Promise.all(reqs);
     await new Promise<void>((r) => setTimeout(r, 10));
-    /* all slots released; the counter must be back below the cap, so a
-       probe dispatches at once instead of waiting out the 50ms budget */
+    
     h.fetchImpl = () => Promise.resolve(new Response("ok", { status: 200 }));
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe").then((r) => r.text());
@@ -154,14 +137,12 @@ describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, goo
     expect(h.calls).toBe(128);
     const extraReqs = Array.from({ length: 128 }, (_, i) =>
       wispTransport.fetch("https://a.example/extra/" + i).then(() => "ok", () => "err"));
-    await new Promise<void>((r) => setTimeout(r, 90)); /* past the 50ms budget: all extras failed open and dispatched */
+    await new Promise<void>((r) => setTimeout(r, 90)); 
     expect(h.calls).toBe(256);
     for (const res of holders.splice(0)) res();
     await Promise.allSettled(held);
     await new Promise<void>((r) => setTimeout(r, 10));
-    /* leaky code leaves the counter at the cap here (the 128 fail-open
-       increments survived the holder drain); fixed code is back at 0.
-       Either way a probe must dispatch immediately now. */
+    
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe2").then((r) => r.text());
     await new Promise<void>((r) => setTimeout(r, 10));
@@ -190,9 +171,7 @@ describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
     const extras = Array.from({ length: 50 }, (_, i) =>
       wispTransport.fetch("https://a.example/x/" + i).then((r) => r.status, (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 120));
-    /* the gate held at 128 wisp dispatches; the 50 queued waiters
-       failed open past the 30ms budget and rode the relay instead of
-       piling onto the socket (old code: h.calls 178 here) */
+    
     expect(h.calls).toBe(128);
     expect((await Promise.all(extras)).filter((s) => s === 200).length).toBe(50);
     for (const res of holders.splice(0)) res();
@@ -211,19 +190,16 @@ describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
       wispTransport.fetch("https://a.example/hold/" + i).then(() => "held", () => "err"));
     await new Promise<void>((r) => setTimeout(r, 10));
     expect(h.calls).toBe(128);
-    /* no relay registered: the overflow fails open to the wisp */
+    
     const extra = wispTransport.fetch("https://a.example/extra").then(() => "ok", () => "err");
     await new Promise<void>((r) => setTimeout(r, 80));
     expect(h.calls).toBe(129);
-    /* the overflow completed holding no slot, so the counter must
-       still sit at the cap: a probe queues instead of dispatching at
-       once (leaky code decremented on the fail-open release and the
-       probe dispatches immediately) */
+    
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe").then(() => "ok", () => "err");
     await new Promise<void>((r) => setTimeout(r, 10));
     expect(h.calls).toBe(before); /* leaky code: before + 1 */
-    /* let the probe fail open past its budget and settle, then drain */
+    
     await new Promise<void>((r) => setTimeout(r, 40));
     await probe;
     await extra;

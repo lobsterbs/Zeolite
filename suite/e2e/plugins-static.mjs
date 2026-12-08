@@ -1,12 +1,4 @@
-/* Plugin registry e2e (#256): prove a shipped sample plugin loads
-   and RUNS in a real Chromium service worker. Serves the built dist
-   with a siteconfig that lists "sample-observer" for example.com,
-   drives proxied navigations through the real engine SW, and asserts
-   the plugin's bounded diagnostic appears EXACTLY once (the second
-   navigation must not re-emit: register() runs once per worker
-   lifetime). Env mirrors extension-runtime.mjs: ZL_ENGINE (default
-   http://127.0.0.1:6010), ZL_BIN, ZL_OUT, ZL_SRVLOG. Run from a
-   directory with playwright in node_modules. */
+
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, cpSync, rmSync, mkdirSync, openSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +11,7 @@ const OUT = process.env.ZL_OUT ?? 'plugins-static-results.json';
 const SRVLOG = process.env.ZL_SRVLOG ?? '/tmp/plugins-static-server.log';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/* Fresh static dir: the built dist plus a siteconfig that wires the
-   shipped sample plugin to example.com. */
+
 const STATIC = '/tmp/zl-plugins-static';
 rmSync(STATIC, { recursive: true, force: true });
 mkdirSync(STATIC, { recursive: true });

@@ -1,9 +1,9 @@
 //! Destination policy for TCP, UDP and DNS destinations.
 //!
-//! One policy answers every "may we reach this destination?" question
-//! in the server, so SSRF rules live in exactly one place:
+
+
 //! - hostnames are checked before DNS resolution (local names),
-//! - every RESOLVED address is checked again before connect, so a DNS
+
 //!   rebinding answer pointing into private space is rejected.
 //!
 //! Blocked ranges: loopback, private (RFC1918), link-local (including
@@ -14,9 +14,9 @@
 //! unique-local fc00::/7, link-local fe80::/10, site-local fec0::/10,
 //! multicast ff00::/8, documentation 2001:db8::/32, Teredo 2001::/32,
 //! local-use NAT64 64:ff9b:1::/48 (issue #197)
-//! and, critically, every IPv4 address embedded in an IPv6 form
+
 //! (mapped ::ffff:0:0/96, compatible ::/96, NAT64 64:ff9b::/96, 6to4
-//! 2002::/16): a dual-stack socket routes those to the embedded IPv4,
+
 //! so the v4 rules apply to them (issue #14).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -28,7 +28,7 @@ pub enum Verdict {
     Block,
 }
 
-/// Address ranges that must never be reachable through the relay.
+
 #[derive(Debug, Clone)]
 pub struct DestinationPolicy {
     /// Block requests whose hostname is obviously local (before DNS).
@@ -39,11 +39,11 @@ pub struct DestinationPolicy {
 
 impl Default for DestinationPolicy {
     fn default() -> Self {
-        // Test escape hatch ONLY, and it takes BOTH variables (#213):
+        
         // the in-repo harnesses (compat/e2e/diag jobs) set
         // ZL_TEST_ALLOW_PRIVATE_DESTS=1 together with ZL_TEST_EGRESS=1
         // so the engine may reach fixture origins on 127.0.0.1.
-        // Requiring the second key means one stray env var in a
+        
         // deployment disables nothing; the default stays fully locked
         // down.
         let test_private = std::env::var("ZL_TEST_ALLOW_PRIVATE_DESTS")
@@ -93,8 +93,8 @@ impl DestinationPolicy {
             IpAddr::V4(v4) => v4_blocked(v4),
             // Issue #14: canonicalize embedded IPv4 first. A dual-stack
             // Linux socket routes ::ffff:127.0.0.1 (and the NAT64/6to4
-            // forms) straight to the embedded IPv4, so an AAAA record
-            // hiding a loopback or metadata address must be judged by
+            
+            
             // the v4 rules, not the v6 ones.
             IpAddr::V6(v6) => match embedded_v4(v6) {
                 Some(v4) => v4_blocked(&v4),
@@ -109,7 +109,7 @@ impl DestinationPolicy {
     }
 }
 
-/// Every IPv4 range the relay must never reach. std covers loopback,
+
 /// RFC1918 private, link-local (169.254.0.0/16, which includes the
 /// 169.254.169.254 cloud metadata services), broadcast, unspecified
 /// and multicast; the rest are explicit (issue #14).
@@ -131,7 +131,7 @@ fn v4_blocked(v4: &Ipv4Addr) -> bool {
         || (o[0] & 0xf0) == 0xf0 // 240.0.0.0/4 reserved
 }
 
-/// IPv6 special-use ranges that carry no embedded IPv4 (issue #14).
+
 fn v6_blocked(v6: &Ipv6Addr) -> bool {
     let s = v6.segments();
     v6.is_loopback()
@@ -155,7 +155,7 @@ fn embedded_v4(v6: &Ipv6Addr) -> Option<Ipv4Addr> {
     }
     let s = v6.segments();
     if s[0] == 0x2002 {
-        // 6to4 2002::/16: the first 32 payload bits are the v4 address.
+        
         return Some(Ipv4Addr::new(
             (s[1] >> 8) as u8,
             (s[1] & 0xff) as u8,
@@ -164,7 +164,7 @@ fn embedded_v4(v6: &Ipv6Addr) -> Option<Ipv4Addr> {
         ));
     }
     if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
-        // NAT64 64:ff9b::/96: the low 32 bits are the v4 address.
+        
         return Some(Ipv4Addr::new(
             (s[6] >> 8) as u8,
             (s[6] & 0xff) as u8,
@@ -214,7 +214,7 @@ mod tests {
         );
     }
 
-    /// Issue #14: every row of the special-use table that used to pass.
+    
     #[test]
     fn blocks_special_use_ranges() {
         let p = DestinationPolicy::default();

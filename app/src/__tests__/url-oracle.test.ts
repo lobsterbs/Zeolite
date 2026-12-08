@@ -2,12 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { parseURL, serializeURL } from "whatwg-url";
 import { decodePath, encodeDestLegacy, mintableDest, setScheme } from "../codec";
 
-/* codec keeps rotatable module state: reset the prefix like the other
-   codec tests so a leaked scheme cannot skew the round-trips. */
+
 beforeEach(() => setScheme("/j/"));
 
-/* Corpus: absolute http(s) URLs that stress the WHATWG parser the
-   engine depends on (native URL in parseUrl, mintableDest, codec). */
+
 const CORPUS = [
   "https://example.com",
   "https://example.com/",
@@ -45,7 +43,7 @@ describe("native URL vs the whatwg-url reference implementation", () => {
       const rec = parseURL(u);
       expect(rec).not.toBeNull();
       expect(serializeURL(rec!)).toBe(native.href);
-      /* mintability must follow the reference scheme, not a guess */
+      
       const special = native.protocol === "http:" || native.protocol === "https:";
       expect(mintableDest(u)).toBe(special);
     });

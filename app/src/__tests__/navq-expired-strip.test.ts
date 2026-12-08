@@ -9,14 +9,7 @@ import {
   setScheme,
 } from "../codec";
 
-/* #633: #558 stripped only LIVE origin-only zlNavh tokens, so a
-   token past NAVH_TTL_MS (120 s) that still rode a re-minted
-   destination was kept as an "impostor" and stacked one identical
-   param per navigation cycle (the Google sign-in capture: three
-   concatenated zlNavh tokens on one committed URL, then nested inside
-   Google's own continue param). The fixed contract: expired engine
-   tokens strip like live ones at the mint and never ride the decoded
-   destination; page-authored impostors keep the documented ride. */
+
 
 const ENGINE = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -39,8 +32,7 @@ const liveTok = () =>
 describe("expired zlNavh strip (#633)", () => {
   it("the mint strips expired tokens; a decoded destination never re-stacks them", () => {
     const tok = expiredTok();
-    /* the byte-exact capture shape: two stacked identical tokens plus
-       a live one on the same committed search */
+    
     const dest =
       "https://x.example/p?a=1&b=2&zlNavh=" + tok + "&zlNavh=" + tok + "&zlNavh=" + liveTok();
     const committed = buildQueryHandleUrl(dest)!;
@@ -97,9 +89,7 @@ describe("expired origin recovery for derived context (#633)", () => {
   });
 
   it("the recovered origin is token-bound; the visible page supplies only the path", () => {
-    /* encodeNavHandle stores the origin only (#144), so the pasting
-       page controls the visible path and search but never the
-       origin: the recovered destination stays inside the mint. */
+    
     const u = new URL("/elsewhere?a=1&zlNavh=" + expiredTok(), ENGINE);
     expect(decodeQueryHandle(u, { expired: true })?.destination).toBe(
       "https://x.example/elsewhere?a=1",
@@ -124,9 +114,7 @@ describe("#708 ghost NAVP tail under a committed query handle", () => {
     queryHandleToken(new URL(buildQueryHandleUrl("https://accounts.google.com/", 60_000)!, ENGINE).search)!;
 
   it("the prel tail is peeled and resolved, never composed verbatim upstream", () => {
-    /* the live 21-39 strand: the follow-up navigation to
-       /_/bscframe/__zl_prel__/%2Fguest-host.html?zlNavh=<MAC> must not
-       reach upstream with the ghost segment inside the path. */
+    
     const u = new URL("/_/bscframe/__zl_prel__/%2Fguest-host.html?zlNavh=" + acctTok(), ENGINE);
     const d = decodeQueryHandle(u);
     expect(d).not.toBeNull();

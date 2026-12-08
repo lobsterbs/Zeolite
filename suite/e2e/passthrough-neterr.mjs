@@ -1,26 +1,4 @@
-/* #709 acceptance gate: an interrupted origin-root passthrough (a
-   deploy swap resetting the connection before the first response
-   byte) must surface the browser's own network error, never the
-   standalone engine error page - which would replace the embedder's
-   app shell at its own origin for real users (live: the pin-192
-   swap, the lobsterbrowse root).
 
-   Real stack: zeolite-server on 6002, a TCP murder proxy on 7114
-   relaying everything to it, real Chromium registering the real SW
-   at the proxy origin. The host page boots at the healthy proxy
-   root and gains SW control; the proxy then ARMS - existing
-   connections are reset (the socket pool must not smuggle a
-   pre-armed relay) and every further bare-root / request is
-   destroyed before any response byte (the pin-swap shape). A second
-   tab navigates the proxy root: the SW answers through the #101
-   same-origin passthrough, whose fetch rides the murdered wire.
-
-   Oracle: the navigation fails with a net::ERR_* network error
-   (the passthrough contract answers Response.error()). RED before
-   the fix: the goto resolves with the engine's standalone error
-   document (zl-error meta, Could not load this page). Ports
-   6002/7114 never collide with the other suites.
-   Run: node suite/e2e/passthrough-neterr.mjs */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -35,11 +13,7 @@ const STATIC = process.env.ZL_STATIC ?? resolve("app/dist");
 let armed = false;
 const live = new Set();
 
-/* The murder proxy: sniff the first request head off the TCP
-   stream; an armed bare-root GET is destroyed before any response
-   byte, everything else relays to the engine. Arming also resets
-   every established connection so a keep-alive socket pooled
-   before arming cannot smuggle a root request around the sniff. */
+
 const murder = net.createServer((sock) => {
   live.add(sock);
   let head = Buffer.alloc(0);
@@ -63,15 +37,7 @@ const murder = net.createServer((sock) => {
     relay.on("error", () => sock.destroy());
     relay.on("data", (r) => sock.write(r));
     sock.on("data", (r2) => {
-          /* #709 contract: while armed, EVERY bare-root GET is destroyed
-             before any response byte - on fresh sockets AND on keep-alive
-             sockets pooled after arming. A SW-internal sub-fetch (the
-             stray-gate /build config probe) can open a post-arm relay that
-             the root passthrough then pools onto; without this check the
-             root request rides that relay un-sniffed and the engine answers
-             200 instead of the wire dying. Chromium writes each request as
-             its own segment (no pipelining), so the chunk first line is the
-             request line. */
+          
           if (armed) {
             const line = r2.toString("latin1").split("\r\n")[0];
             const m2 = /^(\S+)\s+(\S+)\s/.exec(line);
@@ -138,8 +104,7 @@ try {
   }
   if (!controlled) throw new Error("HARNESS-ERROR: the service worker never controlled the host page");
 
-  /* The deploy swap: from here every bare-root arrival dies on the
-     wire, including pre-pooled keep-alive connections. */
+  
   armed = true;
   for (const s of [...live]) s.destroy();
 

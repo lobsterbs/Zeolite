@@ -15,19 +15,13 @@ export class JsFrame {
     readonly payload: Uint8Array;
 }
 
-/**
- * CLOSE a stream (or stream 0 to end the whole connection).
- */
+
 export function closePacket(stream_id: number, reason: number): Uint8Array;
 
-/**
- * CONNECT for a new TCP stream to host:port.
- */
+
 export function connectTcp(stream_id: number, port: number, hostname: string): Uint8Array | undefined;
 
-/**
- * CONTINUE: tell the peer it may keep sending (buffer window).
- */
+
 export function continuePacket(stream_id: number, buffer_remaining: number): Uint8Array;
 
 /**
@@ -35,24 +29,13 @@ export function continuePacket(stream_id: number, buffer_remaining: number): Uin
  */
 export function dataPacket(stream_id: number, payload: Uint8Array | number[]): Uint8Array;
 
-/**
- * A Wisp v2 password-auth client INFO frame, using the canonical
- * wisp-core encoder. The browser's vendored libcurl/epoxy transport
- * does NOT invoke this helper today: do not claim authenticated
- * browsing until the vendor connection owns this negotiated frame.
- * Invalid credentials fail closed (None), never become URL parameters.
- */
+
 export function handshakeInfoPassword(username: string, password: string): Uint8Array | undefined;
 
-/**
- * Client INFO for the v2 handshake (stream 0).
- */
+
 export function handshake_info(): Uint8Array;
 
-/**
- * Parse one WebSocket message into a frame. Returns undefined if the
- * message is not a valid frame (caller should drop the connection).
- */
+
 export function parseFrame(msg: Uint8Array | number[]): JsFrame | undefined;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -86,22 +69,8 @@ export interface InitOutput {
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;
 
-/**
- * Instantiates the given `module`, which can either be bytes or
- * a precompiled `WebAssembly.Module`.
- *
- * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
- *
- * @returns {InitOutput}
- */
+
 export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
 
-/**
- * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
- * for everything else, calls `WebAssembly.instantiate` directly.
- *
- * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
- *
- * @returns {Promise<InitOutput>}
- */
+
 export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

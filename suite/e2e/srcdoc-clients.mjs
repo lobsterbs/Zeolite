@@ -1,46 +1,4 @@
-/* Issue #528: which about:srcdoc parser subresources reach a service
-   worker's fetch handler in real Chromium, and which bypass it?
-   Direct-vs-proxied acceptance, two arms:
 
-   - Direct control (a plain recording SW on the fixture origin, no
-     engine): every srcdoc parser class (script, module script,
-     stylesheet, image, CSS url(), nested srcdoc script) plus the
-     child runtime fetch must reach the origin server (loads
-     succeed); whether they ALSO reach the SW fetch handler is the
-     platform class this suite measures, because Chromium builds
-     are split on crbug.com/41411856: at 156 about:srcdoc documents
-     are service-worker clients (the limitation no longer
-     reproduces), while at 131 (where CI runs) they still bypass
-     the SW. The suite probes the running build's class from the
-     direct arm and pins whichever platform truth it measures;
-     both classes are explicit and neither passes silently. The
-     about:blank control (a
-     parent-written document.write child) is the REMAINING
-     unsupported class: its parser requests still bypass the SW.
-   - Proxied control (the real engine): the served srcdoc attribute
-     must carry engine routes only (no fixture-origin leak), the
-     parent page's own subresource must load through the engine,
-     and the srcdoc child is asserted to match the measured platform
-     class: on a controlled build its parser subresources are served
-     through the normal engine pipeline (the SW decodes the routes
-     and fetches the fixture upstream, and the child reports a
-     controller); on an uncontrolled build the child is the
-     documented residual (uncontrolled, its engine routes fail).
-     An about:blank document.write child in the same page
-     stays the honest residual: its requests bypass the SW and 404
-     on the engine static server.
-
-   Together these state the integration contract: on a controlled
-   build a service-worker-only path covers srcdoc parser subresources
-   (nothing left to implement engine-side for srcdoc); on an
-   uncontrolled build the srcdoc child joins about:blank children in
-   the embedder-contract class. That class needs host-side
-   interception that is not client-bound, or an engine-served
-   child-document architecture. Ports 6031/7131 never collide with
-   e2e.mjs (6002/7101), guest-sw (6009/7109), computed-sinks
-   (6023/7123), replay-spool (6025/7125/7126), csp-enforce
-   (6026/7127), vorigin-msg (6027/7128), sri (6041/7141) or
-   vctx-restart (6034/7134). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -62,8 +20,7 @@ const PNG = Buffer.from(
 
 const NL = String.fromCharCode(10);
 
-/* The recording SW: logs every request URL it is asked about, answers
-   a MessageChannel request with the list. */
+
 const SW = [
   "const seen = [];",
   "self.addEventListener('install', (e) => e.waitUntil(self.skipWaiting()));",
@@ -88,9 +45,7 @@ const D_PAGE = [
   "</script>",
 ].join("");
 
-/* Child markup for the DIRECT arm: relative URLs resolve against the
-   parent base (about:srcdoc inherits it), so every class hits the FX
-   origin. Asset bodies set flags on whichever window runs them. */
+
 const D_CHILD = [
   "<script>",
   "window.__CLS = { app: 0, mod: 0, runtime: 0, errors: [] };",
@@ -110,10 +65,7 @@ const D_CHILD = [
   ".catch(function (e) { window.__CLS.runtime = 'ERR'; });</script>",
 ].join("");
 
-/* Engine-arm parent: the srcdoc is in the served markup so the REWRITER
-   rewrites the attribute (absolute fixture URLs, so a leak is
-   assertable), and the parent's own script proves the controlled
-   path. */
+
 const P_PAGE = [
   "<!doctype html><title>proxied srcdoc client fixture</title>",
   "<script src='own.js'></script>",
@@ -163,9 +115,7 @@ async function startFixture() {
       res.end(D_PAGE);
       return;
     }
-    /* Direct-arm assets. Each sets a flag on the window that runs it:
-       the outer child owns __CLS; the nested srcdoc child and the
-       about:blank child own their own windows. */
+    
     if (u.pathname === "/d/app.js") {
       res.writeHead(200, { "content-type": "application/javascript" });
       res.end("window.__CLS && (window.__CLS.app = 1);");
@@ -201,8 +151,7 @@ async function startFixture() {
       res.end(PNG);
       return;
     }
-    /* Engine-arm fixtures: served when the engine's upstream fetches
-       decode the rewritten srcdoc routes. */
+    
     if (u.pathname === "/p/page.html") {
       res.writeHead(200, { "content-type": "text/html" });
       res.end(P_PAGE);
@@ -254,8 +203,7 @@ async function main() {
   }
   browser = await chromium.launch({ args: ["--no-sandbox"] });
   const ua = await (await (await browser.newContext()).newPage()).evaluate(() => navigator.userAgent);
-  /* Measured platform class (crbug.com/41411856): set by the direct
-     arm, consumed by the proxied arm. */
+  
   let platformControlled = null;
   console.log("srcdoc-clients: " + ua);
   console.log("srcdoc-clients: direct control (plain recording SW)");
@@ -272,7 +220,7 @@ async function main() {
         throw new Error("controller never arrived");
       });
     } else {
-      /* Parent sanity class + all child classes in one shot. */
+      
       await page.evaluate(async (childHtml) => {
         await fetch("/d/parent.js");
         const f = document.createElement("iframe");
@@ -333,9 +281,7 @@ async function main() {
         if (!state.bgLoaded) throw new Error("css url() background not applied");
         return "flags set";
       });
-      /* Platform class probe (crbug.com/41411856): measured, not
-         assumed from a version number (observed: controlled at 156,
-         uncontrolled at 131 where CI runs). */
+      
       platformControlled = classes.every((c) => seen.includes(c));
       console.log("srcdoc-clients: platform class " + (platformControlled ? "CONTROLLED (srcdoc children are SW clients)" : "UNCONTROLLED (srcdoc children bypass the SW; crbug 41411856 state)"));
       await check("direct: srcdoc parser classes match the measured platform class", () => {
@@ -377,7 +323,7 @@ async function main() {
     const page = await ctx.newPage();
     page.on("pageerror", (e) => console.log("PAGE-ERROR " + String(e).slice(0, 200)));
     await page.goto(ENGINE + "/?url=" + encodeURIComponent(FX + "/p/page.html"));
-    /* The proxied page lives in a virtual frame under the engine route. */
+    
     let frame = null;
     for (let i = 0; i < 120; i++) {
       frame = page.frames().find((fr) => fr.url().startsWith(ENGINE + "/j/"));
@@ -403,9 +349,7 @@ async function main() {
         if (!f) return { missing: true };
         const cw = f.contentWindow;
         const im = cw.document.querySelector("img");
-        /* No fetch of a child route here: a parent-frame fetch runs
-           through the engine SW, decodes upstream, and contaminates the
-           fixture hits the leak assertion below inspects (#528). */
+        
         return {
           attr: f.getAttribute("srcdoc"),
           cls: cw.__CLS,
@@ -459,7 +403,7 @@ async function main() {
       }
       await check("proxied: an about:blank document.write child still bypasses (honest residual)", async () => {
         const obs = await frame.evaluate(async () => {
-          /* Reuse a decoded route from the srcdoc attr as the probe URL. */
+          
           const f = document.getElementById("sd");
           const m = /src=["']([^"']+)["']/.exec(f.getAttribute("srcdoc").match(/<img[^>]*>/)[0]);
           const b = document.createElement("iframe");

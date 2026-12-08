@@ -9,9 +9,7 @@ import {
 } from "../swstate";
 import { httpProceedHref } from "../request";
 
-/* LB #76 HTTPS-only: on by default, one proceed-anyway escape per
-   cleartext host through the error-page link, session-scoped in
-   the worker (never persisted). */
+
 
 beforeEach(() => {
   setScheme("/j/");

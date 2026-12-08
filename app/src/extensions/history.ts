@@ -1,25 +1,4 @@
-/* Zeolite extension subsystem: browser.history (#520 wave).
 
-   Firefox keeps per-profile browsing history; this engine owns the
-   proxied browsing sessions, so it owns their history honestly: the
-   store below records one visit per committed main-frame navigation
-   through the engine (the same seam the webNavigation bridge feeds,
-   request.ts), persisted to the subsystem's IndexedDB, and answers
-   the Firefox history surface from it.
-
-   Honesty notes (compat.ts carries the same):
-   - A visit is a main-frame navigation the engine committed; cached
-     document serves answer the same as fresh loads (the rewrite seam
-     feeds both), and title is NOT recorded - a service worker never
-     sees the document's title, so search answers title-less items
-     rather than inventing one.
-   - Bounded, not unbounded: at most ZL_HISTORY_URLS distinct URLs and
-     ZL_HISTORY_VISITS visits per URL, overwrite-oldest. The oldest
-     entries are evicted (whole-URL) when the URL ring overflows.
-   - Storage failures degrade to an in-memory ring, never a failed
-     navigation: persistence is write-through per mutation.
-   - topSites ranks this same store (visitCount then recency);
-     with the history store empty it answers honestly empty. */
 
 import { openDb, idbGetAll, idbDelete, idbPut, idbClear, STORE_HISTORY } from "./idb";
 
@@ -39,7 +18,7 @@ export interface HistoryQuery {
   startTime?: number;
   endTime?: number;
   text?: string;
-  /** Upper bound on results; Firefox caps at 100 too. */
+  
   maxResults?: number;
 }
 
@@ -57,9 +36,7 @@ interface HistoryRecord {
   visits: number[];
 }
 
-/* Firefox caps search itself (maxResults defaults to 100); past that
-   the caller paginates with endTime. The store rings are the engine's
-   own bounds. */
+
 const ZL_HISTORY_URLS = 10_000;
 const ZL_HISTORY_VISITS = 100;
 const RING_WARN = "zeolite: history store degraded to memory-only";
@@ -72,8 +49,7 @@ export class HistoryStore {
   private seq = 0;
   private hydrated = false;
 
-  /** Rehydrate the persisted ring (worker boot, control plane). A
-      broken store degrades honestly to an empty memory ring. */
+  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
     this.hydrated = true;
@@ -95,12 +71,11 @@ export class HistoryStore {
     }
     restored.sort((a, b) => a.visits[a.visits.length - 1]! - b.visits[b.visits.length - 1]!);
     for (const r of restored) this.byUrl.set(r.url, r);
-    /* ids stay unique across a restart: past every restored record. */
+    
     this.seq = restored.reduce((m, r) => Math.max(m, r.id), 0);
   }
 
-  /** Record one committed main-frame navigation (the request engine's
-      rewrite seam is the single call site). */
+  
   noteVisit(url: string, ts = Date.now()): void {
     if (typeof url !== "string" || url === "" || url.length > 8192) return;
     const rec = this.byUrl.get(url);
@@ -113,8 +88,7 @@ export class HistoryStore {
     } else {
       this.byUrl.set(url, { id: ++this.seq, url, visits: [ts] });
       if (this.byUrl.size > ZL_HISTORY_URLS) {
-        /* overwrite-oldest by oldest surviving visit; the #25 lesson:
-           never shuffle the whole Map for one eviction. */
+        
         let oldest: string | null = null;
         let oldestTs = Infinity;
         for (const [u, r] of this.byUrl) {
@@ -135,7 +109,7 @@ export class HistoryStore {
         /* a broken listener is the extension's own problem */
       }
     }
-    /* Write-through: one record per navigation, not a debounced ring. */
+    
     void this.persistOne(url).catch(() => console.warn(RING_WARN));
   }
 
@@ -171,9 +145,7 @@ export class HistoryStore {
     const max = typeof query.maxResults === "number" && query.maxResults > 0 ? Math.min(query.maxResults, 100) : 100;
     const out: HistoryItem[] = [];
     for (const r of this.byUrl.values()) {
-      /* A URL belongs to the window when its LAST visit is inside it
-         (Firefox queries by recency windows); text matches the URL
-         (a title is not part of this store, honestly). */
+      
       const last = r.visits[r.visits.length - 1] ?? 0;
       if (last < start || last > end) continue;
       const inWindow = r.visits.filter((t) => t >= start && t <= end).length;
@@ -200,9 +172,7 @@ export class HistoryStore {
     return true;
   }
 
-  /** Firefox's deleteRange: every visit inside the window goes; URLs
-      whose whole history fell inside the window disappear entirely,
-      URLs with older surviving visits stay with those visits. */
+  
   deleteRange(startTime: number, endTime: number): void {
     if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime) {
       throw new Error("zeolite: history.deleteRange requires startTime <= endTime");
@@ -236,16 +206,13 @@ export class HistoryStore {
     if (had) this.fireDeleted({ allHistory: true, urls: [] });
   }
 
-  /** The browsingData.removeHistory clear: honors Firefox's since
-      (epoch ms) and origins filters against this store. Returns how
-      many URLs were removed so honest logs can assert the effect. */
+  
   removeHistory(filter: { since?: number; origins?: string[] }): number {
     const since = typeof filter.since === "number" ? filter.since : -Infinity;
     const origins = Array.isArray(filter.origins) ? new Set(filter.origins) : null;
     const gone: string[] = [];
     for (const [u, r] of [...this.byUrl]) {
-      /* Browsers delete entries visited since that timestamp, so the
-         filter is on the visit times, per-URL whole-record. */
+      
       const relevant = r.visits.filter((t) => t >= since);
       if (relevant.length === 0) continue;
       if (origins !== null) {
@@ -267,8 +234,7 @@ export class HistoryStore {
     return gone.length;
   }
 
-  /** topSites.get over the same ring: ranked by visitCount, recency
-      breaking ties, newest-first; bounded (Firefox answers ~12). */
+  
   topSites(limit = 12): HistoryItem[] {
     const rows = [...this.byUrl.values()]
       .map((r) => this.itemView(r))

@@ -1,13 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import type { GuestPortLike } from "../kernel/guests/executor";
 
-/* #745 second cause: an idle worker restart empties the kernel's host
-   registry and controllerchange never fires on the guest host page,
-   so a register would reject "no guest host page connected" forever
-   and x.com's onboarding boot would reload-loop. requestGuestHost
-   broadcasts zl:guestHostLost to guest-host pages only and waits
-   once, bounded; guestRegisterHost wakes the waiter. Fresh module
-   state per test via vi.resetModules. */
+
 
 describe("guest host reconnect after a worker restart (#745)", () => {
   let guestRegisterHost: (p: GuestPortLike) => void;

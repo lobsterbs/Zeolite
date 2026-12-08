@@ -22,8 +22,7 @@ import {
   cookiesResetForTests,
 } from "../../cookies";
 
-/* The jar is the REAL module instance (no mocks): the clears run
-   against seeded state and the assertions read real jar lookups. */
+
 
 const enc = new TextEncoder();
 
@@ -107,18 +106,14 @@ describe("browser.browsingData (#520 slice)", () => {
     expect(s.options).toEqual({});
     expect(s.dataTypes.cache).toBe(true);
     expect(s.dataTypes.cookies).toBe(true);
-    /* #593: the worker-reachable stores answer true; the indexedDB
-       boolean is the honest runtime capability check and
-       fake-indexeddb provides databases(). */
+    
     expect(s.dataTypes.downloads).toBe(true);
-    /* #520: the visit-history store is real now, so settings reports
-       it removable (see the history namespace slice). */
+    
     expect(s.dataTypes.history).toBe(true);
     expect(s.dataTypes.localStorage).toBe(false);
     expect(s.dataTypes.indexedDB).toBe(true);
     expect(s.dataTypes.serviceWorkers).toBe(true);
-    /* Every documented remover is mounted - no TypeErrors on the
-       documented surface. */
+    
     for (const k of [
       "removeAppcache", "removeCache", "removeCookies", "removeDownloads", "removeFileSystems",
       "removeFormData", "removeHistory", "removeIndexedDB", "removeLocalStorage", "removePasswords",
@@ -140,8 +135,7 @@ describe("browser.browsingData (#520 slice)", () => {
     seed();
     await rm({}, { serviceWorkers: true, cookies: true, history: false, nosuch: false });
     expect(kills).toBe(1);
-    /* #520: the visit store is real, so the compose arm clears it and
-       the new absent-store types reject like their Firefox peers. */
+    
     HISTORY.noteVisit("https://bd-compose.example/x");
     await rm({}, { history: true });
     expect(HISTORY.search({ text: "bd-compose.example" })).toEqual([]);
@@ -201,7 +195,7 @@ describe("browser.browsingData (#520 slice)", () => {
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     expect(cookieHeaderFor("https://b.example/")).toBeNull();
     expect(cookieHeaderFor("https://c.example/")).toBeNull();
-    /* #179 safety: the wired page-cache dropper ran exactly once. */
+    
     expect(dropped).toHaveBeenCalledTimes(1);
   });
 
@@ -236,16 +230,14 @@ describe("browser.browsingData (#520 slice)", () => {
     seed();
     const { api } = await apiFor(m, ["browsingData"]);
     const ns = (api.browser as Record<string, any>).browsingData;
-    /* #520: removeHistory left this list when the visit store mounted
-       (it really clears now); the three absent-store arms join it. */
+    
     for (const k of [
       "removeAppcache", "removeFileSystems", "removeFormData",
       "removeLocalStorage", "removePasswords", "removePluginData", "removeWebSQL",
     ]) {
       await expect(ns[k]()).rejects.toThrow(/worker cannot reach/);
     }
-    /* #593: the engine-side stores reject honestly when the host never
-       wired their clears, naming the missing wiring. */
+    
     await expect(ns.removeDownloads()).rejects.toThrow(/no download registry attached/);
     await expect(ns.removeServiceWorkers()).rejects.toThrow(/no guest kernel attached/);
     expect(cookieHeaderFor("https://a.example/")).toBe("sa=1");
@@ -277,11 +269,11 @@ describe("browser.browsingData (#520 slice)", () => {
     const ns = (api.browser as Record<string, any>).browsingData;
     await ns.removeDownloads();
     expect(calls).toEqual([{}]);
-    /* the handoff registry kept the active handoff and dropped the done one */
+    
     const left = DOWNLOADS.search(rec);
     expect(left.map((s) => s.id)).toEqual([live]);
     expect(left[0].status).toBe("active");
-    /* the origins/since filters pass through to the wired ring clear */
+    
     await ns.removeDownloads({ origins: ["https://a.example/"], since: 5 });
     expect(calls[1]).toEqual({ origins: ["https://a.example/"], since: 5 });
   });
@@ -305,8 +297,7 @@ describe("browser.browsingData (#520 slice)", () => {
     const names = await dbNames();
     expect(names).not.toContain(tokA + "db1");
     expect(names).not.toContain(tokB + "db2");
-    /* the colon in the prefix is the safety line: the engine's own
-       zl-extensions database (and any non-partition name) survives */
+    
     expect(names).toContain("zl-extensions");
     expect(names).toContain("plain-db");
   });

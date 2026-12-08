@@ -1,15 +1,4 @@
-/* #516 slice 4: the Firefox version annotations (firefox-versions.ts)
-   held against the FIREFOX_API inventory.
 
-   Invariants:
-   1. FIREFOX_VERSIONS + VERSION_GAPS together cover every inventoried
-      namespace and member exactly once - neither table can drift from
-      the inventory (a new member without an annotation fails here),
-   2. the two tables are disjoint and every gap reason is honest,
-   3. entries carry the documented shape, and an unsupported member
-      never claims an added version,
-   4. spot checks pin long-standing APIs to real version numbers - a
-      BCD regeneration that changes them fails loudly for review. */
 import { describe, expect, it } from "vitest";
 import { FIREFOX_API } from "../firefox-inventory";
 import { FIREFOX_VERSIONS, VERSION_GAPS, type FirefoxVersionInfo } from "../firefox-versions";

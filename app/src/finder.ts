@@ -1,29 +1,4 @@
-/* Zeolite in-page finder, issue #29.
 
-   This module is a PAGE-side artifact, not service-worker code: the
-   SW ships its compiled bundle (dist/finder.js, a sibling of sw.js)
-   to the proxied document inside the first zl:findLoad message, and
-   the bootstrap loader (src/bootstrap/findload.ts) evaluates it
-   once per document. The service worker cannot walk page DOM, so
-   the client find bar drives the search through the zl:find control
-   message and the results flow back on the transferred MessageChannel
-   port. Addressing is fully SW-side: the SW picks the client whose
-   route decodes to the destination the devtools named, and the
-   findLoad message carries no destination at all (issue #32: no
-   page-visible surface may echo the target URL; findload.ts still
-   accepts only the controlling worker as the message source).
-
-   Coverage, honestly: text nodes of the document plus every OPEN
-   shadow root (closed roots are unreachable from script by
-   definition); script/style/noscript/template text is skipped.
-   Highlighting uses the CSS Custom Highlight API - zero DOM
-   mutation - and is reported as "none" on engines without it, which
-   still get exact counts, ordinals and scroll-to-match. A page CSP
-   that blocks eval refuses the loader: no find, honestly, the same
-   limitation the scripting bridge already documents.
-
-   What window.find() could not do: standard interfaces, shadow DOM
-   coverage, and an accurate n-of-m. */
 
 import { buildRegex, matchPositions, stepOrdinal } from "./find-core";
 
@@ -37,27 +12,22 @@ interface FindLoadMessage {
 type FindReply = {
   ok: boolean;
   matches: number;
-  /** 1-based position of the current match, 0 when there is none. */
+  
   ordinal: number;
-  /** "css-highlights" when painting, "none" when this engine lacks
-      the CSS Custom Highlight API (counts still exact). */
+  
   highlight: "css-highlights" | "none";
   error?: string;
 };
 
 const G = window as unknown as Record<string, unknown>;
 
-/* Idempotent guard: the SW attaches the source to every command (it
-   cannot know which documents already loaded the finder), and a
-   hostile page may clobber the global between commands - the guard
-   simply re-arms on the next command. */
+
 if (typeof G.__zlFind !== "function") {
   const HL_ALL = "__zl_find";
   const HL_CUR = "__zl_cur";
   const STYLE_ID = "__zl-find-style";
 
-  /* Feature-detected once; access goes through casts so the build
-     never depends on lib-dom covering the Highlight API. */
+  
   const cssHigh = (CSS as unknown as {
     highlights?: { set(k: string, v: unknown): void; delete(k: string): boolean };
   }).highlights;
@@ -86,8 +56,7 @@ if (typeof G.__zlFind !== "function") {
     const cur = ranges[ord];
     if (cur) {
       const h = new H(cur);
-      /* Group priority over the all-matches overlay where supported;
-         a plain no-op property on engines without it. */
+      
       h.priority = 1;
       cssHigh.set(HL_CUR, h);
     }
@@ -122,8 +91,7 @@ if (typeof G.__zlFind !== "function") {
       },
     });
     for (let n = tw.nextNode(); n; n = tw.nextNode()) acc.push(n as Text);
-    /* Open shadow roots are invisible to a main-document walker:
-       walk the element tree and recurse into each one. */
+    
     const te = document.createTreeWalker(root, 1, null);
     for (let n = te.nextNode(); n; n = te.nextNode()) {
       const sr = (n as Element).shadowRoot;
@@ -132,9 +100,7 @@ if (typeof G.__zlFind !== "function") {
   }
 
   function find(pattern: string, options: { caseSensitive?: boolean; wholeWord?: boolean }): FindReply {
-    /* Re-query semantics (#29): every find re-walks the document, so
-       dynamically inserted content is covered by the next query;
-       next/prev reuse the current match list. */
+    
     ranges = [];
     ord = -1;
     const re = buildRegex(pattern, options);
@@ -181,10 +147,7 @@ if (typeof G.__zlFind !== "function") {
   G.__zlFind = (ev: MessageEvent): void => {
     const m = ev.data as FindLoadMessage;
     if (!m || m.type !== "zl:findLoad") return;
-    /* No destination check (#32): the SW selected this client by its
-       decoded route, and findload accepted only the controlling
-       worker as source - a page-visible dest echo would leak the
-       target URL for no additional trust. */
+    
     const port = ev.ports && ev.ports[0];
     if (!port) return;
     const fail = (error: string): FindReply => ({ ok: false, matches: 0, ordinal: 0, highlight: canPaint ? "css-highlights" : "none", error });

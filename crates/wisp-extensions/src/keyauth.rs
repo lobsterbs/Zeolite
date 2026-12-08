@@ -54,7 +54,7 @@ impl KeyAuth {
         if algorithm & ED25519_MASK == 0 {
             return false;
         }
-        // Find an allowed key whose SHA-256 hash matches, then verify the signature.
+        
         use sha2::Digest;
         for (user, key) in &self.keys {
             let mut h = sha2::Sha256::new();

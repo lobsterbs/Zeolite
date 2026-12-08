@@ -2,16 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildBackgroundDocument, buildBackgroundSelf } from "../extensions/background";
 
-/* Issue #560: Tampermonkey 5.5.0's background destructures location
-   from self at module scope (const {..., location: ie} = self ... then
-   const Ae = ie.origin), and the sandbox proxy answered every
-   property from the extension API object alone, so self.location was
-   undefined and the synchronous boot died with "TypeError: Cannot
-   read properties of undefined (reading 'origin')". A real MV2
-   background page's self IS its global scope, so the sandbox must
-   answer platform globals from the real worker scope when the API
-   surface does not name them. These tests pin that contract with the
-   exact expression that crashed the boot. */
+
 
 const LOC = {
   origin: "https://engine.example",
@@ -69,17 +60,7 @@ describe("background sandbox self (#560)", () => {
   });
 });
 
-/* #560 residual: Tampermonkey 5.5.0 is a Firefox MV2 background
-   PAGE: its scripts read document.createElement (a registry module
-   loader that appends script tags and waits for onload/onerror),
-   document.head, document.body, document.documentElement and
-   document.createTextNode (asap setImmediate feature-detects), so
-   the documentless sandbox failed the boot with "ReferenceError:
-   document is not defined". The stub answers that surface; the
-   loader is real (fetch + same-scope eval); stub elements
-   deliberately lack onreadystatechange so the asap polyfill keeps
-   its MessageChannel branch (a dead DOM branch would hang every
-   queued task). */
+
 
 type BgDoc = {
   readyState: string;

@@ -45,8 +45,7 @@ describe("planRange (issue #18)", () => {
 
 describe("rangeFromEntry (#314)", () => {
   it("refuses an oversized announced entry without buffering its body", async () => {
-    /* #314: undici background-pulls a constructor stream body, so a
-       pull flag cannot prove laziness; spy on arrayBuffer instead. */
+    
     let buffered = false;
     const hit = new Response(new ReadableStream<Uint8Array>(), {
       headers: { "content-length": String(ZL_RANGE_MAX + 1) },

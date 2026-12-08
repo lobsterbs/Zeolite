@@ -19,12 +19,12 @@ function resp(headers: string[]): Headers {
   return h;
 }
 
-/** Admit one Set-Cookie header for a response URL into our jar. */
+
 function admit(url: string, header: string): ReturnType<typeof applySetCookie> {
   return applySetCookie(url, resp([header]));
 }
 
-/** Our Cookie header value for a request URL; empty string for none. */
+
 function ours(url: string, ctx?: { initiator?: string; navigation?: boolean }): string {
   return cookieHeaderFor(url, ctx) ?? "";
 }
@@ -36,9 +36,7 @@ function ref(set: Array<[string, string]>, url: string): string {
   return jar.getCookieStringSync(url, { http: true });
 }
 
-/* Shared corpus: RFC 6265 5.1.1 cookie dates where the spec and the
-   tough-cookie reference agree. The oracle pins our parser to the
-   reference so a date regression cannot slip through. */
+
 const DATES: Array<[string, number]> = [
   ["Wed, 21 Oct 2015 07:28:00 GMT", Date.UTC(2015, 9, 21, 7, 28, 0)],
   ["Wed, 21-Oct-2015 07:28:00 GMT", Date.UTC(2015, 9, 21, 7, 28, 0)],
@@ -67,9 +65,7 @@ describe("parseCookieDate oracle (tough-cookie)", () => {
     expect(parseDate("Wed Oct 21 2015")).toBeUndefined();
   });
 
-  /* Deliberate delta, documented: RFC 6265 makes the seconds field of
-     the time token optional; tough-cookie requires hh:mm:ss. Ours
-     follows the RFC (missing seconds default to 0). */
+  
   it("accepts RFC-optional seconds, where tough-cookie is stricter", () => {
     expect(parseCookieDate("Wed, 21 Oct 2015 07:28 GMT")).toBe(Date.UTC(2015, 9, 21, 7, 28, 0));
     expect(parseDate("Wed, 21 Oct 2015 07:28 GMT")).toBeUndefined();
@@ -197,9 +193,7 @@ describe("cookie jar oracle (tough-cookie reference)", () => {
     expect(ours("https://example.com/")).toBe("");
   });
 
-  /* Deliberate delta, documented: RFC 6265bis (and every browser)
-   requires Secure for SameSite=None; tough-cookie still admits it.
-   Ours follows the browsers. */
+  
   it("rejects SameSite=None without Secure (reference still admits)", () => {
     const r = admit("https://example.com/", "a=1; SameSite=None");
     expect(r[0].stored).toBe(false);
@@ -217,8 +211,7 @@ describe("SameSite site boundary (PSL via tldts)", () => {
     admit("https://x.site.co.uk/", "lx=1; SameSite=Lax");
     /* same registrable domain: same site */
     expect(ours("https://x.site.co.uk/a", { initiator: "https://y.site.co.uk/b" })).toBe("st=1; lx=1");
-    /* different registrable domain under the same suffix: cross-site.
-       The old last-two-labels approximation called these same-site. */
+    
     expect(ours("https://x.site.co.uk/a", { initiator: "https://other.co.uk/b" })).toBe("");
     expect(ours("https://x.site.co.uk/a", { initiator: "https://other.co.uk/b", navigation: true })).toBe("lx=1");
   });

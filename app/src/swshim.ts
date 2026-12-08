@@ -1,34 +1,4 @@
-/* navigator.serviceWorker shim (Phase 6, 1.6 Hydride).
 
- A browser allows exactly one real service worker registration per
- scope, and the engine owns this scope. A proxied page's
- navigator.serviceWorker API is therefore virtualized: registrations
- are per-origin records kept in the site-scoped storage the bootstrap
- installs, and the state machine advances on microtasks so
- shape-matching libraries keep working.
-
- #576: the shim is truthful end to end. The JS-literal rewriter mints
- the page's URL literals into engine token routes, so register() can
- arrive with an opaque engine URL as its script or scope argument;
- engine-origin arguments are decoded back to the virtual destination
- over zl:decodeRoutes (page-admitted, bounded worker-side) before
- validation. A registration that runs before the virtual-origin
- marker lands is queued behind a bounded wait for the virtual base,
- then recovers the base from the kernel's decode of the client's
- own route (#738), and fails closed with a native-style TypeError
- only when neither lands: it is never resolved against the raw
- engine route. The
- register forward rides a reply port, and the promise settles only
- when the kernel confirms the guest realm is running (or rejects
- with the kernel's stable failure reason), so a successful
- registration always means an executable guest worker exists.
-
- Honest limits, by design: the fake states skip the real waiting
- periods. #708: controller is virtualized too - once the page's
- virtual base resolves off the engine origin the container's
- controller reads null, exactly like a direct load of a site with
- no active worker; the engine's own seams keep the captured worker
- via the __zlSwCtl handle (siteid.swc). */
 import { NativeURL } from "./bootstrap/anchorshim";
 
 export interface VirtualWorker extends EventTarget {
@@ -44,13 +14,7 @@ export interface VirtualRegistration extends EventTarget {
   unregister(): Promise<boolean>;
 }
 
-/* #477 wave 3: the virtual registration is now also forwarded, best
-   effort, to the engine's real controller, which spawns the page's
-   guest realm on the guest-host page. The forward never changes the
-   virtual promise shape, and a missing or silent controller leaves
-   the virtual semantics unchanged. The worker re-derives the page
-   origin from the sender route, so the payload grants the page no
-   power beyond its own registration. */
+
 let guestCtl: { postMessage(m: unknown): void } | null = null;
 
 function guestForward(m: Record<string, unknown>): void {
@@ -67,10 +31,7 @@ export interface SwShimStore {
   clear(): void;
 }
 
-/* #576: page-realm dependencies the relay wires in: the engine
-   origin (to recognize rewriter-minted token arguments), the bounded
-   zl:decodeRoutes oracle, and the reply-port register forward. All
-   optional: without them the shim keeps the wave-3 sync contract. */
+
 export interface SwShimDeps {
   engineOrigin?: string;
   baseWaitMs?: number;
@@ -79,11 +40,7 @@ export interface SwShimDeps {
   forwardUnregister?: (payload: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string } | null>;
 }
 
-/* #474: exact-origin compare - the old startsWith(origin) prefix test
-   admitted lookalike hosts. #473: the DEFAULT scope is the script
-   directory, like the native container; an explicit scope resolves
-   against the page. Cross-origin or malformed inputs throw TypeError
-   like the native register. */
+
 function scopeFor(pageUrl: string, scope: string | undefined, scriptHref: string): string {
   const pageOrigin = new NativeURL(pageUrl).origin;
   if (scope === undefined) {
@@ -127,12 +84,7 @@ function writeStoredRecords(store: SwShimStore, records: StoredRegistration[]): 
   else store.clear();
 }
 
-/* #738: native ready never resolves until a registration with an
-   active worker exists; the old shape resolved undefined and site
-   code read .active off nothing (the tiktok webapp chunk
-   pageerror). A waiter settles when a record is stored in this
-   realm, bounded by the realm lifetime exactly like the native
-   attribute. */
+
 const readyWaiters = new Set<{
   store: SwShimStore;
   pageUrl: SwShimPageBase;
@@ -190,12 +142,7 @@ function registration(
   settled: boolean,
   deps?: SwShimDeps,
 ): VirtualRegistration {
-  /* #745: a real ServiceWorkerRegistration and ServiceWorker are
-     EventTargets; x.com's boot calls removeEventListener on the
-     registration and the plain object threw, sinking the boot after a
-     successful register(). Both are built on real EventTargets now;
-     statechange is the only event fired, and the honest limits above
-     (fake states, no waiting periods) are unchanged. */
+  
   const worker = Object.assign(new EventTarget(), {
     scriptURL,
     state: settled ? "activated" : "installing",
@@ -233,17 +180,13 @@ function registration(
   return reg;
 }
 
-/** Validate and canonicalize a registration WITHOUT storing it.
-    #576: the store is written only after the kernel confirms the
-    guest realm, so a rejected registration leaves prior records
-    intact. */
+
 export function swShimRecord(
   pageUrl: string,
   scriptURL: string | URL,
   options?: { scope?: string },
 ): { scriptURL: string; scope: string } {
-  /* #474: a cross-origin or malformed script URL is a native-style
-     TypeError, never a foreign registration. */
+  
   let script: URL | null = null;
   try {
     script = new NativeURL(scriptURL + "", pageUrl);
@@ -256,8 +199,7 @@ export function swShimRecord(
   return { scriptURL: script.href, scope: scopeFor(pageUrl, options?.scope, script.href) };
 }
 
-/** register(): record the (per-origin) registration and return a live
-    one whose worker settles installing -> activated. */
+
 export function swShimRegister(
   store: SwShimStore,
   pageUrl: string,
@@ -269,8 +211,7 @@ export function swShimRegister(
   return registration(rec.scriptURL, rec.scope, store, false);
 }
 
-/** Native getRegistration takes a client URL, not a scope URL. The
-    longest same-origin scope containing that client wins. */
+
 export function swShimGet(
   store: SwShimStore,
   pageUrl: string,
@@ -308,16 +249,7 @@ function swShimGetAll(
     .map((r) => registration(r.scriptURL, r.scope, store, true, deps));
 }
 
-/** #538: the page-URL basis for the shim. Wave 3 captured the raw
-    engine route at bootstrap, so a page's register("sw.js") resolved
-    against the opaque route base and the kernel could never
-    canonicalize the result - the guest never spawned. The basis is
-    now supplied lazily: relay.ts resolves the page's virtual origin
-    (__zlVO, installed by the virtual-origin marker) plus the injected
-    vpath at call time and falls back to the captured raw URL while
-    either is still unknown. An empty resolution fails closed: register
-    rejects with a native-style TypeError and the getters resolve
-    undefined instead of trusting a foreign record. */
+
 export type SwShimPageBase = string | (() => string);
 
 function shimPageBase(pageUrl: SwShimPageBase): string {
@@ -338,10 +270,7 @@ function originOf(u: string): string | null {
   }
 }
 
-/* #576: engine-origin arguments are rewriter-minted token routes:
-   ask the worker to decode them back to the virtual destination.
-   Anything else passes through untouched; a token that fails to
-   decode fails closed with a native-style TypeError. */
+
 async function decodeEngineArg(deps: SwShimDeps | undefined, value: string): Promise<string> {
   if (!deps || !deps.engineOrigin || !deps.decodeRoutes) return value;
   if (originOf(value) !== deps.engineOrigin) return value;
@@ -351,19 +280,7 @@ async function decodeEngineArg(deps: SwShimDeps | undefined, value: string): Pro
   return d;
 }
 
-/* #576: the virtual base may not be ready at the earliest moment
-   page JavaScript can run (the marker lands asynchronously). Wait a
-   bounded time for it; the raw engine route is never handed back for
-   a registration, and a base that never lands fails closed as empty
-   (which swShimRecord rejects).
-   #738: a heavy first load can keep the SW event loop busy past the
-   bound, and a site registers exactly once, so a marker that lands
-   late turned into a permanent TypeError. The client's own engine
-   route is decodable truth: the wait asks the kernel's bounded
-   decodeRoutes oracle (the same decode zl:getVirtualOrigin performs
-   worker-side) to turn it back into the virtual page URL before
-   failing closed. Garbage and foreign routes decode to null and the
-   empty fail-closed contract is unchanged. */
+
 async function readyVirtualBase(pageUrl: SwShimPageBase, deps: SwShimDeps | undefined): Promise<string> {
   let b = shimPageBase(pageUrl);
   if (!deps || !deps.engineOrigin || originOf(b) !== deps.engineOrigin) return b;
@@ -378,7 +295,7 @@ async function readyVirtualBase(pageUrl: SwShimPageBase, deps: SwShimDeps | unde
     const dests = await deps.decodeRoutes([b]).catch(() => null);
     const d = dests && dests[0];
     if (typeof d === "string" && d && originOf(d) !== deps.engineOrigin) return d;
-    /* The oracle round-trip bought the marker time to land. */
+    
     b = shimPageBase(pageUrl);
     if (originOf(b) !== deps.engineOrigin) return b;
   }
@@ -400,15 +317,8 @@ export function swShimApply(
   } catch {
     guestCtl = null;
   }
-  /* #833: save the native controller reader BEFORE the shadow below
-     installs an own getter - after shadowing, c.controller is the
-     shim's own getter, so the controllerchange recapture must go
-     through the prototype's native descriptor (a real browser keeps
-     controller on ServiceWorkerContainer.prototype). The engine
-     update poll swaps workers (skipWaiting + clients.claim); on
-     controllerchange re-capture so __zlSwCtl and the guest forward
-     follow the live worker instead of posting to the dead one. */
-  /* a real browser keeps controller on the container prototype, one hop up */
+  
+  
   const pd = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c) ?? {}, "controller");
   const nativeCtlGet: (() => unknown) | undefined = pd && typeof pd.get === "function" ? () => pd.get!.call(c) : undefined;
   const recapture = (): void => {
@@ -438,20 +348,8 @@ export function swShimApply(
   } catch {
     /* no event target: the one-shot capture stands */
   }
-  /* #708: controller was the last native engine-origin leak on this
-     container: a virtualized page reading
-     navigator.serviceWorker.controller got the engine worker (scriptURL
-     https://<engine-host>/zlsw/sw.js) while a direct load of the same
-     site shows null. Publish the captured worker for the engine's own
-     seams and shadow the instance property: page code sees null once
-     the virtual base resolves off the engine origin. While the marker
-     has not landed the base is the raw engine URL, so the getter
-     returns the real worker (fail-open to native, the same lazy-base
-     contract as register/getRegistration below). */
-  /* Only virtualize when a real engine worker was captured: a real
-     ServiceWorker always has postMessage, so a container whose
-     controller does gets the shadow; anything else keeps the
-     native property untouched. */
+  
+  
   if (guestCtl) {
     try {
       Object.defineProperty(globalThis, "__zlSwCtl", {
@@ -468,7 +366,7 @@ export function swShimApply(
         configurable: true,
         get: () => {
           const eo = deps && deps.engineOrigin;
-          /* #833: read the live native worker, not the stale capture */
+          
           const live = nativeCtlGet ? nativeCtlGet() : guestCtl;
           if (!eo) return live;
           const b = shimPageBase(pageUrl);
@@ -482,16 +380,14 @@ export function swShimApply(
     }
   }
   c.register = ((u: string | URL, o?: { scope?: string }) => {
-    /* #474: a native-style rejected promise, not a sync throw. */
+    
     return (async () => {
       const script = await decodeEngineArg(deps, u + "");
       const scope = o && o.scope != null ? await decodeEngineArg(deps, o.scope + "") : undefined;
       const base = await readyVirtualBase(pageUrl, deps);
       const rec = swShimRecord(base, script, scope === undefined ? undefined : { scope });
       if (deps?.forwardRegister) {
-        /* #576: settle from the kernel reply only: ok means the guest
-           realm is running; a rejection carries the stable failure
-           reason and stores nothing. */
+        
         const fwd = await deps.forwardRegister({
           type: "zl:guestRegister",
           scriptURL: rec.scriptURL,
@@ -528,8 +424,7 @@ export function swShimApply(
   try {
     Object.defineProperty(c, "ready", {
       configurable: true,
-      /* #738: native shape - pending until an active registration
-         exists, never a resolved undefined. */
+      
       get: () =>
         readyVirtualBase(pageUrl, deps).then((b) => {
           const reg = b ? swShimGet(store, b) : undefined;

@@ -1,18 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #633/#425 seam (b): the navguard marker route carries the full
-   destination in its b64u payload, and the marker URL's OWN search is
-   documented page decoration that must UNION onto the payload
-   (mergeRouteSearch semantics, outer params winning) - that is what
-   decodeClientUrlNoHash (dest + u.search) and markerPathDest both do.
-   The NAV request branch in handleFetch never set routeCarriesQuery,
-   so <marker>?sso_reload=true went upstream as the bare payload and
-   the decoration was silently dropped - the dropped-query-params
-   class on accounts.google.com flows. Every sibling branch (NAVH
-   #144, /j/ routes, legacy recovery) sets routeCarriesQuery; the NAV
-   branch must too, and the GET-navigation 302 must mint the unioned
-   destination so the committed handle form keeps the search. */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -105,8 +94,7 @@ describe("marker-route search union (#633 dropped params)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    /* cookie transport: 302 to the navset route; the unioned search
-       rides inside the clean tail u, never as a URL token */
+    
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const u = new URL(loc, ORIGIN).searchParams.get("u")!;
     expect(new TextDecoder().decode(b64uDecode(u)!)).toBe(

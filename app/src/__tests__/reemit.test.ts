@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyReemit, mintRoute, routeAnchor } from "../bootstrap/mint";
 import { mintUrlViaRelay } from "../worker-prelude";
 
-/* #54 residuals 2-3: the page-realm mint client and the re-emission
-   patch. fakeWindow carries the four seams (fetch, sendBeacon, XHR,
-   EventSource); a stubbed controller answers zl:mint. Destinations
-   are unique per test: the module-level memo must not leak routes
-   across tests. */
+
 
 const LOC = "https://engine.host/j/abc";
 const ORIGIN = "https://engine.host";
@@ -70,8 +66,7 @@ function fakeWindow() {
         xhrLog.push("send");
       }
     },
-    /* native EventSource extends EventTarget; the shim adopts this
-       prototype, and node's brand check needs the chain intact */
+    
     EventSource: class FakeES extends EventTarget {
       static CONNECTING = 0;
       static OPEN = 1;
@@ -223,7 +218,7 @@ describe("re-emission seams (#54 residual 2)", () => {
     const x = new e.w.XMLHttpRequest();
     x.open("GET", "https://xhr.example/api?t=8", true);
     x.setRequestHeader("X-A", "1");
-    expect(x.readyState).toBe(1); /* OPENED: native open() parity while the mint is pending */
+    expect(x.readyState).toBe(1); 
     expect(e.xhrLog).toEqual([]); /* nothing native yet */
     x.send();
     await settle();
@@ -330,20 +325,20 @@ describe("re-emission seams (#54 residual 2)", () => {
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(1);
     es.removeEventListener("message", fn, true);
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(0);
-    /* once drops the registry entry after the first delivery */
+    
     const onceSeen: unknown[] = [];
     es.addEventListener("error", (ev: unknown) => onceSeen.push(ev), { once: true });
     real.emit("error", "e1");
     real.emit("error", "e2");
     expect(onceSeen).toEqual(["e1"]);
-    /* an aborted signal removes the registration from the real source */
+    
     const ac = new AbortController();
     const sigSeen: unknown[] = [];
     es.addEventListener("message", (ev: unknown) => sigSeen.push(ev), { signal: ac.signal });
     ac.abort();
     real.emit("message", "s1");
     expect(sigSeen).toEqual([]);
-    /* a listener added after the mint lands on the real source directly */
+    
     const lateSeen: unknown[] = [];
     es.addEventListener("message", (ev: unknown) => lateSeen.push(ev));
     real.emit("message", "late");
@@ -387,7 +382,7 @@ describe("worker mint relay (#54 residual 5)", () => {
       await mintUrlViaRelay(post, "https://worker.example/evict?a=" + i);
     }
     expect(posts).toBe(257);
-    // first was evicted, so a repeat mints again instead of leaking.
+    
     expect(await mintUrlViaRelay(post, first)).toBe("/j/w");
     expect(posts).toBe(258);
   });
@@ -413,11 +408,7 @@ describe("fetch init SRI (#77 runtime half)", () => {
 });
 
 describe("parent-relative re-emission (#101)", () => {
-  /* A same-origin child realm (an about:blank iframe the page's JS
-     created) is anchored to the parent page's engine route path;
-     root-relative and relative inputs re-emit through the
-     parent-relative marker instead of escaping to the engine
-     origin. */
+  
   const PARENT = "/j/abc123";
 
   it("rewrites root-relative and relative fetch inputs to the marker route", async () => {
@@ -505,11 +496,7 @@ describe("top-level anchor and exclusions (#157)", () => {
 });
 
 describe("own-origin absolute re-anchor (#157/#159)", () => {
-  /* Pages re-state site paths through location.origin (delta
-     Tealeaf beacons, chatgpt unauth-mweb beacons); the scheme rule
-     used to keep those absolute engine-origin inputs native and they
-     escaped to the engine origin root. They now re-anchor to
-     pathname+search and re-emit through the parent marker route. */
+  
   const PARENT = "/j/abc123";
   const OWNURL = "https://engine.host/unauth-mweb/events/page-view";
   const MARKER = PARENT + "/__zl_prel__/" + encodeURIComponent("/unauth-mweb/events/page-view");
@@ -557,8 +544,7 @@ describe("own-origin absolute re-anchor (#157/#159)", () => {
   });
 });
 
-/* Scout-wave regressions: beacon replay (#457), the unload latch
-   (#458) and the mint memo identity guard (#459). */
+
 describe("scout-wave beacon and mint regressions (#457-#459)", () => {
   it("sendBeacon never replays a rejected POST natively (#457)", async () => {
     stubMint("/j/bR");

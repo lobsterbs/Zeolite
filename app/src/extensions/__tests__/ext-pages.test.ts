@@ -29,8 +29,7 @@ function pkg(name: string, perms: string[], files: Record<string, string> = {}):
 
 const PAGE_HTML = "<html><head><title>opts</title></head><body>options</body></html>";
 
-/* Install ids are derived from the manifest bytes, so every install
-   needs a unique manifest. */
+
 let seq = 0;
 
 async function install(name: string, perms: string[], files: Record<string, string> = {}): Promise<ExtensionRecord> {
@@ -39,8 +38,7 @@ async function install(name: string, perms: string[], files: Record<string, stri
   return extensions.get(id)!;
 }
 
-/* Options-page fixture: the manifest must DECLARE the options page
-   for zl:openExtPage to resolve it (pageExt only ships the file). */
+
 async function optsPageExt(): Promise<ExtensionRecord> {
   await extensions.startup();
   const manifest = {
@@ -110,12 +108,11 @@ describe("extension pages (#40)", () => {
     const rec = await pageExt();
     const page = reqUrl("https://sw.example" + EXT_ROUTE + rec.id + "/options.html");
 
-    /* No token, no registered client: the WAR gate applies and the
-       page is not web-accessible, so 404. */
+    
     const bare = await serveExtensionAsset(page.req, page.url, { nav: true });
     expect(bare.status).toBe(404);
 
-    /* A token minted for a different path does not grant. */
+    
     const wrongTok = mintPageToken(rec.id, "/other.html");
     const wrong = await serveExtensionAsset(
       page.req,
@@ -124,8 +121,7 @@ describe("extension pages (#40)", () => {
     );
     expect(wrong.status).toBe(404);
 
-    /* The right token serves the page with the bridge injected and
-       registers the new client. */
+    
     const tok = mintPageToken(rec.id, "/options.html");
     const ok = await serveExtensionAsset(
       page.req,
@@ -138,13 +134,12 @@ describe("extension pages (#40)", () => {
     expect(body).toContain("options");
     expect(pageClientOf("c1")).toBe(rec.id);
 
-    /* Subresource from the registered client: full package access
-       even though secret.js is not web-accessible. */
+    
     const sub = reqUrl("https://sw.example" + EXT_ROUTE + rec.id + "/secret.js");
     const granted = await serveExtensionAsset(sub.req, sub.url, { nav: false, clientId: "c1" });
     expect(granted.status).toBe(200);
 
-    /* Same file from an unregistered client: WAR gate, 404. */
+    
     const anon = await serveExtensionAsset(sub.req, sub.url, { nav: false, clientId: "stranger" });
     expect(anon.status).toBe(404);
   });
@@ -305,9 +300,7 @@ describe("extension pages (#40)", () => {
     expect(r.response).toBe("pong");
     expect(seen).not.toBeNull();
     expect((seen as unknown as { sender: { context: string } }).sender.context).toBe("extension-page");
-    /* #560: TM-class dispatchers classify by sender.id and refuse
-       senders whose url is not an internal page scheme: the page
-       sender must carry the id and no URL. */
+    
     expect((seen as unknown as { sender: { id?: string } }).sender.id).toBe(rec.id);
     expect((seen as unknown as { sender: { url?: string | null } }).sender.url).toBeNull();
   });
@@ -423,8 +416,7 @@ describe("extension page workers (#700)", () => {
       "vendor/lib.js": "self.lib = 42;",
     });
     registerPageClient("wparent700a", rec.id);
-    /* the worker SCRIPT load: the parent page's client id, the new
-       worker client in resultingClientId, destination "worker" */
+    
     const wreq = new Request("https://sw.example" + EXT_ROUTE + rec.id + "/lint.js");
     const served = await serveExtensionAsset(wreq, new URL(wreq.url), {
       nav: false,
@@ -434,7 +426,7 @@ describe("extension page workers (#700)", () => {
     });
     expect(served.status).toBe(200);
     expect(pageClientOf("wworker700a")).toBe(rec.id);
-    /* the worker's own importScripts then ride the worker client id */
+    
     const vreq = new Request("https://sw.example" + EXT_ROUTE + rec.id + "/vendor/lib.js");
     const vend = await serveExtensionAsset(vreq, new URL(vreq.url), {
       nav: false,

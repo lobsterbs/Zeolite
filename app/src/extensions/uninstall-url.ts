@@ -1,12 +1,4 @@
-/* Zeolite extension subsystem: the per-extension uninstall URL (#518).
 
-   Firefox and Chrome open the stored URL when the browser uninstalls
-   the extension; this engine uninstalls through the management path
-   (manager.uninstall), so the URL is delivered there - through the
-   real tabs bridge, as the uninstall runs. Nothing stored, nothing
-   opens. Only http(s) URLs are accepted (Chrome's documented gate);
-   calling without a URL clears the stored one, exactly like Firefox's
-   setUninstallURL(). */
 
 import type { ExtensionId } from "./types";
 

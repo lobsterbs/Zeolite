@@ -1,15 +1,8 @@
-/* #615: CSP source-expression tokenizing and CSP3 host-source
-semantics, ported from csp-enforce.ts (#527). Every degrade is a
-false allow, never a false block: a token the parser does not
-fully understand marks the whole directive unverifiable, and the
-plan then leaves that directive unenforced. */
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceExpression {
-    /* 'self': resolves ONLY against the plan's self_origin, which
-    plan_engine derives from the document URL alone (#615
-    widening gate). The engine origin is never a representable
-    self. */
+    
     SelfKeyword,
     Any,
     Scheme {
@@ -27,11 +20,9 @@ pub enum SourceExpression {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenVerdict {
     Parsed(SourceExpression),
-    /* Behavioral keywords and non-network schemes cannot cause a
-    false block: skip the token. */
+    
     Ignore,
-    /* Nonce/hash/strict-dynamic/odd tokens cannot be verified at
-    the fetch seam: the whole directive stays unenforced. */
+    
     Unverifiable,
 }
 
@@ -63,16 +54,14 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     if tok == "*" {
         return TokenVerdict::Parsed(SourceExpression::Any);
     }
-    /* Hash sources are bare sha256/384/512 digests; anything else in
-    that shape is more likely a single-label host, so only these
-    gate. */
+    
     if !tok.starts_with('\'') && is_hash_source(tok) {
         return TokenVerdict::Unverifiable;
     }
     /* Scheme-only source. */
     if is_scheme_source(tok) {
         let scheme = tok[..tok.len() - 1].to_ascii_lowercase();
-        // #722: CSP3 scheme sources - http/https plus ws/wss (which also
+        
         // reach plain http(s) fetches, see plan.rs scheme_source_matches).
         return if matches!(scheme.as_str(), "http" | "https" | "ws" | "wss") {
             TokenVerdict::Parsed(SourceExpression::Scheme { scheme })
@@ -120,7 +109,7 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     }
 }
 
-/* ws/wss are network sources: CSP3 lets them match http(s) URLs. */
+
 fn is_network_scheme(s: &str) -> bool {
     matches!(s, "http" | "https" | "ws" | "wss")
 }
@@ -168,11 +157,7 @@ fn valid_scheme_body(body: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '.' || c == '-')
 }
 
-/* The shape the CSP3 host-source regex accepts: an optional
-[scheme]:// (an empty scheme still delimits, like the optional
-capture group), then host[:port][/path] with host [^/:]+ and
-port (\*|\d+). A tail outside that shape has no regex match,
-which the caller treats as unverifiable. */
+
 fn split_host_source(tok: &str) -> Option<HostSourceParts<'_>> {
     match tok.find("://") {
         Some(at) => {

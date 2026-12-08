@@ -1,19 +1,4 @@
-/* Zeolite extension subsystem: the extension-page bridge (#40).
 
-   Served at /zl-ext/<id>/__page.js with a config embedded ahead of
-   this source by serve.ts. The bridge turns browser.* calls on an
-   extension-origin page (options, popup) into zl:extPage RPCs over a
-   MessageChannel to the service worker. The SW verifies the sender is
-   a client registered as that extension's page, then walks the
-   extension's real API object, so the API surface here is exactly
-   what the SW whitelist allows.
-
-   getURL stays client-side: an extension page's package resources
-   live on this origin under /zl-ext/<id>/.
-
-   Events stay undelivered to the page, but runtime.connect opens a
-   real duplex port to the background (#560); the SW refuses event
-   and RPC port paths (documented in ./compat). */
 
 export const PAGE_BRIDGE_SOURCE = `(function () {
   "use strict";

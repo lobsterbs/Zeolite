@@ -2,11 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { classifyForeign, preflightHeaders } from "../foreign";
 import { encodeDest, setScheme } from "../codec";
 
-/* Issue #34 decision table. The SW owns the async client lookup and
-   hands the classifier two facts: the client's own URL (when it could
-   be resolved) and whether the client has a #33 virtual context (a
-   proxied page, or a worker the engine served). Everything here is
-   pure, so the whole policy is pinned by unit tests. */
+
 const ENGINE = "https://engine.host";
 const PAGE = ENGINE + encodeDest("https://page.example/dir/page.html");
 const HOST_APP = ENGINE + "/index.html";
@@ -37,7 +33,7 @@ describe("classifyForeign (#34)", () => {
 
   it("a host-app page's cross-origin traffic is its own business (passthrough)", () => {
     expect(ask({ clientUrl: HOST_APP })).toBe("passthrough");
-    expect(ask({ clientUrl: undefined })).toBe("passthrough"); // unknown client: fail open for the host app, never engine work
+    expect(ask({ clientUrl: undefined })).toBe("passthrough"); 
   });
 
   it("only a proxied client's OPTIONS + access-control-request-method is a preflight", () => {

@@ -1,32 +1,4 @@
-/* Virtual browser API isolation beyond storage/cookies (issue #37). The engine
-   serves every virtual site from one real origin, so any engine-origin-wide
-   browser channel or context-lifetime value leaks across virtual sites unless
-   explicitly scoped:
-   - storage events: a raw "storage" event carries the writing site's prefixed
-     key; only this site's keys are delivered, prefix stripped, storageArea the
-     page's own scoped Storage; other sites' writes and engine-own keys drop
-     before a page listener sees them. BroadcastChannel: channel names are
-     origin-wide; every channel moves onto a site-prefixed real name (the
-     page-visible .name keeps the page's spelling), so two virtual sites never
-     hear each other.
-   - window.name: one browsing context is reused across virtual sites; the raw
-     value survives the switch, scoped through the (site-scoped) sessionStorage:
-     reloads and same-site navigations keep it; another virtual site starts
-     empty. A fresh context seeds its real browsing-context name from the frame
-     element (#132 follow-up: gstatic's recaptcha bframe resolves its anchor by
-     name, parent.frames["a-<id>"]; an empty name broke the channel); top-level
-     windows have no frame element and start empty.
-   - cookieStore: #534 replaces the #37 removal with a per-virtual-site facade
-     over the authoritative jar: get/getAll/set/delete, change events and expiry
-     semantics ride the zl:docCookie control channel as document.cookie, never
-     the native engine-origin CookieStore. The record omits the upstream Domain
-     string (page host opaque), a page-supplied Domain is ignored (host-only
-     admission), and HttpOnly records are never exposed (the #337 rule).
-   Every install is defineProperty-based: on a read-only context the API stays
-   native; the gap is documented (docs/matrix.md). Plain assignment against
-   accessor-only Window properties silently no-ops in the classic sloppy bundle,
-   the #35 lesson.
- */
+
 
 import type { ScopedStorages } from "./storage";
 import { applyCookieStore } from "./cookiestore";
@@ -50,8 +22,7 @@ export function applyIsolation(
   st: ScopedStorages,
 ): void {
   /* ---- storage events ---------------------------------------------- */
-  /* Only installed when the scoped storages both installed: the filter
-     assumes page writes carry the prefix, which is only true then. */
+  
   if (st.installed) {
     const add = w.addEventListener as
       | ((t: string, l: unknown, o?: unknown) => void)
@@ -60,10 +31,7 @@ export function applyIsolation(
       | ((t: string, l: unknown, o?: unknown) => void)
       | undefined;
     if (typeof add === "function" && typeof rem === "function") {
-      /* #266: keyed by the RAW listener so removeEventListener finds
-         the same registration for functions and object listeners.
-         #475: registration identity is (listener, capture); once and
-         AbortSignal are honored by the synthetic delivery. */
+      
       type Reg = { h: StorageHandler; once: boolean };
       const handlers = new Map<unknown, Map<boolean, Reg>>();
       const capOf = (o?: unknown): boolean =>
@@ -79,9 +47,7 @@ export function applyIsolation(
       };
       let onstorage: StorageHandler | null = null;
       const wrappedAdd = (t: string, l: unknown, o?: unknown): void => {
-        /* #266: an object-style listener ({ handleEvent(ev) {} }) is as
-           standard as a function listener; both are filtered here, and
-           neither ever reaches the real (unfiltered) registration. */
+        
         if (t === "storage") {
           const h: StorageHandler | null =
             typeof l === "function"
@@ -105,7 +71,7 @@ export function applyIsolation(
               try {
                 sig.addEventListener("abort", () => drop(l, cap));
               } catch {
-                /* not a real AbortSignal: the manual remove still works */
+                
               }
             }
             return;
@@ -120,8 +86,7 @@ export function applyIsolation(
         }
         rem(t, l, o);
       };
-      /* Register the page's listeners only if BOTH interception points
-         install: a half-installed filter would double-deliver. */
+      
       let interceptOk = true;
       try {
         Object.defineProperty(w, "addEventListener", {
@@ -149,12 +114,10 @@ export function applyIsolation(
           configurable: true,
         });
       } catch {
-        /* onstorage stays native: the addEventListener filter still
-           covers the standard registration path. */
+        
       }
       if (interceptOk) {
-        /* The one REAL listener: everything the page registered is
-           called with the filtered, prefix-stripped event instead. */
+        
         add("storage", (ev: Event) => {          const e = ev as StorageEvent;
           if (
             typeof e.key !== "string" ||
@@ -183,9 +146,7 @@ export function applyIsolation(
           try {
             fake = new StorageEvent("storage", init);
           } catch {
-            /* No StorageEvent constructor on this host (never a real
-               browser): a structural stand-in with the same readable
-               fields keeps the shim honest and testable. */
+            
             fake = { type: "storage", ...init } as unknown as StorageEvent;
           }
           if (onstorage) {
@@ -207,10 +168,7 @@ export function applyIsolation(
           }
         });
       } else {
-        /* Half-installed interception is a silent black hole: page
-           handlers would be captured by the wrapper and never
-           dispatched. Restore both originals so the native path
-           (prefixed keys, documented) keeps working. */
+        
         try {
           Object.defineProperty(w, "addEventListener", {
             value: add,
@@ -241,10 +199,7 @@ export function applyIsolation(
         const cur = SS.getItem(KEY);
         nm = cur ?? "";
         if (cur === null) {
-          /* #132 follow-up: fresh scoped context - keep the browsing
-             context's real name (recaptcha's bframe resolves its
-             anchor through it: parent.frames["a-<id>"]). Top-level
-             windows (no frame element) still start empty. */
+          
           try {
             const fe = (w as { frameElement?: Element | null }).frameElement;
             const attr = fe?.getAttribute("name") ?? "";
@@ -281,21 +236,15 @@ export function applyIsolation(
       | (new (name: string) => RealChannel)
       | undefined;
     if (typeof BC === "function") {
-      /* Narrowing does not survive into the hoisted ScopedChannel body;
-         pin the non-optional type once. */
+      
       const BCtor: new (name: string) => RealChannel = BC;
-      /* #269: subclass the real ctor - instances keep the native
-         EventTarget/BroadcastChannel surface (instanceof, new-only
-         construction, listener this) while the constructor maps the
-         visible name onto the site-prefixed internal channel. */
+      
       class ScopedChannel extends BCtor {
         private readonly visible: string;
         constructor(name: string) {
           super(P + name);
           this.visible = name;
-          /* ponytail: own getter because a base ctor may plant an own
-             name (the test realm's fake does); native's is a
-             prototype accessor, the shadowing is unobservable. */
+          
           Object.defineProperty(this, "name", {
             configurable: true,
             get: () => this.visible,
@@ -314,11 +263,7 @@ export function applyIsolation(
   }
 
   /* ---- cookieStore ----------------------------------------------------- */
-  /* #534: the #37 removal is replaced by the per-virtual-site
-     facade (never the native engine-origin CookieStore). Same
-     install discipline as every other surface here: a window that
-     refuses the install keeps the native API and the gap is
-     documented in docs/matrix.md. */
+  
   try {
     delete (w as unknown as Record<string, unknown>).cookieStore;
   } catch {

@@ -1,5 +1,4 @@
-/* Compare closed/closing send accounting with actual Chromium. The shim uses
-   a controlled bridge; lower-transport/network drain remains unobservable. */
+
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";

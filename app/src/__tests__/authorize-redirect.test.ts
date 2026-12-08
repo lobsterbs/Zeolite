@@ -9,13 +9,7 @@ import {
 } from "../codec";
 import { isAuthorizeTokenEndpoint, virtualAuthorizeRedirect, virtualAuthorizeTokenBody, dedupeMsAuthorizeIframeRequestId } from "../request";
 
-/* The MSAL/AAD redirect_uri seam (#431, the #112 co= class): MSAL
-   computes redirect_uri from window.location.origin
-   (LegacyUnforgeable), so an authorize request names the engine
-   origin and the OAuth round-trip lands on a native engine-origin
-   URL the proxy never re-enters. Pass-through cases first; the
-   referrer arms below pin every route family the engine serves
-   documents from. */
+
 const ENGINE = "https://lobsterbrowse-content-ocbg.onrender.com";
 const PAGE = "https://outlook.office.com/mail/";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -80,7 +74,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/mail/";
     expect(virtualAuthorizeRedirect(auth(ENGINE + "/mail/"), ref, ENGINE))
       .toBe(auth("https://outlook.office.com/mail/"));
@@ -109,11 +103,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
 
   it("rewrites through an expired nav-handle path referrer (#634 arm A)", () => {
     setRouteKey(KEY);
-    /* the page parked past NAVH_TTL_MS (or was orphaned by a worker
-       re-evaluation): the MAC-verified handle still names the app
-       origin, the live decode alone loses it and the authorize
-       request went upstream unvirtualized (the captured Outlook
-       run). ReferrerOrigin must recover the expired handle. */
+    
     const token = encodeNavHandle(PAGE, -1)!;
     const ref = ENGINE + "/__zl_navh__/" + token + "/mail/";
     expect(virtualAuthorizeRedirect(auth(ENGINE + "/mail/"), ref, ENGINE))
@@ -131,11 +121,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
 
   it("passes through when the parent is a Microsoft login host (#634 arm B replay)", () => {
     setRouteKey(KEY);
-    /* the auto-replayed sso_reload flow: the stored authorize page
-       itself is the initiating client, so the recovered parent
-       origin is a login host that never registered the
-       redirect_uri. A rewrite would mint an invalid value the ESTS
-       hop rejects; the seam fails closed instead. */
+    
     const h = buildQueryHandleUrl(
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=abc",
     );
@@ -201,11 +187,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
 
 });
 
-/* #634: the token exchange presents the SAME redirect_uri the
-   authorize step used (RFC 6749 4.1.3; AAD answers AADSTS50011
-   otherwise). The #431 seam rewrites the authorize request, so the
-   urlencoded POST body value must be rewritten identically or every
-   seam-touched login dies at the exchange. */
+
 describe("virtualAuthorizeTokenBody (#634 token half of #431)", () => {
   beforeEach(() => {
     setScheme("/j/");
@@ -276,10 +258,7 @@ describe("virtualAuthorizeTokenBody (#634 token half of #431)", () => {
 
   it("passes through when the parent is a Microsoft login host (#634 arm B replay)", () => {
     setRouteKey(KEY);
-    /* the RFC 6749 4.1.3 consistency contract: when the authorize
-       seam passes through on a login-host parent, the token seam
-       must pass through on the same parent, never present a
-       redirect_uri the authorize step did not use. */
+    
     const h = buildQueryHandleUrl(
       "https://login.live.com/oauth20_authorize.srf?client_id=abc",
     );
@@ -305,16 +284,7 @@ describe("isAuthorizeTokenEndpoint (#634 shape gate)", () => {
   });
 });
 
-/* #706 (the white sign-in page): the ESTS ssoReload chain replays
-   the authorize request from a stored login page, so the referrer
-   decodes to a Microsoft login host and both the authorize and the
-   token seams fail closed (#634 arm B) - the engine-origin
-   redirect_uri rode upstream on every ESTS hop. The request's own
-   MAC-verified zlNavh lineage names the root browsing context, and
-   its established context names the origin the chain started from:
-   the caller passes that home in, both seams rewrite to it
-   together (RFC 6749 4.1.3), and any dishonest input (no home, a
-   login-host home) keeps the fail-closed pass-through. */
+
 describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
   beforeEach(() => {
     setScheme("/j/");
@@ -390,13 +360,7 @@ describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
 
 });
 
-/* #706 (AADSTS9000411): the ESTS sign-in document runs in-frame under
-   the engine (window.top !== self), so its ssoReload boot loop
-   appends one iframe-request-id per boot onto its own url and the
-   committed url accumulates them across reload cycles; ESTS refuses
-   the duplicated shape with the ConvergedError error document - the
-   white page. The engine dedupes last-wins at the authorize
-   destination (the boot minted the freshest id last). */
+
 describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
   const base =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20-a13f-4107-85dc-02114787ef48&response_mode=fragment";
@@ -421,9 +385,7 @@ describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
   });
 
   it("cuts only the duplicated ids and preserves every other byte (%20, bare tails, state)", () => {
-    /* A URLSearchParams round-trip would re-serialize the whole query
-       (form drift: %20 -> +, bare tail values gain "="); the splice
-       must leave every non-target byte untouched. */
+    
     const acc =
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
       "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +

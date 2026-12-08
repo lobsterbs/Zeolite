@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #88: the WebSocket bridge wiring moved out of sw.ts to ws-runtime.ts;
-   these tests pin the wiring contract: the transport factory is
-   openWebSocket, opens land as 101 netlog rows, abnormal closes land
-   as DIAG events + close rows. The bridge class semantics (upgrade,
-   buffering, byte accounting) stay covered by wsbridge.test.ts. */
+
 
 const mock = vi.hoisted(() => ({
   opens: [] as Array<{ url: string; protocols: string[]; headers: Array<[string, string]> | undefined }>,
@@ -58,8 +54,7 @@ describe("ws-runtime wiring (#88)", () => {
     const start = DIAG.snapshot(0).lastSeq;
     const p = fakePort();
     wsBridge.open(p, "wss://example.com/chat", ["chat"]);
-    /* #664: the attempt row is the one new DIAG event, emitted before
-       the transport settles anything. */
+    
     const afterOpen = DIAG.snapshot(start).events;
     expect(afterOpen.length).toBe(1);
     const attempt = afterOpen[afterOpen.length - 1]!;
@@ -73,8 +68,7 @@ describe("ws-runtime wiring (#88)", () => {
     expect(p.posted).toContainEqual({ ev: "open", protocol: "chat" });
     const rows = wsRows();
     expect(rows.some((r) => r.status === 101 && r.dest === "wss://example.com/chat")).toBe(true);
-    /* A clean open + close adds the bridge's bounded WS_OPEN/WS_CLOSE
-       stage rows (#664), all info - a normal close is not a failure. */
+    
     mock.handlers[mock.handlers.length - 1]!.onclose(1000, "done");
     const added = DIAG.snapshot(start).events;
     expect(added.map((e) => e.stage)).toEqual([undefined, "WS_OPEN", "WS_CLOSE"]);
@@ -87,9 +81,7 @@ describe("ws-runtime wiring (#88)", () => {
     const before = DIAG.snapshot(0).events.length;
     const p = fakePort();
     wsBridge.open(p, "wss://hang.example/socket", []);
-    /* No transport callback fires: a never-settling handshake must
-       still be triagable immediately, not only after the open deadline
-       turns it into an abnormal close. */
+    
     const events = DIAG.snapshot(0).events;
     expect(events.length).toBe(before + 1);
     const ev = events[events.length - 1]!;
@@ -110,15 +102,11 @@ describe("ws-runtime wiring (#88)", () => {
     const before = DIAG.snapshot(0).events.length;
     const p = fakePort();
     wsBridge.open(p, "wss://drop.example/", []);
-    /* Transport onclose is always a clean end (wsbridge wires
-       onclose => end(..., true)); the abnormal path is an onerror
-       BEFORE the handshake completes, which the bridge converts into
-       a dirty 1006 close. */
+    
     mock.handlers[mock.handlers.length - 1]!.onerror("boom");
     const events = DIAG.snapshot(0).events;
     expect(events.length).toBeGreaterThan(before);
-    /* #664: the bridge emits the WS_ERROR stage event, then the
-       abnormal WS_CLOSE; the wiring hook adds no row of its own. */
+    
     expect(events.some((e) => e.stage === "WS_ERROR" && e.severity === "error")).toBe(true);
     const ev = events[events.length - 1];
     expect(ev.category).toBe("WEBSOCKET");

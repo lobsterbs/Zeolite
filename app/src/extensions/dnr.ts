@@ -1,33 +1,4 @@
-/* declarativeNetRequest (#521 slice 1): declarative request interception in the
-   engine's fetch pipeline BEFORE webRequest listeners run (Chrome's documented
-   ordering: observers see DNR-modified headers).
-   - Actions: block, allow, modifyHeaders (request + response); slice 2 adds
-     redirect: the engine re-enters its own pipeline at the target, never
-     navigating natively (no tunnel leak); upgradeScheme (slice 3) rides that
-     seam (http -> https, ws -> wss, same host). allowAllRequests (slice 3) arms
-     a bounded TTL-scoped frame bypass on the engine-carried document origin
-     (initiator origin; Chrome's real frame-subtree identity is hidden),
-     silencing only the owning extension's rules.
-   - Rules: session (in-memory), dynamic (IndexedDB per extension, #594's alarms
-     pattern), static rulesets (manifest rule_resources, lazy; invalid ones
-     ignored as Firefox documents). Slice 4: reserved ids, quota constants,
-     isRegexSupported (engine JS-RegExp, not RE2), per-ruleset static
-     enable/disable, and read-only testMatchOutcome.
-   - Resource types via wrType(): fetch/XHR surface as "xmlhttprequest", so
-     those rules match a tunnel fetch; unknown destinations report "other".
-     Quota constants are engine approximations of Chrome's documented values.
-   Matching: within one extension, highest priority wins; ties order allow >
-   allowAllRequests > block > upgradeScheme > redirect > modifyHeaders, then
-   session > dynamic > static. Across extensions block beats allow and redirect
-   (block-or-nothing); the first provider-order extension whose best rule
-   redirects wins. modifyHeaders needs its extension's best rule to be
-   modifyHeaders with host permission on the URL;
-   "declarativeNetRequestWithHostAccess" adds a host-permission requirement to
-   every action.
-   Permission view via provider (#282 live-view): control.ts wires it over the
-   manager singleton. No provider, no rules apply; honest degradation, never a
-   thrown call.
- */
+
 
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbPut, idbDelete, STORE_DNR, STORE_FILES } from "./idb";
@@ -40,13 +11,7 @@ export const GUARANTEED_MINIMUM_STATIC_RULES = 5000;
 export const MAX_NUMBER_OF_STATIC_RULESETS = 100;
 export const MAX_NUMBER_OF_ENABLED_STATIC_RULESETS = 50;
 
-/* #521 slice 4: the reserved ruleset ids Firefox/Chrome use for the
-   dynamic and session areas - getDynamicRules/updateDynamicRules
-   already report these ids for their rules, now they are first-class
-   constants. The remaining quota constants are engine-defined
-   approximations consistent with the enforced combined cap above
-   (each area alone can fill the 5000-rule budget; MDN fixes no
-   cross-browser numbers). */
+
 export const DYNAMIC_RULESET_ID = "_dynamic";
 export const SESSION_RULESET_ID = "_session";
 export const MAX_NUMBER_OF_DYNAMIC_RULES = 5000;
@@ -56,18 +21,14 @@ export const MAX_NUMBER_OF_DISABLED_STATIC_RULES = 5000;
 
 /* ---- vocabulary ---- */
 
-/* Firefox resource-type vocabulary for rule conditions. The engine maps
-   a request destination onto one of these via wrType(); a rule typed
-   with something the engine cannot distinguish reports "other" and
-   only matches rules typed "other", honestly. */
+
 const RESOURCE_TYPES = new Set([
   "main_frame", "sub_frame", "stylesheet", "script", "image", "imageset",
   "font", "object", "xmlhttprequest", "ping", "csp_report", "media",
   "websocket", "webtransport", "webbundle", "other",
 ]);
 
-/* Same-extension action precedence at equal priority, lower wins first
-   (allow carves exceptions out of the extension's own blocks). */
+
 const ACTION_CLASS: Record<string, number> = {
   allow: 0,
   allowAllRequests: 1,
@@ -85,8 +46,7 @@ export interface DnrModifyHeaderOp {
   value?: string;
 }
 
-/** What the fetch pipeline reports per request: the webRequest type
-    vocabulary plus the initiator origin when known. */
+
 export interface DnrRequestFacts {
   url: string;
   method: string;
@@ -101,7 +61,7 @@ export interface DnrRulesetSpec {
   enabled: boolean;
 }
 
-/** The live per-extension view the provider hands the registry. */
+
 export interface DnrExtView {
   id: ExtensionId;
   hosts: string[];
@@ -110,22 +70,15 @@ export interface DnrExtView {
   staticRulesets: DnrRulesetSpec[];
 }
 
-/* The engine-visible verdict for one request: no match, a block, or a
-   redirect to an absolute http(s) destination (slice 2: the redirect
-   re-enters the engine pipeline, never a native navigation). */
+
 export type DnrVerdict = { kind: "none" } | { kind: "block" } | { kind: "redirect"; url: string };
 
 export type DnrPermProvider = () => DnrExtView[];
 
-/* Where a matched rule lives: the registry collapses the static
-   cache across a package's enabled rulesets, so static matches
-   also carry the concrete ruleset id on the rule itself. */
+
 type DnrMatchSource = "session" | "dynamic" | "static";
 
-/* One recorded engine-visible DNR match: the payload of
-   getMatchedRules and onRuleMatchedDebug (#521). Chrome's tabId
-   and minMatchId filters are not provided: the engine request
-   facts carry no tab id. */
+
 export interface DnrMatchedRule {
   extensionId: string;
   ruleId: number;
@@ -139,8 +92,7 @@ export interface DnrMatchedRule {
   timestamp: number;
 }
 
-/* Bounded introspection log: enough for a debug session, small
-   enough that a chatty ruleset cannot grow it without limit. */
+
 const MATCHED_LOG_MAX = 500;
 
 interface NormRule {
@@ -164,7 +116,7 @@ interface NormRule {
   excludedInitiatorDomains: Set<string> | null;
   requestMethods: Set<string> | null;
   raw: unknown;
-  /* static rules carry the ruleset id they loaded from (#521) */
+  
   rulesetId?: string;
 }
 
@@ -187,10 +139,7 @@ function strDomainArr(v: unknown, field: string): string[] | null {
   return out;
 }
 
-/** urlFilter to an anchored-or-substring regex: leading | anchors the
-    URL start, trailing | the URL end, * is any characters, ^ is
-    Chrome's separator (end of URL or any char that is not alphanumeric,
-    underscore, dash, dot or percent). Everything else is literal. */
+
 export function urlFilterToRegex(filter: string): RegExp {
   const anchoredStart = filter.startsWith("|");
   const anchoredEnd = filter.length > 1 && filter.endsWith("|");
@@ -227,9 +176,7 @@ function validateHeaderOps(v: unknown, field: string): DnrModifyHeaderOp[] {
   return out;
 }
 
-/** Validate one caller-supplied rule. Throws a descriptive error;
-     the returned rule is normalized for matching and keeps a deep
-     clone of the validated input for the getters. */
+
 export function validateRule(v: unknown): NormRule {
   if (!isObj(v)) throw new Error("zeolite: rule must be an object");
   const id = v.id;
@@ -254,16 +201,11 @@ export function validateRule(v: unknown): NormRule {
       "zeolite: rule.action.type must be block, allow, modifyHeaders, redirect, upgradeScheme or allowAllRequests",
     );
   }
-  /* #521 slice 3: upgradeScheme takes no payload (the upgrade target
-     is derived from the request URL); allowAllRequests likewise. */
+  
   if ((actionType === "upgradeScheme" || actionType === "allowAllRequests") && actionRaw.redirect !== undefined) {
     throw new Error("zeolite: rule action '" + actionType + "' does not take a redirect object");
   }
-  /* #521 slice 2: redirect re-enters the engine pipeline (the new
-     destination becomes the proxied target, never a native
-     navigation), so an absolute http(s) redirect.url is safe to
-     accept. transform and regexSubstitution stay refused: the engine
-     does not re-derive destinations from patterns. */
+  
   let redirectUrl: string | null = null;
   if (actionType === "redirect") {
     const rd = actionRaw.redirect;
@@ -365,8 +307,7 @@ function hostOf(url: string): string | null {
   }
 }
 
-/** Domain matching per MDN: the host equals the value or is a
-    subdomain of it. */
+
 function domainMatches(host: string, domain: string): boolean {
   return host === domain || host.endsWith("." + domain);
 }
@@ -403,9 +344,7 @@ function matchRule(r: NormRule, f: DnrRequestFacts): boolean {
   return true;
 }
 
-/** #521 slice 4: validate a testMatchOutcome request into engine
-    request facts. The engine facts carry no tab id, so Chrome's
-    request.tabId is not accepted here (compat.ts documents it). */
+
 function parseTestRequest(request: unknown): DnrRequestFacts {
   if (!isObj(request)) throw new Error("zeolite: request must be an object");
   if (typeof request.url !== "string") throw new Error("zeolite: request.url must be a string");
@@ -428,19 +367,11 @@ function throwBadOptions(): never {
 
 /* ---- #521 slice 3: allowAllRequests frame bypass ---- */
 
-/* Chrome scopes allowAllRequests to the matched frame's subtree. The
-   engine request facts carry no frame ids, so the bypass keys on the
-   document ORIGIN the facts do carry: the initiator origin for
-   requests generated from the matched document (subresources and
-   descendant-frame loads) and the request URL origin for the matched
-   main_frame/sub_frame load itself. Documented divergence: a
-   different document on the same origin inherits the bypass until it
-   expires, and the TTL stands in for frame destruction. */
+
 const BYPASS_TTL_MS = 10 * 60_000;
 const BYPASS_MAX_ORIGINS = 256;
 
-/** The upgradeScheme target: the same URL over https (ws over wss).
-    Already-secure or non-special schemes have no effect (null). */
+
 function upgradeSchemeTarget(url: string): string | null {
   let u: URL;
   try {
@@ -465,34 +396,26 @@ interface StaticCacheEntry {
 export class DnrRegistry {
   private readonly dynamic = new Map<ExtensionId, Map<number, NormRule>>();
   private readonly session = new Map<ExtensionId, Map<number, NormRule>>();
-  /* The full enabled-ruleset set once updateEnabledRulesets ran; the
-     manifest defaults apply until then. Persisted with the dynamic
-     rules. */
+  
   private readonly enabledStatic = new Map<ExtensionId, Set<string>>();
-  /* #521 slice 4: disabled static rule ids per declared ruleset,
-     persisted with the dynamic rules; a disabled id never loads from
-     its ruleset (which also frees its share of the static quota). */
+  
   private readonly disabledStaticRules = new Map<ExtensionId, Map<string, Set<number>>>();
   private readonly staticCache = new Map<ExtensionId, StaticCacheEntry>();
   private provider: DnrPermProvider | null = null;
-  /* #594 pattern: hydration state and the in-flight persistence writes
-     so tests (and the boot path) can await a settled store. */
+  
   private hydrated = false;
   private readonly inflight = new Set<Promise<void>>();
-  /* #521 introspection: the bounded match log and the
-     onRuleMatchedDebug listeners. */
+  
   private readonly matchedLog: DnrMatchedRule[] = [];
   private readonly matchedListeners = new Set<(m: DnrMatchedRule) => void>();
-  /* #521 slice 3: per-extension allowAllRequests frame bypass:
-     origin -> { priority, until }. */
+  
   private readonly frameBypass = new Map<ExtensionId, Map<string, { priority: number; until: number }>>();
 
   setPermProvider(p: DnrPermProvider): void {
     this.provider = p;
   }
 
-  /* Source ranks for the equal-priority equal-action tie-break:
-     session beats dynamic beats static (Firefox). */
+  
   private bestMatch(
     f: DnrRequestFacts,
     v: DnrExtView,
@@ -505,9 +428,7 @@ export class DnrRegistry {
     let bestSource: DnrMatchSource = "dynamic";
     const consider = (r: NormRule, rank: number): void => {
       if (!matchRule(r, f)) return;
-      /* #521 slice 3: a live allowAllRequests bypass of higher or
-         equal priority silences this extension's rules on the
-         request (Chrome: the extension has no effect on it). */
+      
       if (bypass !== null && r.priority <= bypass.priority) return;
       const cls = ACTION_CLASS[r.actionType] ?? 9;
       const cur = best;
@@ -533,10 +454,7 @@ export class DnrRegistry {
     return snap ? snap.has(rs.id) : rs.enabled;
   }
 
-  /** Load the enabled static rulesets of one extension from the stored
-      package, once per enabled-set signature. Missing files, corrupt
-      JSON and invalid rules are silently skipped, exactly as Firefox
-      documents for static rulesets; the load never throws. */
+  
   private ensureStatic(v: DnrExtView): StaticCacheEntry {
     const enabled = v.staticRulesets.filter((rs) => this.effectiveEnabled(v, rs));
     const key = enabled.map((rs) => rs.id).sort().join("\u0000");
@@ -567,8 +485,7 @@ export class DnrRegistry {
           for (const item of arr) {
             try {
               const nr = validateRule(item);
-              /* #521 slice 4: a disabled id never loads, and its share
-                 of the guaranteed static quota frees up with it. */
+              
               if (disabled !== undefined && disabled.has(nr.id)) continue;
               nr.rulesetId = rs.id;
               rules.push(nr);
@@ -578,23 +495,14 @@ export class DnrRegistry {
           }
         }
       } catch {
-        /* no IndexedDB or a broken store: static rules honestly skip */
+        
       }
     })();
     this.staticCache.set(v.id, entry);
     return entry;
   }
 
-  /** Engine hook: the full verdict for one request. A block from any
-      enabled extension wins immediately (block beats redirect across
-      extensions); a redirect or scheme upgrade is taken from the
-      first extension in provider order whose best matching rule
-      redirects or upgrades (slice 3: upgradeScheme rides this
-      seam). With the WithHostAccess permission, block, upgradeScheme
-      and redirect alike require a host permission on the request
-      URL. An allowAllRequests match arms the frame bypass and lets
-      the request proceed. Async only because static rulesets load
-      lazily on first use. */
+  
   async decideRequestVerdict(f: DnrRequestFacts): Promise<DnrVerdict> {
     const views = this.provider?.() ?? [];
     let redirect: string | null = null;
@@ -609,28 +517,21 @@ export class DnrRegistry {
         st = entry.rules;
       }
       if (!dyn && !ses && !(st && st.length > 0)) continue;
-      /* #521 slice 3: a live allowAllRequests bypass minted by this
-         extension silences its own equal-or-lower-priority rules on
-         requests generated from the bypassed document. */
+      
       const bypass = this.liveBypass(v, f);
       if (bypass !== null && f.type === "sub_frame") {
-        /* the subframe document joins the bypassed subtree: its own
-           subresources are generated from it. */
+        
         this.armBypass(v.id, originOf(f.url), bypass.priority);
       }
       const best = this.bestMatch(f, v, st, bypass);
       if (best === null) continue;
       if (best.rule.actionType === "block") {
-        /* With the WithHostAccess permission even a block requires a
-           host permission on the request URL. */
+        
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         this.recordMatch(v, best.rule, best.source, f, "block");
         return { kind: "block" };
       }
-      /* #521 slice 3: upgradeScheme rides the slice-2 redirect seam
-         (same host, https scheme, engine-internal re-entry); the
-         host-permission gate is identical to block/redirect. An
-         already-secure target has no effect. */
+      
       if (best.rule.actionType === "upgradeScheme" && redirect === null) {
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         const up = upgradeSchemeTarget(f.url);
@@ -639,11 +540,7 @@ export class DnrRegistry {
           redirect = up;
         }
       }
-      /* #521 slice 3: allowAllRequests arms the frame bypass and lets
-         the request proceed. Only a main_frame or sub_frame match
-         arms (MDN scopes the action to those types); on other types
-         it acts as plain allow. Other extensions keep their
-         verdicts. */
+      
       if (best.rule.actionType === "allowAllRequests") {
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         if (f.type === "main_frame" || f.type === "sub_frame") {
@@ -659,18 +556,12 @@ export class DnrRegistry {
     return redirect !== null ? { kind: "redirect", url: redirect } : { kind: "none" };
   }
 
-  /** Engine hook: true when any enabled extension's best matching rule
-      is a block its permissions allow. Async only because static
-      rulesets load lazily on first use. */
+  
   async decideRequest(f: DnrRequestFacts): Promise<boolean> {
     return (await this.decideRequestVerdict(f)).kind === "block";
   }
 
-  /** #521 introspection: record one engine-visible match in the
-      bounded log and notify onRuleMatchedDebug listeners. Only
-      effective verdicts are recorded (the block that returned, the
-      redirect that was taken); a broken debug listener never
-      affects the pipeline. */
+  
   private recordMatch(v: DnrExtView, r: NormRule, source: DnrMatchSource, f: DnrRequestFacts, kind: "block" | "redirect", redirectUrl?: string): void {
     const rec: DnrMatchedRule = {
       extensionId: v.id,
@@ -695,19 +586,12 @@ export class DnrRegistry {
     }
   }
 
-  /** #521 introspection: the bounded log of engine-visible matches,
-      oldest first. Chrome's tabId and minMatchId filters are not
-      provided: the engine request facts carry no tab id, and the
-      log is already bounded. modifyHeaders matches are not
-      recorded. */
+  
   async getMatchedRules(): Promise<DnrMatchedRule[]> {
     return this.matchedLog.slice();
   }
 
-  /** #521 introspection: fires for every engine-visible match (the
-      effective block or redirect verdict). The API mount gates this
-      on the declarativeNetRequestFeedback permission (Chrome's
-      documented gate); the registry itself stays ungated. */
+  
   readonly onRuleMatchedDebug = {
     addListener: (l: (m: DnrMatchedRule) => void): void => {
       this.matchedListeners.add(l);
@@ -720,8 +604,7 @@ export class DnrRegistry {
 
   /* ---- #521 slice 3: allowAllRequests frame bypass ---- */
 
-  /** The live bypass this extension minted for the document the
-      request is generated from (the initiator origin), if any. */
+  
   private liveBypass(v: DnrExtView, f: DnrRequestFacts): { priority: number; until: number } | null {
     const map = this.frameBypass.get(v.id);
     if (!map || map.size === 0) return null;
@@ -732,9 +615,7 @@ export class DnrRegistry {
     return e;
   }
 
-  /** Arm (or refresh) the frame bypass for one origin. Bounded:
-      drop-oldest past BYPASS_MAX_ORIGINS; delete-then-set refreshes
-      recency (the #229/#358 LRU rule). */
+  
   private armBypass(id: ExtensionId, origin: string | null, priority: number): void {
     if (origin === null) return;
     let map = this.frameBypass.get(id);
@@ -751,8 +632,7 @@ export class DnrRegistry {
     }
   }
 
-  /** Host-permission gate for header operations: the request URL
-      always, the initiator origin too for sub_frame requests. */
+  
   private modifyAllowed(v: DnrExtView, f: DnrRequestFacts): boolean {
     if (!hostPatternsMatch(v.hosts, f.url)) return false;
     if (f.type === "sub_frame" && f.initiator && !hostPatternsMatch(v.hosts, f.initiator)) return false;
@@ -777,11 +657,7 @@ export class DnrRegistry {
     return out;
   }
 
-  /** Engine hook: apply DNR request-header operations in place, before
-      webRequest listeners see the header set. Static rulesets that have
-      not loaded yet are skipped; in the fetch pipeline the block hook
-      runs first, so by the time headers are forwarded every enabled
-      static set is loaded. */
+  
   applyRequestHeaders(f: DnrRequestFacts, headers: Headers): void {
     for (const { ops } of this.walkHeaderOps(f, (r) => r.requestHeaders)) applyOps(headers, ops);
   }
@@ -791,8 +667,7 @@ export class DnrRegistry {
     for (const { ops } of this.walkHeaderOps(f, (r) => r.responseHeaders)) applyOps(headers, ops);
   }
 
-  /* ---- API methods (mutation is atomic: validation errors change
-          nothing) ---- */
+  
 
   private parseUpdate(update: unknown): { adds: NormRule[]; removes: number[] } {
     if (!isObj(update)) throw new Error("zeolite: update must be an object");
@@ -914,14 +789,9 @@ export class DnrRegistry {
     return Math.max(0, GUARANTEED_MINIMUM_STATIC_RULES - entry.rules.length);
   }
 
-  /* ---- #521 slice 4: the typed surface remainder ---- */
+  
 
-  /** Whether the engine's own matcher accepts the regexFilter. The
-      matcher compiles a JavaScript RegExp (dnr.ts validateRule), so
-      this answers exactly that: supported iff it compiles and is
-      non-empty. Chrome's isCaseSensitive argument is accepted and
-      ignored - matching stays case-sensitive here either way
-      (compat.ts documents the RE2 deviation). */
+  
   isRegexSupported(regexValue: unknown, _caseSensitive?: unknown): { isSupported: boolean; reason?: string } {
     if (typeof regexValue !== "string") {
       return { isSupported: false, reason: "regexValue must be a string" };
@@ -937,17 +807,13 @@ export class DnrRegistry {
     }
   }
 
-  /** The declared static rulesets of one extension, for validation. */
+  
   private knownRulesets(id: ExtensionId): Set<string> {
     const view = (this.provider?.() ?? []).find((v) => v.id === id) ?? null;
     return new Set(view ? view.staticRulesets.map((rs) => rs.id) : []);
   }
 
-  /** Enable/disable static rule ids per declared ruleset. Unknown
-      ruleset ids and ids listed in both directions are refused, and
-      the disabled set is quota-bounded. The change persists with the
-      dynamic rules and invalidates the static cache so the next load
-      applies it. */
+  
   async updateStaticRules(id: ExtensionId, update: unknown): Promise<void> {
     if (!isObj(update)) throw new Error("zeolite: update must be an object");
     const rulesetId = update.rulesetId;
@@ -987,7 +853,7 @@ export class DnrRegistry {
     this.persist(id);
   }
 
-  /** Chrome's shape: the disabled rule ids of one declared ruleset. */
+  
   getDisabledRuleIds(id: ExtensionId, options: unknown): { rulesetIds: number[] } {
     if (!isObj(options) || typeof options.rulesetId !== "string" || options.rulesetId.length === 0) {
       throw new Error("zeolite: options.rulesetId must be a non-empty string");
@@ -1000,13 +866,7 @@ export class DnrRegistry {
     return { rulesetIds: set ? [...set].sort((a, b) => a - b) : [] };
   }
 
-  /** Read-only dry run of the matcher for one request, never recorded
-      to the match log. Without includeOtherExtensions only this
-      extension's rules evaluate (Chrome's documented default);
-      with it, every enabled extension evaluates in provider order
-      and cross-extension block-beats-allow applies, as in the real
-      pipeline. The effect vocabulary mirrors Chrome's: the strongest
-      action any matched rule would take, "none" when nothing matches. */
+  
   async testMatchOutcome(
     id: ExtensionId,
     request: unknown,
@@ -1057,10 +917,7 @@ export class DnrRegistry {
       .then((db) =>
         idbPut(db, STORE_DNR, id, {
           dynamic: this.getDynamicRules(id),
-          /* null = updateEnabledRulesets never ran for this
-             extension, so the manifest defaults still rule (an empty
-             snapshot would mean "every ruleset disabled"); the
-             snapshot only exists after the first call. */
+          
           enabledStatic: this.enabledStatic.has(id) ? [...this.enabledStatic.get(id)!] : null,
           disabledStatic: [...(this.disabledStaticRules.get(id)?.entries() ?? [])].map(
             ([rs, ids]) => [rs, [...ids]] as const,
@@ -1074,9 +931,7 @@ export class DnrRegistry {
     });
   }
 
-  /** Load the persisted dynamic rules and enabled-ruleset snapshots at
-      worker boot. Merge-guarded; a broken store degrades honestly to
-      in-memory rules, exactly like the alarms table. */
+  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
     this.hydrated = true; /* set first: mutations from here on persist */
@@ -1098,12 +953,11 @@ export class DnrRegistry {
         }
         if (map.size > 0) this.dynamic.set(extId, map);
         const enabled = Array.isArray(rec.enabledStatic) ? rec.enabledStatic : [];
-        /* Only a real snapshot (updateEnabledRulesets ran) overrides
-           the manifest defaults; a record without one keeps them. */
+        
         if (rec.enabledStatic !== null && enabled.every((e) => typeof e === "string")) {
           this.enabledStatic.set(extId, new Set(enabled as string[]));
         }
-        /* #521 slice 4: disabled static rule ids survive the boot. */
+        
         if (Array.isArray(rec.disabledStatic)) {
           const perExt = new Map<string, Set<number>>();
           for (const pair of rec.disabledStatic) {
@@ -1142,7 +996,7 @@ export class DnrRegistry {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
   }
 
-  /** Tests only: drop all rule state and the provider. */
+  
   resetForTests(): void {
     this.dynamic.clear();
     this.session.clear();

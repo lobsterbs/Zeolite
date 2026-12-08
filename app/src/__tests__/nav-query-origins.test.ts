@@ -2,14 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualNavQueryEngineOrigins } from "../request";
 
-/* Hotlink-guard self-redirect chains (2026-11-30 report): a page guard
-   that believes it was embedded from a foreign origin re-navigates the
-   pane to itself stapling its own location view into a query param.
-   Under the engine the location view names the deployment origin, so
-   the chain nests engine URLs and grows one layer per hop while the
-   guard never sees a domain it accepts. The seam rewrites engine-origin
-   query values to the re-emitting page's origin; everything else is
-   byte-exact pass-through. */
+
 const ENGINE = "https://lobsterbrowse-content-t189.onrender.com";
 const SITE = "https://www.example-guard.test";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));

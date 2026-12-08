@@ -1,13 +1,4 @@
-/* Zeolite extension subsystem: advanced permissions.
 
-   The browser.permissions API: contains/getAll read the granted set,
-   request/remove run through a manager-backed backend (wired by the
-   service worker exactly like the tabs bridge, so grants mutate and
-   persist the master record). The engine has no user prompt, so
-   request() auto-grants anything the manifest declared in
-   optional_permissions and refuses everything else: no extension can
-   self-escalate past its manifest. onAdded/onRemoved fire with the
-   requested set. */
 
 import type { ExtensionId, ExtensionRecord } from "./types";
 
@@ -28,8 +19,7 @@ export class PermissionRegistry {
   private backend: PermBackend | null = null;
   private readonly added = new Set<PermListener>();
   private readonly removed = new Set<PermListener>();
-  /* Live view per extension: the API object is built from a record
-     snapshot, so grants must be observable without a reload. */
+  
   private readonly views = new Map<ExtensionId, { permissions: string[]; origins: string[] }>();
 
   setBackend(b: PermBackend | null): void {
@@ -83,13 +73,7 @@ export class PermissionRegistry {
     return { permissions: [...v.permissions], origins: [...v.origins] };
   }
 
-  /** #522: the event payload is the DELTA actually applied — requested
-      entries that changed state against the recorded view — never the
-      requested superset. A re-request of already-granted permissions
-      fires nothing; a mixed request fires only the new entries. The
-      view (not the record snapshot) is the prior source: the manager
-      hands out shallow clones, so the record object the API closure
-      holds can go stale across grants. */
+  
   private static delta(
     requested: ApiPermissions,
     prior: { permissions: ReadonlySet<string>; origins: ReadonlySet<string> },
@@ -126,8 +110,7 @@ export class PermissionRegistry {
     const after = await this.backend(ext.id, "revoke", perms);
     if (!after) return false;
     this.views.set(ext.id, after);
-    /* onRemoved mirrors onAdded: only entries that really left the
-       granted set are reported, as in Firefox. */
+    
     const revoked: ApiPermissions = {
       permissions: (perms.permissions ?? []).filter((p) => priorSets.permissions.has(p) && !after.permissions.includes(p)),
       origins: (perms.origins ?? []).filter((p) => priorSets.origins.has(p) && !after.origins.includes(p)),

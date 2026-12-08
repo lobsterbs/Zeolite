@@ -1,12 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { fingerprintScript, workerFingerprintScript, resolveProfile } from "../fingerprint";
 
-/* #98: the canvas perturbation must be a read-time transform on a
-   throwaway copy: the live canvas is never written back (native
-   toDataURL/toBlob are side-effect free) and repeated reads are
-   byte-identical (the old write-back drifted, which is itself a
-   one-line anti-fingerprint detector). Evaluated against stub DOM
-   classes so the behavior, not just the source text, is pinned. */
+
 
 const profile = resolveProfile({
   userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -68,8 +63,7 @@ function removeStubs() {
 
 afterEach(removeStubs);
 
-/* The stub copy ids auto-increment per call, so byte-identity is
-   asserted with the id normalized away. */
+
 const norm = (v: string) => v.replace(/canvas-\d+/g, "copy");
 
 describe("canvas perturbation (#98)", () => {
@@ -79,7 +73,7 @@ describe("canvas perturbation (#98)", () => {
     (0, eval)(fingerprintScript(profile));
     const live = new FakeCanvas("live");
     const out = (live as unknown as { toDataURL: (t: string) => string }).toDataURL("image/png");
-    // Encoded from a throwaway copy, not from the live canvas.
+    
     expect(out.startsWith("encoded:")).toBe(true);
     expect(out).not.toContain("live");
     // The live canvas was never mutated.
@@ -113,7 +107,7 @@ describe("canvas perturbation (#98)", () => {
     const a = ctx.getImageData(0, 0, 2, 2);
     const b = ctx.getImageData(0, 0, 2, 2);
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
-    // Exactly the deterministic perturbed indices changed away from the base fill.
+    
     const changed = Array.from(a.data).filter((v) => v !== 100).length;
     expect(changed).toBeGreaterThan(0);
     expect(changed).toBeLessThanOrEqual(4);
@@ -121,14 +115,14 @@ describe("canvas perturbation (#98)", () => {
 
   it("worker prelude perturbs a fresh OffscreenCanvas copy, never the source", () => {
     // String-level contract for the worker prelude: the perturbation
-    // builds a copy (new OOC(...)) instead of writing back into the
+    
     // source canvas.
     const s = workerFingerprintScript(profile);
     expect(s).toContain("var copy = new OOC(c.width, c.height)");
-    // Encoder calls target the perturbed copy, with the source as fallback.
+    
     expect(s).toContain("origBlob.apply(cp || this, arguments)");
     expect(s).toContain("origTIB.apply(cp || this, arguments)");
-    // No write-back into the source canvas anywhere in the worker prelude.
+    
     expect(s).not.toContain("ctx.putImageData");
   });
 });

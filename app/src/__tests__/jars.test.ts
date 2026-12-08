@@ -123,7 +123,7 @@ describe("jar persistence hardening (2026-10 audit)", () => {
       expires: 0,
       created: 1,
     };
-    /* Corrupt the durable record behind the jar's back, then reload. */
+    
     const db = await openDb();
     const payload = JSON.parse(JSON.stringify([[id, [valid, { junk: "x" }]]]));
     await idbPut(db, STORE_COOKIES, "jar", payload);

@@ -11,9 +11,7 @@ import { cookiesRemove, cookiesSet, onCookieChanged } from "../extensions/cookie
 import { ExtensionStorageArea } from "../extensions/storage";
 import { MESSENGER } from "../extensions/context";
 
-/* LB #76 modularity: the optional API modules detach (and reattach)
-   and the built browser surface answers honestly; cookies.onChanged
-   fires for extension-driven set and remove. */
+
 
 const mkExt = (permissions: string[]): ExtensionRecord =>
   ({

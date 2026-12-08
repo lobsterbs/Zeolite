@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 import { swShimApply, type SwShimDeps } from "../swshim";
 import type { VirtualRegistration, VirtualWorker } from "../swshim";
 
-/* #576: registration is truthful end to end in the page realm.
-   Rewriter-minted engine token arguments decode through the bounded
-   zl:decodeRoutes oracle, the promise settles on the kernel reply
-   only, and a rejected registration leaves the store untouched. */
+
 
 function mkStore(): { get(): string | null; set(v: string): void; clear(): void } {
   let v: string | null = null;
@@ -15,7 +12,7 @@ function mkStore(): { get(): string | null; set(v: string): void; clear(): void 
 const ENG = "http://127.0.0.1:6002";
 const PAGE = "https://web.example/dir/page.html";
 
-/* Bounded decode oracle stand-in: only the two known tokens decode. */
+
 function decodeStub(): (routes: string[]) => Promise<(string | null)[] | null> {
   return (routes) =>
     Promise.resolve(
@@ -86,8 +83,7 @@ describe("swshim truthful registration (#576)", () => {
         return { ok: true };
       },
     };
-    /* The base is still the raw engine route at the first read; the
-       virtual-origin marker lands one read later. */
+    
     swShimApply(c, store, () => {
       reads += 1;
       return reads < 2 ? ENG + "/dir/page.html" : PAGE;
@@ -157,7 +153,7 @@ describe("swshim truthful registration (#576)", () => {
     await (c.register as (u: string, o?: { scope?: string }) => Promise<unknown>)("sw.js", { scope: ENG + "/j/sc" });
     const reg = (await (c.getRegistration as (s?: string) => Promise<{ scope: string } | undefined>)(ENG + "/j/sc")) as { scope: string } | undefined;
     expect(reg && reg.scope).toBe("https://web.example/dir/scope/");
-    /* A scope that does not match the record resolves undefined. */
+    
     expect(await (c.getRegistration as (s?: string) => Promise<unknown>)("/")).toBeUndefined();
   });
 
@@ -175,8 +171,7 @@ describe("swshim truthful registration (#576)", () => {
         return { ok: true };
       },
     };
-    /* The virtual-origin marker never lands; the kernel decodes the
-       client's own engine route instead. */
+    
     swShimApply(c, store, () => ENG + "/dir/page.html", deps);
     const reg = await (c.register as (u: string) => Promise<{ scope: string }>)("sw.js");
     expect(payloads[0]).toEqual({
@@ -204,8 +199,7 @@ describe("swshim truthful registration (#576)", () => {
       done = true;
     });
     await new Promise((r) => setTimeout(r, 50));
-    /* Native shape: no registration exists yet, so ready has not
-       settled (the old shape resolved undefined here). */
+    
     expect(done).toBe(false);
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     await new Promise((r) => setTimeout(r, 50));
@@ -215,10 +209,7 @@ describe("swshim truthful registration (#576)", () => {
 });
 
 
-/* ---- #745: a real ServiceWorkerRegistration and ServiceWorker are
-   EventTargets; x.com's boot calls removeEventListener on the
-   registration and the old plain object threw, sinking the boot
-   after a successful register(). */
+
 describe("swshim registration surface (#745)", () => {
   it("registration and worker are EventTargets, waiting is null, statechange fires", async () => {
     const store = mkStore();

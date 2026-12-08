@@ -1,12 +1,4 @@
-/* Zeolite extension subsystem: management API support.
 
-   getSelf/uninstallSelf need no permission; get/getAll/setEnabled/
-   uninstall of OTHER extensions require the "management" permission
-   (Chrome semantics; Firefox restricts regular extensions to the
-   self surface - this runtime implements the wider surface honestly
-   gated on the permission). Lifecycle events are derived from the
-   manager's lifecycle stream with per-id dedup, so repeated
-   changed() calls fire events only on real transitions. */
 
 import type { ExtensionManager, LifecycleListener } from "./manager";
 import type { ExtensionRecord, ExtensionId } from "./types";
@@ -47,8 +39,7 @@ export class ManagementEvents {
   private readonly last = new Map<ExtensionId, { enabled: boolean; state: string }>();
   private off: (() => void) | null = null;
 
-  /** Observe one manager's lifecycle stream. Re-wiring drops the
-      previous subscription; tests wire fresh managers. */
+  
   wire(m: ExtensionManager): void {
     this.off?.();
     this.last.clear();

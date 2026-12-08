@@ -15,9 +15,7 @@ import {
 
 const enc = new TextEncoder();
 
-/* #520: storage.onChanged, session.setAccessLevel and the Firefox
-   storage.sync quota surface. The harness follows the wave-A pattern:
-   real modules against fake-indexeddb, no mocks. */
+
 
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
   return new Map([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
@@ -104,10 +102,7 @@ describe("storage.session.setAccessLevel (#520)", () => {
       setAccessLevel: (arg: unknown) => void;
     };
     expect(() => session.setAccessLevel("SOMETING_ELSE")).toThrow(/access level must be/);
-    /* #516 slice 3: a non-string/object argument now meets the
-       argument-schema layer first (setAccessLevel only admits string
-       | object), so the TypeError names the position instead of the
-       level vocabulary - the call still throws, as Firefox throws. */
+    
     expect(() => session.setAccessLevel(7)).toThrow(/must be string \| object/);
   });
 
@@ -146,8 +141,7 @@ describe("storage.sync Firefox quota surface (#520)", () => {
 
   it("enforces MAX_ITEMS (writes paced under the Firefox rate limit)", async () => {
     const { storage } = await install("SyncItems", { permissions: ["storage"] });
-    /* Firefox also caps writes at 120/minute, so the preload paces
-       itself across fake time - the engine enforces both limits. */
+    
     const batch: Record<string, number> = {};
     let written = 0;
     for (let i = 0; i < SYNC_MAX_ITEMS; i++) {

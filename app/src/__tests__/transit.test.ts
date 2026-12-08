@@ -56,8 +56,7 @@ describe("decideTransport", () => {
       reason: "UNSUPPORTED_PROTOCOL",
     });
   });
-  /* Issue E: embed, fencedframe and xslt used to fall through to
-     NativeTransit; they load documents like iframe/object do. */
+  
   it("embed, fencedframe and xslt destinations require the rewrite path", () => {
     for (const dest of DOC_DESTS) {
       expect(decideTransport("https://example.com/x", dest)).toEqual({
@@ -68,13 +67,7 @@ describe("decideTransport", () => {
   });
 });
 
-/* #94: one explainable, discriminated decision per request. Every
-   branch of the model is exercised: native carries its default reason,
-   each block reason is constructible, reasonOf surfaces fallback and
-   blocked reasons and stays silent for native (the unremarkable
-   default), a blocked request never lands in completed-transit
-   telemetry, and refinement passes already-decided requests through
-   untouched. */
+
 describe("TransitDecision model (#94)", () => {
   it("every mode carries a machine-readable reason", () => {
     expect(decideTransport("https://example.com/x.js", "image")).toEqual({
@@ -122,9 +115,7 @@ describe("TransitDecision model (#94)", () => {
     const blocked: TransitDecision = { mode: "Blocked", reason: "BLOCKED_RULES" };
     expect(refineWithContent(blocked, "text/html", "document")).toEqual(blocked);
   });
-  /* Parity guard: the SW's serve-time transform branch and the
-     refinement must agree on which destinations' JS bodies get
-     transformed, or netLog lies about what happened. */
+  
   it("JS_TRANSFORM_DESTS matches the refinement's JS destinations exactly", () => {
     for (const dest of JS_TRANSFORM_DESTS) {
       expect(refineWithContent(native, "text/javascript", dest)).toEqual({
@@ -140,8 +131,7 @@ describe("TransitDecision model (#94)", () => {
   });
 });
 
-/* Issue C: one classification for the SW's rewrite branches and the
-   refinement; XHTML documents are HTML to the rewriter. */
+
 describe("docKind", () => {
   it("html for text/html and application/xhtml+xml", () => {
     expect(docKind("text/html")).toBe("html");
@@ -161,9 +151,7 @@ describe("docKind", () => {
   });
 });
 
-/* Issue C: the browser sniffs html for content-type-less navigations;
-   the SW sniffs the same way so such documents join the rewrite path
-   instead of leaking absolute links past the engine. */
+
 describe("sniffsAsHtml", () => {
   const enc = (s: string) => new TextEncoder().encode(s);
   it("recognizes document opens", () => {
@@ -200,10 +188,7 @@ describe("refineWithContent", () => {
       expect(refineWithContent(native, "application/xhtml+xml", destination)).toEqual(native);
     }
   });
-  /* Issue C: destination-aware refinement. An XML document on a
-     document destination is a required-but-unsupported rewrite: the
-     rewriter speaks HTML, not XML, so the body still serves native
-     and the honest reason is the only telemetry. */
+  
   it("XML documents on document destinations are recorded as required-but-unsupported", () => {
     expect(refineWithContent(native, "image/svg+xml", "document")).toEqual({
       mode: "RewriteFallback",
@@ -213,7 +198,7 @@ describe("refineWithContent", () => {
       mode: "RewriteFallback",
       reason: "XML_DOCUMENT_REWRITE_REQUIRED",
     });
-    /* XML on a non-document destination is a plain resource. */
+    
     expect(refineWithContent(native, "image/svg+xml", "image")).toEqual(native);
   });
   it("content-type-less document destinations demand the rewrite path", () => {
@@ -229,10 +214,7 @@ describe("refineWithContent", () => {
       reason: "DOCUMENT_REWRITE_REQUIRED",
     });
   });
-  /* The SW serve-time-transforms JS bodies on script destinations,
-     destination "" fetch/XHR and worker scripts (specifier pass +
-     rewriteJsBody literals + worker prelude); the decision must say
-     rewrite, not NativeTransit, or netLog lies about what happened. */
+  
   it("JS bodies on script/worker destinations are rewrite fallbacks", () => {
     for (const ct of [
       "text/javascript",
@@ -247,7 +229,7 @@ describe("refineWithContent", () => {
         });
       }
     }
-    /* JS on a non-script destination is a plain native resource. */
+    
     expect(refineWithContent(native, "application/javascript", "image")).toEqual(native);
   });
 });
@@ -282,8 +264,7 @@ describe("transitRecord", () => {
     expect(s.fallbacks[0].url).toBe("https://a.com/");
     expect(s.fallbacks[0].reason).toBe("CSS_URL_REWRITE_REQUIRED");
   });
-  /* Issue E: the epoch lets a consumer detect a SW restart instead
-     of trusting counters that silently reset. */
+  
   it("stats carry the per-worker epoch", () => {
     const s = transitStats();
     expect(typeof s.epoch).toBe("number");
@@ -293,7 +274,7 @@ describe("transitRecord", () => {
 });
 
 
-/* #135/#136: the policy upgrade is a first-class transit decision. */
+
 describe("policy upgrade decisions", () => {
   it("POLICY_REWRITE is a stable fallback reason that refinement keeps", () => {
     const dec: TransitDecision = { mode: "RewriteFallback", reason: "POLICY_REWRITE", ruleId: "site-x" };

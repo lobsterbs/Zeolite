@@ -1,4 +1,4 @@
-//! #647 controlled A/B fixture: does a Zeolite rewrite pass corrupt the
+
 //! numeric fields (expire/mt/lmt/dur/itag) of googlevideo videoplayback
 //! URLs inside a YouTube player response?
 //!
@@ -8,29 +8,29 @@
 //! the report (expire=8784516783 == mt, lmt=2944452072092938,
 //! dur=72844043 with no decimal point, year 2248).
 //!
-//! The test runs the fixture through the REAL rewriter pipeline (the same
+
 //! `Rewriter::rewrite_js_body` the wasm JsRewriter drives, plus the
-//! streaming HTML pass over a watch-page document) and diffs every numeric
-//! field byte-wise: each digit run of >= 4 digits in the input must appear
-//! verbatim in the output (either the literal is skipped whole, or the
-//! keyed split route keeps path+query verbatim and only the origin becomes
-//! a MAC token). A corruption would show up as a missing digit run.
+
+
+
+
+
 //!
-//! Verdict pinned here: the rewriter never alters digits; the anomalous
-//! values in the field were minted YouTube-side (decoy streaming data for
+
+
 //! unattested clients), not produced by an engine pass.
 
 use zeolite_rewriter::{decode_path, Codec, RewriteConfig, Rewriter};
 
-/// The reported anomalous URL, escaped exactly as YouTube spells it inside
+
 /// ytInitialPlayerResponse (`=` -> `\u003d`, `/` -> `\/`).
 const ANOMALOUS_ESCAPED: &str = r"https:\/\/rr2---sn-q4flrner.googlevideo.com\/videoplayback?expire\u003d8784516783&mt\u003d8784516783&lmt\u003d2944452072092938&dur\u003d72844043&itag=18&ip=46.57.69.50";
 
-/// A genuine URL from the same session class (`\/`-only escapes, sane
+
 /// numerics: expire = fetch+21599, dur with a decimal point).
 const GENUINE_ESCAPED: &str = r"https:\/\/rr1---sn-q4flrnsd.googlevideo.com\/videoplayback?expire=1794452226&mt=1794430686&lmt=1794355401938478&dur=220.000&itag=18";
 
-/// Plain unescaped literal (the shape a non-JSON script body carries).
+
 const PLAIN_URL: &str =
     "https://rr4---sn-4g5e6nzl.googlevideo.com/videoplayback?expire=1794433226&itag=18&dur=220.000";
 
@@ -57,7 +57,7 @@ fn keyed_cfg() -> RewriteConfig {
     }
 }
 
-/// Every digit run of >= 4 digits in `s` (the numeric fields a URL filter
+
 /// or CDN edge would read).
 fn digit_runs(s: &str) -> Vec<String> {
     let mut runs = Vec::new();
@@ -105,8 +105,8 @@ fn js_body_pass_preserves_videoplayback_numeric_fields_byte_wise() {
     let out = rw.rewrite_js_body(&fixture);
 
     // 1. The \u003d-mixed literal is left completely verbatim (json_unescape
-    //    refuses literals mixing \/ with other escapes, and the raw probe
-    //    does not classify as a URL): every anomalous digit appears
+    
+    
     //    byte-identical, including expire == mt and the pointless dur.
     assert!(
         out.contains(&format!("\"{ANOMALOUS_ESCAPED}\"")),
@@ -121,10 +121,10 @@ fn js_body_pass_preserves_videoplayback_numeric_fields_byte_wise() {
         assert!(out.contains(needle), "missing {needle} in:\n{out}");
     }
 
-    // 2. The two routable literals (\/-only escaped and plain) become engine
-    //    routes; each route must decode (MAC-verified) back to the EXACT
-    //    original URL, digits included. A digit corruption anywhere in the
-    //    pass shows up as a decode mismatch or a MAC failure.
+    
+    
+    
+    
     let routes = emitted_routes(&out, "https://engine.example");
     assert_eq!(
         routes.len(),
@@ -172,7 +172,7 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
             "digit run {run} missing/altered in document output:\n{out}"
         );
     }
-    // The player base.js script src still routes (origin token, real path
+    
     // visible) - the rewrite is alive, not skipped wholesale.
     assert!(
         out.contains("https://engine.example/j/"),
@@ -182,8 +182,8 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
 
 #[test]
 fn legacy_base64url_codec_round_trips_the_anomalous_url() {
-    // Legacy codec: the whole URL lives inside the b64u tail. Decode must
-    // return the exact original - encoding is lossless, digits included.
+    
+    
     let cfg = RewriteConfig {
         origin: "https://engine.example".to_string(),
         codec: Codec::Base64Url {

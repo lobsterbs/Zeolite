@@ -13,8 +13,7 @@ function pkg(name: string): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
 
-/* Install ids derive from manifest bytes, so every install needs a
-   unique manifest name. */
+
 let seq = 0;
 
 async function install(name: string): Promise<ExtensionRecord> {
@@ -36,10 +35,7 @@ async function api() {
   });
 }
 
-/* #560: TM-class background init awaits both methods through
-   callback-only Promises; a missing method throws inside that await
-   and the init never completes, so every later page message queues
-   forever. Both surfaces must answer. */
+
 describe("runtime platform identity (#560)", () => {
   it("answers getPlatformInfo and getBrowserInfo on the browser surface", async () => {
     const { browser } = await api();

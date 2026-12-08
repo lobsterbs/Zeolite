@@ -1,8 +1,8 @@
 //! Minimal http(s) origin parse for the pure jar.
 //!
 //! The wasm boundary passes already-parsed pieces; this helper
-//! covers the crate's own tests and callers holding a bare URL
-//! string. Host is lowercased without the port (an IPv6 literal
+
+
 //! keeps its brackets, the JS URL().hostname shape the loopback
 //! checks match), path defaults to "/".
 

@@ -79,7 +79,7 @@ describe("browser.cookies (#42)", () => {
       name: "zl_deep",
     });
     expect(miss).toBeNull();
-    /* unknown origin: honest rejection, not a silent empty view */
+    
     await expect(
       (ck.get as (d: Record<string, unknown>) => Promise<unknown>)({
         url: "https://denied.example/",
@@ -89,8 +89,7 @@ describe("browser.cookies (#42)", () => {
   });
 
   it("getAll filters by url or by permitted origins", async () => {
-    /* Own origin: the jar is shared module state, and the earlier
-       test already wrote cookies for example.com. */
+    
     const { api } = await install("CookieAll", ["cookies"], ["https://all.example/*"]);
     documentCookieWrite("https://all.example/", "zl_all=a; Path=/");
     documentCookieWrite("https://all.example/", "zl_dom=b; Domain=all.example; Path=/");
@@ -125,7 +124,7 @@ describe("browser.cookies (#42)", () => {
       path: "/",
     });
     expect(made).toMatchObject({ name: "zl_set", value: "v1", hostOnly: true, path: "/" });
-    /* httpOnly is stripped: a script context cannot mint it */
+    
     const silent = await set({
       url: "https://example.com/",
       name: "zl_httponly",
@@ -133,7 +132,7 @@ describe("browser.cookies (#42)", () => {
       httpOnly: true,
     });
     expect(silent).toMatchObject({ name: "zl_httponly", httpOnly: false });
-    /* a domain that does not scope the host is rejected -> null */
+    
     const denied = await set({
       url: "https://example.com/",
       name: "zl_bad",
@@ -162,7 +161,7 @@ describe("browser.cookies (#42)", () => {
       "https://a.example.com/*",
       "https://b.example.com/*",
     ]);
-    /* a.example.com's response stored the Domain cookie in ITS jar entry */
+    
     documentCookieWrite("https://a.example.com/", "zl_xdom=a; Domain=example.com; Path=/");
     const ck = api.browser.cookies as Record<string, unknown>;
     const get = ck.get as (d: Record<string, unknown>) => Promise<unknown>;
@@ -171,7 +170,7 @@ describe("browser.cookies (#42)", () => {
     expect(await get({ url: "https://b.example.com/", name: "zl_xdom" })).toMatchObject({
       name: "zl_xdom",
     });
-    /* and the removal from the sibling url actually deletes it */
+    
     const done = await rm({ url: "https://b.example.com/", name: "zl_xdom" });
     expect(done).toEqual({ url: "https://b.example.com/", name: "zl_xdom" });
     expect(await get({ url: "https://b.example.com/", name: "zl_xdom" })).toBeNull();
@@ -180,8 +179,7 @@ describe("browser.cookies (#42)", () => {
   });
 });
 
-/* #281: cookies.onChanged delivers only to the owning extension's
-   host grants, and permission revocation stops delivery. */
+
 describe("cookies.onChanged scoping (#281)", () => {
   it("delivers set and remove only to host-permitted extensions", async () => {
     const a = await install("Co281a", ["cookies", "https://a.example/*"]);
@@ -219,9 +217,7 @@ describe("cookies.onChanged scoping (#281)", () => {
     expect(seen).toHaveLength(0);
   });
 
-  /* #520: the engine exposes one durable cookie store; getAllCookieStores
-     reports it with the live tab ids, and a foreign storeId filters reads
-     to the empty answer (set rejects, remove answers null). */
+  
   it("getAllCookieStores reports the single store with the open tabs", async () => {
     const { api } = await install("CoStores", ["cookies"]);
     const ns = (api.browser.cookies as Record<string, unknown>);

@@ -2,19 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-/* #611 (Google sign-in 401): accounts.google.com/ServiceLogin answers a
-   navigation stamped Sec-Fetch-Dest: iframe with a hard 401, and every
-   engine pane navigation is a physical iframe fetch. The pane's own
-   navigations must therefore claim the top-level destination. The
-   client's surface class is recorded at serve time - a document served
-   from a minted navigation handle (a NAVH route or a committed query
-   route) is the pane's main surface - and that flag is the tiebreaker
-   when a genuine subframe's own cross-origin link click mints the very
-   same handle-shaped request. These tests drive the real handleFetch
-   loop: the pre-established pane client, the serve-time establishment
-   wiring, the SW-restart rehydrate, the NAVH request shape, and the
-   fail-closed marker residual (the marker fallback stays iframe, tied
-   to #612). */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -46,8 +34,7 @@ import { setQueryRoutes, VCTX } from "../swstate";
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 
-/* The live failure shape: the sign-in link off a committed Google
-   pane document. */
+
 const SERVICELOGIN = "https://accounts.google.com/ServiceLogin?hl=en&passive=true";
 const GOOGLE_HOME = "https://www.google.com/";
 
@@ -83,9 +70,7 @@ const textBody = () => new Response("ok", { headers: { "content-type": "text/pla
 const destOf = (i: number) => transportMock.inits[i]?.headers?.get("sec-fetch-dest") ?? null;
 
 beforeEach(async () => {
-  /* the module-eval routeRestore can replace the key set after this
-     file first awaits (a fresh idb mints a new key), so let it settle
-     BEFORE the key is set: the token must decode on every test. */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -100,7 +85,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  /* no cache storage: the cache-first lookup misses, the store warns once */
+  
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -121,7 +106,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* the token never rides upstream and the destination is exact */
+    
     expect(transportMock.urls[0]).toBe(SERVICELOGIN);
     expect(destOf(0)).toBe("document");
     expect(transportMock.inits[0]?.headers?.get("sec-fetch-mode")).toBe("navigate");
@@ -130,8 +115,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("a subframe client's same-shaped navigation keeps the physical iframe destination (differential)", async () => {
-    /* established WITHOUT the surface flag: the #596 default shape,
-       the class a genuine subframe's own client lands in */
+    
     establishContext(VCTX, "c-sub", GOOGLE_HOME, "window");
     const committed = buildQueryHandleUrl("https://widget.example/frame-page")!;
     transportMock.queue = [textBody()];
@@ -143,9 +127,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("the pane's document serve stamps the resulting client's surface (establishment wiring)", async () => {
-    /* Step 1: the pane's initial document load - a committed query
-       route, physical destination iframe - establishes the new
-       client as main surface at serve time. */
+    
     const paneCommitted = buildQueryHandleUrl(GOOGLE_HOME)!;
     transportMock.queue = [textBody()];
     const pane = mkEvent(ORIGIN + paneCommitted, "navigate", "iframe", "GET", "c-0", "c-pane");
@@ -154,9 +136,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     expect(first.status).toBe(200);
     expect(transportMock.calls).toBe(1);
 
-    /* Step 2: the pane's own next navigation, from the client the
-       serve stamped. No pre-establishment here: the wiring under
-       test is the serve-time establishment itself. */
+    
     const committed = buildQueryHandleUrl(SERVICELOGIN)!;
     transportMock.queue = [textBody()];
     const nav = mkEvent(ORIGIN + committed, "navigate", "iframe", "GET", "c-pane", "c-pane-3");
@@ -168,8 +148,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("a restarted worker restores the surface from the committed client URL (rehydrate)", async () => {
-    /* no context in the map; the SW restart rehydrate must recover
-       the surface class from the committed client URL shape */
+    
     const paneUrl = ORIGIN + buildQueryHandleUrl(GOOGLE_HOME)!;
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
@@ -199,9 +178,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("the marker fallback stays iframe even for a main-surface client (fail closed, #612)", async () => {
-    /* the mint-failure fallback commits the marker route, whose
-       client is ambiguous between a mint-failed pane and a runtime
-       subframe assignment: the surface stamp must fail closed */
+    
     establishContext(VCTX, "c-pane", GOOGLE_HOME, "window", true);
     const marker = "/__zl_nav__/" + b64uEncode(new TextEncoder().encode(SERVICELOGIN));
     transportMock.queue = [textBody()];
@@ -213,9 +190,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 });
 
-/* #745 pin 284: the navloop ring is module-global; reset it like the
-   other worker-global rings so repeated same-dest navigations in these
-   tests do not trip the reload-loop breaker. */
+
 beforeEach(() => {
   navLoopResetForTests();
 });

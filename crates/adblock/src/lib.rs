@@ -1,10 +1,10 @@
 //! zeolite-adblock: the Rust adblock filter engine for Zeolite (#613).
 //!
-//! Wraps the Brave adblock-rust engine behind the narrow surface Zeolite
-//! needs: network decisions carrying redirect data URLs, per URL cosmetic
-//! decisions, generic class/id hide rules, an input rule floor, and a
-//! canary probe that proves the engine actually parsed a working filter
-//! list. Scriptlets and procedural filters are counted and refused, never
+
+
+
+
+
 //! executed.
 
 use adblock::lists::ParseOptions;
@@ -16,8 +16,8 @@ use wasm_bindgen::prelude::*;
 
 mod resources;
 
-/// A request the canary probe must block when the engine parsed a real
-/// filter list. Probed as an xhr request so it exercises the unscoped
+
+
 /// ||doubleclick.net^$xhr rule uBlock Origin ships in filters-2021.
 const CANARY_URL: &str = "https://adserver.doubleclick.net/adj/zeolite";
 const CANARY_SOURCE: &str = "https://example.com/";
@@ -29,17 +29,17 @@ pub struct NetworkDecision {
     pub matched: bool,
     /// Whether an exception rule matched, preventing the block.
     pub exception: bool,
-    /// A full data: URL to substitute, when a $redirect rule matched.
+    
     pub redirect: Option<String>,
 }
 
-/// The cosmetic decision for one page URL. Generic class/id rules are
-/// queried separately via hidden_css, since they depend on the page DOM.
+
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CosmeticDecision {
     /// Whether any cosmetic action applies to this page.
     pub active: bool,
-    /// A CSS rule per specific hide selector, sorted for byte stability.
+    
     pub style: String,
     /// Procedural or scriptlet rules seen and refused, never executed.
     pub unsupported: usize,
@@ -68,7 +68,7 @@ fn css_rules(mut selectors: Vec<String>) -> String {
     style
 }
 
-/// The native engine. The wasm build wraps this in WasmAdblock.
+
 pub struct AdblockEngine {
     engine: Engine,
     input_rules: usize,
@@ -76,8 +76,8 @@ pub struct AdblockEngine {
 }
 
 impl AdblockEngine {
-    /// Builds an engine from raw filter list texts. Lines that are empty,
-    /// comments, or list headers are excluded from the rule floor.
+    
+    
     pub fn from_lists(lists: &[String]) -> Result<Self, String> {
         let nl = newline();
         let mut joined = String::new();
@@ -101,7 +101,7 @@ impl AdblockEngine {
         })
     }
 
-    /// Checks one network request. Returns None when the URL cannot be
+    
     /// parsed, which callers must treat as no match.
     pub fn check_network(
         &self,
@@ -134,8 +134,8 @@ impl AdblockEngine {
         }
     }
 
-    /// Generic hide rules for the classes and ids actually present on a
-    /// page. Returns empty CSS when the page opted out via $generichide.
+    
+    
     pub fn hidden_css(&self, url: &str, classes: &[String], ids: &[String]) -> String {
         let found = self.engine.url_cosmetic_resources(url);
         if found.generichide {
@@ -147,21 +147,21 @@ impl AdblockEngine {
         css_rules(selectors)
     }
 
-    /// The rule floor: input lines that could be rules, before parsing.
+    
     pub fn input_rules(&self) -> usize {
         self.input_rules
     }
 
-    /// True only when the engine blocks the doubleclick canary request,
-    /// which proves a real filter list was loaded and applied.
+    
+    
     pub fn canary_blocks(&self) -> bool {
         self.check_network(CANARY_URL, CANARY_SOURCE, "xhr", "get")
             .is_some_and(|d| d.matched)
     }
 }
 
-/// The wasm binding used by the Zeolite service worker. Loads lazily
-/// when filter lists load, never at service worker boot (#562).
+
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub struct WasmAdblock {
@@ -214,10 +214,7 @@ impl WasmAdblock {
 mod tests {
     use super::*;
 
-    /* The canary must block under a uBlock Origin rule shape: the
-    unscoped ||doubleclick.net^$xhr rule uAssets ships in
-    filters-2021. This proves the probe exercises the xhr arm of
-    the engine and that a $redirect rule counts as a block. */
+    
     #[test]
     fn canary_blocks_on_ubo_doubleclick_xhr_rule() {
         let engine =

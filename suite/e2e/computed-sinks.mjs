@@ -1,20 +1,4 @@
-/* Computed-URL sink suite (#525): direct-vs-proxied differential
-   acceptance for runtime-computed URL operands. Every case builds a
-   URL at RUNTIME (concatenation, template substitution, conditional,
-   new URL with a computed base) and feeds it to a browser URL sink
-   (fetch, dynamic import, element property, Worker, module Worker,
-   WebSocket, postMessage targetOrigin). The suite runs the fixture
-   page DIRECT first, then through the engine proxy, and asserts:
-   1. every case settles with the same observable value in both modes
-      (the value is upstream-echoed, so it must be engine-independent);
-   2. the upstream hit sets are identical across modes: the final
-      upstream destination, including the query string, is exactly
-      what #525's acceptance criteria demand;
-   3. an ordinary URL-shaped configuration string that no sink
-      consumes stays byte-identical in page-observed script state.
-   Conventions mirror e2e.mjs/guest-sw.mjs: zeolite-server on
-   127.0.0.1:6023, fixture on 7123, marker-based proxied frame
-   discovery, ZL_STATIC for the served bundle, exit 1 on any FAIL. */
+
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -39,10 +23,7 @@ const PNG_1x1 = Buffer.from(
 );
 
 const MOD = (name) => "export default '" + name + "-ok';";
-/* #525 raw import.meta.url value: the external module reports its
-   own URL and the pathname derived from it. Direct the value is
-   the fixture origin URL; proxied it must be the VIRTUAL module URL
-   (engine origin, real path, never a token route). */
+
 const MOD_META = "export const raw = import.meta.url; export const pathname = new URL(import.meta.url).pathname;";
 const PAGE_CASES = 21;
 
@@ -109,9 +90,7 @@ const W_MODULE = [
   "} catch (e) { postMessage({ dep2: 'ERR ' + String(e && e.message || e) }); }",
 ].join("\n");
 
-/* The one fixture routing table, shared by the normal request path
-   and the upgrade-classified fallback so both serve identical
-   content types and bodies. */
+
 function fixtureRoute(p, u) {
   if (p === "/dir/page.html") return { ct: "text/html", body: PAGE };
   if (p === "/dir/basedir/base.html") return { ct: "text/html", body: PAGE2 };
@@ -132,11 +111,7 @@ function fixtureRoute(p, u) {
 function wsEcho(server) {
   server.on("upgrade", (req, socket) => {
     const key = req.headers["sec-websocket-key"];
-    /* A proxied navigation can arrive carrying hop-by-hop h2c upgrade
-       tokens ("Upgrade: h2c", "Connection: Upgrade, HTTP2-Settings"):
-       Node routes it here, and destroying the socket would read as an
-       empty reply upstream (curl error 52). Answer it as the ordinary
-       request it semantically is. */
+    
     if (!key) {
       const u = new URL(req.url, FX);
       hits.push(u.pathname + u.search);
@@ -281,7 +256,7 @@ async function main() {
   const proxied = await frame.evaluate("window.__r").catch((e) => ({ EVALFAIL: String(e) }));
   await pg.close();
   const proxiedHits = [...hits];
-  /* ---- #705: base-anchored runtime assets, their own passes ---- */
+  
   hits = [];
   const dbpg = await browser.newPage();
   await dbpg.goto(FX + "/dir/basedir/base.html");
@@ -335,10 +310,7 @@ async function main() {
     if (!p || !p.ok) throw new Error("postMessage with computed targetOrigin not delivered: " + JSON.stringify(p));
     return p.val;
   });
-  /* #525 raw-value checks: the full import.meta.url/baseURI string can
-   never be byte-equal across modes (the host is opaque by design, the
-   #32/#144 contract), so parity here is: same real path, engine
-   origin, and never a token-shaped route. */
+  
   await check("import.meta.url external module raw value is the virtual module URL", () => {
     const d = direct.metaExtRaw, p = proxied.metaExtRaw;
     if (!d || !d.ok || !p || !p.ok) throw new Error("metaExtRaw missing: " + JSON.stringify({ d, p }));
@@ -373,9 +345,7 @@ async function main() {
     }
     return d.length + " unique upstream requests";
   });
-  /* #705: a runtime-set img src and a relative fetch must resolve
-     against the emitted base across modes, byte-parity on the echoed
-     upstream path. */
+  
   for (const k of ["imgBase", "imgSub", "fetchBase"]) {
     await check("base-anchored " + k + " direct-vs-proxied parity", () => {
       const d = baseDirect[k], p = baseProxied[k];
@@ -392,7 +362,7 @@ async function main() {
     if (!p || !p.ok) throw new Error("baseShape missing: " + JSON.stringify(p));
     const u = new URL(p.val, ENGINE);
     if (u.pathname !== "/dir/runtime-assets/") throw new Error("base path not visible: " + p.val);
-    /* stored-handle transport: the committed base is the clean path, no token */
+    
     if (u.search.includes("zlNavh=")) throw new Error("base carries a nav token: " + p.val);
     return p.val;
   });

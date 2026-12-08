@@ -8,12 +8,7 @@ import { relayWsFactory } from "../ws-relay";
 
 import { WsBridge, type PortLike, type WsFactory, type WsHooks } from "../wsbridge";
 
-/* #664: the ws bridge and the relay factory used to emit no DIAG events
-   of their own, so a black-screen capture had no ws lifecycle rows to
-   triage. These tests pin the bounded stage events: WS_OPEN (info),
-   WS_CLOSE (info when clean, error when abnormal - a normal close is
-   never a failure) and WS_ERROR (error), at most one per stage per
-   connection, on top of the 512-event ring bound. */
+
 
 function fakePort(): PortLike & { posted: unknown[]; closed: boolean; deliver(m: unknown): void } {
   const p: PortLike & { posted: unknown[]; closed: boolean; deliver(m: unknown): void } = {
@@ -85,7 +80,7 @@ describe("ws bridge DIAG stage events (#664)", () => {
     expect(opens[0]!.severity).toBe("info");
     expect(opens[0]!.url).toBe("wss://game.example/socket");
     expect(opens[0]!.traceId).toBeTruthy();
-    /* a second open event never fires for the same connection */
+    
     expect(evs.filter((e) => e.stage === "WS_OPEN").length).toBe(1);
   });
 

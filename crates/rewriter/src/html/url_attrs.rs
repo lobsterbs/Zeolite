@@ -2,8 +2,8 @@
 //! `srcset` handled specially (WHATWG candidate parsing).
 
 /// URL-bearing attributes per tag (lowercase tag, lowercase attr).
-/// `href`/`src` are scoped to the tags that actually load or navigate:
-/// a blanket match would rewrite e.g. `<a src>` or `<video href>`, which
+
+
 /// carry no URL semantics in HTML.
 pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     match attr {
@@ -14,7 +14,7 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
         // sprites are the canonical case).
         // `script` is the SVG external-script spelling (`<script
         // href="lib.js">` in SVG2 markup); an HTML `<script>` carrying
-        // href is already invalid, so rewriting it cannot break a
+        
         // working page.
         "href" => matches!(
             tag,
@@ -45,12 +45,12 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     }
 }
 
-/// SVG presentation attributes whose value is a `url(...)` paint or
+
 /// filter reference. Fragment-only references (`url(#gradient)`) stay
 /// client-side; external references are rewritten by
 /// [`rewrite_svg_paint`]. Tag-agnostic: none of these names carry
 /// non-URL semantics in HTML (`<input pattern>` is deliberately not
-/// in this list - it is a regular expression, not a URL).
+
 pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
     matches!(
         attr,
@@ -68,7 +68,7 @@ pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
 
 /// Challenge-provider script URLs whose <script src> must stay
 /// provider-direct. Cloudflare Turnstile's api.js locates its own
-/// <script> tag by the original src; a routed src breaks
+
 /// self-location and the widget never injects (an infinite spinner
 /// where the captcha should be). Mirrors the fetch-seam challenge
 /// list in app/src/request.ts (isChallengeFrameUrl); only hosts with
@@ -85,24 +85,24 @@ pub fn is_challenge_script_src(url: &str) -> bool {
     host.eq_ignore_ascii_case("challenges.cloudflare.com")
 }
 
-/// Rewrite one `url(...)` SVG paint value through `enc`. Only a
-/// fetchable external reference is routed. Values that are not a
+
+
 /// `url(...)` token at all pass through unchanged: plain colors,
 /// `none`. Fragment-only references (`url(#local)`, never a request)
 /// pass through untouched, whatever follows them.
 ///
-/// Issue #227: the value may carry a tail after the `url(...)` token
-/// (a CSS fallback chain such as `filter: url(f.svg#g) blur(2px)` or a
-/// paint fallback `url(#a) #333`). The leading token is parsed up to
-/// its own closing paren - honoring quotes - the external inner URL
+
+
+
+
 /// is rewritten, and the tail is kept verbatim.
 pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     let t = value.trim();
     let Some(rest) = t.strip_prefix("url(") else {
         return value.to_string();
     };
-    // Find the end of this url() token. A quoted URL ends at the
-    // matching quote followed by ')'; an unquoted URL cannot contain
+    
+    
     // ')' unescaped, so the first ')' closes the token.
     let (body, tail) = match rest.chars().next() {
         Some(q @ ('\'' | '"')) => {
@@ -130,19 +130,19 @@ pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     format!("url('{}'){}", enc(url), tail)
 }
 
-/// Rewrite a srcset value through `enc`, following the WHATWG "parse
+
 /// a srcset attribute" candidate rules.
 ///
-/// Issue #36: the old rewrite split the value on every comma, which
-/// butchered data URLs (their base64 payload contains commas) and any
-/// URL with a comma in it. The spec algorithm collects a URL as a
-/// maximal run of NON-whitespace characters - commas inside that run
-/// are part of the URL, and only a comma at the END of the run (the
+
+
+
+
+
 /// last character before whitespace or end of input) separates
 /// candidates. Descriptors after the URL are whitespace-separated
-/// tokens; a descriptor token ending in a comma ends the candidate.
-/// Malformed input degrades exactly the way the browser's own parser
-/// degrades, because our output is re-parsed by the same rules.
+
+
+
 pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut rest = srcset;
@@ -157,8 +157,8 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
         let tok_end = t.find(|c: char| c.is_ascii_whitespace()).unwrap_or(t.len());
         let mut url = &t[..tok_end];
         rest = &t[tok_end..];
-        // Spec: a URL token ending in comma(s) has them all stripped and
-        // the candidate has NO descriptors; the next run starts a new
+        
+        
         // candidate. Otherwise a comma right after the whitespace ends
         // the candidate with no descriptors either.
         let mut descs: Vec<&str> = Vec::new();
@@ -262,9 +262,9 @@ mod tests {
 
     #[test]
     fn srcset_data_urls_keep_commas() {
-        // Issue #36: a naive comma split turned this into the
+        
         // "candidates" "data:image/png;base64,iVBORw0KGgoAAA 1x" and
-        // "b.png 2x" with the data URL's tail mangled into a
+        
         // descriptor. The spec keeps the whole non-whitespace run.
         let out = rewrite_srcset("data:image/png;base64,iVBORw0KGgoAAA 1x, b.png 2x", &|u| {
             format!("[{}]", u)
@@ -275,17 +275,17 @@ mod tests {
     #[test]
     fn srcset_spec_separator_shapes() {
         let enc = |u: &str| format!("[{}]", u);
-        // No space after the separating comma: the comma rides on the
+        
         // descriptor token's tail.
         assert_eq!(
             rewrite_srcset("a.png 1x,b.png 2x", &enc),
             "[a.png] 1x, [b.png] 2x"
         );
-        // No whitespace at all: one candidate whose URL contains a
+        
         // comma (exactly how the browser reads it).
         assert_eq!(rewrite_srcset("a.png,b.png", &enc), "[a.png,b.png]");
-        // Comma then space: the trailing comma ends a.png with no
-        // descriptors and b.png is its own candidate (WHATWG parse a
+        
+        
         // srcset attribute, step "url ends with comma").
         assert_eq!(rewrite_srcset("a.png, b.png", &enc), "[a.png], [b.png]");
         assert_eq!(
@@ -293,7 +293,7 @@ mod tests {
             "[a.png], [b.png] 2x"
         );
         // Multiple descriptors: the spec collects tokens until one
-        // ends with a comma, so without a comma this whole tail is
+        
         // (invalid) descriptors of a.png, exactly as a browser reads
         // it.
         assert_eq!(

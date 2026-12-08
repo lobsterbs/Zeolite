@@ -1,22 +1,4 @@
-/* Service-worker handler for page cosmetic token queries (#551,
-   second slice). The page runtime (cosmetic-page.ts, compiled into
-   cosmetics-runtime.js) sends the document's class and id tokens
-   here and receives the dynamic hide stylesheet. The document URL
-   is recovered worker-side from the sender's own client route
-   (decodeClientUrl, never a page claim), so a page cannot aim
-   cosmetic rules at another document.
 
-   Gates mirror the rewrite-time static arm exactly: the zl:adblock
-   toggle, the captcha/anti-bot allowlist, and the per-site adblock
-   override all refuse, and the wasm arm answers hidden_css while
-   the TS arm answers getCosmeticsFilters with getRulesFromDOM=true
-   (the DOM-anchored generic hides the static arm cannot see).
-
-   Bounds: 24 queries per client (the same cap the page runtime
-   enforces; worker-side is defense in depth), 512 classes and 128
-   ids per query, one bounded DIAG row per client emitted at the
-   done report or the first refusal - counts only, never selectors
-   or tokens. */
 
 import { getDomain } from "tldts";
 import { DIAG } from "./diag";
@@ -25,8 +7,7 @@ import { allowlistedHostFor, isRulesEnabled, loadRules, siteOverrideFor } from "
 import { ghosteryEngine, wasmAdblockEngine } from "./ghostery";
 import { COSMETIC_STYLE_CAP, type CosmeticEngineLike } from "./cosmetics";
 
-/* Same caps the page runtime enforces; the worker re-checks so a
-   hostile page build cannot exceed them. */
+
 const QUERY_CAP = 24;
 const CLIENT_CAP = 512;
 const CLASSES_CAP = 512;
@@ -39,8 +20,7 @@ interface ClientState {
   reported: boolean;
 }
 
-/* Memory only, like every matcher-adjacent state: a worker restart
-   drops it, and nothing persists tokens or styles. */
+
 const clients = new Map<string, ClientState>();
 
 function stateFor(id: string): ClientState {
@@ -84,8 +64,7 @@ function diagOnce(state: ClientState, message: string, url: string): void {
   });
 }
 
-/* Defensive truncation of page-supplied token arrays: a hostile or
-   buggy page build cannot push an unbounded array through. */
+
 function boundedTokens(v: unknown, cap: number): string[] {
   if (!Array.isArray(v)) return [];
   const out: string[] = [];
@@ -108,16 +87,14 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
   } catch {
     docUrl = null;
   }
-  /* A sender whose client URL is not a proxied route (the host page,
-     the devtools UI) gets the same honest off reply; no state. */
+  
   if (!docUrl) {
     reply(port, { ok: true, off: true });
     return;
   }
   const state = stateFor(client.id);
 
-  /* Done report: the page runtime finished (budget exhausted or the
-     page is hiding); this is where the one bounded row lands. */
+  
   if (msg?.done === true) {
     diagOnce(
       state,
@@ -129,7 +106,7 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
     return;
   }
 
-  /* Gates, identical to the static arm at rewrite time. */
+  
   const engineRules = await loadRules();
   if (
     !isRulesEnabled() ||
@@ -184,8 +161,7 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
         domain: getDomain(hostname) ?? "",
         classes,
         ids,
-        /* Only the DOM-anchored arm: base, hostname, injection and
-           extended rules were already answered at rewrite time. */
+        
         getBaseRules: false,
         getRulesFromDOM: true,
         getRulesFromHostname: false,

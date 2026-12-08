@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-/* The anchor read virtualization (#180, Injector phase 1): the
-   worker-side decode oracle (zl:decodeRoutes, admitted to proxied
-   pages like zl:mint) and the page-side wiring (the nav guard's
-   swap-row getter plus the Element.getAttribute wrap). The mock set
-   mirrors control.test.ts: dispatch pulls the transport graph. */
+
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
@@ -40,13 +36,10 @@ const mkEvent = (sourceUrl: string, msg: unknown) => {
   return { ev, posted };
 };
 
-/* b64u token for a destination string: the legacy route the page
-   can construct itself (#54 residual 1 precedent). */
+
 const tok = (dest: string) => b64uEncode(new TextEncoder().encode(dest));
 
-/* Fake DOM class, the navguard.test.ts pattern: a prototype
-   property backed by a WeakMap plus a per-instance attribute store;
-   set() bypasses the guard like HTML-parsed markup. */
+
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
   const proto: Record<string, any> = {
@@ -126,9 +119,7 @@ describe("applyAnchorShim wiring (#180)", () => {
         return (this._attrs ?? {})[n] ?? null;
       },
     };
-    /* parser-inserted anchor: the raw href store carries the route
-       (what the browser resolved from the rewriter's markup), the
-       attr string carries the route attribute. */
+    
     const el = anchor.make();
     anchor.set(el, abs);
     el._attrs = { href: attr };
@@ -161,14 +152,14 @@ describe("applyAnchorShim wiring (#180)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    /* first read race: native until the decode reply lands */
+    
     expect(el.href).toBe(abs);
     for (let i = 0; i < 300 && sent.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(sent.length).toBe(1);
     expect(sent[0].type).toBe("zl:decodeRoutes");
-    /* both the attr string and the absolute form were collected */
+    
     expect(sent[0].routes).toEqual([attr, abs]);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
@@ -198,7 +189,7 @@ describe("applyAnchorShim wiring (#180)", () => {
     applyNavGuard(w, LOC, "https://engine.host");
     applyAnchorShim(w);
     expect(el.href).toBe(abs);
-    /* the scan fired and found no controller: no virtualization */
+    
     await new Promise((r) => setTimeout(r, 280));
     expect(el.href).toBe(abs);
   });
@@ -253,8 +244,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    /* converge: each reply that leaves undecoded routes behind
-       schedules the next bounded window */
+    
     for (let round = 0; round < 16; round++) {
       for (let i = 0; i < 60 && sent.length === 0; i++) {
         await new Promise((r) => setTimeout(r, 25));
@@ -322,7 +312,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     expect(sent.length).toBe(1);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     await new Promise((r) => setTimeout(r, 10));
-    /* memo hit: the read seams return the virtual destination */
+    
     expect(svgEl.href.baseVal).toBe(dest);
     expect(svgEl.href.animVal).toBe(dest);
     /* a baseVal write forwards to the native object */
@@ -362,7 +352,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    /* first read race: native until the decode reply lands */
+    
     expect(el.href).toBe(abs);
     for (let i = 0; i < 60 && sent.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 25));

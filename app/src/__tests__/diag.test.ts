@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DIAG, classifyStageFailure, installWorkerErrorTrap, redactSecrets } from "../diag";
 
-/* #95: failure events name the stage the request broke at, and the
-   stage maps to an honest category/cause - a rewrite failure was
-   mislabeled TRANSPORT/upstream before this table existed. */
+
 describe("classifyStageFailure (#95)", () => {
   it("rewrite stages are rewrite failures, not upstream ones", () => {
     expect(classifyStageFailure("REWRITE_STARTED")).toEqual({ category: "REWRITE", cause: "rewrite" });
@@ -29,9 +27,9 @@ describe("diag ring bounds (#95)", () => {
     const snap = DIAG.snapshot(0);
     expect(snap.events.length).toBeLessThanOrEqual(512);
     expect(snap.events.length).toBe(512);
-    /* The newest events survive: the ring drops the oldest. */
+    
     expect(snap.events[snap.events.length - 1].message).toBe("bound probe 599");
-    /* The delta cursor protocol still works against a full ring. */
+    
     const since = snap.lastSeq - 10;
     expect(DIAG.snapshot(since).events.length).toBe(10);
   });

@@ -3,14 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-/* #724 (creepjs.org): the site's webpack chunks carry a hardcoded
-   partner dataset whose client-side integrity validator host-checks
-   every URL literal; the JS URL-literal pass rewrites those DATA
-   literals into engine routes and the validator throws at module
-   init. The siteconfig `literal-rewrite "off"` rule gates both JS
-   serve seams in request.ts: the literal pass skips, the specifier
-   pass and runtime seams stay. This pins the key parse and the
-   fresh-serve gate against a fixture shaped like module 8031. */
+
 
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,
@@ -35,8 +28,7 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => ({
     set_location_policy(_m: string, _c: number) {}
     set_origin_pinning_skip(_on: boolean) {}
     rewrite_script(source: string) {
-      /* stand-in for the wasm literal pass: route the hardcoded
-         partner URL literal to an engine route */
+      
       return source.replaceAll(
         "https://brightdata.com/",
         "https://engine.example/j/TOKEN",
@@ -72,8 +64,7 @@ import { initTransform } from "../transform";
 const ORIGIN = "https://engine.example";
 const CHUNK = "https://creepjs.org/_next/static/chunks/4873-f1bee8e18166a749.js";
 
-/* module-8031-shaped fixture: integrity-checked DATA literals next to
-   an approvedHosts list (bare hosts are not URL-shaped). */
+
 const FIXTURE =
   'var a={websiteUrl:"https://brightdata.com/",' +
   'approvedHosts:["brightdata.com","get.brightdata.com"],' +

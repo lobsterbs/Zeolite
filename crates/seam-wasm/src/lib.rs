@@ -1,22 +1,22 @@
 //! #614/#615/#616 wiring: the wasm-bindgen seam over the pure
 //! Rust ports (zeolite-csp, zeolite-config). Every export is a
 //! pure string-in/JSON-out function whose output matches the TS
-//! structure it replaces, so the TS callers can use either
+
 //! implementation: they keep their own bodies as the fail-safe
 //! fallback (app/src/seam.ts), and when the module is missing,
-//! older, or its init failed, the engine runs exactly as it does
+
 //! today. wasm-pack builds it as seam_wasm.js / seam_wasm_bg.wasm;
-//! CI ships both next to the service worker (sibling assets, the
+
 //! rewriter_wasm precedent).
 //!
-//! Cookies (#614) stay TS-side in this crate: the jar is a
+
 //! stateful multi-profile orchestration, not a pure seam, and its
 //! wiring phase stays tracked on the issue.
 //!
 //! Documented divergence beyond TS, inherited from the crates: a
-//! config over 1 MiB / 4096 nodes / depth 64 fails here in
-//! bounded time where TS would parse slowly (the #616 hardening);
-//! shipped configs are far under the caps, and the failure lands
+
+
+
 //! in the loaders' existing "invalid" doctor state.
 
 mod json;
@@ -41,8 +41,8 @@ pub fn plan_engine_js(raw: &str, doc_url: &str) -> String {
     json::engine_plan(&plan_engine(raw, doc_url))
 }
 
-/// rules.kdl body to RulesData JSON; None when the KDL parse
-/// fails, which the loader maps to its existing "invalid" doctor
+
+
 /// state, exactly like the TS parseKdl throw.
 #[wasm_bindgen(js_name = "parseRulesKdl")]
 pub fn parse_rules_js(body: &str) -> Option<String> {
@@ -118,10 +118,10 @@ mod tests {
 
     #[test]
     fn siteconfig_literal_unescape_reaches_the_json() {
-        // #714 pin-244 miss: the wasm seam parser is the worker's
+        
         // preferred siteconfig path; a key missing here silently
         // disarms the rewriter's escape-aware literal pass even when
-        // the served kdl and the TS fallback parser both carry it.
+        
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  js-literal-unescape \"on\"\n}\nsite \"off.test\" { js-literal-unescape \"off\" }\nsite \"bad.test\" { js-literal-unescape \"sometimes\" }",
         )
@@ -136,7 +136,7 @@ mod tests {
     fn siteconfig_literal_split_reaches_the_json() {
         // #745: the wasm seam parser is the worker's preferred
         // siteconfig path; a key missing here silently keeps the
-        // literal split forms armed even when the served kdl and the
+        
         // TS fallback parser both carry the opt-out (the #714
         // pin-244 precedent).
         let j = parse_siteconfig_js(
@@ -154,7 +154,7 @@ mod tests {
         // #726/#708: the wasm seam parser is the worker's preferred
         // siteconfig path; a key missing here silently disarms the
         // rewriter's direct-eval call-site wrap even when the served
-        // kdl and the TS fallback parser both carry it (the #714
+        
         // pin-244 precedent).
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  eval-rewrite \"on\"\n}\nsite \"off.test\" { eval-rewrite \"off\" }\nsite \"bad.test\" { eval-rewrite \"sometimes\" }",
@@ -180,9 +180,7 @@ mod tests {
         );
     }
 
-    /* #633 live incident: a bare-origin header value (Origin or
-    access-control-allow-origin) ended the userinfo scan at the
-    end of input and the '@' check indexed out of bounds. */
+    
     #[test]
     fn bare_origin_redaction_does_not_trap() {
         assert_eq!(

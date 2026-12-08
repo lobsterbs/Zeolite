@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #819: the wasm prefetch drain wiring in rewriteStream. The Rust
-   collection itself is pinned in crates/rewriter (html::tests
-   prefetch_*); here the glue is mocked to pin the TS contract: arming
-   when onPrefetch is passed, per-pass drains, JSON parsing, and that a
-   malformed drain never breaks the served stream. */
+
 
 const state = vi.hoisted(() => ({
   armed: [] as Array<boolean>,

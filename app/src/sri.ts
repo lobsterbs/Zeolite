@@ -1,42 +1,13 @@
-/* #531: engine-side Subresource Integrity verification.
-   Issue #77 stripped integrity attributes so rewritten subresources load at
-   all: the browser hashes the bytes it receives, the engine serves
-   transformed bytes, so the upstream hash can never match and the load dies
-   silently. That preserved compatibility but discarded the site's integrity
-   guarantee entirely.
-   This module restores the guarantee at the engine boundary instead of the
-   browser boundary. The document scan below collects the integrity metadata
-   the HTML rewriter drops (script src and stylesheet href), the fetch handler
-   verifies the RAW UPSTREAM bytes against that metadata before any
-   transformed version is served, and a mismatch is refused the same way the
-   direct browser refuses it. The browser-facing attribute stays dropped: the
-   served bytes are transformed, so the upstream hash must never be
-   re-attached to them, and a hash of the transformed body cannot ride an HTML
-   document that was already served. The decision is visible on the served
-   response as x-zl-sri: verified | blocked | skipped:<reason>.
-   Scope, honestly: verification is engine-side only (Chromium still cannot
-   verify transformed bytes; the direct browser oracle keeps enforcing its own
-   native SRI on unproxied loads); the registry is memory-only and per-client
-   (a restart loses the expectations and later loads fall back to the
-   unverified compatibility serve, no hashes persisted); unsupported
-   algorithms (sha1, md5) and malformed metadata fall back to the
-   compatibility serve with a bounded diagnostic reason; the scan reads the
-   first SRI_SCAN_TEXT_MAX of decoded upstream text and keeps at most
-   SRI_ENTRIES_CAP entries per client, so a hostile document cannot grow the
-   registry.
- */
 
-/* The hash algorithms the engine can verify with WebCrypto, mapped
-   to their SubtleCrypto names. Anything else in the metadata is an
-   unsupported candidate: it never gates and never blocks alone. */
+
+
 const SRI_ALGS: Record<string, string> = {
   sha256: "SHA-256",
   sha384: "SHA-384",
   sha512: "SHA-512",
 };
 
-/** Bodies above this size skip verification (bounded diagnostic, safe
-    compatibility fallback) instead of buffering unbounded streams. */
+
 export const SRI_VERIFY_BYTE_CAP = 4 * 1024 * 1024;
 
 /** Document scan bounds. */
@@ -44,7 +15,7 @@ export const SRI_SCAN_TEXT_MAX = 256 * 1024;
 export const SRI_ENTRIES_CAP = 128;
 export const SRI_CLIENTS_CAP = 256;
 
-/* ---- base64 (hand-rolled: no btoa assumption outside the SW) ---- */
+
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -67,16 +38,13 @@ export function bytesToB64(bytes: Uint8Array): string {
 export interface SriCandidates {
   /** Supported candidates in metadata order. */
   supported: Array<{ alg: string; b64: string }>;
-  /** At least one token used an algorithm the engine cannot verify. */
+  
   unsupported: boolean;
-  /** At least one token did not parse as hash metadata at all. */
+  
   malformed: boolean;
 }
 
-/** Parse an integrity attribute value: whitespace-separated
-    "<alg>-<base64>" tokens (#531). Unknown algorithms are flagged,
-    not fatal: a multi-candidate list with one sha256 and one
-    future-hash must still gate on the sha256. */
+
 export function parseSri(value: string): SriCandidates {
   const out: SriCandidates = { supported: [], unsupported: false, malformed: false };
   for (const tok of String(value ?? "").split(/\s+/)) {
@@ -106,11 +74,7 @@ export type SriDecision =
   | "skipped:malformed"
   | "skipped:no-candidates";
 
-/** Verify raw upstream bytes against the page-recorded integrity
-    metadata. The hash is always over the bytes as received from
-    upstream, never over transformed output. Never throws: any
-    internal failure degrades to the compatibility serve with a
-    bounded reason. */
+
 export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: boolean): Promise<SriDecision> {
   if (tooLarge) return "skipped:body-too-large";
   const c = parseSri(value);
@@ -126,8 +90,7 @@ export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: 
       byAlg.set(cand.alg, new Uint8Array(d));
     }
   } catch {
-    /* WebCrypto unavailable or the buffer detached: the safe
-       fallback is the unverified compatibility serve. */
+    
     return "skipped:malformed";
   }
   for (const cand of c.supported) {
@@ -136,10 +99,7 @@ export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: 
   return "blocked";
 }
 
-/* ---- HTML entity decode (attribute values are entity-encoded in
-   source; the browser hands the DOM decoded text, so the scan must
-   decode before resolving or the recorded URL never matches the
-   request the page actually issues - issue #24 class) ---- */
+
 
 const NAMED: Record<string, string> = {
   amp: "&",
@@ -176,13 +136,7 @@ export interface SriScanner {
 
 const TAG_HOLD_MAX = 64 * 1024;
 
-/** Attribute extraction from one opening tag's source text. Values
-    ride single or double quotes or bare; unquoted values end at the
-    next whitespace or the tag end. Returns null for unquoted values
-    containing characters that make the parse ambiguous - the safe
-    skip, never a wrong URL. #622: the attribute name is
-    anchored to the tag start or whitespace, so a longer
-    data-src can never shadow the real src. */
+
 function attrOf(tag: string, name: string): string | null {
   const re = new RegExp("(?:^|\\s)" + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', "i");
   const m = tag.match(re);
@@ -193,13 +147,7 @@ function attrOf(tag: string, name: string): string | null {
   return null;
 }
 
-/** Incremental scan of a served document's decoded upstream text.
-    Collects (absolute URL, integrity) pairs from <script src> and
-    <link rel=stylesheet href> tags whose integrity attribute the
-    rewriter dropped. Chunk-boundary safe: an opening tag split
-    across chunks is held until its '>' arrives or TAG_HOLD_MAX
-    gives up on it. Pure orchestration over the note callback; never
-    throws. */
+
 export function sriScanner(base: string, note: (abs: string, integrity: string) => void): SriScanner {
   let pending = "";
   let fed = 0;
@@ -210,7 +158,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
       done = true;
       return;
     }
-    /* Cheap reject first: the common tag carries no integrity. */
+    
     if (!/\bintegrity\b/i.test(tag)) return;
     const m = tag.match(/^<\s*(script|link)\b/i);
     if (!m) return;
@@ -257,8 +205,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
         }
         const gt = pending.indexOf(">", lt);
         if (gt === -1) {
-          /* No tag end yet: hold the tail, but bound the hold so a
-             document with an unterminated tag cannot grow memory. */
+          
           pending = pending.slice(lt);
           if (pending.length > TAG_HOLD_MAX) pending = "";
           break;
@@ -275,7 +222,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
   };
 }
 
-/* ---- per-client expectation registry (memory-only, like #33 vctx) ---- */
+
 
 export interface SriRegistry {
   clients: Map<string, Map<string, string>>;
@@ -285,10 +232,7 @@ export function newSriRegistry(): SriRegistry {
   return { clients: new Map() };
 }
 
-/** Record one expectation for a client's document. Insertion-order
-    cap per client; the registry itself is capped by dropping the
-    oldest client (client ids are never reused, so a dropped entry
-    only degrades to the unverified fallback). */
+
 export function sriNote(reg: SriRegistry, clientId: string, abs: string, integrity: string): void {
   let m = reg.clients.get(clientId);
   if (!m) {
@@ -306,26 +250,20 @@ export function sriNote(reg: SriRegistry, clientId: string, abs: string, integri
   m.set(abs, integrity);
 }
 
-/** The recorded integrity metadata for a client's subresource, or
-    undefined (the request serves unverified, exactly the pre-#531
-    behavior). */
+
 export function sriExpectation(reg: SriRegistry, clientId: string | undefined, abs: string): string | undefined {
   if (!clientId) return undefined;
   return reg.clients.get(clientId)?.get(abs);
 }
 
-/** A client's document was replaced (navigation): its old document's
-    expectations must never verify the next document's subresources
-    against a stale page's metadata. */
+
 export function sriClearClient(reg: SriRegistry, clientId: string | undefined): void {
   if (clientId) reg.clients.delete(clientId);
 }
 
 /* ---- served responses ---- */
 
-/** The refusal served when upstream bytes fail verification: a
-    short, honest, no-store body typed for the destination, so the
-    load fails the way a direct browser's SRI refusal fails it. */
+
 export function sriBlockedResponse(dest: string, status: number): Response {
   const kind = dest === "style" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8";
   return new Response(

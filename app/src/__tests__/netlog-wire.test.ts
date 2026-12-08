@@ -1,11 +1,4 @@
-/* #713: every netlog row for a dispatched request now carries the
-   WIRE header set (the FINAL outgoing set at the #521 seam, post
-   rules+DNR+profile+jar) plus the pre-dispatch stage. The MI613e
-   chase proved the old detail only showed the PRE-rewrite page
-   headers, so a wire-voice switch could not be verified from an
-   exported KDL. Three proofs: the ring redacts wire secrets, a real
-   drive through handleFetch records the wire set with a stage stamp,
-   and the source contract pins the seam markers in place. */
+
 
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
@@ -124,9 +117,7 @@ describe("netlog wire header set + pre-dispatch stage (#713)", () => {
     expect(served.status).toBe(200);
     const rows = netLogSince(before).filter((r) => r.detail);
     expect(rows.length).toBeGreaterThanOrEqual(1);
-    /* The row that dispatched upstream must carry the post-surgery
-       wire set, distinct from the pre-rewrite page set: the MI613e
-       verdict turned on exactly this distinction. */
+    
     const row = rows.find((r) => r.detail!.stages && r.detail!.wireHeaders);
     expect(row).toBeDefined();
     expect(row!.detail!.stages!.pre).toBeGreaterThanOrEqual(0);

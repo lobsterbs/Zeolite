@@ -2,9 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { pageCacheMatch, pageCacheStore } from "../request";
 
-/* #820 gate pins: per-client byte budget, no internal headers on the
-   served view, repeat-visit byte identity. Harness mirrors
-   pagecache-budget.test.ts (Map-backed Cache shims). */
+
 
 const pages = new Map<string, Response>();
 const metadata = new Map<string, Response>();
@@ -53,8 +51,7 @@ const big = () => new Response("x".repeat(4 * MB), { headers });
 describe("#820 warm page cache", () => {
   it("evicts only the storing client's LRU rows at its per-client byte share", async () => {
     setup();
-    /* asset bucket: 256 MiB total, so the per-client share is 64 MiB;
-       4 MiB entries -> 16 fit, the 17th evicts the client's oldest. */
+    
     for (let i = 0; i < 4; i++) {
       const url = `https://cdn.example/b-${i}`;
       expect(await pageCacheStore(new Request(url), big(), false, undefined, "clientB")).not.toBeNull();

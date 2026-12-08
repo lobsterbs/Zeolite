@@ -4,9 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-/* #812: the x.com passkey hook. The script runs against a fake
-   navigator.credentials so the swap rules are pinned without a
-   browser; a real-Chromium run of the same script is in the PR notes. */
+
 
 const SRC = readFileSync(join(__dirname, "../../public/hooks/x-passkey.js"), "utf8");
 

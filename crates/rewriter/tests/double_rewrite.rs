@@ -1,9 +1,9 @@
-//! #431 repro: "Me.htm fetched and rewritten twice, then blank". Any
-//! path that feeds an ALREADY-REWRITTEN document back through the HTML
-//! rewriter (a second pass over composed output, a retried stream, a
-//! double fetch) must be a fixpoint: the second pass may not re-wrap
-//! engine routes (the double-wrap loop, #1 finding 4) and may not
-//! inject a second bootstrap script (double boot breaks the SPA - the
+
+
+
+
+
+
 //! white page).
 
 use zeolite_rewriter::config::RewriteConfig;
@@ -22,9 +22,7 @@ fn cfg() -> RewriteConfig {
     }
 }
 
-/* A ConvergedLogin/Me.htm-shaped document: absolute links to the login
-hosts, a form POSTing to the ESTS endpoint, a loader script, an
-inline script with a URL literal, and an image. */
+
 const ME_HTM: &str = r##"<!DOCTYPE html>
 <html><head>
 <title>Sign in to your account</title>
@@ -82,9 +80,7 @@ fn bootstrap_injected_exactly_once_across_two_passes() {
     );
 }
 
-/* Production runs the keyed codec when the SW holds a route key: the
-same fixpoint must hold there (split script routes carry the visible
-path, so the second pass exercises the split-form unwrap too). */
+
 fn keyed_cfg() -> RewriteConfig {
     let key: [u8; 16] = core::array::from_fn(|i| i as u8 ^ 0x5a);
     RewriteConfig {

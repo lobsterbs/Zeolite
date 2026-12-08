@@ -1,18 +1,18 @@
 //! #529: opt-in token-level decision tracing.
 //!
-//! The rewriter makes token-level decisions (route / skip / neutralize /
+
 //! strip) that `docs/tracing.md` historically documented as not surfaced.
 //! This module surfaces them, cheaply and safely:
 //!
 //! - Opt-in per instance: `Rewriter::set_trace(true)` installs an
 //!   aggregator; while off, `record()` checks a `None` refcell first
 //!   and allocates nothing.
-//! - Fixed vocabulary only: keys are `&'static str` pass and decision
-//!   labels compiled into the engine. No source text, URL, or host
-//!   ever enters the trace, so a trace cannot leak page data.
+
+
+
 //! - Aggregated, not per-token: a `BTreeMap` counts (pass, decision)
-//!   pairs, so memory is bounded by the vocabulary size, not the
-//!   document. This is the difference between tracing and a log firehose.
+
+
 //! - Deterministic drain: `take_json()` emits sorted keys and resets,
 //!   so repeated runs and snapshot tests are stable.
 
@@ -25,14 +25,14 @@ pub struct TraceAgg {
 }
 
 impl TraceAgg {
-    /// Record one decision occurrence under a pass label. Both labels
+    
     /// are compile-time constants; callers cannot inject page data.
     pub fn record(&mut self, pass: &'static str, decision: &'static str) {
         *self.counts.entry((pass, decision)).or_insert(0) += 1;
     }
 
-    /// Drain the aggregated counters as a deterministic JSON array of
-    /// `{ "pass": ..., "decision": ..., "n": ... }` objects sorted by
+    
+    
     /// (pass, decision), then reset. `"[]"` when nothing was recorded.
     pub fn take_json(&mut self) -> String {
         if self.counts.is_empty() {

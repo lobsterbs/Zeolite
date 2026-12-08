@@ -1,19 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyWs } from "../bootstrap/ws";
 
-/* #61: the controller seam is mocked so a bridge-initiated abnormal
-   close can be driven through the port without a real SW. */
+
 const ctlState = vi.hoisted(() => ({
   ctl: null as { postMessage(msg: unknown, transfer?: unknown[]): void } | null,
 }));
 vi.mock("../bootstrap/siteid", () => ({ swc: () => ctlState.ctl }));
 
-/* The page WebSocket shim (#54 parity): a shim instance must be
-   instanceof the real constructor (prototype parity), raw on-handler
-   assignment must stay a plain own property, and with no controller
-   the shim must fail closed the way a dead endpoint would. The
-   queued close event needs a CloseEvent global, stubbed here so the
-   row does not depend on the Node vintage. */
+
 
 class FakeCloseEvent extends Event {
   code: number;
@@ -30,10 +24,7 @@ afterEach(() => {
   ctlState.ctl = null;
 });
 
-/* Port messages and timer ticks come from separate task sources, so a
-   fixed number of ticks can observe the shim before a posted message
-   lands; poll the observable instead. Bound is generous, not load-
-   sensitive, and a miss still fails the pending assertion. */
+
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function settle(cond: () => boolean) {
   for (let i = 0; !cond() && i < 200; i++) await tick();
@@ -42,7 +33,7 @@ async function settle(cond: () => boolean) {
 describe("page WebSocket shim (#54 parity)", () => {
   it("adopts the real prototype and keeps on-handlers plain own props", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm: nothing to wrap */
+    if (!Real) return; 
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     const w: Record<string, unknown> = { WebSocket: Real };
     applyWs(w);
@@ -126,8 +117,7 @@ describe("page WebSocket shim control-reply failure (#755 residual)", () => {
       seen = { code: ev.code, wasClean: ev.wasClean };
     };
     const port = port2 as MessagePort | null;
-    /* the control plane's top-level catch answers an unexpected
-       zl:wsOpen handler throw with {ok:false} on the bridge port */
+    
     port?.postMessage({ ok: false, error: "control handler failed" });
     await settle(() => es.readyState === 3);
     await tick();
@@ -250,7 +240,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
     applyWs(w);
     const WS = w.WebSocket as new (u: string) => WebSocket;
     const urlOf = (i: number) => (posted[i] as { url: string }).url;
-    /* root-relative: the engine origin, the path the page named */
+    
     const root = new WS("/socket");
     expect(urlOf(0)).toBe("wss://engine.example/socket");
     expect(root.url).toBe("wss://engine.example/socket");
@@ -277,9 +267,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
     };
     applyWs(w);
     const WS = w.WebSocket as new (u: string) => WebSocket;
-    /* #546 differential: Chromium constructs ws:// from an http:
-       argument (WHATWG constructor mapping), so the old #364
-       explicit throw was a divergence, not parity. */
+    
     const cases = [
       ["http://engine.example/socket", "ws://engine.example/socket"],
       ["https://engine.example/socket", "wss://engine.example/socket"],
@@ -312,9 +300,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
       }
       expect((err as DOMException).name).toBe("SyntaxError");
     }
-    /* non-web schemes fall through to the native constructor and
-       are refused exactly like it (#546: delegation - the unit
-       env's own WebSocket decides the throw) */
+    
     let shimErr: unknown = null;
     let realErr: unknown = null;
     try {
@@ -333,11 +319,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
   });
 });
 
-/* #546: the url property is the URL the constructor resolved,
-   serialized per the native rules - base resolution, the scheme-less
-   http(s)->ws(s) switch, explicit ws/wss kept, fragments refused. The
-   shim tests run without a DOM: the fake realm supplies baseURI and
-   the controller seam is mocked like the #279 cases above. */
+
 describe("page WebSocket shim url parity (#546)", () => {
   const mkEnv = (base: string) => {
     const Real = globalThis.WebSocket;
@@ -363,7 +345,7 @@ describe("page WebSocket shim url parity (#546)", () => {
     expect((env.posted[0] as { url: string }).url).toBe("wss://engine.example/socket");
     const rel = new env.WS("api/ws");
     expect(rel.url).toBe("wss://engine.example/dir/api/ws");
-    /* explicit ws/wss are kept exactly as written (no re-scheme) */
+    
     const plain = new env.WS("ws://relay.example/chat");
     expect(plain.url).toBe("ws://relay.example/chat");
     const tls = new env.WS("wss://relay.example/chat");
@@ -396,24 +378,18 @@ describe("page WebSocket shim url parity (#546)", () => {
   it("never re-mints the page URL: the property and the bridge message agree verbatim", () => {
     const env = mkEnv("https://engine.example/dir/page.html");
     if (!env) return;
-    /* A cross-origin ws literal stays the page's own string (no route,
-       no re-encoding, no destination swap on the page surface). */
+    
     const abs = new env.WS("wss://relay.example/ws");
     expect(abs.url).toBe("wss://relay.example/ws");
     expect((env.posted.at(-1) as { url: string }).url).toBe("wss://relay.example/ws");
-    /* For a relative reference the only engine-origin string on the
-       property is the base the page itself lives on, resolved - the
-       SW decodes the destination from its own virtual context. */
+    
     const rel = new env.WS("/socket");
     expect(rel.url).toBe("wss://engine.example/socket");
     expect((env.posted.at(-1) as { url: string }).url).toBe(rel.url);
   });
 });
 
-/* #493: native BufferSource conversion rejects SharedArrayBuffer-backed
-   views before the state check. The shim must throw TypeError for them
-   without posting to the bridge or counting bufferedAmount, and must
-   keep accepting unshared buffers/views on any socket state. */
+
 describe("page WebSocket shim shared-backed views (#493)", () => {
   it("rejects SAB-backed views without posting or counting; unshared payloads flow", async () => {
     const Real = globalThis.WebSocket;
@@ -441,7 +417,7 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
     expect(es.bufferedAmount).toBe(0);
     port?.postMessage({ ev: "open", protocol: "chat" });
     await settle(() => (es as WebSocket).readyState === 1);
-    /* OPEN: shared views still throw, unshared payloads still post */
+    
     expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)))).toThrow(TypeError);
     expect(() => es.send(new DataView(new SharedArrayBuffer(8)))).toThrow(TypeError);
     es.send("text");

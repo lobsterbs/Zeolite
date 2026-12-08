@@ -1,33 +1,4 @@
-/* Module-worker import specifier routing. Classic workers get importScripts
-   routing in the prelude. Module workers cannot: static specifiers resolve
-   before any code runs and import() is host syntax, not a patchable global.
-   The SW rewrites import/export-from specifiers in module worker bodies at
-   serve time:
-   - absolute http(s) and relative specifiers become engine routes (absolute
-     would escape the engine as failing cross-origin requests; relative
-     resolves against the engine route and is recovered via the request
-     referrer; routing keeps every specifier one hop);
-   - bare specifiers pass through (nothing honest maps them without a
-     resolver). #554: serve seams may pass a page-import-map resolver; a hit
-     routes the mapped target, a miss keeps the specifier verbatim (the native
-     failure); opaque (data:/blob:), engine-local and already-encoded routes
-     pass untouched (decode-side unwrap peels stale bindings).
-   #124: the old matcher was one regex over raw text and could fire inside an
-   ordinary string, swallowing the code between two strings as a "specifier"
-   and replacing it with an engine route, breaking the parse (Twitch
-   player-core ChunkLoadError). The matcher is now a quote-parity-aware
-   scanner with the wasm pass's context rules; rewrites happen only in code
-   context.
-   Limits, all missed-rewrite (never corruption): template literals scan with
-   ${ } substitution awareness (#134: an opaque first-backtick scan inverted
-   parity on nested templates and a phantom line comment swallowed play2048's
-   entry chunk), but substitution EXPRESSIONS are never rewritten and a regex
-   inside a substitution is not discriminated; from/import as property names
-   stay untouched; regex/division discrimination is heuristic (same
-   keyword/preceding-byte rule as the wasm pass): false positives copy
-   verbatim, false negatives only miss rewrites the bootstrap and referrer
-   recovery handle.
- */
+
 
 
 import { encodeDest, isEnginePath, setScheme } from "./codec";
@@ -39,10 +10,7 @@ function passthrough(abs: URL, engineOrigin: string): boolean {
   return false;
 }
 
-/** Route one module specifier into an engine route, or return it
-    unchanged. Exported for tests. #554: the optional bare resolver
-    (the served page's recorded import map) routes bare specifiers;
-    without it, or on a miss, they stay verbatim. */
+
 export function routeModuleSpecifier(
   prefix: string,
   workerUrl: string,
@@ -69,12 +37,7 @@ export function routeModuleSpecifier(
   return routeAbs(prefix, engineOrigin, abs, spec);
 }
 
-/** Shared tail of the specifier pipeline: opaque, engine-local and
-    already-encoded specifiers stay verbatim (the decode-side unwrap
-    peels any stale binding); everything else routes in the LIVE
-    prefix - this pass runs in the SW realm, where a zl:config
-    rotation may have changed the shape, and resetting to the default
-    prefix here would flip every later encode (issue #20). */
+
 function routeAbs(prefix: string, engineOrigin: string, abs: URL, verbatim: string): string {
   if (passthrough(abs, engineOrigin)) return verbatim;
   if (isEnginePath(abs.pathname)) return verbatim; // already a route: decode peels
@@ -84,11 +47,7 @@ function routeAbs(prefix: string, engineOrigin: string, abs: URL, verbatim: stri
 
 /* ---- #124: parity-aware scanner ------------------------------------ */
 
-/* Keywords after which a '/' opens a regex literal, and the operator/
-   punct bytes that allow one: the same discrimination the wasm
-   literal pass uses (crates/rewriter/src/js/literals.rs). A false
-   positive copies a span verbatim (missed rewrite); a false negative
-   can corrupt parity, so the bias matches the wasm pass. */
+
 const KEYWORDS = [
   "return",
   "typeof",
@@ -118,10 +77,7 @@ function isIdPart(c: number): boolean {
   return isIdStart(c) || (c >= 48 && c <= 57);
 }
 
-/** Closing quote of the normal string opened at `from` (exclusive
-    start), or -1: EOF or a newline inside the literal (malformed JS).
-    Templates do NOT come here: a ${ } substitution may hold nested
-    quotes and templates, so they scan in findTemplateEnd. */
+
 function findStringEnd(src: string, from: number, quote: number): number {
   for (let i = from; i < src.length; i++) {
     const c = src.charCodeAt(i);
@@ -135,21 +91,8 @@ function findStringEnd(src: string, from: number, quote: number): number {
   return -1;
 }
 
-/** Closing backtick of the template opened before `from`, or -1.
-    #134: this pass used to scan a template as opaque text to the
-    FIRST backtick, so a nested template inside a ${ } substitution
-    closed the outer template early and inverted backtick parity for
-    the rest of the file. On play2048's entry chunk the inverted scan
-    then read the "//" of "https://docs.google.com/..." as a line
-    comment that swallowed 100KB of code - including the lazy-chunk
-    import() specifier the page needed, which resolved against the
-    engine route and MIME-failed. Substitutions now scan as
-    expressions so nested quotes and templates keep the parity
-    honest; the pass still never rewrites inside a substitution. */
-/* Template-in-substitution nesting cap: every level recurses, so a
-   hostile "`${`${..." chain would overflow the stack and fail the
-   whole worker load. Past the cap the template reads as unterminated
-   (the rest of the body ships verbatim). Same cap as the Rust lexer. */
+
+
 const MAX_TEMPLATE_NEST = 32;
 
 function findTemplateEnd(src: string, from: number, nest = 0): number {
@@ -174,12 +117,7 @@ function findTemplateEnd(src: string, from: number, nest = 0): number {
   return -1;
 }
 
-/** Closing '}' of the ${ } substitution opened before `from`, or -1.
-    Tracks brace depth; skips nested strings (with escapes), line and
-    block comments, and nested templates (recursively). Honest limit:
-    a regex literal inside a substitution is not discriminated, so
-    braces or quotes inside one can mis-scan - a missed rewrite at
-    worst, never corruption. */
+
 function findTemplateExprEnd(src: string, from: number, nest: number): number {
   const n = src.length;
   let depth = 1;
@@ -227,8 +165,7 @@ function findTemplateExprEnd(src: string, from: number, nest: number): number {
   return -1;
 }
 
-/** Closing '/' of a regex body starting after the opener, or -1 when a
-    line break or EOF arrives first (division, not a regex). */
+
 function findRegexEnd(src: string, from: number): number {
   let inClass = false;
   for (let i = from; i < src.length; i++) {
@@ -245,15 +182,12 @@ function findRegexEnd(src: string, from: number): number {
   return -1;
 }
 
-/** Can a '/' at the current position start a regex literal? Mirrors
-    the wasm pass's last-significant-byte + keyword rule. */
+
 function regexAllowed(lastSig: number, lastWord: string): boolean {
   return KEYWORDS.includes(lastWord) || REGEX_SIG.has(lastSig);
 }
 
-/** Position of the specifier's opening quote after a from/import
-    keyword in code context, or -1. import may be followed by "(";
-    whitespace (including newlines) may sit between. */
+
 function peekSpecifierQuote(src: string, after: number, kw: string): number {
   let k = after;
   while (k < src.length && WS.has(src[k])) k++;
@@ -265,10 +199,7 @@ function peekSpecifierQuote(src: string, after: number, kw: string): number {
   return c === 34 /* " */ || c === 39 /* ' */ ? k : -1;
 }
 
-/** Rewrite every import/export specifier in a module worker body.
-    Pure: same input, same output. Parity-aware: string, comment,
-    regex and template bodies are skipped verbatim, so a head keyword
-    inside a string can never bridge two literals. */
+
 export function rewriteModuleWorkerImports(
   prefix: string,
   workerUrl: string,
@@ -283,8 +214,7 @@ export function rewriteModuleWorkerImports(
   let lastSig = 59; /* ';' - a regex may open a script */
   let lastWord = "";
   let wMember = false;
-  /* One flag per open paren: true for the head of if/while/for/with,
-     whose ')' ends a statement header, so a '/' after it is a regex. */
+  
   const parens: boolean[] = [];
   while (i < n) {
     const c = src.charCodeAt(i);
@@ -319,8 +249,7 @@ export function rewriteModuleWorkerImports(
           lastWord = "";
           continue;
         }
-        /* No closing '/' before a line break: not a regex. The probed
-           bytes were only looked at; fall through as division. */
+        
       }
       out += src[i];
       i++;
@@ -337,8 +266,7 @@ export function rewriteModuleWorkerImports(
         lastWord = "";
         continue;
       }
-      /* Unterminated template: the remainder is the template's text;
-         nothing after it can be rewritten. */
+      
       out += src.slice(i);
       break;
     }
@@ -351,9 +279,7 @@ export function rewriteModuleWorkerImports(
         lastWord = "";
         continue;
       }
-      /* Unterminated normal quote: treat the opener as a plain byte
-         (the wasm scanner's recover) so one malformed literal cannot
-         poison the rest of the file. */
+      
       out += src[i];
       i++;
       lastSig = c;
@@ -364,7 +290,7 @@ export function rewriteModuleWorkerImports(
       let j = i + 1;
       while (j < n && isIdPart(src.charCodeAt(j))) j++;
       const run = src.slice(i, j);
-      /* Property access (x.from, x.import) is not an import head. */
+      
       if ((run === "from" || run === "import") && lastSig !== 46 /* . */) {
         const q = peekSpecifierQuote(src, j, run);
         if (q !== -1) {

@@ -9,14 +9,7 @@ import {
 } from "../codec";
 import { virtualYouTubeEmbedDomain } from "../request";
 
-/* The YouTube live_chat embed_domain seam (#721, the #112 co=
-   class): page loaders build embed_domain= from
-   window.location.hostname (LegacyUnforgeable), so a
-   virtualized page names the engine hostname and YouTube
-   refuses the chat iframe (the embed_domain must match the
-   embedding page's URL). Pass-through cases first; the
-   referrer cases pin every route family the engine serves
-   documents from. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const chat = (domain: string) =>
   "https://www.youtube.com/live_chat?v=abc123&embed_domain=" +
@@ -83,7 +76,7 @@ describe("virtualYouTubeEmbedDomain (#721 live_chat class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/watch";
     expect(virtualYouTubeEmbedDomain(chat(ENGINE), ref, ENGINE))
       .toBe(chat("www.youtube.com"));

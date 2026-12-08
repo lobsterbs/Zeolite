@@ -98,7 +98,7 @@ describe("applyPostMessage (#128 -> #130 native delivery)", () => {
     // drops the ports on self-delivery and preserves them
     // cross-frame. Re-emitting in standard order delivered phantom
     // self-ports that a first-match setup listener stole, so the
-    // engine replays the exact shape and lets the native keep its
+    
     // own semantics.
     (w.postMessage as unknown as (m: unknown, t?: unknown) => void)("m", [port]);
     expect(calls).toHaveLength(1);
@@ -167,8 +167,7 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
       __zlNativePM: (...a: unknown[]) => {
         stash.push(a);
       },
-      /* the parent's own wrapped postMessage must be BYPASSED by
-         the child shim: routing through it is the corruption bug. */
+      
       postMessage: () => {
         throw new Error("parent wrapper must be bypassed");
       },
@@ -191,7 +190,7 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
     const { w } = childFixture(parentFixture().parent);
     applyPostMessage(w);
     expect(typeof w.__zlNativePM).toBe("function");
-    // the stash is the ORIGINAL native, not the wrapper on the own slot
+    
     expect(w.__zlNativePM).not.toBe(w.postMessage);
   });
 
@@ -377,8 +376,7 @@ describe("applyPostMessage (#132 contentWindow sender half)", () => {
       __zlNativePM: (...a: unknown[]) => {
         childCalls.push({ m: a[0], t: a[1], tr: a[2], n: a.length });
       },
-      /* the child's own wrapped postMessage must be BYPASSED by the
-         contentWindow shim: routing through it is the corruption. */
+      
       postMessage: () => {
         throw new Error("child wrapper must be bypassed");
       },
@@ -395,7 +393,7 @@ describe("applyPostMessage (#132 contentWindow sender half)", () => {
       postMessage: () => {},
       HTMLIFrameElement: { prototype: proto },
     };
-    w.parent = w; /* top realm: the parent half stays out of the way */
+    w.parent = w; 
     return { w, el, proto, child, childCalls };
   }
   const getCw = (f: {
@@ -515,9 +513,7 @@ describe("child proxy postMessage options form (#375)", () => {
 
 describe("child proxy set forwarding (#745 pin 288)", () => {
   function fakeChild() {
-    /* Simulates a native window accessor (Window name): the setter
-       requires the real window as receiver, like Chromium's native
-       accessors reject a proxy receiver with Illegal invocation. */
+    
     let stored = "";
     const proto: Record<string, unknown> = {};
     const child: Record<string, unknown> = Object.create(proto) as Record<string, unknown>;

@@ -1,97 +1,39 @@
-/* #477 stage: guest execution over a page-created Worker realm.
 
-   Architecture decision (2026-10-27, settles the isolation gate from
-   suite/e2e/sw-capability.mjs): ServiceWorkerGlobalScope exposes no
-   Worker constructor, so the engine SW cannot create any realm of its
-   own. The only proven-isolated, terminable realm available is a
-   DedicatedWorker created by a page context on the engine origin.
-   The embedding application keeps app/guest-host.html open (the same
-   pattern as the zlsw-register page) and bridges it to the SW over
-   the control plane. The kernel never touches the guest realm
-   directly: the host page builds the worker from a blob, transfers
-   one MessagePort in, and reports spawn, error and termination back
-   on the same control port.
-
-   #538 wave (2026-10-30): the guest is no longer network-blind. A
-   guest fetch() travels the guest port to the kernel, which validates
-   it and executes it through the engine-side bridge wired by
-   request.ts over upstreamFetch: SSRF, policy, transport decision,
-   diagnostics and the cookie jar all apply, and the bridge never
-   touches the SW fetch event, so a guest answer can never originate a
-   guest dispatch (no recursion, by construction). waitUntil is now
-   awaited under a hard budget, caches is a real per-(virtual site,
-   scope) CacheStorage facade over kernel-side quota-bounded storage
-   with teardown on terminate, registration.update() refetches the
-   script through the same bridge and replaces the realm when the
-   bytes changed, and a Clients subset enumerates the engine's live
-   virtual contexts (#596).
-
-   Honest limits, by design (docs/virtual-service-worker-phase2.md):
-   guest caches are kernel-side and session-scoped (no persistence
-   across engine restarts); guest fetch cookies ride the
-   default-profile jar (the guest realm is not a controlled client);
-   Cache API Vary handling is not modeled (entries key on the exact
-   URL); clients.matchAll() answers [] unless includeUncontrolled is
-   set (the engine tracks no control relationship for guest realms, so
-   the native default is the honest empty list) and enumerates the
-   engine's live virtual-client contexts with includeUncontrolled:true
-   (#596; worker kinds approximate the request destination);
-   clients.get() resolves a snapshot entry by id;
-   clients.openWindow and notifications stay unsupported;
-   guest postMessage reaches the kernel listener only (no delivery
-   surface into virtual pages in this wave); XMLHttpRequest,
-   WebSocket, importScripts and indexedDB stay shadowed; controllerchange
-   and push are never dispatched; the spawn trigger is a host-only
-   control message; a dead handshake is only reaped on the next kernel
-   interaction. Proxied-page register capture forwards through
-   control.ts (zl:guestRegister). */
 
 import { canonicalGuestRegistration, guestScopeMatches } from "./registration";
 import { DIAG } from "../../diag";
 
 const guestKey = (origin: string, scope: string): string => origin + "\0" + scope;
 
-/** Hard cap on the guest script body the kernel will ever wrap. */
+
 export const GUEST_SCRIPT_MAX = 256 * 1024;
 export const GUEST_REGISTRATIONS_MAX_PER_ORIGIN = 64;
 
-/** Deadline for the host handshake of one spawn or terminate, ms. */
+
 export const GUEST_HANDSHAKE_MS = 10000;
 
-/** #477 wave 2: hard fail-closed budget for one synthetic guest fetch.
-    A guest realm may loop or never answer; the engine never waits past
-    this. */
+
 export const GUEST_FETCH_BUDGET_MS = 250;
 
-/** #477 wave 2: upper bound on a synthetic guest response body.
-    Above it the outcome fails closed to the engine path. */
+
 export const GUEST_FETCH_BODY_MAX = 2 * 1024 * 1024;
 
-/** #538: hard budget for one guest-initiated network fetch through the
-    engine bridge. The bridge itself has internal deadlines; this is
-    the outer fail-closed bound so a wedged transport never hangs the
-    guest realm's promise tracking forever. */
+
 export const GUEST_NETFETCH_BUDGET_MS = 30000;
 
-/** #538: hard budget for one waitUntil promise handed in by a guest.
-    Exceeding it abandons the tracking (a warning is emitted); the
-    guest realm keeps running, exactly like a browser giving up on an
-    event whose lifetime promise never settles. */
+
 export const GUEST_WAITUNTIL_MS = 5000;
 
-/** #538: per-(virtual site, scope) cache quotas. The storage is
-    kernel-side and per origin; these bound a single origin's share. */
+
 export const GUEST_CACHE_MAX_CACHES = 8;
 export const GUEST_CACHE_MAX_ENTRIES = 64;
 export const GUEST_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 export const GUEST_CACHE_NAME_MAX = 128;
 
-/** #538: methods a guest fetch may use. Everything else fails closed. */
+
 const GUEST_NETFETCH_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
 
-/** #477 wave 2: plain structured request handed to the guest realm.
-    No live Request object, no stream, no privileged handle crosses the
-    guest boundary. */
+
 export interface GuestFetchRequest {
   url: string;
   method: string;
@@ -101,16 +43,12 @@ export interface GuestFetchRequest {
   clientId?: string;
 }
 
-/** #477 wave 2: synthetic fetch outcome. handled:false means the
-    engine request path serves the request exactly as with no guest. */
+
 export type GuestFetchOutcome =
   | { handled: false }
   | { handled: true; status: number; headers: Record<string, string>; body: string | null };
 
-/** #538: the engine-side network bridge for guest fetches. request.ts
-    wires this over upstreamFetch so SSRF, cookie, header, policy,
-    transport and diagnostics rules all apply; the kernel never holds
-    a raw transport lambda and never touches the SW fetch event. */
+
 export type GuestNetFetchBridge = (r: {
   url: string;
   method: string;
@@ -118,8 +56,7 @@ export type GuestNetFetchBridge = (r: {
   body: string | null;
 }) => Promise<{ status: number; statusText?: string; headers: Record<string, string>; body: string | null }>;
 
-/** #538: a cached guest response entry. Bodies are plain strings;
-    nothing live or privileged is stored. */
+
 interface GuestCacheEntry {
   url: string;
   status: number;
@@ -130,8 +67,7 @@ interface GuestCacheEntry {
   seq: number;
 }
 
-/** #477 wave 2: a synthetic guest response is used only when every
-    field is bounded and well-typed; anything else fails closed. */
+
 function validGuestFetchResponse(
   r: unknown,
 ): r is { status: number; headers?: Record<string, string>; body?: string | null } {
@@ -149,17 +85,15 @@ function validGuestFetchResponse(
   return true;
 }
 
-/** Minimal structural port the kernel needs. Mirrors wsbridge's
-    PortLike so a real MessagePort plugs in without a cast. */
-/** #596: one virtual client as the guest clients facade reports it. */
+
+
 export interface GuestClientInfo {
   id: string;
   url: string;
   kind: "window" | "worker" | "sharedworker";
 }
 
-/** #596: provider over the engine's live virtual-client contexts,
-    wired by request.ts. An unwired kernel answers [], never a hang. */
+
 export type GuestClientsProvider = () => GuestClientInfo[];
 
 export interface GuestPortLike {
@@ -173,10 +107,7 @@ export interface GuestSpawnMessage {
   scriptURL: string;
   scope?: string;
   script: string;
-  /* #576: when true, the spawn reply is deferred until the guest
-     realm confirms it is running (zl:guestSpawned), a spawn failure
-     is passed through, and a dead handshake reaps as a timeout. The
-     page register() promise then settles on real kernel truth. */
+  
   confirm?: boolean;
 }
 
@@ -198,28 +129,13 @@ interface GuestRecord {
   host: GuestPortLike;
   guest: GuestPortLike | null;
   deadlineAt: number;
-  /* #576: deferred spawn replies for confirmed registrations; fired
-     exactly once by the guestSpawned, guestSpawnFailed or reap arm.
-     Same-identity callers that arrive mid-spawn piggyback here. */
+  
   pendingReply: GuestReplyFn[];
 }
 
 export type GuestListener = (origin: string, data: unknown) => void;
 
-/** Harness prelude prepended to the guest body. Keeps a minimal,
-    honest service-worker facade and no engine surfaces: XHR,
-    WebSocket, importScripts and indexedDB are shadowed, self.postMessage
-    is rerouted to the engine port (a guest cannot reach the host page
-    directly), and listeners are captured rather than trusted. Global overrides
-    install through Object.defineProperty because a real
-    WorkerGlobalScope exposes getter-only accessors (caches) that
-    plain strict-mode assignment cannot shadow; a thrown override
-    aborts the harness and leaves the registration facade undefined
-    (real-Chromium probe, 2026-10-30). #538:
-    fetch() bridges through the engine pipeline, waitUntil reports to
-    the engine for bounded tracking, caches is a facade over
-    kernel-side quota-bounded storage, registration.update() asks the
-    engine to refetch and replace, and clients exposes no enumeration. */
+
 export function guestHarness(scope: string, scriptURL: string): string {
   const meta = JSON.stringify({ scope, scriptURL });
   return (
@@ -343,22 +259,17 @@ export class GuestKernel {
     this.netFetch = b;
   }
 
-  /** #596: register (or clear) the virtual-client enumeration
-      provider clients.matchAll()/get() answer from. */
+  
   wireClients(p: GuestClientsProvider | null): void {
     this.clientsProvider = p;
   }
 
-  /** #745 second cause: true when at least one guest host page holds a
-      live control port in THIS worker instance. An idle restart
-      empties the registry; the control plane asks the page to
-      reconnect (requestGuestHost below) instead of rejecting every
-      register forever. */
+  
   hasHost(): boolean {
     return this.hosts.length > 0;
   }
 
-  /** A guest host page announced itself with a control port. */
+  
   registerHost(port: GuestPortLike): void {
     port.onmessage = (ev) => this.hostMessage(ev.data, port);
     this.hosts.push(port);
@@ -370,16 +281,13 @@ export class GuestKernel {
     });
   }
 
-  /** Lazy reaping: a spawn or terminate handshake past its deadline
-      is discarded on the next kernel interaction. No timer runs
-      inside the kernel, so a dead handshake may sit idle until then;
-      this is the documented wave-1 limit. */
+  
   tick(): void {
     const t = this.now();
     for (const [key, g] of this.guests) {
       if (t > g.deadlineAt && g.state !== "running") {
         this.guests.delete(key);
-        /* #576: confirmed callers do not hang on a dead handshake. */
+        
         for (const pr of g.pendingReply.splice(0)) pr({ ok: false, error: "guest spawn handshake timed out" });
         DIAG.emit({
           category: "SERVICE_WORKER",
@@ -419,8 +327,7 @@ export class GuestKernel {
       return;
     }
 
-    /* A registration is one verified virtual origin plus canonical scope.
-       Re-registering replaces only that scope; sibling scopes stay active. */
+    
     const host = existing?.host ?? this.hosts[this.hosts.length - 1];
     if (!host) {
       reply({ ok: false, error: "no guest host page connected" });
@@ -459,7 +366,7 @@ export class GuestKernel {
     if (msg.confirm !== true) reply({ ok: true, origin: identity.origin });
   }
 
-  /** Host control terminates all registrations for a verified origin. */
+  
   terminate(origin: string, reply?: GuestReplyFn): void {
     this.tick();
     const keys = [...this.guests].filter(([, g]) => g.origin === origin).map(([key]) => key);
@@ -471,7 +378,7 @@ export class GuestKernel {
     if (reply) reply({ ok: true });
   }
 
-  /** A page may unregister only its own exact scope and script identity. */
+  
   unregisterScope(origin: string, scope: string, scriptURL: string, reply?: GuestReplyFn): void {
     this.tick();
     const key = guestKey(origin, scope);
@@ -531,8 +438,7 @@ export class GuestKernel {
     const origin = typeof m.origin === "string" ? m.origin : "";
     let key = typeof m.scope === "string" ? guestKey(origin, m.scope) : "";
     if (!key) {
-      /* Older still-open host pages are accepted only when the origin has
-         exactly one guest, so an ambiguous event can never cross scopes. */
+      
       const matches = [...this.guests].filter(([, g]) => g.origin === origin);
       if (matches.length !== 1) return;
       key = matches[0][0];
@@ -602,8 +508,7 @@ export class GuestKernel {
         try {
           this.onMessage(origin, d.data);
         } catch {
-          /* Kernel listener isolation: a listener crash never reaches
-             the guest realm. */
+          
         }
       }
     } else if (d.zl === "guestError") {
@@ -644,12 +549,7 @@ export class GuestKernel {
     }
   }
 
-  /** #596: answer a clients.matchAll()/get() round-trip with the
-      engine's live virtual-client contexts. An unwired provider
-      answers an honest []; a bad id or a non-running realm is
-      dropped (the realm-side facade only asks while its port is
-      live, and the kernel terminate arm reaps an unregistering
-      realm, so a dropped reply never leaves a caller hanging). */
+  
   private guestMatchAll(key: string, d: { id?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -658,11 +558,7 @@ export class GuestKernel {
     g.guest.postMessage({ zl: "guestClientsResult", id, clients });
   }
 
-  /** #538: bounded waitUntil. Each promise handed to waitUntil opens
-      a tracker with its own hard deadline; settlement closes it. The
-      engine never blocks a response on waitUntil (the response returns
-      as soon as respondWith settles), but no tracker lives past the
-      budget, and teardown of the realm clears every tracker. */
+  
   private guestWait(key: string, d: { zl?: unknown; wid?: unknown; ok?: unknown; error?: unknown }): void {
     const wid = typeof d.wid === "number" ? d.wid : -1;
     if (wid < 0) return;
@@ -697,11 +593,7 @@ export class GuestKernel {
     }
   }
 
-  /** #538: a guest fetch. Everything is validated fail-closed, the
-      cookie and host headers are dropped like forbidden header names
-      (the engine jar owns cookies), and the engine bridge carries the
-      request through upstreamFetch. The outer budget guarantees the
-      guest promise tracking never hangs. */
+  
   private guestNetFetch(
     key: string,
     d: { id?: unknown; url?: unknown; method?: unknown; headers?: unknown; body?: unknown },
@@ -757,8 +649,7 @@ export class GuestKernel {
           return;
         }
         const lk = k.toLowerCase();
-        /* Forbidden header names never cross the guest boundary: the
-           engine jar owns cookies, the transport owns the host. */
+        
         if (lk === "cookie" || lk === "host") continue;
         headers[k] = v;
       }
@@ -828,11 +719,7 @@ export class GuestKernel {
     );
   }
 
-  /** #538: per-(virtual site, scope) CacheStorage ops. All storage is
-      kernel-side, origin-scoped and quota-bounded; entries key on the
-      canonical URL (fragment dropped) and eviction is oldest-first
-      across the origin's caches. No engine cache entry is reachable:
-      the namespace is private to the guest program by construction. */
+  
   private guestCaches(key: string, d: { id?: unknown; op?: unknown; payload?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -1052,11 +939,7 @@ export class GuestKernel {
     }
   }
 
-  /** #538: registration.update(). The script is refetched through the
-      engine bridge (the same policy/transport path the register
-      capture used); identical bytes answer no-change, changed bytes
-      resolve the caller, then terminate the old realm and spawn the
-      new one over the same record, preserving the site's caches. */
+  
   private guestUpdate(key: string, d: { id?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -1108,9 +991,7 @@ export class GuestKernel {
           bad("updated script empty or above the size cap");
           return;
         }
-        /* The caller resolves before its realm is replaced; the
-           replacement is deferred one tick so the port message has a
-           chance to land first. */
+        
         guest.postMessage({ zl: "guestUpdateResult", id, ok: true, changed: true });
         DIAG.emit({
           category: "SERVICE_WORKER",
@@ -1128,9 +1009,7 @@ export class GuestKernel {
     );
   }
 
-  /** #538: terminate the current realm for this origin and spawn a
-      replacement with the given script over the same record. Pending
-      fetches fail closed; the site's caches survive the swap. */
+  
   private replaceGuest(key: string, script: string): void {
     const g = this.guests.get(key);
     if (!g || g.state !== "running") return;
@@ -1149,10 +1028,7 @@ export class GuestKernel {
     });
   }
 
-  /** #477 wave 2: dispatch one synthetic fetch event to the running
-      guest realm under the hard fail-closed budget. An exact registration
-      key selects one scope; origin-only callers keep the old API shape and
-      resolve to the most-specific scope containing request.url. */
+  
   dispatchFetch(keyOrOrigin: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
     this.tick();
     let key = keyOrOrigin;
@@ -1199,8 +1075,7 @@ export class GuestKernel {
     });
   }
 
-  /** Route to the most-specific running registration, matching native
-      Service Worker scope selection when scopes overlap. */
+  
   dispatchFetchForUrl(url: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
     this.tick();
     let best: GuestRecord | null = null;
@@ -1229,36 +1104,21 @@ export class GuestKernel {
   }
 }
 
-/* Singleton wiring with the real clock. control.ts owns the spawn and
-   terminate triggers via host-only control messages; zl:guestHost
-   hands the port to registerHost; request.ts wires the network bridge
-   through guestWireFetch. */
+
 const kernel = new GuestKernel(() => Date.now());
 
-/* #745 second cause: the host registry is worker memory, and a plain
-   idle restart re-evaluates this module without install or activate,
-   so hosts[] is empty afterwards while the guest host page never
-   learns - controllerchange does not fire for an idle restart (the
-   same truth the #354 relay heal records for its port). A register
-   that finds no host now asks every guest-host page to reconnect
-   (zl:guestHostLost broadcast) and waits once, bounded; the honest
-   rejection still lands when no page answers, and a 30s backoff
-   covers a page that is present but wedged. When no guest-host page
-   exists at all the answer is a fast false with no wait and no
-   backoff, so a page opened later is never blinded. */
+
 let hostWaiters: Array<() => void> = [];
 let hostBackoffUntil = 0;
 
 export const GUEST_HOST_RECONNECT_MS = 3000;
 
-/** True when at least one guest host page holds a live control port in
-    this worker instance. */
+
 export function guestHostConnected(): boolean {
   return kernel.hasHost();
 }
 
-/** Broadcast zl:guestHostLost to guest-host pages only. False when no
-    clients API exists in this realm or no guest-host page answered. */
+
 async function broadcastGuestHostLost(): Promise<boolean> {
   try {
     const scope: {
@@ -1282,10 +1142,7 @@ async function broadcastGuestHostLost(): Promise<boolean> {
   }
 }
 
-/** Ask a guest host page to reconnect, then wait once, bounded. True
-    when a host registers (possibly by a concurrent wait), false when
-    no page exists to ask, on the deadline, or during the backoff
-    window. */
+
 export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT_MS): Promise<boolean> {
   if (kernel.hasHost()) return true;
   if (Date.now() < hostBackoffUntil) return false;
@@ -1296,13 +1153,10 @@ export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT
     message: "guest host lost (worker restart?): asking the guest host page to reconnect",
   });
   if (!(await broadcastGuestHostLost())) return false;
-  /* The page may reconnect during the broadcast itself, before the
-     waiter below is armed; do not make it wait for its own answer. */
+  
   if (kernel.hasHost()) return true;
   const got = await new Promise<boolean>((resolve) => {
-    /* The deadline removes its own waiter - an expired reconnect
-       request must not linger in worker memory for the worker
-       lifetime (#463 pattern). */
+    
     const waiter = () => {
       if (t !== undefined) clearTimeout(t);
       resolve(true);
@@ -1318,11 +1172,7 @@ export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT
   return got;
 }
 
-/* #391 mirror: fires on every worker instance start (module eval),
-   including the post-idle-restart wake, so a restarted worker asks
-   its guest host pages to reconnect before the first register. The
-   clients dance is inert in test realms without a clients API.
-   Harmless at first install - zero clients match. */
+
 export async function guestHostColdWake(): Promise<void> {
   await broadcastGuestHostLost();
 }
@@ -1330,8 +1180,7 @@ if (typeof self !== "undefined") void guestHostColdWake();
 
 export function guestRegisterHost(port: GuestPortLike): void {
   kernel.registerHost(port);
-  /* #745: a pending register may be waiting for exactly this
-     reconnection; wake it (the bounded wait resolves true). */
+  
   const ws = hostWaiters;
   hostWaiters = [];
   for (const w of ws) w();
@@ -1349,33 +1198,24 @@ export function guestUnregister(origin: string, scope: string, scriptURL: string
   kernel.unregisterScope(origin, scope, scriptURL, reply);
 }
 
-/** #593: browsingData.removeServiceWorkers terminates every running
-    guest realm across origins - each termination also drops that
-    guest's kernel-side registration record and caches (the
-    session-scoped stores die with the realm). Returns the number of
-    distinct origins that had guests; zero is a successful clear of an
-    empty registry, not an error, matching Firefox's semantics. */
+
 export function guestTerminateAll(): number {
   const origins = [...new Set(kernel.active().map((g) => g.origin))];
   for (const origin of origins) kernel.terminate(origin);
   return origins.length;
 }
 
-/** #538: register (or clear) the engine network bridge the kernel uses
-    for guest fetches and script refetches. */
+
 export function guestWireFetch(b: GuestNetFetchBridge | null): void {
   kernel.wireFetch(b);
 }
 
-/** #596: register (or clear) the virtual-client provider the kernel
-    answers clients.matchAll()/get() from. */
+
 export function guestWireClients(p: GuestClientsProvider | null): void {
   kernel.wireClients(p);
 }
 
-  /** #477 P3: the live request path's fetch bridge entry. Every
-      uncertain outcome resolves handled:false and the ordinary engine
-      request path serves the request. */
+  
 export function guestDispatchFetchForUrl(url: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
   return kernel.dispatchFetchForUrl(url, request);
 }

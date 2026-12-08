@@ -3,9 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIAG } from "../diag";
 import { applySetCookie, cookiesResetForTests, flushJarPersist } from "../cookies";
 
-/* #254: persistence failures surface as a STORAGE diag and the
-   flush never throws, so a dead storage layer degrades honestly
-   instead of wedging control-plane acks. */
+
 
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());

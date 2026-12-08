@@ -7,7 +7,7 @@ import type { ExtensionRecord } from "../types";
 
 const enc = new TextEncoder();
 
-/* Install ids derive from package bytes; unique manifests per call. */
+
 let seq = 0;
 
 interface Installed {
@@ -69,9 +69,7 @@ describe("manifest __MSG_*__ i18n placeholders (#504)", () => {
         extDesc: { message: "A resolved description." },
       }),
     });
-    /* rec.manifest IS the copy runtime.getManifest and the pagejs
-       bridge embed; a token left there renders literally in
-       extension UIs (Tampermonkey 5.5.0's options header). */
+    
     expect((rec.manifest as Record<string, unknown>).name).toBe("Raw Copy Name");
   });
 
@@ -123,7 +121,7 @@ describe("engine-provided icon path (#504)", () => {
     const served = await serveExtensionAsset(new Request(u.href), u, { nav: false });
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("forty-eight");
-    /* the token is bound to /icon48.png: the 16px sibling is refused */
+    
     const u16 = new URL("https://sw.example" + EXT_ROUTE + rec.id + "/icon16.png" + u.search);
     const refused = await serveExtensionAsset(new Request(u16.href), u16, { nav: false });
     expect(refused.status).toBe(404);

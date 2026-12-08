@@ -1,12 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCosmeticPage, runScriptlets } from "../cosmetic-page";
 
-/* #551 second slice: the page-side cosmetic runtime core, exercised
-   in a stand-in realm (the dom-inspect bridge pattern). Fake
-   document, fake controller with connected fake MessageChannel
-   pairs, fake MutationObserver, fake timers for the debounce, retry
-   and budget paths. The core touches the page only through the
-   shapes it declares, so no DOM environment is needed. */
+
 
 interface FakePort {
   onmessage: ((ev: { data: unknown }) => void) | null;

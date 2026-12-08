@@ -1,8 +1,4 @@
-/* Control plane for signed modules (#542): host-driven install,
-   revoke and list. The verbs ride the same host-only gate as the
-   extension verbs (a proxied page can never reach them), the
-   registry owns every validation, and every rejection is a bounded
-   structured reply, never a failed message. */
+
 
 import * as REG from "./registry";
 
@@ -28,9 +24,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
   const m = (msg ?? {}) as ModuleControlMessage;
   switch (m.type) {
     case "zl:modulesInstall": {
-      /* UI -> SW: install a signed module record. The registry owns
-         validation; a bad record is a structured rejection, never a
-         failed message or retained state. */
+      
       if (!m.module || typeof m.module !== "object") {
         opts.reply({ ok: false, error: "missing module record" });
         break;
@@ -49,8 +43,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
       break;
     }
     case "zl:modulesRevoke": {
-      /* UI -> SW: revoke one module by id, or a whole signer key
-         (quarantining every module it signed). */
+      
       if (typeof m.moduleId === "string" && m.moduleId.length > 0) {
         opts.e.waitUntil(
           REG.revoke(m.moduleId).then(
@@ -71,8 +64,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
       break;
     }
     case "zl:modulesList": {
-      /* UI -> SW: display surface. Summaries only: no signatures, no
-         canonical bytes, no file hashes. */
+      
       opts.e.waitUntil(
         REG.list().then(
           (modules) => opts.reply({ ok: true, modules }),

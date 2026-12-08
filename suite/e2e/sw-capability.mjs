@@ -1,9 +1,4 @@
-/* #477 isolation gate: can a service worker host an isolated, terminable
-   guest realm in real Chromium? Settles the phase-2 sandbox question with
-   observed facts instead of assumptions. Also records the native
-   ServiceWorkerRegistration / container shape the phase-1 shim is
-   compared against (#477 P1). Nothing here registers a guest or
-   executes untrusted code. Run: node suite/e2e/sw-capability.mjs */
+
 import { createServer } from "node:http";
 import { chromium } from "playwright";
 
@@ -74,7 +69,7 @@ try {
     const reply = new Promise((res) => navigator.serviceWorker.addEventListener("message", (ev) => res(ev.data), { once: true }));
     (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage("zl-cap");
     const capability = await reply;
-    /* #477 P1: native shape, captured from the SAME live registration. */
+    
     const reg = await navigator.serviceWorker.getRegistration();
     const regs = await navigator.serviceWorker.getRegistrations();
     const own = (o) => Object.getOwnPropertyNames(Object.getPrototypeOf(o)).sort();

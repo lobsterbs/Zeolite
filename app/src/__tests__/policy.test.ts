@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { compilePolicy, policyMatch, behaviorMatch, transportMatch, loadPolicy, policyResetForTests } from "../policy";
 import shippedPolicy from "../../public/policy.kdl?raw";
 
-/* KDL nodes terminate at newlines, so every rule child sits on its
-   own line (single-line rules would absorb later children as args). */
+
 const K = `rule "r1" {
   match host="example.com"
   types "script"
@@ -36,20 +35,19 @@ describe("compilePolicy", () => {
     expect(() => compilePolicy('rule "r" { }')).toThrow(/route must be/);
   });
 
-  /* #138: route "native" demotes the JS literal pass for proven hosts. */
+  
   it("parses route native", () => {
     const p = compilePolicy('rule "r" priority=2 { route "native" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "native" });
   });
 
-  /* #137: route "relay" moves the fetch onto the embedder's stack. */
+  
   it("parses route relay", () => {
     const p = compilePolicy('rule "r" priority=2 { route "relay" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "relay" });
   });
 
-  /* #168: route "wisp" rides the engine's own wisp transport through
-     the public endpoint the embedder announces. */
+  
   it("parses route wisp", () => {
     const p = compilePolicy('rule "r" priority=2 { route "wisp" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "wisp" });
@@ -139,7 +137,7 @@ rule "tie-b" priority=5 {
     expect(policyMatch(p, "not a url", "document")).toBeNull();
   });
 
-  /* #154: behavior rules (native/rewrite) must not capture the wire. */
+  
   it("transportMatch skips behavior rules and falls to the transport rule", () => {
     const tp = compilePolicy(`rule "default-relay" {
   route "relay"
@@ -225,9 +223,7 @@ describe("loadPolicy", () => {
     globalThis.fetch = orig;
   });
 });
-/* The shipped app/public/policy.kdl is production data served to the
-   SW at engine origin. Gate it in CI: an unparseable edit would fall
-   back to defaults and silently drop every relay host. */
+
 describe("shipped policy.kdl", () => {
   const p = compilePolicy(shippedPolicy);
 
@@ -249,28 +245,20 @@ describe("shipped policy.kdl", () => {
     }
   });
 
-  /* #168: brave search's bot wall refuses the relay transport class
-     and accepts the engine's wasm wisp ClientHello, so the shipped
-     file routes it wisp - the inverse of the #149 set above. */
+  
   it("routes brave search wisp (the #168 inverse set)", () => {
     expect(policyMatch(p, "https://search.brave.com/search?q=x", "document")).toMatchObject({ id: "brave-wisp", route: "wisp" });
     expect(policyMatch(p, "https://search.brave.com/api/suggest?q=x", "fetch")).toMatchObject({ id: "brave-wisp", route: "wisp" });
   });
 
-  /* #808: fetch-destination JS on browserbench.org demotes native so
-     eval'd benchmark bundles keep their exact bytes; script-src on
-     the same host keeps the full literal pass. */
+  
   it("demotes fetch-destination JS on browserbench.org native (#808)", () => {
     expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/web-ssr/dist/bundle.min.js", "fetch")).toMatchObject({ id: "browserbench-fetch-native", route: "native" });
     expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/JetStreamDriver.js", "script")?.id ?? null).not.toBe("browserbench-fetch-native");
     expect(behaviorMatch(p, "https://example.com/app.js", "fetch")?.id ?? null).not.toBe("browserbench-fetch-native");
   });
 
-  /* 2026-11-22 epoxy switch: the wave-17 match-less default-relay is
-     deleted from the shipped file (the LB deployments announce a
-     public wisp endpoint now). Unrouted hosts take the engine's
-     default path with NO rule matching - a shipped catch-all here
-     would silently own every host again. */
+  
   it("leaves unrouted hosts to the default transport (no shipped catch-all)", () => {
     for (const host of ["example.com", "slither.com", "wikipedia.org"]) {
       expect(policyMatch(p, "https://" + host + "/", "document"), host).toBeNull();

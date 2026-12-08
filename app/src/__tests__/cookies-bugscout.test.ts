@@ -1,9 +1,4 @@
-/* Cookie-jar bug-scout pins (#614 family): the TS mirror of the Rust
-   bugscout.rs rows. Three sweeps of the RFC 6265bis grammar found the
-   prefix-gate, control-character, lifetime-cap, secure-overwrite and
-   restore/clear seam defects; every pin asserts the spec behavior.
-   Sweep 3 covers the restore/clear seams (#337/#49 cross-bucket class
-   and the #349 poisoned-record class behind admission). */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -47,9 +42,7 @@ function rec(over: Partial<Record<string, unknown>> = {}): Record<string, unknow
   };
 }
 
-/* bis Cookie Lifetime Limits + Expires/Max-Age steps 3-6: a lifetime
-   longer than 400 days (34560000 seconds) MUST be reduced to the limit.
-   Chrome caps at 400 days since M104. */
+
 const AGE_LIMIT_MS = 34560000 * 1000;
 
 function expectCapped(expires: number, before: number): void {
@@ -65,8 +58,7 @@ describe("cookie jar bug-scout (#614)", () => {
     /* A case-variant spelling that satisfies every invariant stores. */
     const r2 = applySetCookie("https://a.example/", resp(["__HOST-k=1; Secure"]));
     expect(r2[0].stored).toBe(true);
-    /* The host-only invariant applies to any case spelling: a Domain
-       attribute defeats it. */
+    
     const r3 = applySetCookie("https://a.example/", resp(["__host-k=1; Secure; Domain=a.example"]));
     expect(r3[0].stored).toBe(false);
     expect(r3[0].rejected).toBe("__Host- requires host-only and path /");
@@ -75,22 +67,17 @@ describe("cookie jar bug-scout (#614)", () => {
   });
 
   it("ignores attribute values carrying control characters", () => {
-    /* A control character inside the Path value is outside the 5.2
-       grammar: the attribute is ignored, the cookie keeps the
-       default path. (Headers admits U+001D but not CR/LF, so the
-       poisoned attribute reaches the parser this way.) */
+    
     const r = applySetCookie("https://a.example/x/y", resp(["k=1; Path=/evil\u001dpath"]));
     expect(r[0].stored).toBe(true);
-    /* The cookie answers on the default path (the request URI's
-       directory), never on the poisoned attribute. */
+    
     expect(cookieHeaderFor("https://a.example/x/other")).toBe("k=1");
   });
 });
 
 describe("bugscout2: 5.1.1 year windowing applies to the year-value (RFC 6265 5.1.1 steps 3-4)", () => {
   it("zero-padded 3- and 4-digit years window like 2-digit ones", () => {
-    /* The windowing rules speak of the year-VALUE, not the token
-       length: 69 -> 2069 and 70 -> 1970 regardless of digits. */
+    
     expect(parseCookieDate("Wed, 09 Jun 069 10:18:14 GMT")).toBe(Date.UTC(2069, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Wed, 09 Jun 0069 10:18:14 GMT")).toBe(Date.UTC(2069, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Thu, 01 Jan 0070 00:00:00 GMT")).toBe(Date.UTC(1970, 0, 1));
@@ -100,7 +87,7 @@ describe("bugscout2: 5.1.1 year windowing applies to the year-value (RFC 6265 5.
   it("non-padded years outside the window fail closed (unchanged)", () => {
     expect(parseCookieDate("Wed, 09 Jun 999 10:18:14 GMT")).toBeNull();
     expect(parseCookieDate("Wed, 09 Jun 1500 10:18:14 GMT")).toBeNull();
-    /* day-of-month out of range fails the whole date (5.1.1 step 5) */
+    
     expect(parseCookieDate("Sun, 32 Jun 2021 10:18:14 GMT")).toBeNull();
     expect(parseCookieDate("Sun, 99 Jun 2021 10:18:14 GMT")).toBeNull();
     /* leap seconds cannot be represented */
@@ -110,17 +97,14 @@ describe("bugscout2: 5.1.1 year windowing applies to the year-value (RFC 6265 5.
 
 describe("bugscout2: Domain=. degrades to host-only (bis 5.6 steps 7+10)", () => {
   it("a Domain value that is empty after the leading-dot strip is ignored", () => {
-    /* bis: cookie-domain = attribute-value minus ONE leading dot; an
-       empty domain-attribute keeps host-only-flag true. The old TS
-       body minted a PARENT-SCOPED domain cookie instead: every
-       subdomain of the setter received it. */
+    
     const r = applySetCookie("https://accounts.example.com/", resp(["k=1; Domain=."]));
     expect(r[0].stored).toBe(true);
     const list = [...jarSnapshot().values()][0];
     expect(list[0].hostOnly).toBe(true);
     expect(list[0].domain).toBe("accounts.example.com");
     expect(cookieHeaderFor("https://accounts.example.com/")).toBe("k=1");
-    /* the leak: a sibling subdomain must never see it */
+    
     expect(cookieHeaderFor("https://x.accounts.example.com/")).toBeNull();
     expect(documentCookieRead("https://x.accounts.example.com/")).toBe("");
   });
@@ -234,8 +218,7 @@ describe("bugscout3: a scope clear spans buckets (the #337/#49 cross-bucket clas
   it("clears a sibling-stored Domain cookie of the cleared origin", () => {
     applySetCookie("https://sub.example.com/", resp(["sid=1; Domain=example.com; Path=/"]));
     applySetCookie("https://example.com/", resp(["own=2"]));
-    /* pre-fix the Domain cookie lives in sub's bucket and survives a
-       clear of example.com: the header still attaches it. */
+    
     const r = jarClearScope(undefined, "https://example.com/");
     expect(r.ok).toBe(true);
     expect(r.cookies).toBe(2);

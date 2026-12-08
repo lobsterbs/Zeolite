@@ -1,7 +1,4 @@
-/* #708: an innertube rpc refusal answers HTTP 200 with a batched
-   frame whose wrb.fr item has a null payload and a numeric status.
-   The sniffer must surface it as a netlog row plus a DIAG entry, and
-   stay silent for a healthy batch. */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,8 +50,7 @@ const mkEvent = (routeUrl: string) => {
   return { ev, armed };
 };
 
-/* The sniffer drains a teed branch, so its row can land a tick after
-   the served promise resolves; poll for it instead of guessing. */
+
 const waitRefusedRows = async (before: number, ms = 3000): Promise<ReturnType<typeof netLogSince>> => {
   const t0 = Date.now();
   for (;;) {

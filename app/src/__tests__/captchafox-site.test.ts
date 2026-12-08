@@ -13,12 +13,7 @@ import {
   virtualCaptchafoxSite,
 } from "../request";
 
-/* The CaptchaFox site= seam (#672, the #112 co= class): the widget
-   loader builds site= from window.location.origin plus
-   window.location.pathname, so a virtualized page names the engine
-   route and the config endpoint answers 402 site-not-allowed. The
-   helpers pin the issue's URL shape:
-   api.captchafox.com/captcha/<sitekey>/config?site=<page URL>. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const config = (site: string) =>
   "https://api.captchafox.com/captcha/sk_fixture0000000000000000/config?site=" +
@@ -65,7 +60,7 @@ describe("virtualCaptchafoxSite (#672 captchafox class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/account?next=%2Fmail&x=1";
     expect(virtualCaptchafoxSite(config(ENGINE + encodeDest(PAGE)), ref, ENGINE)).toBe(config(PAGE));
   });

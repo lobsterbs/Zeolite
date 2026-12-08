@@ -9,9 +9,7 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* A plain in-memory extension set wired as the DNR provider, so the
-   matcher tests exercise exactly the view control.ts wires in
-   production (enabled state, host permissions, declared rulesets). */
+
 interface FakeExt {
   id: string;
   hosts: string[];
@@ -36,7 +34,7 @@ function wireFake(): void {
     })),
   );
 }
-/** The same view the manager singleton yields in production. */
+
 function wireManager(m: ExtensionManager): void {
   DNR.setPermProvider(() =>
     m.list().map((rec) => ({
@@ -137,7 +135,7 @@ describe("rule validation (#521)", () => {
     expect(urlFilterToRegex("example.org/|").test("https://example.org/")).toBe(true);
     expect(urlFilterToRegex("example.org/|").test("https://example.org/x")).toBe(false);
     expect(urlFilterToRegex("ex*ple").test("https://exZZZple.com/")).toBe(true);
-    /* ^ is a separator: matches the end or any non-alnum/_-.% char */
+    
     expect(urlFilterToRegex("example^com").test("https://example.com/")).toBe(false);
     expect(urlFilterToRegex("example^com").test("https://example;com/")).toBe(true);
     expect(urlFilterToRegex("example.com^").test("https://example.com")).toBe(true);
@@ -192,9 +190,7 @@ describe("matching (#521)", () => {
     DNR.updateSessionRules("e1", {
       addRules: [blockRule(1, "api", { requestMethods: ["post"], resourceTypes: ["xmlhttprequest"] })],
     });
-    /* Tunnel fetch/XHR surfaces as type "xmlhttprequest" (wrType
-       maps sec-fetch-dest "empty" there), so a rule typed
-       "xmlhttprequest" matches a tunnel fetch, as in a real browser. */
+    
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "POST", type: "xmlhttprequest" }))).toBe(true);
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "get", type: "xmlhttprequest" }))).toBe(false);
     DNR.updateSessionRules("e1", { removeRuleIds: [1] });
@@ -389,9 +385,7 @@ describe("quotas (#521)", () => {
     expect(MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES).toBe(5000);
     const bulk = (n: number, base: number) =>
       Array.from({ length: n }, (_, i) => blockRule(base + i, "site" + (base + i)));
-    /* 4999 dynamic rules, then two session rules cross the cap.
-       updateDynamicRules is async, so its quota rejection must be
-       asserted on the promise; updateSessionRules throws synchronously. */
+    
     await DNR.updateDynamicRules("e1", { addRules: bulk(4999, 1) });
     DNR.updateSessionRules("e1", { addRules: bulk(1, 9001) });
     expect(() => DNR.updateSessionRules("e1", { addRules: bulk(1, 9002) })).toThrow(/quota/);
@@ -425,8 +419,7 @@ describe("static rulesets (#521)", () => {
     expect(rec.declarativeNetRequest?.ruleResources).toEqual([{ id: "rs1", path: "rules.json", enabled: true }]);
     expect(await DNR.decideRequest(facts("https://staticblocked.net/x"))).toBe(true);
     expect(await DNR.decideRequest(facts("https://clean.net/x"))).toBe(false);
-    /* The invalid redirect rule was ignored, not applied: no throw,
-       and the count reflects only the valid rule. */
+    
     expect(await DNR.getAvailableStaticRuleCount(id)).toBe(GUARANTEED_MINIMUM_STATIC_RULES - 1);
     await m.uninstall(id);
     expect(await DNR.decideRequest(facts("https://staticblocked.net/x"))).toBe(false);
@@ -474,7 +467,7 @@ describe("persistence (#521)", () => {
     await DNR.updateDynamicRules(id, { addRules: [blockRule(7, "dynsite")] });
     await DNR.updateEnabledRulesets(id, { enableRulesetIds: ["rs1"] });
     await DNR.flushForTests();
-    /* The SW dies: memory is gone, the store survives. */
+    
     DNR.resetForTests();
     wireManager(m);
     await DNR.hydrate();

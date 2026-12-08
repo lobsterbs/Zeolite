@@ -1,17 +1,4 @@
-/* #688 warm-visit bench: after a first load, does a repeat visit of
-   the same page serve its static subresource fleet locally, or does
-   it refetch everything from upstream? Real stack: zeolite-server on
-   6002 (app/dist static), a fixture upstream on 7122 serving a page
-   with N immutable versioned assets, real Chromium
-   registering the real SW.
 
-   The discriminator: the fixture COUNTS its asset requests. The
-   engine's own HTTP cache is cleared via CDP before the warm load, so
-   the only local store that can answer is the engine's Cache Storage
-   (matching production, where upstream traffic rides the engine
-   transport and never touches the browser HTTP cache). Informational:
-   prints a JSON verdict, fails only on harness boot errors.
-   Run: node suite/e2e/warm-cache.mjs */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -26,9 +13,7 @@ const ORIGIN = "http://127.0.0.1:" + FIX_PORT;
 const STATIC = process.env.ZL_STATIC ?? resolve("app/dist");
 const SERVER = process.env.ZL_SERVER ?? resolve("target/release/zeolite-server");
 
-/* Enough assets to overflow the old 60-entry shared page budget, so
-   the bench can see the difference between churned and retained
-   fleets: 30 scripts, 30 styles, 40 images. */
+
 const SCRIPTS = 30;
 const STYLES = 30;
 const IMAGES = 40;
@@ -66,8 +51,7 @@ async function startEngine() {
   });
 }
 
-/* The fixture counts every asset request so the verdict is the raw
-   upstream request count, not a client-side proxy metric. */
+
 const assetHits = [];
 function startFixture() {
   const srv = http.createServer((req, res) => {
@@ -106,7 +90,7 @@ async function mint(hostPg, path) {
 }
 
 async function swCacheProbe(hostPg) {
-  const r = await send(hostPg, { type: "zl:688dbg" }, 2500); /* probe: only meaningful on a debug build; a clean build falls back to a fixed settle sleep */
+  const r = await send(hostPg, { type: "zl:688dbg" }, 2500); 
   return r;
 }
 let browser = null;
@@ -142,9 +126,7 @@ const page = await ctx.newPage();
   const coldCache = await swCacheProbe(host);
   if (cold.size < ASSETS) console.error("note: cold load saw " + cold.size + "/" + ASSETS + " upstream asset requests");
 
-  /* SETTLE: a repeat visit in production comes long after the first
-     visit's store queue drains. Let the deferred cache.put queue settle
-     before clearing the browser cache and reloading. */
+  
   let settled = false;
   for (let i = 0; i < 10 && !settled; i++) {
     const a = await swCacheProbe(host);
@@ -155,8 +137,7 @@ const page = await ctx.newPage();
     const nb = b2.n ? b2.n["zeolite-assets-v1"] : -1;
     settled = na === nb && na > 0;
   }
-  /* Drop Chromium's own HTTP cache: the only remaining local store
-     is the engine's Cache Storage (the production transport shape). */
+  
   const ses = await ctx.newCDPSession(page);
   await ses.send("Network.clearBrowserCache");
 

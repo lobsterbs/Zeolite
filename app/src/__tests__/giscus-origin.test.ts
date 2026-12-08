@@ -9,13 +9,7 @@ import {
 } from "../codec";
 import { virtualGiscusOrigin } from "../request";
 
-/* The Giscus widget origin= seam (#637, the #112 co= class): the
-   giscus.app client.js loader names the page in origin= (backLink=,
-   mapping=url term=) from the cleaned location (LegacyUnforgeable),
-   so the widget request carries the engine origin and giscus's
-   strict-mode origins check refuses the iframe. The widget helper
-   pins the issue's URL shape: a locale path segment ahead of
-   /widget and percent-encoded parameters. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (origin: string, extra = "") =>
   "https://giscus.app/en/widget?origin=" +

@@ -1,19 +1,4 @@
-/* cookieStore facade (#534): a per-virtual-site asynchronous
-   cookie API riding the same zl:docCookie control channel as the
-   document.cookie shim. Never the native engine-origin CookieStore:
-   the jar origin is recovered SW-side from the sender's own client
-   route (a page claim is never read), the records never carry the
-   upstream Domain string (the page host is opaque) and HttpOnly
-   cookies are never exposed.
 
-   Semantics: get/getAll/set/delete are promise-based (the facade
-   resolves an op only after the authoritative jar answered);
-   onchange and the change event fire on jar pushes (Set-Cookie on a
-   proxied response reaches this port through the same #35 push the
-   document.cookie copy rides), diffed name=value pairs producing
-   changed[] and deleted[] records. A page-supplied Domain is ignored
-   (host-only admission); expiry, Secure and SameSite keep their real
-   semantics through the script-write admission seam. */
 
 import { swc } from "./siteid";
 
@@ -35,10 +20,7 @@ interface ChangeEv {
 
 type ChangeHandler = (ev: ChangeEv) => void;
 
-/** Install and return the facade, or null when no controller or site
-    token exists (the caller keeps the window native then). The
-    caller owns the defineProperty install (isolation.ts), same as
-    every other virtual surface. */
+
 export function applyCookieStore(
   site: string,
   _w: Record<string, unknown>,
@@ -85,20 +67,14 @@ export function applyCookieStore(
       }
     }
   };
-  /* The SW-side docCookie handler expects the op rid INSIDE the cs
-     payload ({ cs: { op, init, rid } }) and echoes it in the reply
-     envelope; a rid on the outer message would never be answered. */
+  
   const send = (cs: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; items?: FacadeRecord[] }> =>
     new Promise((res) => {
       const rid = ++seq;
       waiting.set(rid, res);
       ch.port1.postMessage({ cs: { ...cs, rid } });
     });
-  /* #599: a facade op that the jar refuses (invalid name/value/path
-     grammar) rejects the page promise with TypeError, the platform
-     behavior for invalid cookieStore names/values - silence is never
-     an outcome. The control plane always sets error; the short
-     fallback keeps the bootstrap size budget honest. */
+  
   const expectOk = (r: { ok?: boolean; error?: string }): void => {
     if (r.ok === false) throw new TypeError(r.error || "rejected");
   };
@@ -110,7 +86,7 @@ export function applyCookieStore(
     sameSite: i.sameSite,
     expires: i.expires,
   });
-  /* get/getAll accept a bare name or an options object ({ name }). */
+  
   const nameOf = (a: unknown): string | undefined =>
     typeof a === "string" ? a : a && typeof a === "object" && "name" in a ? String((a as { name: unknown }).name) : undefined;
   return {

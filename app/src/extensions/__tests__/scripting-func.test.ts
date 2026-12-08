@@ -10,11 +10,7 @@ import { TABS } from "../tabs";
 
 const enc = new TextEncoder();
 
-/* #517: executeScript func injection, structured-cloneable args, the
-   results handshake over the SW->page reply port, and the honest
-   rejections. The dispatch seam is captured; the page side is
-   simulated by answering the transferred port exactly once, which
-   is precisely the protocol LISTENER_SOURCE implements. */
+
 
 function pkg(name: string, hostPermissions: string[]): Map<string, Uint8Array> {
   return new Map([
@@ -35,9 +31,7 @@ function pkg(name: string, hostPermissions: string[]): Map<string, Uint8Array> {
 }
 
 async function apiFor(name: string, hostPermissions = ["<all_urls>"]) {
-  /* The singleton: scripting's file reads resolve resources through
-     the same manager the SW uses. Names are unique per test, so the
-     content-derived ids never collide inside this file. */
+  
   await extensions.startup();
   const { id } = await extensions.installFiles(pkg(name, hostPermissions));
   const rec = extensions.get(id)!;
@@ -97,7 +91,7 @@ describe("scripting.executeScript func injection (#517)", () => {
     expect(msg.wantResult).toBe(true);
     expect(msg.func).toContain("got:");
     expect(msg.args).toEqual([21]);
-    /* The page answers on the transferred port, exactly once. */
+    
     port!.postMessage({ results: [{ result: { got: 42, even: true } }] });
     const results = await p;
     expect(results).toEqual([{ result: { got: 42, even: true }, frameId: 0 }]);
@@ -111,7 +105,7 @@ describe("scripting.executeScript func injection (#517)", () => {
       executeScript: (inj: Record<string, unknown>) => Promise<Array<{ result?: unknown; error?: string; frameId: number }>>;
     };
     const p = scripting.executeScript({ target: { tabId: 9 }, files: ["/inject.js"] });
-    /* File reads go through IndexedDB, so the dispatch lands a tick later. */
+    
     await vi.waitFor(() => {
       if (capturedDispatch.length !== 1) throw new Error("dispatch not captured yet");
     });
@@ -128,8 +122,7 @@ describe("scripting.executeScript func injection (#517)", () => {
     seedTab();
     captureDispatch();
     const { api } = await apiFor("SilentPage");
-    /* Fake timers start AFTER the install so IndexedDB internals keep
-       their real scheduling; only the 30s reply window is faked. */
+    
     vi.useFakeTimers();
     const scripting = api.browser.scripting as {
       executeScript: (inj: Record<string, unknown>) => Promise<unknown>;
@@ -254,10 +247,7 @@ describe("LISTENER_SOURCE removal arm (#519)", () => {
     getAttribute: (k: string) => string | null;
     remove: () => void;
   }
-  /* A stub DOM precise enough to EXECUTE the real listener source:
-     appended styles carry the data-zl-css record and remove(); the
-     assertions run the record/removal protocol instead of grepping
-     the source for it. */
+  
   function run(): { styles: FakeStyle[]; fire: (msg: Record<string, unknown>) => void } {
     const styles: FakeStyle[] = [];
     const doc = {
@@ -302,7 +292,7 @@ describe("LISTENER_SOURCE removal arm (#519)", () => {
     expect(styles.map((s) => s.textContent)).toEqual(["a{}", "b{}", "c{}"]);
     expect(styles[0].getAttribute("data-zl-css")).toBe("a@ext");
     expect(styles[2].getAttribute("data-zl-css")).toBe("b@ext");
-    /* A foreign extension asking for a{} owns none of it: nothing goes. */
+    
     fire({ type: "zl:scripting", extId: "b@ext", dest: "https://target.example/page", js: [], css: [], removeCss: ["a{}"], wantResult: false });
     expect(styles.filter((s) => !s.removed).map((s) => s.textContent)).toEqual(["a{}", "b{}", "c{}"]);
     /* The owner removes its exact content only. */

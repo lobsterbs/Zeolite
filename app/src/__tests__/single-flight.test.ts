@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeSingleFlight, singleFlightKey } from "../request";
 
-/* #730 perf pass: single-flight coalescing of identical in-flight
-   idempotent fetches at the upstreamFetch choke point. The oracle is
-   the run-call count and the per-waiter body streams - no timers, no
-   network: run() is the injected upstream. */
+
 
 const tick = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -146,7 +143,7 @@ describe("makeSingleFlight (#730 single-flight)", () => {
     const p1 = sf("k", c1.signal, run);
     const p2 = sf("k", c2.signal, run);
     await tick();
-    c1.abort(); /* one of two waiters gone: the shared run must survive */
+    c1.abort(); 
     await tick();
     expect(signals[0].aborted).toBe(false);
     c2.abort(); /* last waiter gone: now the shared run aborts */

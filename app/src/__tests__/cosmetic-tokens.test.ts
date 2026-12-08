@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #551 second slice: the SW-side zl:cosmeticTokens handler. The
-   rules and ghostery modules are mocked (the real engines are
-   covered by cosmetic-injection and the wasm suites); the handler
-   is exercised through fake ExtendableMessageEvents with a fake
-   reply port, and the one-bounded-DIAG-per-client contract is
-   asserted against the real DIAG ring. */
+
 
 const h = vi.hoisted(() => ({
   enabled: true,
@@ -16,8 +11,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../codec", () => ({
-  /* Only the proxied route path decodes; every other client URL
-     (devtools, host) is not a proxied document. */
+  
   decodeClientUrl: (u: URL) => (u.pathname === "/r/page" ? "https://page.example/page.html" : null),
 }));
 
@@ -120,7 +114,7 @@ describe("handleCosmeticTokens (#551)", () => {
     const c = fakeEvent({ classes: ["a"], ids: [] });
     await handleCosmeticTokens(c.ev);
     expect(c.replies[0]).toEqual({ ok: true, off: true });
-    /* One refusal DIAG per client, never one per message. */
+    
     const d = fakeEvent({ classes: ["a"], ids: [] });
     await handleCosmeticTokens(d.ev);
     await handleCosmeticTokens(d.ev);

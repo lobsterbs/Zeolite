@@ -1,34 +1,4 @@
-/* Live wisp password-auth probe (#496).
 
-   The unit suite pins the client codec and the fail-closed wrapper on
-   a fake WebSocket. This probe answers the question the units cannot:
-   does the real shipped SW wisp client (the vendored libcurl-transport
-   bundle) emit a first outgoing frame that decodes as a wisp v2 client
-   INFO on stream 0, so the auth wrapper can append the PasswordAuth
-   extension and an authenticated session actually carries proxied
-   traffic end to end against a real zeolite-server with
-   ZL_WISP_USER/ZL_WISP_PASSWORD set?
-
-   Coverage, honestly scoped:
-   1. Server side (raw wisp v2 handshake, no browser): no credentials
-      is refused with AuthRequired (0xc2); wrong credentials with
-      AuthBadCredentials (0xc0); the canonical credentials open a
-      session that is not closed.
-   2. SW side: zl:ping reports wispAuth mode none and the engine
-      degraded before any credentials exist.
-   3. zl:wispAuth sets memory-only credentials (host page only), the
-      reply never echoes the secret, a primary-wisp override flip
-      forces the transport re-init, and a proxied fixture page then
-      renders through the authenticated wisp session.
-   4. zl:ping afterwards reports mode password with no lastOutcome.
-
-   Not covered here: worker-restart credential persistence (they are
-   memory-only by design, the host re-pushes) and the ws://
-   non-loopback path (refused by unit tests).
-
-   Run: node suite/e2e/wisp-auth.mjs (repo root, after the same
-   prerequisites as e2e.mjs: a release zeolite-server, an app/dist
-   build, npm install in suite/e2e, playwright chromium). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -77,10 +47,7 @@ async function startEngine() {
   });
   engineProc.stdout.on("data", (c) => engineLog.push(String(c)));
   engineProc.stderr.on("data", (c) => engineLog.push(String(c)));
-  /* Fail loudly when a stale server already holds the port: this
-     probe's spawned engine would die on bind and every later check
-     would silently run against the old process (whose failed-auth
-     penalty box state is not ours). */
+  
   await sleep(1500);
   if (engineProc.exitCode !== null) {
     throw new Error("engine died on start (port 6002 taken?): " + engineLog.join("").slice(-600));
@@ -95,11 +62,7 @@ async function startEngine() {
   });
 }
 
-/* Raw wisp v2 handshake from this node process. user === null sends a
-   client INFO without the PasswordAuth extension (the vendor's own
-   unauthenticated shape); otherwise the canonical
-   [user_len][user][password] payload rides extension 0x02. Resolves
-   with the verdict for the FIRST post-INFO server frame. */
+
 function rawHandshake(user, password) {
   return new Promise((res, rej) => {
     const ws = new WebSocket(WISP, "wisp");
@@ -139,8 +102,7 @@ function rawHandshake(user, password) {
   });
 }
 
-/* Page-to-SW control message with a reply port (hostControl from
-   e2e.mjs, verbatim shape). */
+
 function hostControl(pg, message, timeoutMs = 6000) {
   return pg.evaluate(({ message, timeoutMs }) => new Promise((resolve) => {
     const ctl = (globalThis.__zlSwCtl||navigator.serviceWorker.controller);
@@ -266,8 +228,7 @@ async function main() {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-/* Cleanup: the engine and fixture must never outlive the probe, or
-   the next run fights a stale server (and its auth penalty state). */
+
 async function cleanup() {
   try { await browser?.close(); } catch {}
   try { engineProc?.kill("SIGTERM"); } catch {}

@@ -1,13 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-/* #394: the jar profile map is worker memory that an idle restart
-   wipes. persistJarProfiles writes the profile state into the Cache
-   API and jarProfilesReady restores it in a fresh worker instance
-   before the first proxied request. Two dynamic imports over a
-   resetModules boundary simulate the restart; the stubbed caches
-   carry the state across. The mock stores body text and serves a
-   FRESH Response per read: a real Cache does the same, and a
-   Response body is one-shot. */
+
 
 const store = new Map<string, string>();
 vi.stubGlobal("caches", {

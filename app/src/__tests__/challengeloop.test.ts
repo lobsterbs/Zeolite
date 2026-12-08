@@ -1,7 +1,4 @@
-/* #809 gate: the challenge-loop detector must count repeated verbatim
-   serves inside the window, emit ONE client-scoped CHALLENGE warning
-   per host per window, and name the Turnstile sitekey binding on the
-   turnstile branch. */
+
 import { describe, expect, it } from "vitest";
 import { DIAG } from "../diag";
 import { challengeLoopResetForTests, challengeLoopVerdict, recordChallengeServeAt } from "../challengeloop";

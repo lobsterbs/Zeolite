@@ -1,23 +1,4 @@
-/* Issue #554 (#549 child): real-Chromium acceptance for import
-   map awareness. Three seams must all hold in a genuine browser:
 
-   1. the wasm rewriter rewrites import map BODIES (mapped values
-      ride engine routes, bare keys stay), so the page's own module
-      scripts keep resolving bare specifiers through the rewritten map;
-   2. the engine records each served document's import map, so a
-      MODULE WORKER created by the page resolves its bare specifiers
-      through the owning page's map at the serve seam;
-   3. the recorded map honors SCOPES (the importing module for the
-      worker body's top-level imports is the worker script itself)
-      and MULTIPLE maps within one document merge with first-
-      mapping-wins, mirroring direct-Chromium behavior.
-
-   An unknown bare specifier must still fail natively (no invented
-   resolution), and a scope map must never leak upward (a worker
-   outside the scope fails on a scope-only key). Everything is
-   loopback fixtures only; ports 6036/7136 never collide with
-   e2e.mjs (6002/7101), guest-sw (6009/7109), vorigin (6027/7128)
-   or blob-workers/vctx-restart (6034/7134). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -55,9 +36,7 @@ function engineTail() {
   return engineErr.slice(-20).join("").slice(0, 2500);
 }
 
-/* The page runner: boots a module worker relative to the page and
-   collects its step messages; the worker URL is a parameter and each
-   runner lands under its own global name so a page can host two. */
+
 function runnerJs(workerUrl, name) {
   return [
     "window.__probe = {}; window.__log = [];",
@@ -82,8 +61,7 @@ function pageHtml() {
   ].join("");
 }
 
-/* Scoped map: the /dir/sub/ scope remaps mylib and adds a
-   scope-only key; the root page must not see either. */
+
 function scopedPageHtml() {
   const map = JSON.stringify({
     imports: { mylib: FX + "/lib/lib.js" },
@@ -99,8 +77,7 @@ function scopedPageHtml() {
   ].join("");
 }
 
-/* Two maps in one document: the second ADDS a key and must NOT
-   redefine the first map's key (first mapping wins). */
+
 function multiPageHtml() {
   const map1 = JSON.stringify({ imports: { mylib: FX + "/lib/lib.js" } });
   const map2 = JSON.stringify({ imports: { added: FX + "/lib/a.js", mylib: FX + "/lib/late.js" } });
@@ -124,12 +101,7 @@ const ROOT_WORKER = [
   '})();',
 ].join("\n");
 
-/* The scope-leak probe: a STATIC bare import of a scope-only key
-   from an importer OUTSIDE every scope. Dynamic import cannot probe
-   this (the worker realm never consults any map, so a bare specifier
-   always fails natively); the serve seam's static-import pass is the
-   only path that could leak a scoped mapping, and a leak would make
-   this worker LOAD instead of failing its module resolution. */
+
 const LEAK_WORKER = [
   'import { s } from "scopedlib";',
   'self.postMessage({ step: "leak", v: "LOADED " + s });',
@@ -195,8 +167,7 @@ async function main() {
     sw.on("console", (m) => console.log("SW-CONSOLE " + m.type() + " " + m.text().slice(0, 300)));
   });
 
-  /* Drive one virtual page: navigate, wait for the proxied frame,
-     boot the page's runner (global name), return the collected log. */
+  
   const drive = async (virtualUrl, globalName) => {
     await page.goto(ENGINE + "/?url=" + encodeURIComponent(virtualUrl));
     await sleep(1500);
@@ -210,7 +181,7 @@ async function main() {
     return await frame.evaluate("window." + (globalName || "__run") + "()");
   };
 
-  /* --- leg 1: the plain top-level map (page + root worker) --- */
+  
   const res = await drive(VIRTUAL_PAGE);
 
   await check("page module script resolves the bare specifier through the rewritten map", () => {
@@ -240,9 +211,7 @@ async function main() {
     return "REJECTED";
   });
 
-  /* A second boot on a fresh navigation of the same page: the map is
-     re-recorded (reset + note), and a STATIC import of a scope-only
-     key from an out-of-scope worker must fail (no leak upward). */
+  
   const lres = await drive(VIRTUAL_PAGE, "__runLeak");
   await check("a scope-only key does not leak to a static import outside the scope", () => {
     if (lres.probe?.worker === "DONE") throw new Error("leak worker LOADED: " + JSON.stringify(lres.log));
@@ -270,7 +239,7 @@ async function main() {
     return "scoped hits ok";
   });
 
-  /* --- leg 3: multiple maps in one document --- */
+  
   const mres = await drive(MULTI_PAGE);
 
   await check("multi-map worker boots without a script error", () => {
@@ -296,9 +265,7 @@ async function main() {
   }
 }
 
-/* The page module's import result is read from the CURRENT virtual
-   frame (leg 1's page); each drive() navigates away, so leg 1's
-   checks run before leg 2 starts. */
+
 function frame_probe(page) {
   const frame = page.frames().find((fr) => fr.url().startsWith(ENGINE + "/j/"));
   if (!frame) return Promise.reject(new Error("no virtual frame for page probe"));

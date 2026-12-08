@@ -1,9 +1,4 @@
-/* Experimental feature selection (#452/#456/#477/#487).
-   This is a selection registry, NOT an implementation of unfinished
-   browser features. In particular, no selection may enable CSP
-   translation or same-realm guest service workers until their
-   independent security and Chromium gates are complete.
-   Memory-only: a host re-pushes selected choices after SW restarts. */
+
 export const EXPERIMENTAL_FLAGS = [
   "adaptiveTransit", "hybridLocation", "cspTranslation",
 ] as const;
@@ -17,19 +12,12 @@ const defaults = (): ExperimentalChoices => ({
 });
 let requested = defaults();
 
-/** Runtime flags must never be inferred from caller-provided
-    messages on the proxied page side. Only host zl:config can write. */
+
 export function experimentalEnabled(key: ExperimentalFlag): boolean {
   return requested[key] === true;
 }
 
-/** Effective describes shipped behavior, not a promised complete
-    feature: CSP is deny-only browser-side plus engine-side source-list
-    enforcement (#527); adaptive routing
-    has an observational shadow gate only; hybridLocation wires the
-    #456 hybrid pre-execution pass for otherwise-legacy origins
-    (explicit siteconfig rules still win). Full guest execution
-    remains inactive. */
+
 export function experimentalSnapshot() {
   return {
     requested: { ...requested },
@@ -46,8 +34,7 @@ export function experimentalSnapshot() {
   };
 }
 
-/** Reject unknown keys and invalid values atomically. Never accept
-    arbitrary nested object paths or prototype keys from an embedder. */
+
 export function selectExperimental(input: unknown): { ok: boolean; error?: string } {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
       Object.getPrototypeOf(input) !== Object.prototype) {

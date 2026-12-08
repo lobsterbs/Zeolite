@@ -1,11 +1,4 @@
-/* Issue #537: page-created blob workers get a safe virtual context.
-   Chromium serves blob: worker scripts from the blob store with no
-   fetch event, so the SW-side prelude injection cannot reach them. The
-   page bootstrap wraps them instead (relay.ts zlWrapWorkerUrl), the SW
-   serves the prelude from the /zl-bw/ route (request.ts), and the
-   prelude itself wraps nested Worker construction inside worker realms
-   (worker-prelude.ts). These tests cover the unit contracts of that
-   chain; suite/e2e/blob-workers.mjs covers real Chromium. */
+
 
 import { describe, expect, it } from "vitest";
 import {
@@ -89,7 +82,7 @@ describe("blob worker wrapper helpers (#537)", () => {
   });
 });
 
-/* ---- relay.ts: applyRelay wrapping through the ctor hooks --------- */
+
 
 type Fn = (...a: unknown[]) => unknown;
 
@@ -111,8 +104,7 @@ class FakeSharedWorkerCtor {
 
 describe("applyRelay blob worker wrapping (#537)", () => {
   const G = globalThis as unknown as Record<string, unknown>;
-  /* A controlled realm: fakes for every global the wrap touches, with
-     save/restore so the process default comes back. */
+  
   function withFakes(fn: (log: {
     blobs: { parts: unknown[]; opts?: { type: string } }[];
     objectUrls: string[];
@@ -153,9 +145,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       }
       send() {}
     }
-    /* The wrap path reads `new URL(controller.scriptURL).origin` off
-       the global URL, so the fake must stay constructible: extend the
-       real URL and bolt the object-URL methods on as statics. */
+    
     const BaseURL = (typeof savedURL === "function"
       ? savedURL
       : class {
@@ -200,7 +190,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       throw e;
     }
     if (r && typeof (r as Promise<void>).then === "function") {
-      /* async test: keep the fakes installed until the promise settles */
+      
       return (r as Promise<void>).finally(restore);
     }
     restore();
@@ -227,12 +217,12 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       expect(log.blobs.length).toBe(1);
       expect(log.blobs[0].opts?.type).toBe("text/javascript");
       const src = String((log.blobs[0].parts as string[])[0]);
-      /* the prelude text is inlined; no importScripts network call */
+      
       expect(src).toBe("PRELUDE self.__zlPreludeInit=1;\nWK-SRC");
-      /* the token carries the site and the page base */
+      
       const c = decodeURIComponent(log.xhrUrls[1].split("?c=")[1]);
       expect(JSON.parse(c)).toEqual({ s: "tok", b: "https://engine.host/j/page" });
-      /* the wrapper entry is revoked after construction pins the load */
+      
       expect(log.revoked).toEqual(["blob:wrapped-1"]);
     });
   });
@@ -279,7 +269,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
 
   it("fills the prelude cache via async fetch when sync XHR bypasses the SW (#745 pin 290)", async () => {
     await withFakes(async (log) => {
-      log.preludeFails = true; /* sync XHR misses, as in the live pane (probe 66) */
+      log.preludeFails = true; 
       zlBwPreludeClearForTests();
       const fetchUrls: string[] = [];
       G.fetch = ((u: string) => {
@@ -294,12 +284,12 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       applyRelay(w, "tok", "https://engine.host/j/page");
       const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
       new W("blob:https://engine.host/a");
-      /* first wrap: the warm is still inflight, so it falls back to the URL wrapper */
+      
       const first = String((log.blobs[0].parts as string[])[0]);
       expect(first.startsWith('importScripts("https://engine.host/zl-bw/?c=')).toBe(true);
       await new Promise((r) => setTimeout(r, 25));
       expect(fetchUrls.some((u) => u.indexOf("/zl-bw/") >= 0)).toBe(true);
-      /* second wrap: the warm landed, the prelude is inlined */
+      
       new W("blob:https://engine.host/b");
       expect(String((log.blobs[1].parts as string[])[0])).toBe("PRELUDE-ASYNC self.__zlPreludeInit=1;\nWK-SRC");
     });
@@ -335,7 +325,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
 
   it("serves the first wrap from the apply-time page-URL warm key once the virtual base lands (#745 pin 291)", async () => {
     await withFakes(async (log) => {
-      log.preludeFails = true; /* wrap-time sync XHR misses, as in the live pane */
+      log.preludeFails = true; 
       zlBwPreludeClearForTests();
       G.fetch = (() =>
         Promise.resolve(new Response("PRELUDE-WARM self.__zlPreludeInit=1;", { status: 200 }))
@@ -345,10 +335,10 @@ describe("applyRelay blob worker wrapping (#537)", () => {
         SharedWorker: FakeSharedWorkerCtor,
       };
       FakeWorkerCtor.built = [];
-      /* applyRelay warms under the page-URL key (no virtual marker yet) */
+      
       applyRelay(w, "tok", "https://engine.host/j/page");
       await new Promise((res) => setTimeout(res, 25));
-      /* the virtual-origin marker lands after bootstrap, as in the pane */
+      
       w.__zlVO = "https://v.example";
       w.__ZL = { vpath: "/dir/page" };
       const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
@@ -373,9 +363,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       new W("blob:https://engine.host/mod", { type: "module" });
       const src = String((log.blobs[0].parts as string[])[0]);
       expect(src.startsWith("PRELUDE self.__zlPreludeInit=1;\nWK-SRC")).toBe(true);
-      /* #537 regression: the module wrapper self-revokes at the end of
-         its body (Chromium 131 loads the module blob asynchronously,
-         past the constructor), so the constructor must NOT revoke it */
+      
       expect(src.endsWith('\n;try{URL.revokeObjectURL(self.location.href)}catch{}')).toBe(true);
       expect(log.revoked).toEqual([]);
     });
@@ -446,7 +434,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       const S = w.SharedWorker as unknown as new (u: string, o?: unknown) => unknown;
       new S("blob:https://engine.host/sw1", { name: "n" });
       new S("blob:https://engine.host/sw1", { name: "n" });
-      /* one wrapper for two constructions of the same script */
+      
       expect(log.objectUrls.length).toBe(1);
       expect(FakeSharedWorkerCtor.built[0].u).toBe("blob:wrapped-1");
       expect(FakeSharedWorkerCtor.built[1].u).toBe("blob:wrapped-1");
@@ -468,7 +456,7 @@ describe("zlWrapWorkerUrl (#537 direct)", () => {
   });
 });
 
-/* ---- worker-prelude: nested Worker wrap inside a worker realm ------ */
+
 
 describe("nested blob workers in a worker realm (#537)", () => {
   it("wraps, inherits the site and base, forwards relay shapes only", () => {
@@ -552,19 +540,17 @@ describe("nested blob workers in a worker realm (#537)", () => {
       expect(xhrUrls[0]).toBe("blob:https://engine.host/orig");
       expect(xhrUrls[1].startsWith("https://engine.host/zl-bw/?c=")).toBe(true);
       const src = String((blobParts[0].parts as string[])[0]);
-      /* #745 pin 289: the nested realm inlines the prelude it read itself */
+      
       expect(src).toBe("PRELUDE-CHILD self.__zlPreludeInit=1;\nCHILD-SRC");
       const c = decodeURIComponent(xhrUrls[1].split("?c=")[1]);
       expect(JSON.parse(c)).toEqual({ s: "tok", b: "https://v.example/dir/page.html" });
       expect(revoked).toEqual(["blob:child-1"]);
 
-      /* non-blob nested URLs pass to the native ctor untouched */
+      
       new W("https://up.example/w.js");
       expect(built[1].u).toBe("https://up.example/w.js");
 
-      /* #537 regression: a nested MODULE worker keeps its wrapper entry
-         alive (async blob load on Chromium 131) and the wrapper source
-         self-revokes at the end of its body */
+      
       new W("blob:https://engine.host/orig-mod", { type: "module" });
       expect(built[2].u).toBe("blob:child-2");
       const msrc = String((blobParts[1].parts as string[])[0]);

@@ -1,8 +1,4 @@
-/* #168: policy route "wisp" surface - the secondary client state
-   machine (register/withdraw/normalize) and the transit counter.
-   The full altFetch path needs the vendored bundle, which CI vendors;
-   here the no-endpoint and no-bundle failures are asserted honestly
-   (the same MISSING error the primary client reports). */
+
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { altConfigured, altEndpoint, altFetch, altRegister, altReset, altStateForTests } from "../libcurl-transport-vendored";
@@ -27,9 +23,7 @@ describe("wisp route secondary client (#168)", () => {
   it("normalizes a missing trailing slash (the client requires one)", async () => {
     altRegister("wss://public.example/no-slash");
     expect(altConfigured()).toBe(true);
-    /* The bundle is not vendored in the test environment, so the fetch
-       fails with the same honest MISSING error the primary reports
-       after URL normalization. */
+    
     await expect(altFetch("https://example.com/")).rejects.toThrow(/not vendored/);
   });
 
@@ -65,8 +59,7 @@ describe("wisp route secondary client (#168)", () => {
     const g0 = altStateForTests().generation;
     altReset();
     expect(altStateForTests().generation).toBe(g0 + 1);
-    /* The announced endpoint survives the reset: the next wisp-routed
-       fetch re-initializes toward the same url on a fresh socket. */
+    
     expect(altStateForTests().url).toBe("wss://public.example/");
   });
 
@@ -82,10 +75,7 @@ describe("wisp route secondary client (#168)", () => {
   });
 
   it("persistRoute carries the announced endpoint in the route shape", async () => {
-    /* An idle-killed worker instance restores the endpoint from this
-       blob (request.ts routeReady reads it back); the shape must
-       contain the endpoint while configured and omit it after a
-       withdraw. */
+    
     const puts: { url: string; body: string }[] = [];
     vi.stubGlobal("self", { registration: { scope: "https://engine.test/" } });
     vi.stubGlobal("caches", {

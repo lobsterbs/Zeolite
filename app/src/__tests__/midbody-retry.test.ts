@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boundedBodyWithMidbodyRetry, midbodyBackoffMsFor } from "../request";
 
-/* Tiktok-class load-burst cuts (2026-11-30 report + w711 probe runs on
-   the live beta): while many large subresource bodies ride the one wisp
-   transport socket, an upstream transfer can be cut mid-body (libcurl
-   error 18, CURLE_PARTIAL_FILE). Probe evidence: seven of tiktok's
-   largest bundles (368-733 KB) failed that way on first load, and the
-   identical URLs refetched from the same pane answered 200 in 100-350ms,
-   twice per file. The buffered rewrite seams had served nothing yet, so
-   one bounded refetch of the resolved final hop recovers the load
-   instead of an honest 502 that costs the page whole component bundles. */
+
 
 const CUT = new TypeError("upstream transport error 18 mid-body");
 

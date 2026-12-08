@@ -1,10 +1,10 @@
 //! wisp-wasm: thin wasm-bindgen wrapper over LobsterBrowse's wisp-core
-//! (Wisp v2.1). The service worker uses these helpers to build and parse
+
 //! frames; the protocol is NOT reimplemented here.
 //!
-//! Client handshake (v2): after the WebSocket opens with the wisp
-//! subprotocol, the server sends INFO(stream 0). The client replies with
-//! its own INFO(stream 0), then opens streams with CONNECT packets.
+
+
+
 
 use bytes::BytesMut;
 use wasm_bindgen::prelude::*;
@@ -22,8 +22,8 @@ pub struct JsFrame {
     pub packet_type: u8,
     #[wasm_bindgen(js_name = "streamId")]
     pub stream_id: u32,
-    // wasm-bindgen pub struct fields must be Copy; expose the payload
-    // through a getter instead so JS sees the same `frame.payload` API.
+    
+    
     payload: Vec<u8>,
 }
 
@@ -43,7 +43,7 @@ impl JsFrame {
     }
     #[wasm_bindgen(getter, js_name = "closeReason")]
     pub fn close_reason(&self) -> u8 {
-        // #421: report the real close reason byte instead of the old
+        
         // no-op conditional; unknown codes map to Unspecified.
         if !self.is_close() {
             return 0;
@@ -81,9 +81,9 @@ pub fn handshake_info() -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-/// A Wisp v2 password-auth client INFO frame, using the canonical
+
 /// wisp-core encoder. The browser's vendored libcurl/epoxy transport
-/// does NOT invoke this helper today: do not claim authenticated
+
 /// browsing until the vendor connection owns this negotiated frame.
 /// Invalid credentials fail closed (None), never become URL parameters.
 #[wasm_bindgen(js_name = "handshakeInfoPassword")]
@@ -103,9 +103,9 @@ pub fn handshake_info_password(username: String, password: String) -> Option<Vec
 /// CONNECT for a new TCP stream to host:port.
 #[wasm_bindgen(js_name = "connectTcp")]
 pub fn connect_tcp(stream_id: u32, port: u16, hostname: String) -> Option<Vec<u8>> {
-    // #620: the wire format length prefix is u8; a longer hostname
+    
     // cannot be encoded. Like handshake_info_password, the boundary
-    // surfaces invalid input as null instead of silently dialing a
+    
     // truncated (different) destination.
     if hostname.len() > 255 {
         return None;
@@ -126,7 +126,7 @@ pub fn data_packet(stream_id: u32, payload: Vec<u8>) -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-/// CONTINUE: tell the peer it may keep sending (buffer window).
+
 #[wasm_bindgen(js_name = "continuePacket")]
 pub fn continue_packet(stream_id: u32, buffer_remaining: u32) -> Vec<u8> {
     let pkt = Packet::Continue {
@@ -136,7 +136,7 @@ pub fn continue_packet(stream_id: u32, buffer_remaining: u32) -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-/// CLOSE a stream (or stream 0 to end the whole connection).
+
 #[wasm_bindgen(js_name = "closePacket")]
 pub fn close_packet(stream_id: u32, reason: u8) -> Vec<u8> {
     // #421: unknown close reasons map to Unspecified, not Voluntary.
@@ -145,8 +145,8 @@ pub fn close_packet(stream_id: u32, reason: u8) -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-/// Parse one WebSocket message into a frame. Returns undefined if the
-/// message is not a valid frame (caller should drop the connection).
+
+
 #[wasm_bindgen(js_name = "parseFrame")]
 pub fn parse_frame(msg: Vec<u8>) -> Option<JsFrame> {
     let mut buf = BytesMut::from(&msg[..]);
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn connect_tcp_rejects_hostname_past_u8_prefix() {
-        // #620: the wasm boundary surfaces the wire-format limit as a
+        
         // thrown error instead of a silent truncation.
         assert!(
             connect_tcp(1, 443, "a".repeat(256)).is_none(),

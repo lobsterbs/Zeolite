@@ -8,8 +8,7 @@ import {
 } from "../codec";
 import { virtualRecaptchaCo } from "../request";
 
-/* #112: the recaptcha co= seam. Pure logic only for the no-referrer
-   cases; the decode-chain describe below pins the referrer paths. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const b64 = (s: string) => btoa(s).replace(/=+$/, (p) => ".".repeat(p.length));
 const anchor = (co: string) =>
@@ -39,10 +38,7 @@ describe("virtualRecaptchaCo (#112)", () => {
   });
 });
 
-/* #113 follow-up: the page origin must survive every route family the
-   engine serves documents from (keyed route, nav handle, legacy /zl/
-   cold start), or co= flips between origins across loads and the
-   site-key domain check becomes load-dependent. */
+
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
 const PAGE = "https://www.google.com/search?q=x";
@@ -63,7 +59,7 @@ describe("virtualRecaptchaCo referrer decode (#113)", () => {
   it("rewrites co= through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    /* #144: the handle carries the real path as a visible suffix */
+    
     const ref = ENGINE + "/__zl_navh__/" + token + "/wiki/Page";
     expect(virtualRecaptchaCo(anchor(b64(ENGINE + ":443")), ref, ENGINE))
       .toBe(anchor(b64("https://www.google.com:443")));

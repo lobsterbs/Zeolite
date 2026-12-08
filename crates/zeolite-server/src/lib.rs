@@ -1,12 +1,12 @@
 //! zeolite-server: the standalone Zeolite server library.
 //!
 //! Two jobs:
-//! 1. Static-host the built engine app (SW, bootstrap, rewriter wasm).
-//! 2. Upgrade `GET /wisp/` to the Wisp v2.1 protocol and relay TCP and UDP.
+
+
 //!
 //! The wisp protocol itself comes from this workspace's `wisp-core`
-//! crate: framing, packets and the server handshake state machine are
-//! reused, not reimplemented. This crate only owns the sockets, the
+
+
 //! destination policy, limits, lifecycle and logging.
 //!
 //! Security boundary: arbitrary wisp clients may only reach destinations
@@ -15,8 +15,8 @@
 //! link-local, unique-local and cloud-metadata destinations are closed
 //! with reason 0x48 (Blocked).
 //!
-//! 2026-10-07 audit round: wisp auth is enforced on every handshake
-//! path, the default bind is loopback, the upgrade checks Origin, and
+
+
 //! auth configuration fails closed (see docs/security.md).
 
 pub mod dns;
@@ -45,14 +45,14 @@ use wisp_core::extension::{motd_server, password_auth_server, ExtensionId};
 use wisp_core::{encode_packet, CloseReason, Frame, Packet, ServerHandshake, StreamKind};
 use wisp_extensions::{KeyAuth, PasswordAuth};
 
-/// Sender into the single WebSocket (shared by the session loop and all
-/// per-stream relay tasks). Bounded: relay tasks await when the client
+
+
 /// is slow, which is exactly the backpressure we want.
 type WsTx = mpsc::Sender<Message>;
 
-/// Per-stream send window shared between the session loop (which grants
-/// credits from client CONTINUE packets) and the TCP relay reader (which
-/// spends one credit per DATA packet). `Notify` wakes a reader that ran
+
+
+
 /// out of credits.
 #[derive(Default)]
 pub struct Window {
@@ -69,8 +69,8 @@ impl Window {
     fn grant(&self, n: u32) {
         {
             let mut g = self.credits.lock().expect("window lock");
-            // The protocol counts buffer slots, not a delta; the client
-            // tells us how much room it has in total right now.
+            
+            
             *g = n;
         }
         self.notified.notify_one();
@@ -87,13 +87,13 @@ impl Window {
 }
 
 /// #183: per-stream byte budget for client-to-server DATA. The input
-/// channel counts messages, not bytes, so one connection could buffer
-/// ~8 GiB in 64-slot channels of 512 KiB frames. Every queued byte is
-/// charged here and discharged when the relay consumes it; a stream
-/// past its cap is closed Throttled. settle() hands everything back
+
+
+
+
 /// when the stream ends (close, reap, teardown).
 struct StreamBudget {
-    /// Bytes queued but not yet consumed by this stream's relay.
+    
     queued: AtomicU64,
     /// The server-wide queue (Shared::server_queued).
     conn: Arc<AtomicU64>,
@@ -110,7 +110,7 @@ impl StreamBudget {
         }
     }
 
-    /// Account n queued bytes; false when either cap is crossed.
+    
     fn charge(&self, n: usize) -> bool {
         let n = n as u64;
         let q = self.queued.fetch_add(n, Ordering::Relaxed) + n;
@@ -132,7 +132,7 @@ impl StreamBudget {
         let n = n as u64;
         // #350: clamped, never wrapping: a discharge racing a settle
         // (close_stream on one worker while a finished write_all has
-        // not run discharge yet on another) used to wrap the
+        
         // counters, after which charge() refused every DATA until
         // restart.
         sub_clamped(&self.queued, n);
@@ -140,11 +140,11 @@ impl StreamBudget {
         self.consumed.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// #196: a fresh window is owed once at least half the initial
+    
     /// buffer's worth of frames was consumed. Edge-triggered.
     fn grant_due(&self) -> bool {
         // ponytail: load-then-clear, not swap: the relay polls after
-        // every frame, and a destructive swap would zero the count
+        
         // before it ever reaches the threshold.
         let hit =
             self.consumed.load(Ordering::Relaxed) >= wisp_core::handshake::INITIAL_BUFFER_SIZE / 2;
@@ -164,9 +164,9 @@ impl StreamBudget {
     }
 }
 
-/// #350: subtract n, clamped at zero. A plain fetch_sub wraps on the
+
 /// discharge-after-settle race and permanently wedges the budget;
-/// the clamp turns the narrow race into a transient accounting
+
 /// wobble that the next charge/discharge corrects.
 fn sub_clamped(v: &AtomicU64, n: u64) {
     let mut cur = v.load(Ordering::Relaxed);
@@ -188,20 +188,20 @@ const SERVER_QUEUE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// #352: cap on concurrently open relay streams server-wide. Every
 /// stream holds exactly one socket, so the per-connection limits
-/// alone (defaults: 256 conns x 256 streams = 65,536 sockets) could
+
 /// outrun the process file-descriptor table and take accept() down
-/// for every client, not only the abuser. 4096 sits under typical
-/// container fd limits; the refusal reuses the Throttled close, the
+
+
 /// same signal the per-connection cap sends.
 const MAX_OPEN_STREAMS: usize = 4096;
 
 /// Grace window for existing streams once max_conn_duration is hit:
-/// they finish on their own; past it the connection closes Throttled
+
 /// (the reconnect-me reason) whether streams remain or not.
 const DRAIN_GRACE: Duration = Duration::from_secs(60);
 
-/// One open wisp stream: the input channel (wisp DATA -> socket), the
-/// relay task handle (aborting it tears the socket down) and shared
+
+
 /// bookkeeping for the idle/idle-cap sweeps.
 struct StreamEntry {
     kind: StreamKind,
@@ -217,13 +217,13 @@ struct StreamEntry {
     udp_packets: Arc<AtomicU64>,
 }
 
-/// Why a CONNECT failed; maps to a wisp CloseReason for the client.
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectFailure {
     Blocked,
     Dns,
     /// NXDOMAIN/SERVFAIL from both pinned resolvers: the domain is
-    /// DNS-filtered or does not exist. Its own variant so the relay
+    
     /// log names the class; the wire reason stays UnreachableHost.
     DnsNotFound,
     Timeout,
@@ -243,10 +243,10 @@ impl ConnectFailure {
     }
 }
 
-/// Resolve -> validate EVERY address -> connect, under ONE overall
-/// deadline. DNS gets the full budget, then every candidate address
-/// shares what remains: a host whose many addresses are all
-/// unroutable used to cost N x connect_timeout (bug-scout fix), so
+
+
+
+
 /// the whole connect is capped at one timeout.
 pub async fn connect_validated(
     dest: &policy::DestinationPolicy,
@@ -265,9 +265,9 @@ pub async fn connect_validated(
     }
 }
 
-/// The resolve -> validate -> connect steps; the caller owns the
-/// overall deadline. The address that is actually connected is the
-/// one that was validated, so a DNS rebinding answer that resolves
+
+
+
 /// to private space is rejected, never connected.
 async fn connect_validated_steps(
     dest: &policy::DestinationPolicy,
@@ -301,13 +301,13 @@ async fn connect_validated_steps(
     race_connect(allowed, connect_timeout).await
 }
 
-/// Race the allowed candidate addresses: the first starts at once,
-/// address i starts i x CONNECT_STAGGER later, first success wins.
+
+
 /// A blackholed first address (multi-IP CDN hosts, dual-stack) used
-/// to hold every later candidate hostage behind the full connect
-/// timeout, so whether a reachable site loaded depended on resolver
-/// order. Refused (a definitive no from one hop) outranks Timeout
-/// when every attempt failed; the overall deadline stays with the
+
+
+
+
 /// caller.
 const CONNECT_STAGGER: Duration = Duration::from_millis(250);
 
@@ -390,32 +390,32 @@ pub async fn udp_dest_validated(
 }
 
 /// Limits and configuration. Values from the environment are clamped
-/// to a safe minimum so a typo cannot disable a limit entirely; auth
+
 /// values fail closed (see `auth_config`).
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Bind address. Loopback by default: the server is an open relay
-    /// to the public internet, so binding every interface is an
+    
+    
     /// explicit operator decision (ZL_BIND=0.0.0.0 or a config file).
     pub bind: String,
     pub port: u16,
     pub static_dir: String,
     pub max_connections: usize,
     /// Per-peer-IP connection cap; 0 = unlimited. Off by default
-    /// because a reverse proxy (Render) collapses every peer into one
-    /// address and the cap would then be a global one.
+    
+    
     pub max_connections_per_ip: usize,
-    /// Number of trusted reverse-proxy hops in front of the server.
-    /// 0 (default) = every per-IP bucket keys on the socket peer,
-    /// which behind a proxy collapses every user into one address.
-    /// N > 0 = the per-IP key is taken from X-Forwarded-For at depth
-    /// N (client-supplied entries in front of it are discarded). Only
-    /// ever set this behind a proxy you control: without one, clients
+    
+    
+    
+    
+    
+    
     /// can spoof their per-IP bucket.
     pub trusted_proxy_hops: usize,
     pub max_streams_per_conn: usize,
     pub connect_timeout: Duration,
-    /// #182: a client must complete the wisp handshake within this
+    
     /// bound or the connection is dropped (env HANDSHAKE_TIMEOUT,
     /// kdl handshake_timeout).
     pub handshake_timeout: Duration,
@@ -437,8 +437,8 @@ pub struct Config {
     /// Origins allowed to open the wisp WebSocket (cross-site
     /// hijacking guard). Empty = default policy: requests without an
     /// Origin header (non-browser clients) pass, and a browser Origin
-    /// must match the request's own Host (same-origin). A proxy in
-    /// front of the server must list its clients' origins here.
+    
+    
     pub allowed_origins: Vec<String>,
     /// Content-Security-Policy frame-ancestors value applied to
     /// static responses, e.g. "https://host.example". None = no
@@ -494,9 +494,9 @@ fn env_secs(name: &str, default: u64) -> Duration {
 type AuthConfig = (Option<(String, String)>, Option<String>);
 
 /// Auth config, fail closed (2026-10-07 audit: a half-set
-/// user/password pair or a malformed key used to filter to None,
-/// silently turning a server that LOOKED configured into an open
-/// one). The error must make the process refuse to start.
+
+
+
 fn auth_config(
     user: Option<String>,
     password: Option<String>,
@@ -514,7 +514,7 @@ fn auth_config(
     };
     if let Some(k) = &key_hex {
         // Decode AND curve-validate here (#212): from_bytes used to run
-        // once per session, so an invalid public point made every
+        
         // session fail closed silently instead of stopping the server.
         if k.len() != 64 || key_from_hex(k).is_none() {
             return Err(format!(
@@ -534,7 +534,7 @@ impl Config {
     }
 
     /// Apply set environment variables over an existing config (file
-    /// values first, env on top; CLI flags apply last in main). Only
+    
     /// non-empty values override.
     pub fn overlay_env(mut cfg: Self) -> Result<Self, String> {
         if let Ok(v) = std::env::var("ZL_BIND") {
@@ -610,11 +610,11 @@ impl Config {
 }
 
 impl Config {
-    /// Read the configuration from a KDL document over the defaults
+    
     /// (layering: defaults < file < environment < flags). Fail
     /// closed like `auth_config` and clamped like `env_num`: an
-    /// unknown node or a value below the safe minimum is a hard
-    /// error, so a config file can never silently disable a limit
+    
+    
     /// or drop a setting.
     pub fn from_kdl(text: &str) -> Result<Self, String> {
         let doc = text
@@ -693,7 +693,7 @@ fn kdl_string(node: &KdlNode, name: &str) -> Result<String, String> {
     kdl_opt_string(node, name)?.ok_or_else(|| format!("`{name}` expects a string"))
 }
 
-/// An optional string argument; a missing value is None, a present
+
 /// non-string (or an empty string) is an error.
 fn kdl_opt_string(node: &KdlNode, name: &str) -> Result<Option<String>, String> {
     match kdl_args(node).first().copied() {
@@ -703,7 +703,7 @@ fn kdl_opt_string(node: &KdlNode, name: &str) -> Result<Option<String>, String> 
     }
 }
 
-/// String arguments (an empty list is valid, e.g. no origins).
+
 fn kdl_strings(node: &KdlNode, name: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for arg in kdl_args(node) {
@@ -746,8 +746,8 @@ fn kdl_secs(node: &KdlNode, name: &str) -> Result<Duration, String> {
     Ok(Duration::from_secs(kdl_u64(node, name, 1)?))
 }
 
-/// One auth field: either a child node (`auth { user "ada" }`) or a
-/// prop (`auth user="ada"`). Empty values count as unset, like the
+
+
 /// environment overlay.
 fn kdl_auth_field(node: &KdlNode, key: &str) -> Option<String> {
     if let Some(children) = node.children() {
@@ -790,7 +790,7 @@ pub struct Shared {
     pub dest: policy::DestinationPolicy,
     pub active: AtomicUsize,
     /// Every Throttled close the server issued (stream cap, drain
-    /// deadline), so the log and diagnostics can see how often the
+    
     /// cap is the reason a subresource failed.
     pub throttled_streams: AtomicU64,
     pub password: Option<PasswordAuth>,
@@ -824,8 +824,8 @@ impl Shared {
     }
 
     /// #352: reserve one server-wide stream slot; false at the
-    /// cap. fetch_add plus rollback instead of a CAS loop: a racing
-    /// release can make one reserve refuse early, which a cap is
+    
+    
     /// allowed to do.
     pub fn reserve_stream_slot(&self) -> bool {
         let prev = self.live_streams.fetch_add(1, Ordering::Relaxed);
@@ -836,8 +836,8 @@ impl Shared {
         true
     }
 
-    /// #352: release one server-wide stream slot, clamped at zero: a
-    /// stray release must not wrap the counter into the cap.
+    
+    
     pub fn release_stream_slot(&self) {
         let mut cur = self.live_streams.load(Ordering::Relaxed);
         while cur > 0 {
@@ -857,7 +857,7 @@ impl Shared {
         self.password.is_some() || self.cfg.key_hex.is_some()
     }
 
-    /// #198: true while this peer IP sits in the auth-penalty box.
+    
     pub fn auth_refused(&self, ip: &std::net::IpAddr) -> bool {
         self.auth_penalty
             .lock()
@@ -869,8 +869,8 @@ impl Shared {
             .unwrap_or(false)
     }
 
-    /// #198: count one failed auth. At the threshold the IP is boxed
-    /// for 30 s, doubling per further fail up to 10 minutes.
+    
+    
     pub fn auth_fail(&self, ip: &std::net::IpAddr) {
         if let Ok(mut m) = self.auth_penalty.lock() {
             let p = m.entry(*ip).or_insert(AuthPenalty {
@@ -894,7 +894,7 @@ impl Shared {
     }
 }
 
-/// Decrement the connection counters when the session ends, no matter
+
 /// how it ends (upgrade failure, panic-free error paths, disconnect).
 struct ConnGuard(Arc<Shared>, Option<std::net::IpAddr>);
 
@@ -915,9 +915,9 @@ impl Drop for ConnGuard {
 }
 /// #189: connection-limit reservation as one atomic step. The old
 /// check-then-increment let a burst of concurrent upgrades each pass
-/// the soft check and then all increment, overshooting both caps.
-/// CAS the global counter, account the per-IP entry (always, so the
-/// bookkeeping stays honest), and hand the global slot back on a
+
+
+
 /// per-IP refusal.
 fn reserve_slot(sh: &Arc<Shared>, ip: &std::net::IpAddr) -> bool {
     let mut cur = sh.active.load(Ordering::SeqCst);
@@ -951,14 +951,14 @@ fn reserve_slot(sh: &Arc<Shared>, ip: &std::net::IpAddr) -> bool {
 
 /// Client IP from X-Forwarded-For when the deployment sits behind
 /// trusted reverse-proxy hops (TRUSTED_PROXY_HOPS > 0). Proxies
-/// append left to right, so with N trusted hops the client is the
-/// (len - N)th entry; entries in front of it were client-supplied
-/// and are discarded. None = fall back to the socket peer. Used for
-/// per-IP connection accounting only; the auth penalty box is keyed
-/// on the socket peer, which no XFF entry can choose (#343).
+
+
+
+
+
 fn trusted_forwarded_ip(headers: &HeaderMap, hops: usize) -> Option<std::net::IpAddr> {
-    // #343: never feed this into the auth penalty paths; a spoofed
-    // entry at the trusted depth would let a client pick its own
+    
+    
     // penalty bucket or box another IP.
     let xff = headers.get("x-forwarded-for")?.to_str().ok()?;
     let parts: Vec<&str> = xff.split(',').map(str::trim).collect();
@@ -968,7 +968,7 @@ fn trusted_forwarded_ip(headers: &HeaderMap, hops: usize) -> Option<std::net::Ip
     parts[parts.len() - hops].parse().ok()
 }
 
-/// Percent-decode a URL path just enough to catch encoded dotfiles
+
 /// (%2E, %2e) and traversal (%2E%2E).
 fn percent_decode(path: &str) -> String {
     let b = path.as_bytes();
@@ -989,7 +989,7 @@ fn percent_decode(path: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// True when a static path must never be served: dotfiles (.git, .env),
+
 /// Cargo manifests/lockfiles and build output directories.
 pub fn sensitive_path(path: &str) -> bool {
     percent_decode(path).split('/').any(|seg| {
@@ -1010,15 +1010,15 @@ async fn deny_sensitive(req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
-/// #533: engine routes are served by the engine's service worker, and
-/// the server normally never sees them. Chromium never asks the
+
+
 /// worker for some contexts - measured with CDP
 /// (Network.responseReceived.fromServiceWorker false on the frame
 /// document request): a sandboxed frame (an iframe whose sandbox
 /// attribute omits allow-same-origin, so the frame origin is opaque)
 /// loads its document navigation browser-direct, so an
 /// engine-routed sandboxed frame hit the static fallback and
-/// rendered a silent blank page. The route tokens are worker-state
+
 /// MACs and deliberately unreadable here, so the server cannot
 /// proxy the document; it answers the fixed engine-route shapes
 /// with this honest notice instead. Rotated zl:config prefixes are
@@ -1035,7 +1035,7 @@ async fn engine_bypass_notice() -> Response {
 }
 
 /// Minimal base64url (no padding) decoder, stdlib only: the navset
-/// route's u param is a b64u-encoded clean tail and this crate has no
+
 /// base64 dependency.
 fn b64url_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
@@ -1063,12 +1063,12 @@ fn b64url_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Stored-handle nav mint fallback (Zeolite #731): the engine SW answers
-/// /zlsw/navset itself (302 to the clean tail + nav-store record), so this
-/// route only fires when the worker is not controlling the navigation. It
-/// decodes the b64u clean tail u and 302s to it, nothing more; the SW
-/// MAC-verifies the h token when the clean tail is served, so a forged h
-/// fails closed there. The tail must be a same-origin ASCII path (no
+
+
+
+
+
+
 /// scheme, no protocol-relative "//", no header bytes).
 async fn zl_navset(RawQuery(q): RawQuery) -> Response {
     let q = q.unwrap_or_default();
@@ -1112,15 +1112,12 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
     let frame_ancestors = shared.cfg.frame_ancestors.clone();
     Router::new()
         .route("/wisp/", get(wisp_handler))
-        /* #533: fixed engine-route shapes that bypass the service
-        worker (a sandboxed frame, measured on Chromium) answer the
-        honest notice page. Explicit routes win over the static
-        fallback; controlled traffic never reaches the server. */
+        
         .route("/j/*rest", get(engine_bypass_notice))
         .route("/__zl_nav__/*rest", get(engine_bypass_notice))
         .route("/__zl_prel__/*rest", get(engine_bypass_notice))
         .route("/__zl_navh__/*rest", get(engine_bypass_notice))
-        // #731: navset fallback for navigations the SW does not control;
+        
         // the SW itself answers /zlsw/navset when controlling.
         .route("/zlsw/navset", get(zl_navset))
         .fallback_service(
@@ -1130,13 +1127,13 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
         // Static responses carry nosniff so a mis-served file can
         // never be reinterpreted as a scriptable content type. The
         // frame-ancestors CSP is opt-in (ZL_FRAME_ANCESTORS): the
-        // engine app is designed to be embedded by host applications,
+        
         // so a restrictive default would break every host that
         // embeds it.
         .layer(middleware::from_fn(move |req: Request, next: Next| {
             // The async block moves its captures, so frame_ancestors is
-            // cloned per call: a moved capture would make this closure
-            // FnOnce, and the middleware must be FnMut (one call per
+            
+            
             // request).
             let frame_ancestors = frame_ancestors.clone();
             async move {
@@ -1147,9 +1144,7 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
                     axum::http::HeaderValue::from_static("nosniff"),
                 );
                 if path == "/sw.js" {
-                    /* docs/integration-guide.md: the engine worker must
-                    be eligible for root scope and revalidated rather
-                    than pinned stale by intermediary/browser caches. */
+                    
                     resp.headers_mut().insert(
                         "service-worker-allowed",
                         axum::http::HeaderValue::from_static("/"),
@@ -1179,12 +1174,12 @@ pub async fn wisp_handler(
     headers: HeaderMap,
 ) -> Response {
     // Cross-site WebSocket hijacking guard (2026-10-07 audit: any
-    // website used to be able to open /wisp/ from a visitor's browser
-    // and use their machine as a relay). Browsers always send Origin
-    // on an upgrade; non-browser clients do not and pass. With an
+    
+    
+    
     // allowlist configured (ZL_ALLOWED_ORIGINS) the Origin must be
-    // listed; otherwise it must match the request's own Host header
-    // (same-origin). A proxy in front of the server must list its
+    
+    
     // clients' origins.
     if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
         let host = headers
@@ -1205,14 +1200,14 @@ pub async fn wisp_handler(
             return StatusCode::FORBIDDEN.into_response();
         }
     }
-    // v2 clients request the "wisp" WebSocket subprotocol; absence means v1.
-    // axum 0.7 has no accessor for the requested subprotocols, so the header
+    
+    
     // is read directly from the upgrade request.
     let v2 = headers
         .get("sec-websocket-protocol")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|ps| ps.split(',').any(|p| p.trim().eq_ignore_ascii_case("wisp")));
-    // Soft limit checks here; the exact count is taken when the upgrade
+    
     // actually starts, so failed upgrades never leak a slot.
     if sh.active.load(Ordering::SeqCst) >= sh.cfg.max_connections {
         tracing::warn!("connection limit hit; refusing upgrade");
@@ -1223,7 +1218,7 @@ pub async fn wisp_handler(
     } else {
         peer.ip()
     };
-    // #343: the auth penalty box keys on the socket peer, which the
+    
     // client cannot choose; the forwarded value stays on per-IP
     // connection accounting only.
     let peer_ip = peer.ip();
@@ -1241,16 +1236,16 @@ pub async fn wisp_handler(
     tracing::info!(v2, "wisp connection opened");
     let max = sh.cfg.max_ws_message;
     // Echo the client-offered wisp subprotocol on v1 handshakes
-    // (#64): epoxy-tls opens wisp v1 connections with a random UUID
+    
     // WebSocket subprotocol (ws_protocol()), and zeolite-server only
-    // ever selected "wisp", so a v1 client offering anything else got
+    
     // no Sec-WebSocket-Protocol back. Browsers tolerate the missing
-    // echo, but strict WebSocket clients (the ws package, which the
-    // epoxy CI gate uses) abort the handshake with "Server sent no
+    
+    
     // subprotocol" and epoxy's string transport can never open a
-    // session against this server. RFC 6455 lets the server select
-    // any one offered protocol; epoxy's own demo wisp server does the
-    // same echo. axum echoes the first listed protocol the client
+    
+    
+    
     // offered, so the client's own string round-trips. v2 detection
     // and the "wisp" selection are unchanged.
     let echo = headers
@@ -1293,8 +1288,8 @@ enum AuthState {
 
 /// Check the client's declared extension payloads against the
 /// configured authenticators. Called with the client's payloads
-/// for the extensions both sides listed. The KeyAuth instance must be
-/// the SAME one whose challenge went out in the server INFO, otherwise
+
+
 /// the client's signature verifies against the wrong challenge.
 fn check_auth(
     shared: &Shared,
@@ -1302,7 +1297,7 @@ fn check_auth(
     common: &[(ExtensionId, Vec<u8>)],
 ) -> AuthState {
     let mut need_password = shared.password.is_some();
-    // The server decides what auth it requires; a client that never
+    
     // offers the extension must not dodge it.
     let mut need_key = shared.cfg.key_hex.is_some();
     for (id, meta) in common {
@@ -1347,18 +1342,18 @@ fn hex_decode(hex: &str) -> Option<Vec<u8>> {
         return None;
     }
     // Byte-sliced chunks, never str slicing: `&hex[i..i + 2]` panicked
-    // on a non-ASCII value that split a UTF-8 sequence (#212). A
-    // chunk that is not valid UTF-8, or not hex, is simply None.
+    
+    
     b.chunks(2)
         .map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok())
         .collect()
 }
 
 /// Post-handshake verdict for opening streams. Any unverified session
-/// is rejected whenever auth is configured: v1 sessions can never
-/// authenticate (no extensions), and a v2 session that dodged the
-/// INFO exchange must not slip through (2026-10-07 audit: this gate
-/// used to pass unverified v2 sessions unless the confusingly named
+
+
+
+
 /// ZL_AUTH_REQUIRED_V1 flag was set, which was the bypass).
 fn auth_ok(shared: &Shared, verified: bool) -> AuthState {
     if !shared.auth_required() {
@@ -1378,15 +1373,15 @@ struct Session {
 }
 
 impl Session {
-    /// Reap streams whose relay task finished on its own (remote EOF,
-    /// socket error, failed connect): the task already sent Close, but
+    
+    
     /// its dead entry kept counting toward max_streams_per_conn until
-    /// the idle sweep aged it out (up to stream_idle_timeout), so a
-    /// client that does not echo Close could lock the connection out
+    
+    
     /// with Throttled. Also stops the duplicate-Close wart: a client
-    /// Close for a finished stream no longer finds an entry to echo.
+    
     fn reap_finished(&mut self) {
-        // #183: a finished relay never discharges the rest of its
+        
         // queue; settle here so the server-wide count stays honest.
         let shared = self.shared.clone();
         self.streams.retain(|_, e| {
@@ -1401,8 +1396,8 @@ impl Session {
         });
     }
 
-    /// Fully close one stream: cancel its relay task, drop the input
-    /// channel and remove the entry. No dead entries, no orphaned tasks.
+    
+    
     fn close_stream(&mut self, stream_id: u32) -> bool {
         match self.streams.remove(&stream_id) {
             Some(e) => {
@@ -1453,11 +1448,11 @@ async fn wisp_session(
     socket: WebSocket,
     v2: bool,
     shared: Arc<Shared>,
-    // #343: socket peer, not the forwarded IP: auth accounting must
+    
     // key on an address the client cannot choose.
     peer_ip: std::net::IpAddr,
 ) {
-    // #198: a boxed IP does not even start handshake work.
+    
     if shared.auth_refused(&peer_ip) {
         tracing::warn!(%peer_ip, "wisp session refused: auth penalty active");
         return;
@@ -1465,7 +1460,7 @@ async fn wisp_session(
     let (mut ws_sink, mut ws_stream) = socket.split();
     let (ws_tx, mut ws_rx) = mpsc::channel::<Message>(128);
 
-    // Pump relay output into the WebSocket. Bounded: if the client
+    
     // stops reading, relay tasks park here instead of buffering.
     tokio::spawn(async move {
         while let Some(msg) = ws_rx.recv().await {
@@ -1475,9 +1470,9 @@ async fn wisp_session(
         }
     });
 
-    // Server extension list for INFO: UDP support is always declared;
+    
     // MOTD/password/key auth only when configured. The KeyAuth instance
-    // is created once per connection so its challenge (in the INFO
+    
     // metadata) matches the challenge the client's signature is checked
     // against.
     let keyauth: Option<KeyAuth> = shared
@@ -1505,8 +1500,8 @@ async fn wisp_session(
         next_sweep: Instant::now() + Duration::from_secs(5),
     };
     let deadline = Instant::now() + shared.cfg.max_conn_duration;
-    // #182: the handshake gets its own bound; a client that opens the
-    // WebSocket but never completes it must not hold a slot for the
+    
+    
     // whole connection duration.
     let handshake_deadline = Instant::now() + shared.cfg.handshake_timeout;
     let mut draining_since: Option<Instant> = None;
@@ -1519,7 +1514,7 @@ async fn wisp_session(
         }
     }
     if !v2 {
-        // v1 has no INFO exchange; consider the handshake done and
+        
         // honour the (default-off) v1 auth switch.
         handshake_done = true;
         match auth_ok(&shared, false) {
@@ -1541,10 +1536,7 @@ async fn wisp_session(
             draining_since = Some(Instant::now());
         }
         if let Some(since) = draining_since {
-            /* Existing streams get a grace window to finish; when
-            they have (or the window is up) the connection closes
-            with Throttled, the reason a client reconnects on -
-            instead of hard-killing every live stream on the spot. */
+            
             if sess.streams.is_empty() || Instant::now() > since + DRAIN_GRACE {
                 let _ = send_packet(
                     &ws_tx,
@@ -1594,9 +1586,9 @@ async fn wisp_session(
             }
         };
         // Wire layout is version-dependent: v1 CONNECT carries the
-        // hostname without a length prefix. Parsing a v1 client with
-        // the v2 parser misreads the first hostname byte as the
-        // length prefix and drops the connection, so pick once here.
+        
+        
+        
         let parsed = if v2 {
             frame.parse_packet()
         } else {
@@ -1875,7 +1867,7 @@ async fn wisp_session(
         }
     }
 
-    // Teardown: cancel every relay task and drop every entry. Aborted
+    
     // tasks close their sockets; nothing leaks.
     for (_, e) in sess.streams.drain() {
         // #183: settle the budget before dropping the entry.
@@ -1886,9 +1878,9 @@ async fn wisp_session(
     }
 }
 
-/// #181: bound every upstream socket write. A peer that stops
-/// draining its receive buffer wedged the relay task forever; the
-/// write arm now gives up and the stream closes. Two seconds under
+
+
+
 /// cfg(test) so the wedged-write regression runs fast.
 fn upstream_write_timeout() -> Duration {
     if cfg!(test) {
@@ -1898,13 +1890,13 @@ fn upstream_write_timeout() -> Duration {
     }
 }
 
-/// Bug-scout fix: with the window starved the relay used to block
+
 /// in Window::wait without draining its input channel. The session
-/// loop then wedged on its bounded DATA send, and the CONTINUE that
-/// grants the window could never be read: a full-duplex deadlock.
+
+
 /// Drain the socket's input while waiting for credits instead.
-/// Returns false when the socket write failed or the input channel
-/// closed (the relay should end); true once a credit is available.
+
+
 async fn drain_until_credited(
     w: &Window,
     budget: &StreamBudget,
@@ -1942,16 +1934,16 @@ async fn drain_until_credited(
     true
 }
 
-/// Drain the stream's input channel while the outbound connect is
-/// pending (bug-scout fix): a naive client that does not wait for
-/// CONTINUE can push more DATA than the 64-slot input channel holds,
-/// and the session loop's bounded send would then wedge EVERY stream
-/// on this WebSocket, Close and CONTINUE included. Early DATA is
-/// buffered (capped at 128 KiB; past that the stream is closed
-/// Throttled, the same signal the post-connect path gives a client
-/// that ignores its window) and handed back to flush once the socket
-/// exists. Returns None when the input channel closed or the cap hit
-/// (the caller ends the stream; the Close is already sent or the
+
+
+
+
+
+
+
+
+
+
 /// client is gone).
 async fn connect_with_drain<T, F>(
     ws_tx: &WsTx,
@@ -1975,7 +1967,7 @@ where
                     // flush write, and every failure path (close,
                     // reap, teardown) settles the budget, so the
                     // server-wide cap counts these bytes too instead
-                    // of up to 128 KiB per stream held outside it.
+                    
                     buffered_bytes += bytes.len();
                     if buffered_bytes > 128 * 1024 {
                         let _ = send_packet(
@@ -1996,8 +1988,8 @@ where
     }
 }
 
-/// The TCP relay loop, after a successful connect. Extracted so the
-/// tests below exercise the REAL loop (bug-scout fix: they used to
+
+
 /// hand-copy it, and the copy had already drifted).
 #[allow(clippy::too_many_arguments)] // ponytail: one relay loop, its inputs are its inputs
 async fn tcp_relay_loop(
@@ -2013,11 +2005,11 @@ async fn tcp_relay_loop(
 ) {
     let mut buf = vec![0u8; 16 * 1024];
     // #351: EOF (upstream Ok(0)) closes Voluntary; every upstream
-    // error exit closes NetworkError so the client can tell a reset
+    
     // from a normal end.
     let mut clean = true;
     loop {
-        // Out of credits: stop reading the socket until the client
+        
         // grants a new window with CONTINUE (real backpressure).
         // v1 clients never send CONTINUE grants, so their window
         // stays closed forever; relay unthrottled instead.
@@ -2029,7 +2021,7 @@ async fn tcp_relay_loop(
             if !drain_until_credited(w, budget, &mut input_rx, &mut wr, la).await {
                 break;
             }
-            // #196: a grant may be owed for the frames the drain
+            
             // consumed while the window was starved.
             if budget.grant_due() {
                 let _ = send_packet(
@@ -2082,17 +2074,7 @@ async fn tcp_relay_loop(
                             if let Ok(mut t) = la.lock() {
                                 *t = Instant::now();
                             }
-                            /* #556: replenish the client's send window for
-                               v1 clients too. The initial CONTINUE grants
-                               every client a 128-frame send window; a v1
-                               client that honors it (libcurl.js) starved
-                               after INITIAL_BUFFER_SIZE frames because this
-                               grant was gated on client_flow, stalling any
-                               upload past ~8 MiB mid-stream (the fixture got
-                               7 MiB, then silence). v1 clients that ignore
-                               CONTINUE discard the packet, and the #183
-                               queue caps still bound memory, so granting is
-                               safe for both. */
+                            
                             if budget.grant_due() {
                                 let _ = send_packet(
                                     ws_tx,
@@ -2181,7 +2163,7 @@ async fn spawn_tcp_relay(
                 return;
             }
             Some(Ok((sock, prebuffer))) => {
-                // wisp v2: CONTINUE is the CONNECT ack and grants the
+                
                 // initial send window. Send it only after the outbound
                 // connect succeeded: on failure the client gets Close at
                 // the connect phase instead of a mid-handshake Close
@@ -2254,9 +2236,9 @@ async fn spawn_tcp_relay(
 }
 
 #[allow(clippy::too_many_arguments)]
-// ponytail: a params struct buys nothing here; the task closure owned these ten values before the extraction
-/// One UDP relay stream: pump datagrams between the connected socket
-/// and the wisp session. Extracted from the spawn task (#209/#210) so
+
+
+
 /// the error and budget semantics are unit-testable.
 async fn udp_relay_loop(
     sock: UdpSocket,
@@ -2365,11 +2347,11 @@ async fn spawn_udp_relay(sess: &mut Session, stream_id: u32, port: u16, hostname
         // One UDP socket per stream, connected to the validated
         // destination. Wisp v2.1 fixes the destination at CONNECT time
         // (no per-datagram destination prefix), so connect() is safe.
-        // ponytail: unlike TCP this does not drain input while the
-        // destination is being validated - a UDP CONNECT does no
+        
+        
         // outbound connect, only one policy-checked DNS lookup, so
-        // the pending window is one lookup long; add a drain here if
-        // a client ever manages to wedge the session on it.
+        
+        
         let addr = match udp_dest_validated(&dest, &host, port, cfg.connect_timeout).await {
             Ok(a) => a,
             Err(f) => {
@@ -2456,7 +2438,7 @@ async fn spawn_udp_relay(sess: &mut Session, stream_id: u32, port: u16, hostname
             udp_packets,
         },
     );
-    // UDP streams get NO CONTINUE grant (wisp v2.1: flow control does
+    
     // not apply to UDP).
 }
 
@@ -2468,8 +2450,8 @@ pub async fn send_packet(tx: &WsTx, pkt: &Packet) -> Result<(), mpsc::error::Sen
 }
 
 /// Graceful shutdown: SIGINT or SIGTERM stops accepting; the process
-/// exits after the in-flight request drains (wisp sockets close with
-/// the process; relay tasks are tokio tasks, cancelled at exit).
+
+
 pub async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -2531,7 +2513,7 @@ mod tests {
     }
 
     /// #211: the key-auth identity follows cfg.key_user, and a client
-    /// sending any other username is refused even with a valid key.
+    
     #[test]
     fn keyauth_identity_is_configurable() {
         use ed25519_dalek::{Signature, Signer, SigningKey};
@@ -2584,7 +2566,7 @@ mod tests {
         assert_eq!(hex_decode("0f").unwrap(), vec![15u8]);
         assert!(hex_decode("f").is_none()); // odd length
         assert!(hex_decode("zz").is_none());
-        // Non-ASCII input must parse to None, never panic (#212): the
+        
         // old str-sliced version panicked on a split UTF-8 sequence.
         assert!(hex_decode("££").is_none());
         assert!(hex_decode("🦀").is_none());
@@ -2656,8 +2638,8 @@ mod tests {
     #[tokio::test]
     async fn connect_races_past_a_dead_first_address() {
         use socket2::{Domain, Socket, Type};
-        // A backlog-1 listener whose accept queue is already full from
-        // one pending connection: the kernel drops the next SYN, so a
+        
+        
         // fresh connect hangs exactly like a blackholed address
         // (multi-IP CDN hosts, dual-stack). Hostname multi.example.org
         // "resolves" through the test-only DNS override to
@@ -2703,7 +2685,7 @@ mod tests {
             res.is_ok(),
             "race must reach the good address, took {elapsed:?}"
         );
-        // The win can only come from the staggered second attempt
+        
         // (~250ms); the sequential behavior was a full 3s Timeout.
         assert!(
             elapsed < Duration::from_millis(1500),
@@ -2715,7 +2697,7 @@ mod tests {
     async fn connect_race_good_first_is_immediate() {
         use socket2::{Domain, Socket, Type};
         // Control: same shapes, good address first. No stagger cost
-        // at all - proves the race does not pay the 250ms when the
+        
         // first hop answers.
         let dead = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         dead.bind(
@@ -2804,7 +2786,7 @@ mod tests {
 
     #[test]
     fn config_clamps_bad_values() {
-        // from_env reads real env vars; keep this test independent of
+        
         // the environment by exercising the helpers instead.
         assert_eq!(env_num("ZL_TEST_NOPE", 5usize, 2), 5);
         assert_eq!(env_num::<usize>("ZL_TEST_X", 5, 2), 5);
@@ -2814,7 +2796,7 @@ mod tests {
     #[tokio::test]
     async fn tcp_relay_roundtrip_with_window() {
         // Local echo server. The REAL relay loop runs (tcp_relay_loop,
-        // bug-scout fix: this test used to hand-copy the loop, and the
+        
         // copy had already drifted); the destination policy is a
         // session-level concern, not the relay's.
         let lst = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2852,7 +2834,7 @@ mod tests {
 
         // Outbound data through the input channel.
         input_tx.send(b"hello".to_vec()).await.unwrap();
-        // The echo comes back as a wisp DATA packet on the ws channel.
+        
         let msg = tokio::time::timeout(Duration::from_secs(5), ws_rx.recv())
             .await
             .expect("timeout waiting for echo")
@@ -2883,8 +2865,8 @@ mod tests {
     async fn tcp_relay_starved_window_keeps_draining_input() {
         // Bug-scout regression: while the window was starved the relay
         // blocked without draining its input channel. The session
-        // loop then wedged on its bounded DATA send, and the CONTINUE
-        // that grants the window could never be read: a full-duplex
+        
+        
         // deadlock. Input must keep flowing while the window is
         // closed, and the socket read must resume once granted.
         // Runs the REAL relay loop (tcp_relay_loop).
@@ -2920,7 +2902,7 @@ mod tests {
             .await;
         });
 
-        // More than the input channel's own capacity: with the old
+        
         // code every send past the eighth wedged forever (nothing
         // drained while starved).
         for i in 0..10u8 {
@@ -2929,7 +2911,7 @@ mod tests {
                 .expect("input send wedged: starved relay not draining")
                 .unwrap();
         }
-        // Grant the window: the drained bytes come back as wisp DATA.
+        
         window.grant(1000);
         let mut got = 0usize;
         while got < 10 * 64 {
@@ -2963,10 +2945,10 @@ mod tests {
     async fn failed_connect_closes_without_continue_and_is_reaped() {
         // Bug-scout regressions: (1) CONTINUE used to be granted
         // before the outbound connect, so a failed connect surfaced
-        // as a mid-handshake Close (curl's bogus "SSL error 35") - a
-        // failed connect must Close at the connect phase with NO
-        // CONTINUE. (2) The finished relay's dead entry used to stay
-        // in the session map until the idle sweep, counting toward
+        
+        
+        
+        
         // max_streams_per_conn.
         let (ws_tx, mut ws_rx) = mpsc::channel::<Message>(16);
         let mut sess = Session {
@@ -2977,7 +2959,7 @@ mod tests {
         };
         // Loopback is blocked by the default destination policy
         // (instant, no DNS); under the compat suite's test escape
-        // hatch the connect is refused instead - both are honest
+        
         // connect failures, both must Close without CONTINUE.
         spawn_tcp_relay(&mut sess, 7, 61999, "127.0.0.1".into(), true).await;
         let msg = tokio::time::timeout(Duration::from_secs(5), ws_rx.recv())
@@ -3004,8 +2986,8 @@ mod tests {
             Packet::Continue { .. } => panic!("CONTINUE granted for a failed connect"),
             other => panic!("expected Close, got {other:?}"),
         }
-        // The entry stays until the relay task finishes, then the
-        // reap (Connect arm / sweep) must drop it: a dead stream must
+        
+        
         // not count toward max_streams_per_conn.
         let mut finished = false;
         for _ in 0..200 {
@@ -3055,7 +3037,7 @@ mod tests {
         assert_eq!(sh.active.load(Ordering::SeqCst), 2);
     }
 
-    /// #198: the auth penalty boxes an IP at the threshold and clears
+    
     /// on success.
     #[test]
     fn auth_penalty_threshold_and_clear() {
@@ -3092,7 +3074,7 @@ mod tests {
         assert_eq!(conn.load(Ordering::Relaxed), 0);
     }
 
-    /// #350: a discharge racing a settle used to wrap the counters
+    
     /// and permanently wedge charge(); sub_clamped keeps the budget
     /// usable after the race.
     #[test]
@@ -3131,7 +3113,7 @@ mod tests {
         assert_eq!(sh.live_streams.load(Ordering::SeqCst), MAX_OPEN_STREAMS - 3);
     }
 
-    /// #196: a window grant is owed once half the initial buffer was
+    
     /// consumed; grant_due is edge-triggered.
     #[test]
     fn grant_due_at_half_window() {
@@ -3146,7 +3128,7 @@ mod tests {
         assert!(!b.grant_due());
     }
 
-    /// #196: the server replenishes the client's send window during a
+    
     /// sustained upload; CONTINUE is no longer once-per-stream.
     #[tokio::test]
     async fn tcp_relay_replenishes_client_window() {
@@ -3212,10 +3194,10 @@ mod tests {
         echo.abort();
     }
 
-    /// #556: the SAME replenishment must reach v1 clients. A v1 client
+    
     /// that honors the initial 128-frame CONTINUE (libcurl.js) starved
-    /// after INITIAL_BUFFER_SIZE DATA frames: the grant below used to be
-    /// gated on client_flow, so uploads past ~8 MiB stalled mid-stream
+    
+    
     /// with the window empty and the transfer paused forever.
     #[tokio::test]
     async fn tcp_relay_replenishes_client_window_v1() {
@@ -3280,8 +3262,8 @@ mod tests {
         echo.abort();
     }
 
-    /// #181: an upstream that stops draining its receive buffer gets
-    /// its relay write bounded instead of wedging the task forever.
+    
+    
     #[tokio::test]
     async fn wedged_upstream_write_times_out_and_closes() {
         let lst = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3306,7 +3288,7 @@ mod tests {
             let (rd, wr) = sock.into_split();
             tcp_relay_loop(rd, wr, input_rx, &ws_tx, stream_id, &w, &b, false, &la).await;
         });
-        // 8 MiB against a peer that never reads: the kernel buffers
+        
         // fill and one write stalls into the bounded timeout.
         for _ in 0..128u32 {
             let _ = input_tx.try_send(vec![0u8; 64 * 1024]);
@@ -3370,7 +3352,7 @@ mod tests {
         let bc = bytes_ctr.clone();
         let pc = pkt_ctr.clone();
         let relay = tokio::spawn(async move {
-            // The real loop, not a copy: the #209/#210 semantics live
+            
             // in udp_relay_loop and must stay under test.
             udp_relay_loop(
                 sock,
@@ -3413,7 +3395,7 @@ mod tests {
         }
         assert_eq!(got, vec![Vec::new(), vec![1, 2, 3], vec![4]]);
         // The counter is bidirectional: 3 client->upstream datagrams
-        // (one of them zero-length) plus the 3 echoed back (#424:
+        
         // the empty echo now counts too).
         assert_eq!(pkt_ctr.load(Ordering::Relaxed), 6);
         relay.abort();
@@ -3448,8 +3430,8 @@ mod tests {
             )
             .await
         });
-        // Nobody listens on that port, so the ICMP error lands on the
-        // next recv; the relay must drop it and stay alive.
+        
+        
         input_tx.send(vec![1, 2, 3]).await.unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(
@@ -3460,9 +3442,9 @@ mod tests {
         relay.abort();
     }
 
-    /// #210: the budget is enforced in the recv arm, not only in the
-    /// 5 s sweep. A double echo over the packet budget yields exactly
-    /// one forwarded DATA; the second reply is dropped, stream alive.
+    
+    
+    
     #[tokio::test]
     async fn udp_relay_enforces_budget_in_recv_arm() {
         // Echoes every datagram twice.
@@ -3518,8 +3500,8 @@ mod tests {
             Packet::Data { payload, .. } => assert_eq!(payload, vec![7]),
             other => panic!("expected DATA, got {other:?}"),
         }
-        // The doubled reply: the first rides within the budget, the
-        // second is over it and must be dropped in the recv arm.
+        
+        
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(
             ws_rx.try_recv().is_err(),
@@ -3531,12 +3513,12 @@ mod tests {
     }
     // ---- Socket-level auth and exposure tests (2026-10-07 audit).
     // The CONTINUE-first bypass could not be caught by check_auth
-    // unit tests: only a real socket drives the handshake loop. ----
+    
 
     /// #533: an engine-route document the browser loads without the
     /// service worker (a sandboxed frame, measured on Chromium with
     /// CDP fromServiceWorker=false) must land on the honest notice
-    /// page, not a silent bare 404. A plain static miss keeps its
+    
     /// bare 404.
     #[tokio::test]
     async fn engine_route_bypass_serves_notice() {
@@ -3572,7 +3554,7 @@ mod tests {
         );
     }
 
-    /// Bind the real axum app on an ephemeral port, with ConnectInfo.
+    
     async fn serve_app(cfg: Config) -> SocketAddr {
         let shared = Shared::new(cfg);
         let app = build_app(shared);
@@ -3602,7 +3584,7 @@ mod tests {
         req.into_bytes()
     }
 
-    /// Open a TCP connection, send the upgrade request, return the
+    
     /// response head plus the live stream.
     async fn http_upgrade(
         addr: &SocketAddr,
@@ -3613,9 +3595,9 @@ mod tests {
         s.write_all(&upgrade_request(addr, origin, protocol))
             .await
             .unwrap();
-        // Read the head one byte at a time: the server's opening wisp
+        
         // packet follows the 101 immediately, and a chunked read
-        // swallows it into the head buffer (the auth tests then wait
+        
         // for a packet this helper ate).
         let mut buf = Vec::new();
         let mut one = [0u8; 1];
@@ -3628,7 +3610,7 @@ mod tests {
         (String::from_utf8_lossy(&buf).into_owned(), s)
     }
 
-    /// Send one masked binary WebSocket frame (client frames MUST be
+    
     /// masked per RFC 6455). Short payloads only.
     async fn ws_send(s: &mut tokio::net::TcpStream, payload: &[u8]) {
         assert!(
@@ -3642,7 +3624,7 @@ mod tests {
         s.write_all(&frame).await.unwrap();
     }
 
-    /// Read one binary WebSocket frame's payload; None on a close
+    
     /// frame, an unexpected opcode, or EOF.
     async fn ws_recv(s: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
         let mut hdr = [0u8; 2];
@@ -3702,7 +3684,7 @@ mod tests {
 
     #[tokio::test]
     async fn auth_continue_first_bypass_is_closed() {
-        // The reported bypass: a v2 client that sends CONTINUE as its
+        
         // first packet completes the handshake without any INFO
         // exchange, so check_auth never ran and the CONNECT gate
         // passed the unverified session.
@@ -3756,7 +3738,7 @@ mod tests {
 
     #[tokio::test]
     async fn auth_v1_rejected_when_configured() {
-        // v1 carries no extensions, so a v1 client can never
+        
         // authenticate; the rejection follows the opening packet.
         let addr = serve_app(auth_cfg()).await;
         let (head, mut sock) = http_upgrade(&addr, None, false).await;
@@ -3773,7 +3755,7 @@ mod tests {
 
     #[tokio::test]
     async fn auth_valid_password_session_opens_streams() {
-        // The fix must not break the real flow: INFO with the password
+        
         // extension, then CONTINUE, then a CONNECT that the
         // destination policy answers (loopback is blocked here).
         let addr = serve_app(auth_cfg()).await;
@@ -3825,7 +3807,7 @@ mod tests {
         }
     }
 
-    /// Open a v2 session on an auth-free server and finish the handshake.
+    
     async fn open_v2(addr: &SocketAddr) -> tokio::net::TcpStream {
         let (head, mut sock) = http_upgrade(addr, None, true).await;
         assert!(head.starts_with("HTTP/1.1 101"), "upgrade failed: {head}");
@@ -3973,13 +3955,13 @@ mod tests {
 
     #[test]
     fn auth_config_fails_closed() {
-        // Half-set credentials are a hard error, never a silent None.
+        
         assert!(auth_config(Some("ada".into()), None, None).is_err());
         assert!(auth_config(None, Some("hunter2".into()), None).is_err());
-        // A malformed key is a hard error, whatever its length.
+        
         assert!(auth_config(None, None, Some("zz".into())).is_err());
         assert!(auth_config(None, None, Some("g".repeat(64))).is_err());
-        // 64 valid hex chars that are not a curve point are a hard
+        
         // error too: from_bytes must run at startup (#212).
         let mut bad = [0xffu8; 32];
         while ed25519_dalek::VerifyingKey::from_bytes(&bad).is_ok() {
@@ -4049,7 +4031,7 @@ mod tests {
 
     #[test]
     fn kdl_config_rejects_unknown_nodes_and_bad_values() {
-        // Unknown nodes are hard errors: a typo must not silently
+        
         // leave a setting at its default.
         assert!(Config::from_kdl("nonsense \"x\"").is_err());
         // Below-minimum and malformed values fail like env_num.

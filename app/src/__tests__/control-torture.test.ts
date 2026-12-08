@@ -2,39 +2,19 @@ import "fake-indexeddb/auto";
 import { getEmbedderOrigin, setEmbedderOrigin } from "../swstate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Control-plane torture suite (bug-scout round, coverage-guided).
-   control.ts entered this round at 47.6% lines / 65.6% branches /
-   57.1% functions never executed by any of the 2648 tests: the whole
-   zl:find/downloads/recording/session/embedder block, the guest and
-   relay registration arms, the wsOpen dark branches and every
-   validation refusal was dark. Methodology matches the cookies and
-   sw rounds: deterministic edge cases at the dark seams first, then
-   a seeded differential fuzz through the dispatcher where every
-   deviation must be classified - an unclassified deviation fails.
 
-   The heavy leaves stay mocked exactly like control.test.ts (the
-   transport seam, the ws bridge factories, the request pipeline's
-   fetchers); the control plane itself, the cookie jar, the codec,
-   the recording/session/download/doctor subsystems and the sender
-   gate all run REAL. */
 
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   engineReady: async () => {},
-  /* Real setPrimaryWisp validates ws(s):// or ""; mirror that so the
-     zl:wispPrimary wiring tests exercise the control seam, not the
-     transport's own validator (transport.test.ts owns that). */
+  
   setPrimaryWisp: (u: unknown) =>
     u === "" || (typeof u === "string" && (u.startsWith("ws://") || u.startsWith("wss://"))),
   altRegister: () => {},
   altConfigured: () => false,
-  /* control.ts calls the epoxy UA exporter (setEpoxyUserAgent) on the
-     wire-default UA set arm; the torture harness keeps no real
-     transport singletons, so the arm is a plain no-op here. */
+  
   setEpoxyUserAgent: () => {},
-  /* Same no-op for the explicit TLS voice arm: the harness keeps no
-     transport singletons, and the null voice leaves the harness
-     moored to the UA-synced default. */
+  
   setEpoxyIdentityVoice: () => {},
   epoxyIdentityVoiceOf: (v: unknown) => null,
   wispTransport: {
@@ -50,9 +30,7 @@ const transportState = vi.hoisted(() => ({
   switched: [] as string[],
 }));
 
-/* ws bridge factories captured: the torture must be able to prove a
-   refused zl:wsOpen never reached the transport, and that whatever
-   DID reach it carries only token-grammar protocol strings. */
+
 const wsState = vi.hoisted(() => ({
   opens: [] as Array<{ port: unknown; url: string; protocols: unknown[]; headers: unknown }>,
   relayOpens: [] as Array<{ port: unknown; url: string; protocols: unknown[] }>,
@@ -87,15 +65,13 @@ vi.mock("../request", async (importOriginal) => {
     pageCacheClear: async () => {
       reqState.cacheClears++;
     },
-    /* guestRegister script fetch: 404 by default (refusal path), a
-       test flips it to 200 when it wants the accept path. */
+    
     ghosteryListFetch: async () =>
       new Response(reqState.ghosteryBody, { status: reqState.ghosteryStatus }),
   };
 });
 
-/* The extension dispatcher is captured (not run): its registry stays
-   real so routing is exercised, its machinery has its own suites. */
+
 const extState = vi.hoisted(() => ({ dispatched: [] as unknown[] }));
 vi.mock("../extensions/control", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../extensions/control")>();
@@ -163,10 +139,7 @@ const mkEvent = (
 
 const fetchState = { status: 200, body: "/* finder stub */" };
 
-/* selfOver merges into the worker self stand-in; globalOver replaces
-   standalone globals (caches) - conflating them silently drops the
-   override, which is exactly the kind of harness bug this suite
-   exists to not have. */
+
 const stubGlobals = (
   selfOver: Record<string, unknown> = {},
   globalOver: { caches?: unknown } = {},
@@ -191,17 +164,14 @@ const mkDeps = () => ({
 
 const hostEvent = (msg: unknown, opts?: Parameters<typeof mkEvent>[2]) =>
   mkEvent(ORIGIN + "/", msg, opts);
-/* A proxied page whose route decodes to the given origin. */
+
 const pageEvent = (destOrigin: string, msg: unknown) =>
   mkEvent(ORIGIN + encodeDest(destOrigin + "/"), msg);
 
-/* RFC 6455 token grammar: the charset native WebSocket accepts in
-   subprotocol positions. The differential oracle for the fuzz. */
+
 const WS_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,255}$/;
 
-/* The route-prefix grammar the fixed engine must enforce; the fuzz
-   oracle mirrors it exactly, so any deviation is a classification
-   failure, not a judgement call. */
+
 const SCHEME_PREFIX = /^\/[A-Za-z0-9_-]{1,32}\/$/;
 const RESERVED_SEGMENTS = new Set(["__zl_nav__", "__zl_navh__", "zl-ext", "zl-cs", "zlsw-register"]);
 const schemePrefixValid = (p: unknown): p is string => {
@@ -210,8 +180,7 @@ const schemePrefixValid = (p: unknown): p is string => {
   return !seg.startsWith("__zl") && !RESERVED_SEGMENTS.has(seg);
 };
 
-/* Deterministic LCG (mulberry32) - the same seeded shape as the
-   cookies and sw torture rounds. */
+
 const mulberry32 = (seed: number) => () => {
   seed |= 0;
   seed = (seed + 0x6d2b79f5) | 0;
@@ -229,14 +198,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/* ---- A. route-prefix poisoning --------------------------------------
-   setScheme never validated anything: zl:config {prefix:""} (or "/",
-   "j", "/a/b/", a reserved engine root) was applied with ok:true,
-   persisted into route-config, and restored on every boot. "" and
-   "/" collapse isEnginePath to true for EVERY same-origin path, so
-   the host's own pages become "proxied pages": the host-only gate
-   refuses zl:config itself, zl:doctor included - a permanent,
-   restart-surviving lockout the operator cannot debug. */
+
 
 describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   it.each([
@@ -283,9 +245,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   it("a poisoned empty prefix must not lock the host out of its own control plane", async () => {
     const bad = hostEvent({ type: "zl:config", prefix: "" });
     await handleControlEvent(bad.ev, mkDeps());
-    /* The lockout demonstration: with prefix "" applied, the host page
-       at "/" classifies as a proxied page, so even zl:doctor - the
-       tool that exists to diagnose a wedged engine - is refused. */
+    
     const doc = hostEvent({ type: "zl:doctor" });
     await handleControlEvent(doc.ev, mkDeps());
     const reply = doc.posted[0] as { ok: boolean; error?: string };
@@ -296,9 +256,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   });
 
   it("a refused config changes no other knob (atomic refusal)", async () => {
-    /* httpsUpgrade and imageLazy both default true - the pin is that
-       a refused prefix leaves EVERY knob exactly as it was, so the
-       payload's imageLazy:false must never land. */
+    
     const ev = hostEvent({ type: "zl:config", prefix: "", httpsUpgrade: false, imageLazy: false });
     await handleControlEvent(ev.ev, mkDeps());
     expect((ev.posted[0] as { ok: boolean }).ok).toBe(false);
@@ -310,9 +268,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   });
 
   it("the restore arms fall back to the default shape for a poisoned persisted value", () => {
-    /* The KDL/legacy restore paths delegate to the same validated
-        setScheme; the codec contract is pinned here (the full
-        sw.ts re-import suites own the cache arms end to end). */
+    
     expect(setScheme("")).toBe(false);
     expect(setScheme("/")).toBe(false);
     expect(setScheme("/__zl_navh__/")).toBe(false);
@@ -322,12 +278,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   });
 });
 
-/* ---- B. zl:wsOpen protocol tokens -----------------------------------
-   msg.protocols is page-controlled and passed to the transport
-   handshake verbatim. Native WebSocket throws SyntaxError for
-   non-token subprotocols; the control plane happily forwarded
-   CRLF-bearing strings (header-injection-shaped input for the
-   vendored ws client), non-strings and duplicates. */
+
 
 describe("B. zl:wsOpen protocol token validation", () => {
   const wsOpen = (protocols: unknown) =>
@@ -397,9 +348,7 @@ describe("C. zl:teardown", () => {
       await Promise.resolve(w).catch((e) => {
         escaped = e;
       });
-      /* The reply already said ok:true; the unregister failure must
-         surface as a diagnostic, not as an unhandled rejection the
-         browser logs after the event lifetime ended. */
+      
       expect(escaped).toBeNull();
     }
     expect(ev.posted).toContainEqual({ ok: true });
@@ -520,10 +469,7 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
 
 describe("D2. zl:fingerprint cache-drop (#377)", () => {
   it("a profile-key change drops the page cache; a repeat does not", async () => {
-    /* The drop is keyed on the RAW profile value (JSON), independent
-       of whether swstate accepts the profile - that is the #377
-       contract: whatever the host pushes next never shares the old
-       profile's cached pages. */
+    
     const before = reqState.cacheClears;
     const first = hostEvent({ type: "zl:fingerprint", profile: { userAgent: "A/1" } });
     await handleControlEvent(first.ev, mkDeps());
@@ -539,8 +485,7 @@ describe("D2. zl:fingerprint cache-drop (#377)", () => {
 
 describe("D3. session recording (#29/1.9)", () => {
   afterEach(async () => {
-    /* `rec` and the forced tracing side effect are module state; a
-       leftover recording would bleed into every later describe. */
+    
     const stop = hostEvent({ type: "zl:recordStop" });
     try {
       await handleControlEvent(stop.ev, mkDeps());
@@ -638,8 +583,7 @@ describe("D5. encrypted session export/import (#599-class honesty)", () => {
     for (const w of ev.waits) await w;
     const reply = ev.posted[0] as { ok: boolean; blob: { zlSession: number } };
     expect(reply.ok).toBe(true);
-    /* The blob is the structured-clone session container, ciphertext
-       inside; the passphrase never appears in the reply. */
+    
     expect(reply.blob.zlSession).toBe(1);
     expect(JSON.stringify(ev.posted)).not.toContain(PASS);
   });
@@ -752,10 +696,7 @@ describe("D7. guest kernel registration arms (#477)", () => {
     ["zl:guestHost", "guest host registration needs a port"],
     ["zl:relayRegister", "relay registration needs a port"],
   ])("%s without a port is refused silently (nothing to answer on)", async (type) => {
-    /* The reply rides e.ports[0]; with no port the refusal is
-       inherently silent - the branch is defense, not an answer
-       path. The pin: no crash, no waitUntil armed, and the relay
-       kernel never flips available. */
+    
     const ev = {
       data: { type },
       ports: [],
@@ -786,8 +727,7 @@ describe("D7. guest kernel registration arms (#477)", () => {
     });
     await handleControlEvent(undecodable.ev, mkDeps());
     expect(undecodable.posted[0]).toMatchObject({ ok: false });
-    /* A decodable sender addresses its OWN origin only; unregistering
-       an unknown scope is a successful no-op by kernel design. */
+    
     const own = pageEvent("https://g.example", {
       type: "zl:guestUnregister",
       scriptURL: "https://g.example/sw.js",
@@ -933,9 +873,7 @@ describe("D10. zl:docCookie port (#35/#534)", () => {
       recordRealmOrigin(cid, "https://accounts.google.com/_/bscframe");
       const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: cid });
       await handleControlEvent(ev.ev, mkDeps());
-      /* the sentinel realm reads the accounts.google.com jar view
-         (here: the just-written cookie), exactly like the main page
-         realm - a real same-origin frame shares the jar. */
+      
       expect(ev.posted[0]).toMatchObject({ ok: true, cookie: "a=1" });
     } finally {
       realmOriginReset();
@@ -978,12 +916,7 @@ describe("D11. zl:wsOpen dark branches", () => {
     expect(ev.portState.closed).toBe(true);
   });
 
-  /* #755: a zl:wsOpen that fails before WsBridge.open used to emit no
-     WS_* DIAG stage events at all (the bridge emits them only once it
-     runs), so a socket dying at the control seam was invisible in the
-     diagnostics ring. Every pre-bridge failure must surface one
-     WS_ERROR plus one abnormal WS_CLOSE, while keeping the port
-     semantics. */
+  
   it.each([
     ["bad message", () => hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: ["bad\r\ntoken"] }), "bad zl:wsOpen"],
     ["transport unavailable", () => {
@@ -1010,9 +943,7 @@ describe("D11. zl:wsOpen dark branches", () => {
   it("an engine-local ws URL retargets to the sender's own virtual origin", async () => {
     wsState.opens.length = 0;
     wsState.relayOpens.length = 0;
-    /* The sender's route decodes to https://page.example/, so an
-       engine-local ws URL with a decodable route tail resolves
-       against that origin, never the engine's own. */
+    
     const ev = mkEvent(ORIGIN + encodeDest("https://page.example/"), {
       type: "zl:wsOpen",
       url: "wss://w.example.org" + encodeDest("https://page.example/socket"),
@@ -1061,8 +992,7 @@ describe("D13. zl:domInspect validation (#550)", () => {
 
 describe("D14. zl:decodeRoutes bounds (#180)", () => {
   it("truncates to 64 routes, nulls oversized ones, and closes the port after the reply", async () => {
-    /* The oversized entry sits INSIDE the first 64 so the bound,
-       not the truncation, is what nulls it. */
+    
     const routes = ["x".repeat(3000), ...[...Array(70).keys()].map((i) => ORIGIN + encodeDest("https://t.example/" + i))];
     const ev = pageEvent("https://t.example", { type: "zl:decodeRoutes", routes });
     await handleControlEvent(ev.ev, mkDeps());
@@ -1118,7 +1048,7 @@ describe("D15b. zl:pageError", () => {
   });
 });
 
-/* ---- E. zl:find (the whole block was dark) -------------------------- */
+
 
 describe("E. zl:find", () => {
   it.each([
@@ -1160,8 +1090,7 @@ describe("E. zl:find", () => {
     const ev = hostEvent({ type: "zl:find", cmd: "find", dest, pattern: "needle" });
     await handleControlEvent(ev.ev, mkDeps());
     for (const w of ev.waits) await w;
-    /* target.postMessage is NOT awaited by the handler; give the
-       MessageChannel entanglement a tick to deliver the page answer. */
+    
     expect(targetPosted).toHaveLength(1);
     const load = targetPosted[0]!.msg as { type: string; cmd: string; pattern: string; code: string };
     expect(load.type).toBe("zl:findLoad");
@@ -1203,8 +1132,7 @@ describe("E. zl:find", () => {
 });
 
 describe("E2. zl:find with an unavailable finder bundle", () => {
-  /* finderSource caches its one fetch for the worker lifetime, so
-     this case needs a fresh control module. */
+  
   it("answers 'finder bundle unavailable' instead of pretending", async () => {
     vi.resetModules();
     fetchState.status = 404;
@@ -1220,13 +1148,7 @@ describe("E2. zl:find with an unavailable finder bundle", () => {
   });
 });
 
-/* ---- F. seeded differential fuzz ------------------------------------
-   Every message the control plane can receive - garbage types,
-   garbage field soup, hostile senders - must stay inside the
-   contract: a structured reply (or a bridged ws port, or the
-   documented replyless zl:spa404), no escaping rejection, no
-   unhandled rejection, and the route prefix never collapses the
-   engine-path predicate. Any deviation is a failure. */
+
 
 describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
   const rand = mulberry32(0x5ee17c);
@@ -1325,30 +1247,22 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
         } catch (err) {
           escaped = err;
         }
-        /* Invariant 1: the dispatch either completes or its rejection
-           is the documented handler-failure class (a structured
-           "control handler failed" answer rides the port in
-           production via messageListener). */
+        
         if (escaped !== null) {
           expect(escaped).toBeInstanceOf(Error);
         }
-        /* Invariant 2: the message is observable - a reply, a
-           bridged ws port, an escaping (classified) rejection, or the
-           documented replyless zl:spa404. Nothing silent. */
+        
         const bridged =
           wsState.opens.some((o) => o.port === (ev.ev.ports[0] ?? null)) ||
           wsState.relayOpens.some((o) => o.port === (ev.ev.ports[0] ?? null));
         const observable =
           ev.posted.length > 0 || bridged || escaped !== null || msg.type === "zl:spa404" || msg.type === "zl:dlIntent";
         expect(observable).toBe(true);
-        /* Invariant 3: whatever reached the transport handshake is
-           token-shaped - the page never injects non-token protocol
-           strings past the control seam. */
+        
         for (const o of [...wsState.opens, ...wsState.relayOpens]) {
           expect(o.protocols.every((pr) => typeof pr === "string" && WS_TOKEN.test(pr))).toBe(true);
         }
-        /* Invariant 4: the route prefix never collapses the
-           engine-path predicate - the host keeps its control plane. */
+        
         expect(isEnginePath("/devtools.html")).toBe(false);
         expect(senderIsHostPage("/devtools.html", ORIGIN)).toBe(true);
       }
@@ -1360,11 +1274,7 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
   }, 60_000);
 
   it("100 seeded messages over the risky types: the defect classes cannot slip through unclassified", async () => {
-    /* The general soup samples uniformly, so the CRLF-protocol and
-       prefix-collapse classes may never be drawn in 120 iterations;
-       this targeted soup draws ONLY the seams where the three
-       defect classes live, so their absence post-fix is proven,
-       not lucky. */
+    
     const RISKY = [
       "zl:wsOpen", "zl:config", "zl:find", "zl:importSession", "zl:exportSession",
       "zl:guestRegister", "zl:exportDiagnostics", "zl:docCookie", "zl:decodeRoutes",
@@ -1443,13 +1353,7 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
   });
 });
 
-/* ---- #745: guest seams vs the clean virtual-path client ------------
-   A navset-committed page carries the clean virtual path in its own
-   client URL, which no codec arm decodes alone. The guest seams'
-   decodeClientUrl-only derivation nulled such pages, so
-   zl:guestRegister answered "needs a verified page" for a page the
-   engine had just served - x.com's onboarding boot treats that
-   refusal as a fatal SW failure and reload-loops on a blank form. */
+
 describe("#745 guest seams derive the page from serve-time truth", () => {
   it("zl:guestRegister passes page verification for a clean-path client via its VCTX context", async () => {
     const sid = "c745-vctx";
@@ -1461,8 +1365,7 @@ describe("#745 guest seams derive the page from serve-time truth", () => {
     }, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
     const reply = ev.posted[0] as { ok: boolean; error?: string };
-    /* the default 404 script fetch is the NEXT refusal stage: reaching
-       it proves the page was verified and the registration canoncial. */
+    
     expect(reply.ok).toBe(false);
     expect(reply.error).not.toMatch(/verified page/);
     expect(reply.error).toMatch(/script fetch failed/);
@@ -1490,8 +1393,7 @@ describe("#745 guest seams derive the page from serve-time truth", () => {
     }, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
     const reply = ev.posted[0] as { ok: boolean; error?: string };
-    /* the kernel answers with its own not-registered shape (no error
-       field); the oracle is only that page verification passed. */
+    
     expect(reply.error ?? "").not.toMatch(/verified page/);
   });
 

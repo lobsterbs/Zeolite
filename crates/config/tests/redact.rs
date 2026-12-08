@@ -1,6 +1,6 @@
 //! #616 redaction oracle: exact-output rows from the diag.ts
 //! redactSecrets behavior (diag.test.ts asserts containment;
-//! these rows pin the exact TS outputs, computed against the TS
+
 //! regex chain) plus hostile-input rows: the passes are linear
 //! single-pass scanners, so hostile shapes complete instead of
 //! backtracking - linear completion IS the guarantee, no timing
@@ -60,7 +60,7 @@ fn case_insensitive_across_all_passes() {
         redact_secrets("AUTHORIZATION: BEARER Secret1"),
         "AUTHORIZATION: [redacted]"
     );
-    // #722: every cookie pair (and attribute) on the line is redacted.
+    
     assert_eq!(
         redact_secrets("Cookie: SESSION=abc; path=/"),
         "Cookie: [redacted]"
@@ -74,8 +74,8 @@ fn case_insensitive_across_all_passes() {
 
 #[test]
 fn unicode_whitespace_terminates_values_like_js_s() {
-    // U+00A0 is ECMAScript \s: the value stops there in TS, so
-    // it stops here too and the rest of the query survives.
+    
+    
     let src = "?code=abc\u{a0}def&x=1";
     assert_eq!(redact_secrets(src), "?code=[redacted]\u{a0}def&x=1");
 }
@@ -108,11 +108,11 @@ fn hostile_inputs_complete_linearly() {
     assert_eq!(redact_secrets(&userinfo), "http://[redacted]@x");
 }
 
-/// #633: a bare origin (no path, no trailing @) ended the URL
-/// userinfo scan at bytes.len() and the '@' check indexed out of
+
+
 /// bounds, trapping the seam wasm. netlog redacts header values
 /// individually and Origin / access-control-allow-origin values
-/// are exactly this shape. JS parity: no '@' means no match, the
+
 /// string passes through unchanged.
 #[test]
 fn bare_origin_strings_pass_through_without_userinfo() {
@@ -132,7 +132,7 @@ fn every_pair_of_a_cookie_request_header_is_redacted() {
         redact_secrets("Cookie: sid=abc123; csrf=LEAK2; theme=dark"),
         "Cookie: [redacted]"
     );
-    // the value runs to end of line, attributes included (matches diag.ts)
+    
     assert_eq!(
         redact_secrets("Set-Cookie: sid=abc; Path=/; HttpOnly"),
         "Set-Cookie: [redacted]"

@@ -3,13 +3,7 @@ import { describe, expect, it } from "vitest";
 import { applyPerfStackShim } from "../bootstrap/perfstack";
 import { b64uEncode } from "../codec";
 
-/* #wave2 rows 11/12: perfstack relabels engine-route performance entry
-   names and Error stack script URLs to virtual URLs in a gated realm.
-   Fake realm: location.origin is the (native) engine origin, __zlVO
-   the virtual origin, exactly the split-origin deployment shape.
-   #812: engine-owned routes that cannot decode page-side (keyed
-   tokens) are DROPPED from the entry collections - an origin-swapped
-   https://<site>/zl/<opaque> is an URL the real site never serves. */
+
 
 const ENGINE = "https://engine.example";
 const VO = "https://accounts.google.com";
@@ -57,9 +51,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
       getEntriesByType(t: string): Array<{ name: string }>;
     };
     const names = perf.getEntries().map((e: { name: string }) => e.name);
-    /* decoded keyless tail -> true destination; undecodable /j/ token,
-       /zl/<opaque> and /zlsw/navset dropped; cdn untouched; the
-       path-shaped route origin-swaps (a plausible same-site path). */
+    
     expect(names).toEqual([
       "https://accounts.google.com/_/bscframe",
       "https://cdn.example/lib.js",
@@ -107,8 +99,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
       return "stack";
     };
     applyPerfStackShim(w);
-    /* a dropped frame would change the stack shape; the impossible
-       name is the lesser evil for stacks */
+    
     const site = { getFileName: () => `${ENGINE}/zl/opaque123`, toString() { return "at foo"; } };
     (E.prepareStackTrace as (e: Error, s: unknown[]) => string)(new Error("boom"), [site]);
     expect(seen).toEqual([`${VO}/zl/opaque123`]);
@@ -135,9 +126,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
     applyPerfStackShim(w);
     const perf = w.performance as { getEntries(): Array<{ name: string }> };
     const names = perf.getEntries().map((e: { name: string }) => e.name);
-    /* decoded route still wins; engine-internal entries still drop
-       (a native name would leak the engine host); the path-shaped
-       route has no virtual origin to swap to and stays native */
+    
     expect(names).toEqual([
       "https://accounts.google.com/_/bscframe",
       "https://cdn.example/lib.js",

@@ -8,14 +8,7 @@ import { redirectUrlFor } from "../identity";
 
 const enc = new TextEncoder();
 
-/* #522: identity.getRedirectURL pins Firefox's own derivation
-   (toolkit/components/extensions/child/ext-identity.js): sha1-hex of
-   the extension id as the subdomain under the pref-governed redirect
-   domain (extensions.allizom.org, the
-   extensions.webextensions.identity.redirectDomain default), the
-   path appended as a URL pathname. The literal vectors below were
-   computed with node's own sha1, an independent oracle; the member is
-   SYNC because Firefox's schema returns a plain string. */
+
 
 const ID = "zeolite.parity@example";
 const HASH = "f846dc68316f27ed3f13bdd3e29cc9f68e2a76a6";
@@ -50,7 +43,7 @@ describe("identity.getRedirectURL firefox derivation (#522)", () => {
     expect(redirectUrlFor(ID, "")).toBe(BASE);
     expect(redirectUrlFor(ID, "oauth2/callback")).toBe(BASE + "oauth2/callback");
     expect(redirectUrlFor(ID, "/a/b")).toBe(BASE + "a/b");
-    /* Different id, different digest - the derivation is per-id. */
+    
     expect(redirectUrlFor("other@example")).not.toContain(HASH);
   });
 

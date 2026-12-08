@@ -1,12 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #734 end-to-end: an upstream 4xx/5xx on a proxied fetch must surface in
-   the user-facing diagnostics ring (a browser-level resource failure
-   never fires - the worker answered the fetch). The transport module is
-   mocked the way request.test.ts mocks it: these tests pin the
-   recordUpstreamStatus wiring through the real handleFetch hop loop, not
-   the transport. */
+
 
 const transportMock = vi.hoisted(() => ({
   urls: [] as string[],
@@ -79,10 +74,10 @@ describe("upstream 4xx/5xx surfaces in the diagnostics ring through handleFetch 
     handleFetch(ev);
     expect(armed.length).toBe(1);
     const served = await armed[0]!;
-    /* the page still gets the honest upstream status ... */
+    
     expect(served.status).toBe(502);
     expect(transportMock.urls).toEqual(["https://site.example/chunk-abc.js"]);
-    /* ... and the ring shows the cluster instead of silence (#733 class) */
+    
     const evs = DIAG.eventsSince(before).filter((e) => e.message.includes("#734"));
     expect(evs).toHaveLength(1);
     expect(evs[0].category).toBe("UPSTREAM");

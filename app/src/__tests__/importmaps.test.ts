@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-/* #554 acceptance: unit coverage for the TS-side import map layer -
-   the incremental document scanner, the per-page registry, and the
-   bare-specifier resolver the module-worker serve seams use. */
+
 
 import {
   IMPORTMAP_BODY_CAP,
@@ -72,11 +70,9 @@ describe("importmapScanner", () => {
     const bodies: string[] = [];
     const scan = importmapScanner((b) => bodies.push(b));
     const big = "x".repeat(IMPORTMAP_BODY_CAP + 1);
-    /* Single chunk: the whole body and its close tag arrive together,
-       so the truncation gate at note time is the only guard. */
+    
     scan.feed('<script type="importmap">' + big + "</script>");
-    /* A body past the cap also exhausts the scan-text bound, so the
-       scanner stops for the whole document. */
+    
     expect(bodies).toEqual([]);
   });
 
@@ -98,9 +94,7 @@ describe("importmapNote", () => {
     expect(reg.pages.size).toBe(0);
     importmapNote(reg, "https://page.host/app", '{"imports":{"react":"https://esm.sh/react"}}');
     expect(reg.pages.size).toBe(1);
-    /* A second map within the same document: new keys merge; a
-       redefined key keeps the FIRST mapping (direct-Chromium probe:
-       the later duplicate is dropped with a console warning). */
+    
     importmapNote(reg, "https://page.host/app", '{"imports":{"vue":"https://esm.sh/vue","react":"https://esm.sh/react-19"}}');
     expect(reg.pages.size).toBe(1);
     expect(resolveBareImport(reg, "https://page.host/app", "vue")).toBe("https://esm.sh/vue");
@@ -120,9 +114,7 @@ describe("importmapNote", () => {
 
   it("records a scopes-only map and skips invalid rules", () => {
     const reg = newImportmapRegistry();
-    /* Invalid shapes: imports not an object, scopes not an object,
-       a bare-specifier VALUE (Chromium ignores such rules), an
-       empty fallback array. */
+    
     importmapNote(reg, "https://page.host/app", '{"scopes":"x"}');
     expect(reg.pages.size).toBe(0);
     importmapNote(reg, "https://page.host/app", JSON.stringify({
@@ -215,10 +207,7 @@ describe("resolveBareImport", () => {
 });
 
 describe("resolveBareImportFor (scope-aware)", () => {
-  /* Mirrors the direct-Chromium probe semantics: a scoped importer
-     resolves through the longest matching scope, cascading to the
-     next scope and then top-level on a miss; a matched rule (block
-     or unresolvable) decides; scope maps never leak upward. */
+  
   const reg = newImportmapRegistry();
   importmapNote(reg, "https://page.host/app", JSON.stringify({
     imports: { a: "https://x/top-a", onlytop: "https://x/top-only", blocked: null },
@@ -239,10 +228,10 @@ describe("resolveBareImportFor (scope-aware)", () => {
   });
 
   it("cascades from the longest scope to shorter scopes on a miss, then top-level", () => {
-    /* mid lives only in /sub/; the /sub/deep/ importer still finds it. */
+    
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/deep/mod.mjs", "mid"))
       .toBe("https://x/mid");
-    /* onlytop lives only at top level; a scoped importer falls back. */
+    
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/mod.mjs", "onlytop"))
       .toBe("https://x/top-only");
   });
@@ -255,7 +244,7 @@ describe("resolveBareImportFor (scope-aware)", () => {
     /* /other/ blocks "blocked" outright. */
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/other/mod.mjs", "blocked"))
       .toBeNull();
-    /* A top-level block still blocks a scoped importer (no scope rule). */
+    
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/mod.mjs", "blocked"))
       .toBeNull();
   });
@@ -276,19 +265,13 @@ describe("resolveBareImportFor (scope-aware)", () => {
   });
 });
 
-/* The serve-seam key space: the registry lives in page space, so the
-   worker seams must decode the creating document's ENGINE-route
-   referrer before recovering the page key. Keying (or recovering)
-   in engine-route space normalized every scope prefix onto the
-   proxy origin, where no page-space importer URL could ever match -
-   the scoped-worker failure the e2e pins (suite/e2e/importmap.mjs
-   leg 2). */
+
 describe("importmap serve-seam key space (#554 scoped workers)", () => {
   it("recovers the page-space page URL from an engine-route referrer", () => {
     const pageUrl = "https://fx.example/dir/scoped.html";
     const route = "https://sw.example" + encodeDest(pageUrl);
     expect(referrerDest(route, "")).toBe(pageUrl);
-    /* A page-space referrer is not an engine route: no decode. */
+    
     expect(referrerDest(pageUrl, "")).toBeNull();
   });
 
@@ -304,8 +287,7 @@ describe("importmap serve-seam key space (#554 scoped workers)", () => {
         },
       },
     }));
-    /* The worker script's page-space URL is the importer for its
-       own top-level imports (what the fixed serve seams pass). */
+    
     const inScope = "https://fx.example/dir/sub/worker.mjs";
     expect(resolveBareImportFor(reg, pk, inScope, "scopedlib")).toBe("https://fx.example/lib/s.js");
     expect(resolveBareImportFor(reg, pk, inScope, "mylib")).toBe("https://fx.example/lib/sublib.js");
@@ -317,8 +299,7 @@ describe("importmap serve-seam key space (#554 scoped workers)", () => {
 
   it("never matches a page-space importer through an engine-route key (the pre-fix drift)", () => {
     const reg = newImportmapRegistry();
-    /* The old seams recorded under the engine route of the page;
-       scope keys then normalized onto the proxy origin. */
+    
     const engineKey = pageKeyOf("https://sw.example" + encodeDest("https://fx.example/dir/scoped.html"), "https://sw.example")!;
     importmapNote(reg, engineKey, JSON.stringify({
       scopes: { "/dir/sub/": { scopedlib: "https://fx.example/lib/s.js" } },

@@ -2,13 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { swShimApply } from "../swshim";
 import { swc } from "../bootstrap/siteid";
 
-/* #708: navigator.serviceWorker.controller leaked the engine origin in
-   virtualized page realms (scriptURL https://<engine>/zlsw/sw.js) while
-   a direct load of the same site shows null. The sw shim now shadows
-   the container's controller to null once the page's virtual base
-   resolves off the engine origin, and publishes the captured worker as
-   the non-enumerable __zlSwCtl handle for the engine's own seams
-   (siteid.swc). */
+
 
 const ENGINE = "https://engine.example";
 
@@ -41,7 +35,7 @@ describe("swshim controller virtualization (#708)", () => {
     const g = globalThis as unknown as Record<string, unknown>;
     expect(g.__zlSwCtl).toBe(real);
     expect(Object.prototype.propertyIsEnumerable.call(globalThis, "__zlSwCtl")).toBe(false);
-    /* the page-facing getter is null, the engine seam still gets the worker */
+    
     expect(c.controller).toBeNull();
     expect(swc()).toBe(real);
   });
@@ -89,12 +83,12 @@ describe("#833: controllerchange recapture", () => {
     expect((g.__zlSwCtl as { tag: string }).tag).toBe("v1");
     expect(swc()).toBe(live);
     expect(listeners.length).toBe(1);
-    /* the update poll swap: a new worker claims the client */
+    
     live = { postMessage: () => undefined, tag: "v2" };
     for (const l of listeners) l();
     expect((g.__zlSwCtl as { tag: string }).tag).toBe("v2");
     expect(swc()).toBe(live);
-    /* the page-facing getter still virtualizes to null, the engine seam follows the swap */
+    
     expect(c.controller).toBeNull();
     expect(swc()).toBe(live);
   });

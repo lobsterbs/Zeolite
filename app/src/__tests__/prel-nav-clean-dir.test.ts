@@ -1,18 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Speedometer-class regression (browserbench Speedometer3.1 through the
-   engine): a guarded child realm re-emits a RELATIVE iframe-src input as
-   <routePath>/__zl_prel__/<encoded>. makeRel concatenates routePath + NAVP
-   verbatim, so a routePath ending in "/" mints a doubled separator slash
-   and the SW's parentPath slice recovers the committed pathname exactly,
-   trailing slash included. The nav-store fallback used to anchor on the
-   nav-handle token's ORIGIN only, so the relative body joined at the
-   origin root (https://browserbench.org/resources/...) and upstream
-   answered its 404 page. The store record's own committed URL carries the
-   real directory: the SW now decodes the FULL destination
-   (decodeCommittedHandle, MAC-verified, fail-closed) and the body joins
-   at https://browserbench.org/Speedometer3.1/resources/... */
+
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -45,8 +34,7 @@ const SITE = "https://browserbench.org";
 const NAVP = "/__zl_prel__";
 const PANE_CLEAN = "/Speedometer3.1/";
 const REL_TAIL = "resources/todomvc/architecture-examples/lit-complex/dist/index.html";
-/* the minted shape: makeRel emits routePath + NAVP + "/" + enc verbatim,
-   so a trailing-slash routePath yields a doubled slash before __zl_prel__ */
+
 const STRAND = PANE_CLEAN + NAVP + "/" + encodeURIComponent(REL_TAIL);
 
 const mkEvent = (url: string, referrer: string) => {
@@ -79,8 +67,7 @@ const putRecord = (token: string) =>
   });
 
 beforeEach(async () => {
-  /* let the module-eval routeRestore settle before the key is set, so the
-     NAVH token decodes on every test (same as prel-nav-clean) */
+  
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -110,8 +97,7 @@ describe("relative prel body under a clean-tail commit joins at the real directo
     const token = encodeNavHandle(SITE)!;
     expect(token).not.toBeNull();
     putRecord(token);
-    /* text/plain: the harness runs in node, a text/html body would arm the
-       streaming rewriter and its wasm import rejects unhandled there */
+    
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
     const { ev, armed } = mkEvent(ORIGIN + STRAND, ORIGIN + PANE_CLEAN);
     handleFetch(ev);

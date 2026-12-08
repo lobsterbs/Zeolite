@@ -1,11 +1,11 @@
-//! Hand-rolled JSON emission for the wasm seams: the pure core
+
 //! crates stay serde-free and the lockfile gains nothing. Every
 //! emitted shape mirrors the TS structure exactly - optional
-//! CspSource fields are ABSENT when None (null would flip the
+
 //! sourceMatches branches, since null !== undefined in JS),
 //! empty rules lists are omitted like parseRulesKdl's {} output,
 //! and maps keep insertion order, never sorted. Non-finite
-//! numbers emit as null: JSON cannot carry Infinity, so a
+
 //! hostile 1e999 arg dies there instead of poisoning the
 //! payload (profile validation rejects it either way).
 
@@ -37,7 +37,7 @@ pub(crate) fn jstr(s: &str, out: &mut String) {
 }
 
 /// JS-Number-shaped output. JSON has no Infinity or NaN: those
-/// degrade to null (the honest floor; TS would have carried the
+
 /// value but profile validation rejects non-finite caps anyway).
 fn num(n: f64) -> String {
     if !n.is_finite() {
@@ -178,7 +178,7 @@ pub(crate) fn engine_plan(p: &EnginePlan) -> String {
     out
 }
 
-/// RulesData as the TS RulesData shape: empty lists are omitted,
+
 /// exactly like the TS {} + push-on-demand output.
 pub(crate) fn rules_data(d: &RulesData) -> String {
     let mut out = String::from("{");
@@ -344,7 +344,7 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
     out.push('}');
 }
 
-/// SiteRules as the TS SiteRules shape: only set fields emit, and
+
 /// the fingerprint null-drop already happened in the crate
 /// (kdlNodeValue null never assigns), matching rulesFromNodes.
 pub(crate) fn site_rules(rules: &SiteRules) -> String {

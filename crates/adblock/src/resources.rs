@@ -1,9 +1,9 @@
 //! Minimal builtin redirect resources for the adblock engine.
 //!
-//! Only resources that are fully generated and byte verified are shipped:
-//! transparent 1x1 and 32x32 PNGs plus a transparent 1x1 GIF. Rules that
-//! redirect to other resource names still block the request; they simply
-//! substitute no body. Nothing that can execute is ever included.
+
+
+
+
 
 use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
 
@@ -22,7 +22,7 @@ fn image(name: &str, mime: MimeType, content: &str) -> Resource {
     }
 }
 
-/// The builtin resource set: transparent images usable by $redirect rules
+
 /// plus an empty noop text resource.
 pub fn builtin_resources() -> Vec<Resource> {
     vec![

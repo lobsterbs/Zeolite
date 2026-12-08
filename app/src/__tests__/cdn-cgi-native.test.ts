@@ -1,11 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-/* Cloudflare cdn-cgi verbatim transit + #414 fetch/XHR HTML body
-   preservation. Two contracts: (1) isCdnCgiUrl classifies the cdn-cgi
-   edge namespace and nothing else; (2) rewriteStream with
-   injectInit=false keeps the URL pass but never splices the document
-   init, so a programmatic HTML-typed read survives byte intact -
-   while the default (document navigations) keeps splicing. */
+
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {

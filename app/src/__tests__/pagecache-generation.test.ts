@@ -2,18 +2,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { syncCacheGeneration } from "../request";
 import { ZEOLITE_BASE_VERSION } from "../swstate";
 
-/* Cache generation: stored entries are post-rewrite bytes, so an
-   engine upgrade must wipe buckets whose entries predate the
-   current base version. The marker lives in its own cache; a
-   mismatch (or a first run) wipes all four bucket caches and
-   rewrites the marker. */
+
 
 type Store = Map<string, Response>;
 const gen = new Map() as Store;
 const deleted: string[] = [];
 
 function vm(m: Store) {
-  /* the real Cache API accepts a plain string key (it becomes the request URL); mirror that */
+  
   const keyOf = (req: Request | string) => (typeof req === 'string' ? req : req.url);
   return {
     match: async (req: Request | string) => m.get(keyOf(req))?.clone() ?? null,

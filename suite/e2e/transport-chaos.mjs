@@ -1,6 +1,4 @@
-/* transport-chaos: kill the wisp server mid-session, click an UNCACHED
-   content link in the
-   proxied frame, expect the honest error page; restart, Try again. */
+
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
 import { chromium } from 'playwright';

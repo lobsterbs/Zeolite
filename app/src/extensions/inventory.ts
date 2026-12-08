@@ -1,27 +1,4 @@
-/* Zeolite extension subsystem: mounted-surface inventory (#516, first
-   slice).
 
-   Issue #516 asks for a machine-readable source of truth driving
-   implementation tracking and automated conformance tests. This
-   module is the seed of that: it walks a MOUNTED api object (the same
-   object an extension receives) and produces a structural inventory —
-   every namespace, and per member whether it is a method, an event
-   object (addListener/removeListener/hasListener) or a constant.
-
-   The conformance tests (inventory.test.ts) hold the mounted surface
-   to four invariants:
-   1. every mounted namespace is documented in the compat matrix
-      (NAMESPACE_COMPAT maps each namespace to the COMPAT keys that
-      claim it; a dangling key or an undocumented namespace fails),
-   2. every event object really is one (all three listener methods),
-   3. no namespace mounts empty,
-   4. permission-gated namespaces stay absent without the permission
-      (feature detection answers honestly).
-
-   What this deliberately is NOT yet: the full MDN inventory with
-   argument schemas and Firefox version annotations. #516 stays open;
-   this slice makes the engine's own surface self-describing so every
-   later wave diffs against a stable machine-readable baseline. */
 
 export interface InventoryMember {
   name: string;
@@ -39,8 +16,7 @@ export function isEventObject(v: unknown): boolean {
   return typeof o.addListener === "function" && typeof o.removeListener === "function" && typeof o.hasListener === "function";
 }
 
-/** Build the structural inventory of a mounted api object (browser
-    or chrome — the namespaces are shared). */
+
 export function buildInventory(api: Record<string, unknown>): InventoryNamespace[] {
   const out: InventoryNamespace[] = [];
   for (const nsName of Object.keys(api).sort()) {
@@ -62,9 +38,7 @@ export function buildInventory(api: Record<string, unknown>): InventoryNamespace
   return out;
 }
 
-/** Every mounted namespace, with the compat-matrix keys that claim
-    it. A namespace not listed here fails the conformance test; a key
-    not present in COMPAT fails it too. */
+
 export const NAMESPACE_COMPAT: Record<string, string[]> = {
   action: ["action.* / browserAction.* / pageAction.*"],
   alarms: ["alarms.*"],

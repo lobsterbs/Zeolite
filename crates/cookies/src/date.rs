@@ -4,15 +4,15 @@
 //! tough-cookie token algorithm) with the documented deviations:
 //! the RFC-optional seconds field, the 1601 year floor, and
 //! day-of-month overflow normalized the way Date.UTC normalizes
-//! it. Pure over the input: returns epoch milliseconds, no clock.
 
-/// The RFC 6265 5.1.1 delimiter set. ':' is not a delimiter: it
+
+
 /// lives inside the time token.
 fn is_delim(c: char) -> bool {
     matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')
 }
 
-/// Leading run of at most `max` ASCII digits: (value, count).
+
 fn leading_digits(tok: &str, max: usize) -> (i64, usize) {
     let mut value: i64 = 0;
     let mut count = 0;
@@ -57,7 +57,7 @@ fn time_token(tok: &str) -> Option<(i64, i64, i64)> {
     Some((hour, minute, second))
 }
 
-/// A 1-2 digit token not followed by a digit (^\d{1,2}(?!\d)).
+
 fn day_token(tok: &str) -> Option<i64> {
     let (d, n) = leading_digits(tok, 2);
     if n == 0 || digit_at(tok, n) {
@@ -66,16 +66,14 @@ fn day_token(tok: &str) -> Option<i64> {
     Some(d)
 }
 
-/// A 2-4 digit token not followed by a digit with the two-digit
+
 /// year windowing (>= 70 -> 19xx, else 20xx).
 fn year_token(tok: &str) -> Option<i64> {
     let (y, n) = leading_digits(tok, 4);
     if !(2..=4).contains(&n) || digit_at(tok, n) {
         return None;
     }
-    /* RFC 6265 5.1.1 steps 3-4 window the year-VALUE, not the
-    token length: "0069" is the year 69 -> 2069, "0070" -> 1970
-    (Firefox windows on the value the same way). */
+    
     Some(if y <= 99 {
         if y >= 70 {
             1900 + y
@@ -116,7 +114,7 @@ fn month_token(tok: &str) -> Option<i64> {
     })
 }
 
-/// Days since the 1970 epoch for a proleptic Gregorian civil
+
 /// date (Howard Hinnant's algorithm, valid over the full i64
 /// range the parser can produce).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -129,9 +127,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// RFC 6265 5.1.1. Tokens are split on the delimiter set, then
-/// the first time, day, month and year tokens are located in
-/// order (a token that supplies one field is never reconsidered
+
+
+
 /// for another, matching the app parser's continue-on-match).
 /// Returns epoch milliseconds, or None when the grammar rejects.
 pub fn parse_cookie_date(s: &str) -> Option<i64> {
@@ -181,7 +179,7 @@ pub fn parse_cookie_date(s: &str) -> Option<i64> {
             }
         }
     }
-    /* day-of-month > 31: the 5.1.1 overflow rule (60-99 minus 1). */
+    
     if overflow_day > 0 && day == -1 {
         day = overflow_day - 1;
         if (1..=31).contains(&day) {
@@ -194,8 +192,7 @@ pub fn parse_cookie_date(s: &str) -> Option<i64> {
     if year < 1601 || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
-    /* Date.UTC normalization: the civil month base plus the day
-    offset reproduces its day-of-month overflow handling. */
+    
     let days = days_from_civil(year, month + 1, 1) + day - 1;
     Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000)
 }

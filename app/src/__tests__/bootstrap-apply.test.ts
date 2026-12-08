@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runShim } from "../bootstrap/apply";
 
-/* #825: runShim installs each bootstrap shim independently - a throw is
-   reported (zl:shimError to the worker, console.warn fallback), returns
-   undefined, and the next shim still runs. */
+
 
 const posted: any[] = [];
 const ctl = () => {

@@ -1,45 +1,4 @@
-/* Real-Chromium E2E harness (issue #35). The transport-level compat
-   suite cannot see browser-runtime behavior; this harness launches a
-   controlled Chromium, registers the built engine (app/dist through
-   zeolite-server), loads deterministic fixture origins through it,
-   runs page JavaScript and asserts routing, browser APIs, rewriter
-   seams, and the #32/#34 privacy properties.
 
-   How a browser-direct escape is distinguished from an engine request
-   (issue #35 acceptance):
-   1. Canary: fixture /api/data sends no CORS headers. A browser-direct
-      cross-origin fetch from the engine page is unreadable (CORS
-      error); an engine-served response is (applyEngineCors stamps the
-      engine's facts). Reading the body is proof of routing.
-   2. Wire log: the engine re-stamps Referer from the real destination,
-      so any fixture hit whose Referer mentions the engine origin or a
-      /j/ route was sent browser-direct.
-   3. CDP: the network capture must show no fixture-origin request that
-      was served with fromServiceWorker !== true, or that failed with
-      no response at all. A request whose SW-served stream the page
-      aborted afterwards (EventSource close) reports loadingFailed WITH
-      its 200: the response did come from the engine, so it is not an
-      escape. The gate fails only on positive evidence.
-
-   #544: the fixtures ship a plaintext ws:// echo endpoint (bridged
-      direct-vs-proxied) and a self-signed TLS origin for wss://. The
-      proxied wss arm cannot verify that cert inside the wasm
-      transport, so that check pins the honest bounded failure.
-      Honest gaps (documented, not faked): the SW-restart group is
-      not covered, and nothing pins engine health after the #550
-      dominspect group because the engine degrades there (#641) -
-      see suite/e2e/README.md. The #36 rewriter
-      constructs have
-      real-Chromium checks below (meta refresh, iframe srcdoc, base
-      href, srcset data URL candidates); SVG paint url() attributes
-      are covered by the rewriter's Rust unit tests instead (a
-      computed-style check would only observe the unresolvable-
-      reference fallback, not the rewrite itself).
-
-   Run: node suite/e2e/e2e.mjs   (from the repo root, after
-   `cargo build -p zeolite-server --release`, an app/dist build with
-   the wasm artifacts, `npm install` in suite/e2e, and
-   `npx playwright install chromium`). */
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -92,11 +51,7 @@ async function waitFor(label, timeoutMs, fn) {
   throw new Error("timeout waiting for " + label + (last ? "; last error: " + last : ""));
 }
 
-/* CDP recorder: fails only on positive evidence of a browser-direct
-   fixture request (a response NOT served by the service worker, or a
-   failure that never received any response - status 0). An SW-served
-   stream the page later aborts (es.close()) reports loadingFailed
-   alongside its 200: served by the engine, not an escape (#34). */
+
 function attachRecorder(pg) {
   const rec = { requests: [] };
   (async () => {
@@ -142,12 +97,7 @@ async function openProxied(target, marker = "#zl-marker", ctx = context, prefix 
     const status = await pg
       .evaluate(() => document.getElementById("zl-status")?.textContent ?? "(no status node)")
       .catch(() => "(page evaluate failed)");
-    /* Registration probe: when the embed fails, say which registration
-       forms the running Chromium accepts. The first browser run of
-       this suite (30 Sep 2026) failed everything on one line: the SW
-       bundle is an ES module and the embedder registered it as a
-       classic script, so evaluation died and every later check timed
-       out on a frame that could never exist. */
+    
     const probe = await pg
       .evaluate(async () => {
         const out = {};
@@ -174,12 +124,7 @@ async function openProxied(target, marker = "#zl-marker", ctx = context, prefix 
 }
 
 async function evalIn(frame, label, js, timeoutMs = 15000) {
-  /* Playwright treats a string argument to evaluate() as an
-     EXPRESSION, never as a function to invoke: the first browser run
-     had every page probe "passing" evaluate with undefined because the
-     function strings were evaluated to function values and dropped.
-     Wrapping in "(" + js + ")()" makes the expression invoke the
-     function and return its result. */
+  
   return await Promise.race([
     frame.evaluate("(" + js + ")()"),
     sleep(timeoutMs).then(() => {
@@ -210,11 +155,7 @@ async function hostControl(pg, message, timeoutMs = 6000) {
     catch { finish({ ok: false, status: "unavailable", error: "postMessage failed" }); }
   }), { message, timeoutMs });
 }
-/* #550: deterministic clientId discovery for one freshly opened
-   proxied page. A unique same-virtual-origin fetch is engine-proxied
-   and logged with the frame's clientId; scanning the netlog for the
-   token names the exact client, instead of guessing the newest row
-   (older checks leave live streams behind). */
+
 async function probeClientId(page, frame) {
   const token = "zl-di-probe-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   await frame.evaluate((t) => fetch(t).catch(() => {}), token);
@@ -224,9 +165,7 @@ async function probeClientId(page, frame) {
   return row.clientId;
 }
 
-/* #544: one page-side ws round trip as an evalIn body. The in-page
-   promise settles on first echo, on close, or on its own deadline -
-   never a silent hang - so the checks can pin exact outcomes. */
+
 function wsEchoProbeJs(url, payload, timeoutMs) {
   return "async () => new Promise((resolve) => { const out = { events: [] }; const ws = new WebSocket(" + JSON.stringify(url) + "); const done = (v) => { try { ws.close(); } catch (e) {} resolve(v); }; const t = setTimeout(() => done({ events: out.events, timeout: true }), " + timeoutMs + "); ws.onerror = () => out.events.push('error'); ws.onclose = (e) => { clearTimeout(t); done({ events: out.events, failed: { code: e.code, wasClean: e.wasClean, reason: e.reason } }); }; ws.onopen = () => { out.events.push('open'); ws.onmessage = (e) => { clearTimeout(t); done({ events: out.events, echo: e.data }); }; ws.onclose = (e) => out.events.push('close-after-open:' + e.code); ws.send(" + JSON.stringify(payload) + "); }; })";
 }
@@ -239,9 +178,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", "6002", "--static", resolve("app/dist")], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch: the engine may reach the loopback
-         fixture origins. Same two-key escape the compat job uses
-         (#213: one variable alone must never disable the policy). */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
@@ -301,9 +238,7 @@ async function main() {
     return "frame " + frame.url().slice(0, 44);
   });
 
-  /* Fail fast: every later check opens the same proxied frame, so a
-     broken embed would just burn its 45s timeout twenty-seven more
-     times and the log would say nothing new. */
+  
   if (results[results.length - 1].ok !== true) {
     console.log("");
     console.log("[HARNESS] embed failed; skipping the remaining checks (all of them need a proxied frame).");
@@ -393,7 +328,7 @@ async function main() {
     const report = await hostControl(page, { type: "zl:doctor", probeAssets: true });
     assert(report?.ok === true, "Doctor asset probe refused");
     const assets = report.checks.filter((c) => c.code.startsWith("assets."));
-    /* #614: the cookies-wasm bundle joined the same-origin asset set */
+    
     eq(assets.length, 12, "asset check count");
     for (const a of assets) eq(a.status, "pass", a.code + " should be a verified local asset: " + JSON.stringify(a));
     eq(report.checks.find((c) => c.code === "worker.service-worker-allowed")?.status, "pass",
@@ -456,24 +391,15 @@ async function main() {
   await check("routing: a navguard marker route 302s once to the visible handle form and serves the target (#28 SW branch, #612/#634 contract)", async () => {
     const pg = await context.newPage();
     attachRecorder(pg);
-    /* The worker-side NAV branch: the runtime guard writes
-       /__zl_nav__/<b64u target> and the SW resolves it. Contract
-       change (#612/#634): serving the document AT the bare marker
-       route left /__zl_nav__/<b64u> in the committed URL, where site
-       JS copies it into destination-bound paths (the Microsoft
-       escaped-path 400 class). A top-level document GET on the
-       marker route must now 302 ONCE to the visible handle form
-       (the query shape, queryRoutes on in this harness) and the
-       engine serves the destination content there. */
+    
     const tail = Buffer.from(ORIGIN_B + "/dir/landing.html", "utf8").toString("base64url");
     const resp = await pg.goto(ENGINE + "/__zl_nav__/" + tail);
     eq(await pg.locator("#zl-landing").textContent(), "zl-landing", "landing served through the handle route");
-    /* stored-handle transport: the committed URL is the CLEAN real path, no token */
+    
     assert(pg.url().startsWith(ENGINE + "/dir/landing.html"), "navigation did not land on the clean form: " + pg.url());
     assert(!pg.url().includes("zlNavh="), "nav token in the committed URL: " + pg.url());
     assert(!pg.url().includes("/__zl_nav__/"), "the marker route stayed in the committed URL: " + pg.url());
-    /* Stored-handle transport: two hops - marker -> navset mint route (SW
-       302 + nav-store record) -> clean committed tail. */
+    
     const prev = resp?.request()?.redirectedFrom?.();
     assert(prev, "the marker route served the document in place (no 302)");
     assert(prev.url().startsWith(ENGINE + "/zlsw/navset?h="), "hop 1 did not land on the navset route: " + prev.url());
@@ -495,11 +421,7 @@ async function main() {
   await check("routing: a 302 redirect is followed engine-side", async () => {
     const { page } = await openProxied(ORIGIN_A + "/dir/page.html");
     await (await waitFor("frame", 10000, () => frameWith(page, "#zl-marker"))).locator("#redir").click();
-    /* #787 pane re-anchor: a same-origin path-changing redirect hop
-       answers the pane navigation with the CLEAN committed path (the
-       same contract as the stored-handle top-level 302 above), not a
-       /j/ token route. The landing frame must still be engine-served,
-       token-free and free of the target origin. */
+    
     const landing = await waitFor("landing frame", 30000, () => frameWith(page, "#zl-landing", ENGINE));
     const u = new URL(landing.url());
     eq(u.pathname, "/dir/landing.html", "post-redirect committed path is not the clean form: " + landing.url());
@@ -539,9 +461,7 @@ async function main() {
         top: document.getElementById("redirect-target").getBoundingClientRect().top,
       }));
     } finally { await directRedirect.close(); }
-    /* #787: the initial pane load follows the fixture 302 engine-side
-       and re-anchors to the clean committed path, so the frame search
-       must accept any engine-origin URL, not just /j/ routes. */
+    
     const redirect = await openProxied(ORIGIN_A + "/dir/fragment-redirect", "#redirect-target", context, ENGINE);
     const proxiedRedirectResult = await redirect.frame.evaluate(() => ({
       hash: location.hash,
@@ -613,9 +533,7 @@ async function main() {
         zl: j.zl,
       };
     }`);
-    /* #236 + stored-handle transport: the native URL re-commits the
-       CLEAN real path (never a token, never a prel park), the virtual
-       location carries exactly what the router pushed. */
+    
     assert(out.href.startsWith(ENGINE), "SPA URL left the engine origin: " + out.href);
     eq(new URL(out.href).pathname, "/spa-here", "pushState did not commit the clean path: " + out.href);
     assert(!out.href.includes("zlNavh="), "pushState committed a token: " + out.href);
@@ -633,8 +551,7 @@ async function main() {
       const x = await frame.locator("#zl-spa-route").textContent();
       return x === "/spa/about?q=1" ? x : null;
     });
-    /* the eval counter proves the same document served both routes: a
-       fallback document reload would reset it to 1 on a new context */
+    
     const n = await evalIn(frame, "spa eval counter", `() => window.__zlSpaN`);
     eq(n, 1, "the document reloaded instead of routing in-app");
     return t;
@@ -649,13 +566,11 @@ async function main() {
     });
     const pushed = frame.url();
     assert(pushed.startsWith(ENGINE), "pushed URL left the engine origin: " + pushed);
-    /* stored-handle transport: the pushed URL is the clean virtual
-       path itself, no token, no prel park */
+    
     eq(new URL(pushed).pathname + new URL(pushed).search, "/spa/about?q=1", "pushed URL is not the clean path: " + pushed);
     assert(!pushed.includes("zlNavh="), "pushed URL carries a token: " + pushed);
     assert(!pushed.includes("7101"), "pushed URL leaks the fixture origin: " + pushed);
-    /* the deep link is the re-anchored engine route itself: a fresh
-       top-level load of it must decode back to /spa/about?q=1 */
+    
     await page.goto(pushed);
     await waitFor("restored route", 45000, () =>
       page.locator("#zl-spa-route").textContent().then((x) => (x === "/spa/about?q=1" ? x : null)),
@@ -676,11 +591,7 @@ async function main() {
   await check("handle: zl:navHandle mints a query-shape initial-navigation route (#63, always-on Injector)", async () => {
     const pg = await context.newPage();
     attachRecorder(pg);
-    /* A host page at the engine scope root asks the worker for a
-       handle - the adoption path a host app takes instead of the
-       plaintext ?url= embed. The Injector is always on, so the
-       reply is the navset mint route; the SW lands the clean real
-       path with no token anywhere page-visible. */
+    
     await pg.goto(ENGINE + "/");
     const dest = ORIGIN_B + "/dir/landing.html";
     const handle = await pg.evaluate((d) => new Promise((res) => {
@@ -692,11 +603,10 @@ async function main() {
       setTimeout(() => res({ ok: false, error: "timeout" }), 5000);
     }), dest);
     assert(handle.ok, "navHandle refused: " + JSON.stringify(handle));
-    /* stored-handle transport: the mint reply is the navset route; the committed
-       URL afterwards is the clean real path, the token lives in the nav store */
+    
     assert(String(handle.url).startsWith("/zlsw/navset?h="), "handle route shape: " + handle.url);
     assert(!String(handle.url).includes("zlNavh="), "query token in the mint route: " + handle.url);
-    /* #144 is native now: the real path IS the committed pathname */
+    
     assert(!JSON.stringify(handle).includes("7102"), "handle reply leaks the destination: " + JSON.stringify(handle));
     const pg2 = await context.newPage();
     attachRecorder(pg2);
@@ -704,10 +614,7 @@ async function main() {
     eq(await pg2.locator("#zl-landing").textContent(), "zl-landing", "handle navigation served the target");
     assert(pg2.url().startsWith(ENGINE + "/dir/landing.html"), "handle navigation did not land on the clean form: " + pg2.url());
     assert(!pg2.url().includes("zlNavh="), "nav token page-visible in the committed URL: " + pg2.url());
-    /* #144: the real path is visible in location.pathname, so a
-       pathname-routing SPA sees a routable suffix, and a
-       location-relative fetch resolves against the page's own
-       directory upstream. */
+    
     const pn = await pg2.evaluate(() => location.pathname);
     assert(pn.includes("/dir/landing.html"), "#144 path suffix not visible in location.pathname: " + pn);
     const rel = await pg2.evaluate(() => fetch("img.png").then((r) => r.status).catch(() => "err"));
@@ -717,8 +624,7 @@ async function main() {
 
   await check("handle: a proxied page cannot mint navigation handles (#63/#41 gate)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
-    /* zl:navHandle is host-only: a proxied-page sender must get the
-       generic host-only refusal, never a handle. */
+    
     const r = await evalIn(frame, "navHandle from a proxied page", `() => new Promise((res) => {
       const ch = new MessageChannel();
       (globalThis.__zlSwCtl||navigator.serviceWorker.controller).postMessage({ type: "zl:navHandle", dest: ${JSON.stringify(ORIGIN_B + "/dir/landing.html")} }, [ch.port2]);
@@ -735,9 +641,7 @@ async function main() {
   await check("recovery: a malformed engine route answers the engine error page, never a bare strand (#31)", async () => {
     const pg = await context.newPage();
     attachRecorder(pg);
-    /* "@@" is not in the base64url alphabet: decodePath returns null and
-       the route is a bad route. As a navigation it must answer the
-       engine-owned error page, not a bare text/plain 404. */
+    
     const resp = await pg.goto(ENGINE + "/j/@@");
     const o = await pg.evaluate(() => ({
       href: location.href,
@@ -757,12 +661,7 @@ async function main() {
   await check("recovery: an unroutable unlisted-site navigation lands on the engine error page (#31)", async () => {
     const pg = await context.newPage();
     attachRecorder(pg);
-    /* An unlisted site (no siteconfig rules anywhere in this harness)
-       on a loopback port with nothing listening: the transport fails
-       and the navigation must answer the engine-owned error page while
-       staying on the engine origin - never a blank page, never a
-       browser-direct navigation. The SPA-flow regression for unlisted
-       sites is the pushState check above (the fixtures are unlisted). */
+    
     const dest = "http://127.0.0.1:7999/dir/page.html";
     const tail = Buffer.from(dest).toString("base64url");
     const resp = await pg.goto(ENGINE + "/j/" + tail);
@@ -1014,9 +913,7 @@ async function main() {
     await closeSharedPort(a2.frame);
     await a2.page.close();
 
-    /* Browsers may terminate a now-unreferenced SharedWorker at their
-       discretion. The invariant is that a fresh connection still works
-       and the per-site worker database survives that lifecycle edge. */
+    
     await sleep(500);
     const a3 = await openProxied(ORIGIN_A + "/dir/page.html");
     const a3Info = await requestContext(a3.frame, "proxied SharedWorker after all prior ports closed");
@@ -1172,18 +1069,7 @@ async function main() {
     return out;
   });
 
-  /* ---- cookie surface (#534) --------------------------------------
-     The cookieStore facade, the optimistic document.cookie deletion,
-     per-site jar scoping and the SameSite matrix under the approx
-     knob. The cross-site fixture hostname is a *.localhost name:
-     Chromium maps it to loopback by spec and glibc resolves it, and
-     its registrable domain differs from 127.0.0.1, so it is genuinely
-     cross-site for both native Chromium and the schemeful jar key.
-     Honest residuals, matching docs/cookies.md: the SameSite knob is
-     an approximation (every engine request is engine-initiated and the
-     site context comes from the verified virtual initiator, not a
-     reduced Referer), and Secure cookies are not readable on http
-     pages and not attached over http requests, native-consistent. */
+  
 
   await check("api: cookieStore facade is jar-backed (#534)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -1279,8 +1165,7 @@ async function main() {
     const { page: pageA, frame: frameA } = await openProxied(SS_A + "/dir/page.html");
     const knob = await hostControl(pageA, { type: "zl:sameSite", policy: "approx" });
     assert(knob?.ok !== false, "sameSite knob rejected: " + JSON.stringify(knob));
-    /* Seed the three cookies same-site; ssNone is Secure so it is
-       stored but never readable on this http page. */
+    
     const seeded = await evalIn(frameA, "ssseed", `async () => {
       await fetch("/setsamesite?c=strict");
       await fetch("/setsamesite?c=lax");
@@ -1293,9 +1178,7 @@ async function main() {
       "Strict/Lax cookies missing from the facade: " + seeded);
     assert(!seededNames.includes("ssNone"),
       "Secure None cookie readable on an http page: " + seeded);
-    /* Same-site subresource (same scheme and registrable domain,
-       different port): Strict and Lax attach; the Secure None
-       cookie is not attached over http. */
+    
     const { page: pageSame, frame: frameSame } = await openProxied(SS_B + "/dir/page.html");
     await hostControl(pageSame, { type: "zl:sameSite", policy: "approx" });
     const sameSite = await evalIn(frameSame, "sssame", `async () => {
@@ -1314,13 +1197,7 @@ async function main() {
     }`);
     assert(!crossSite || (!crossSite.includes("ssStrict") && !crossSite.includes("ssLax")),
       "cross-site subresource attached Strict/Lax: " + JSON.stringify(crossSite));
-    /* Cross-site navigation from the ORIGIN_B page to SS_A: the
-       request is navigation-shaped (mode navigate) with a verified
-       cross-site initiator, so Lax attaches and Strict does not
-       under the schemeful approx. #276: the two subresource legs
-       carry credentials include, the contract a cross-origin
-       (different port) or cross-site fetch needs before the jar
-       considers any cookie at all. */
+    
     await evalIn(frameX, "ssnavgo", `async () => {
       const a = document.createElement("a");
       a.id = "zl-nav-go";
@@ -1330,9 +1207,7 @@ async function main() {
     }`);
     /* Trusted input: the navguard only routes user-driven clicks. */
     await frameX.locator("#zl-nav-go").click();
-    /* The navguard serves the trusted click at the clean committed
-       path (/nav-cookie.html, no token), not an opaque /j/ route, so
-       the frame search matches by prefix, not via frameWith. */
+    
     const navFrame = await waitFor("nav-cookie frame", 45000, async () => {
       for (const f of pageX.frames()) {
         try {
@@ -1352,25 +1227,10 @@ async function main() {
     return "lax/strict/none matrix ok";
   });
 
-  /* ---- pass-through invariant (#96) --------------------------------
-     The NativeTransit contract: a request classified native leaves
-     the browser's semantics intact. The identical probe suite runs
-     browser-direct on the fixture origin and engine-proxied, and the
-     two records must agree. Comparisons are semantic: header values
-     the browser itself varies (byte-level fetch metadata) are not
-     compared, only the facts the fixture controls. Documented
-     deviations (cookie jar rebuild, opaque route URLs, decoded
-     bodies, hostile-header stripping) live in docs/passthrough.md
-     and are deliberately not asserted equal where they differ by
-     design. */
+  
 
   await check("passthrough: NativeTransit preserves method, body, headers, cookies, range, conditionals, redirects, status and streaming (#96)", async () => {
-    /* Every probe step races a 6s cap: a step that hangs is NAMED in
-       the marks (and the failure detail) instead of eating the whole
-       evaluate as one opaque timeout. The first CI run of this check
-       hung 30s with zero transport activity and no indication which
-       fetch never settled; this instrumentation is permanent, not a
-       debugging leftover - a regression here must identify itself. */
+    
     const probeJs = `async () => {
       const out = {};
       const marks = [];
@@ -1438,15 +1298,12 @@ async function main() {
       });
       return JSON.stringify({ marks, out });
     }`;
-    /* Direct browser behavior: a page on the fixture origin itself,
-       no engine in the path anywhere. */
+    
     const directPage = await context.newPage();
     await directPage.goto(ORIGIN_A + "/dir/landing.html");
     const direct = JSON.parse(await directPage.evaluate("(" + probeJs + ")()"));
     await directPage.close();
-    /* The same probes through the engine (page.html carries the
-       #zl-marker openProxied waits for; every probe URL is an absolute
-       path, so the page it runs from does not matter). */
+    
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     const proxied = JSON.parse(await evalIn(frame, "passthrough probes", probeJs, 90000));
     const bad = (r) => r.marks.filter((m) => !m.endsWith(":ok"));
@@ -1470,18 +1327,12 @@ async function main() {
     eq(px.range.status, d.range.status, "range status (206)");
     eq(px.range.cr, d.range.cr, "content-range");
     eq(px.range.body, d.range.body, "range slice bytes");
-    /* Conditional requests. Platform constraint: a SW-served 304
-       cannot complete a page fetch (the browser cache normally
-       splices a stored body into a wire 304; a SW response has none),
-       so the engine converts the revalidation result to a marked 200
-       - a documented deviation, see docs/passthrough.md. */
+    
     eq(px.cond.status, 200, "not-modified surfaces as engine-cache 200 (documented deviation)");
     eq(px.cond.etag, d.get.etag, "etag preserved on the not-modified conversion");
     eq(px.cond.nm, "1", "x-zl-not-modified marker present");
     assert(d.cond.status === 304 || d.cond.status === 200, "direct conditional sanity: " + d.cond.status);
-    /* Cookies (semantically: the Set-Cookie landed and the next request
-       carried it; the jar rebuild is the documented deviation, the
-       presence of the cookie is the invariant). */
+    
     assert(
       typeof px.cookie === "string" && px.cookie.includes("fx2=1"),
       "engine-proxied cookie missing: " + JSON.stringify(px.cookie),
@@ -1490,8 +1341,7 @@ async function main() {
       typeof d.cookie === "string" && d.cookie.includes("fx2=1"),
       "direct cookie missing: " + JSON.stringify(d.cookie),
     );
-    /* Streaming: bytes arrive in order and complete; chunk boundaries
-       are not an invariant (a transport may legitimately coalesce). */
+    
     eq(px.stream.status, d.stream.status, "stream status");
     eq(px.stream.text, d.stream.text, "streamed bytes");
     assert(px.stream.chunks >= 1, "engine stream produced no chunks");
@@ -1499,9 +1349,7 @@ async function main() {
     /* Abort/cancellation semantics. */
     eq(px.abort, d.abort, "abort error name");
     eq(px.abort, "AbortError", "aborted fetch rejects with AbortError");
-    /* Redirects: the engine resolves the hop chain itself, so the
-       final status and body are the invariant (response.redirected and
-       the Location the page never sees are documented deviations). */
+    
     eq(px.redirect.status, d.redirect.status, "redirect-follow status");
     eq(px.redirect.body, d.redirect.body, "redirect final content");
     return "12 probe groups matched direct vs proxied; marks: " + proxied.marks.join(",");
@@ -1544,12 +1392,7 @@ async function main() {
     return out;
   });
 
-    /* #576: registration is truthful now. Without a connected guest
-     host page the kernel cannot run the guest realm, so the page
-     register() promise rejects with the kernel real reason instead
-     of resolving a phase-1 virtual record that claimed success.
-     The register-to-activated path with a guest host connected is
-     proven in guest-sw.mjs. */
+    
   await check("api: navigator.serviceWorker.register without a guest host rejects honestly (#576)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     const out = await evalIn(frame, "swshim", `async () => {
@@ -1566,10 +1409,7 @@ async function main() {
 
   await check("rewriter: HTML img + srcset + CSS url() (file + inline) resolve inside the engine", async () => {
     const { frame, rec } = await openProxied(ORIGIN_A + "/dir/page.html");
-    /* Failure forensics. Engine routes are base64, so the old
-       url.includes("img.png") filter could never match anything and
-       the dump only ran after the asserts had already thrown. Dump
-       every engine-route request, before the asserts. */
+    
     const dump = () => {
       const rs = rec.requests
         .filter((r) => r.url.includes("aHR0cDov") || r.url.includes("/wisp/"))
@@ -1667,20 +1507,11 @@ async function main() {
       throw e;
     }
     const o = JSON.parse(out);
-    /* Dump on BOTH outcomes: the ss element is flaky across runs
-       (broken with no matching request in some, decoded in others),
-       so pass-state evidence matters as much as the failure dump. */
+    
     console.log("  [assets-dump] " + out.slice(0, 4000));
     dump();
     assert(o.img1 > 0, "src img did not decode: " + out);
-    /* The ss element's own decode is not a rewriter fact: across
-       this suite's many short-lived pages one renderer reuses
-       cancelled srcset entries from its in-process image cache, so
-       an srcset-selected load can complete broken with no request
-       at all (see [assets-rec]: no fetch between the 200 and the
-       srcdoc 404). The rewriter contract is: candidates routed,
-       routed URL decodable - ssSrc proves routing, freshSrc proves
-       the selected routed URL decodes as a plain fresh src load. */
+    
     assert(String(o.ssSrc).includes("/j/"), "srcset candidates not routed: " + o.ssSrc);
     assert(!String(o.ssSrc).includes("7101"), "srcset leaks the fixture origin: " + o.ssSrc);
     assert(o.freshSrc && o.freshSrc.w > 0, "routed srcset URL did not decode on a fresh load: " + JSON.stringify(o.freshSrc));
@@ -1727,10 +1558,7 @@ async function main() {
       }
       return null;
     });
-    /* The img poll reports complete/error state instead of only the
-       width, and a raced in-frame fetch of the same engine route says
-       whether the SW answers the request at all (status + body bytes)
-       or never responds. */
+    
     const out = await evalIn(doc, "srcdoc img", `async () => {
       const img = document.getElementById("sdi");
       for (let i = 0; i < 100; i++) {
@@ -1747,24 +1575,13 @@ async function main() {
     }`, 25000);
     const o = JSON.parse(out);
     if (o.w <= 0) {
-      /* Engine routes are base64: filter on the base64 of "http://"
-         instead of the target filename, which never appears. */
+      
       const rs = rec.requests
         .filter((r) => r.url.includes("aHR0cDov") || r.url.includes("/wisp/"))
         .map((r) => ({ url: r.url.slice(-36), fromSW: r.fromSW, status: r.status, failed: r.failed }));
       console.log("  [srcdoc-rec] " + JSON.stringify(rs));
     }
-    /* The rewriter half of #36 is assertable: the srcdoc body IS
-       rewritten, so the img src must be an engine route and never
-       the fixture origin. The decode half follows the platform:
-       current Chromium (verified at 156) makes about:srcdoc frames
-       service-worker clients, so the image decodes through the
-       engine SW decode pipeline; the 404 branch stays for an older
-       Chromium that still bypasses (the crbug.com/41411856 era).
-       The extension host has no such gap either way
-       (declarativeNetRequest covers frame-initiated loads).
-       suite/e2e/srcdoc-clients.mjs (#528) pins both arms class by
-       class; this check stays tolerant of the platform version. */
+    
     assert(String(o.src).startsWith(ENGINE + "/j/"), "srcdoc img was not rewritten to an engine route: " + o.src);
     assert(!String(o.src).includes("7101"), "srcdoc img src leaks the fixture origin: " + o.src);
     if (o.w > 0) return "decoded " + o.src.slice(0, 44);
@@ -1845,25 +1662,13 @@ async function main() {
       return JSON.stringify({ w: img.naturalWidth, complete: img.complete, cur: img.currentSrc, set: setAttr, dpr, dataOnly, pageSet, engineDec, imgs, html, rt });
     }`, 45000);
     const o = JSON.parse(out);
-    /* Dump on BOTH outcomes: this check is the open #36 forensics
-       thread, and pass-state evidence is as valuable as the failure. */
+    
     console.log("  [ssd-dump] " + out.slice(0, 4000));
     const rs = rec.requests
       .filter((r) => r.url.includes("aHR0cDov") || r.url.includes("/wisp/"))
       .map((r) => ({ url: r.url.slice(-36), fromSW: r.fromSW, status: r.status, failed: r.failed }));
     console.log("  [ssd-rec] " + JSON.stringify(rs));
-    /* Rewriter acceptance: the srcset attribute survives byte-exact
-       (comma-carrying data: candidate intact, http(s) candidate
-       routed). Chromium facts measured across runs and dumps:
-       - the preserved data URL is a real candidate: dataOnly decodes
-         it with currentSrc = the full data URL;
-       - in the multi-candidate list Chromium selects the routed
-         candidate (cur = it at dpr 1); the identical unproxied markup
-         has the same shape, so candidate choice is browser-side;
-       - an srcset-selected load in this suite can reuse a cancelled
-         entry from Blink's in-process image cache (complete, w 0,
-         no request - see [ssd-rec]), so the routed candidate's
-         decode is proven by engineDec, a fresh plain-src load. */
+    
     assert(String(o.set).includes("base64,iVBORw0KGgo"), "data URL candidate was split on its payload comma: " + o.set);
     assert(String(o.set).includes("/j/"), "second candidate not routed: " + o.set);
     assert(o.dataOnly && o.dataOnly.w > 0, "preserved data URL candidate is not a decodable image: " + JSON.stringify(o.dataOnly));
@@ -1934,8 +1739,7 @@ async function main() {
   /* ---- isolation beyond storage (#37) ------------------------------ */
 
   await check("isolation: window.name is scoped per virtual site and survives reloads (#37)", async () => {
-    /* sessionStorage (the scoping store) is per-tab, so the whole
-       check runs in ONE tab navigated between virtual sites. */
+    
     const a = await openProxied(ORIGIN_A + "/dir/page.html");
     const n1 = await evalIn(a.frame, "set name A", `() => {
       window.name = "zl-name-a";
@@ -2020,9 +1824,7 @@ async function main() {
   });
 
   await check("isolation: cookieStore is the jar-backed facade, never the native store (#37, #534)", async () => {
-    /* #37 removed the native engine-origin CookieStore; #534 replaces
-       the removal with the per-virtual-site facade. The invariant that
-       survives: the page NEVER holds the engine-origin native store. */
+    
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
     const out = await evalIn(frame, "cookieStore facade", `async () => {
       if (typeof window.cookieStore !== "object" || !window.cookieStore) return "missing";
@@ -2069,14 +1871,7 @@ async function main() {
   });
 
   await check("privacy: no decodable destination on any captured URL surface (#62 inventory)", async () => {
-    /* Capture-dated leak inventory: every URL the CDP recorders saw
-       plus a proxied page's own resource-timing names, classified by
-       route tail. A /j/ or /__zl_navh__/ tail must never
-       legacy-decode to an http(s) destination (the #32/#63 opacity
-       contract); a /__zl_nav__/ tail that does is the documented
-       navguard degrade (#54: the marker falls back to b64u only when
-       the keyed mint is unavailable) - counted and named, not
-       failed. Fixture-origin URLs belong to the #34 escape checks. */
+    
     const urls = new Set();
     for (const rec of recorders) for (const r of rec.requests) urls.add(r.url);
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -2142,23 +1937,18 @@ async function main() {
 
   await check("pinned loader: literal skip, loader validates, nothing escapes the engine (#449)", async () => {
     const { page: pg, frame, rec } = await openProxied(ORIGIN_A + "/dir/pinned.html", "#zl-pinned");
-    /* Acceptance 1: the loader's own sanity validation passes only
-       when its URL literal survived the body pass verbatim. */
+    
     const pinned = JSON.parse(await evalIn(frame, "pinned loader state", `() => JSON.stringify(self.__zlPinned)`));
     assert(pinned && pinned.hint === "validated", "loader sanity failed (literal rewritten?): " + JSON.stringify(pinned));
-    /* Acceptance 2: the plaintext fetch literal rides the engine
-       (#34 canary: /api/data sends no CORS headers, so only an
-       engine-served body is readable). */
+    
     const fetched = await evalIn(frame, "pinned fetch result", `() => new Promise((res) => { const v = self.__zlPinnedFetch; if (v !== undefined) return res(String(v)); setTimeout(() => res("unset"), 8000); })`);
     assert(fetched === "api", "plaintext fetch did not ride the engine: " + fetched);
-    /* Acceptance 2: window.open must stay on the engine - a popup at
-       the fixture origin is a direct escape. */
+    
     const pages = context.pages();
     const escaped = pages.filter((p) => p.url().startsWith(ORIGIN_A) || p.url().startsWith(ORIGIN_B));
     assert(escaped.length === 0, "window.open escaped the engine: " + escaped.map((p) => p.url()).join(", "));
     for (const p of pages) if (p !== pg) await p.close().catch(() => {});
-    /* Acceptance 2: the JS-written anchor click must navigate through
-       the engine, never browser-direct. */
+    
     await frame.locator("#pa").click();
     const navFrame = await waitFor("anchor navigation through the engine", 30000, async () => {
       for (const f of pg.frames()) {
@@ -2171,31 +1961,22 @@ async function main() {
       return null;
     });
     assert(navFrame && navFrame.url().startsWith(ENGINE), "anchor click escaped the engine: " + (navFrame ? navFrame.url() : "no frame"));
-    /* Wire log: every hit on this fixture's unique paths arrived
-       engine-referered or refererless; an engine-origin Referer means
-       the browser went direct. */
+    
     await new Promise((r2) => setTimeout(r2, 1500));
     const hits = (await fixtureHits(fixtureA)).concat(await fixtureHits(fixtureB));
     const mine = hits.filter((h) => ["/dir/pinned.js", "/dir/pinned.html", "/dir/anchor-pinned.html", "/dir/popup-pinned.html"].includes(h.path));
     assert(mine.some((h) => h.path === "/dir/pinned.js"), "the engine never fetched the pinned script body");
     const bads = mine.filter((h) => String(h.referer ?? "").includes("127.0.0.1:6002") || String(h.referer ?? "").includes("/j/"));
     assert(bads.length === 0, "browser-direct hits on pinned fixture paths: " + JSON.stringify(bads.slice(0, 4)));
-    /* CDP: the browser itself never touched a fixture origin. */
+    
     const direct = rec.requests.filter((r3) => r3.url.startsWith(ORIGIN_A) || r3.url.startsWith(ORIGIN_B));
     assert(direct.length === 0, "browser-direct requests to fixture origins: " + JSON.stringify(direct.slice(0, 4).map((r3) => r3.url)));
     return "validated; fetch engine-served; popup engine-routed; anchor engine-routed; wire clean";
   });
 
-  /* ---- #550 ship 2: Tier 2 DOM inspector, storage view, strict mode */
+  
 
-  /* ---- #544: WebSocket and WebRTC direct-vs-proxied fixtures -------
-     Correction note: the first revision of these checks opened
-     landing.html but kept openProxied's default #zl-marker wait,
-     which only page.html carries, so they timed out by construction
-     on a healthy engine - in every local and CI run alike. The
-     "#641 wedge" was the same authoring bug in the repro probe;
-     #641 is closed as a false alarm. The checks now wait for the
-     marker landing.html actually contains. */
+  
 
   await check("ws: plaintext ws:// echo rides the bridge and matches the direct reply (#525/#544)", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/landing.html", "#zl-landing");
@@ -2285,10 +2066,7 @@ async function main() {
     assert(r.relayOffer === true, "direct relay-only createOffer produced no sdp: " + JSON.stringify(r));
     assert(r.gathering === "gathering" || r.gathering === "complete", "direct gathering state: " + JSON.stringify(r));
     assert(r.relayCandidates === 0, "relay-only without TURN produced relay candidates: " + JSON.stringify(r));
-    /* Host candidate counts are environment-dependent (0 in locked
-       sandboxes): the acceptance is the differential - the direct arm
-       runs the real gathering machinery, the proxied arm has no
-       constructor at all. */
+    
     return "offer + relay-only offer ok; host candidates " + r.candidates + " (informational)";
   });
   await check("dominspect: snapshot, styles, console and a CSSOM-only highlight through the real bridge (#550)", async () => {
@@ -2328,9 +2106,7 @@ async function main() {
       if (!el) return null;
       const o = el.getBoundingClientRect();
       const m = document.getElementById("di-mark").getBoundingClientRect();
-      /* CSSOM writes reflect into the style attribute in a real
-         browser, so the attribute is not the contract here; the
-         unit suite proves the bridge never calls setAttribute. */
+      
       return {
         fixed: getComputedStyle(el).position,
         covers: Math.abs(o.left - m.left) <= 1 && Math.abs(o.top - m.top) <= 1 && Math.abs(o.width - m.width) <= 1 && Math.abs(o.height - m.height) <= 1,

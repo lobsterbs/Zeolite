@@ -1,7 +1,4 @@
-/* #500: rules-blocked requests must fail at the network level, like a
-   real blocker. Block-tester sites count only fetch rejections; a
-   synthetic 403 response resolves the fetch and the block stays
-   invisible to the page. Navigations keep the engine error page. */
+
 
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

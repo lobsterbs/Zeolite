@@ -4,9 +4,7 @@ import { mapRefreshHeader, resolveCharset } from "../headers";
 import { redactSecrets } from "../diag";
 import { schemeSourceMatches, sourceMatches } from "../csp-enforce";
 
-/* #722 scout fixes, app lane: single-quoted Refresh unquoting, BOM
-   outranking the header charset for CSS/scripts, CSP3 scheme
-   matching, and every-Cookie-pair redaction. */
+
 
 describe("#722 mapRefreshHeader", () => {
   it("unquotes a single-quoted url like a double-quoted one", () => {

@@ -1,9 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* Fetch spec redirect step through the REAL handleFetch hop loop:
-   only 301/302/303/307/308 are redirect statuses, and a 303 rewrites
-   the method to GET only when it is not already GET or HEAD. */
+
 
 const transportMock = vi.hoisted(() => ({
   urls: [] as string[],

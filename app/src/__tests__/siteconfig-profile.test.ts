@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE } from "../fingerprint";
 import { ruleFor, ruleProfile, type SiteRules } from "../siteconfig";
 
-/* #80: per-site FingerprintProfiles are siteconfig data. ruleProfile
-   is the whole resolution pipeline minus the SW-side script compile
-   (siteProfileFor in sw.ts); these tests pin the data path. */
+
 const rules: SiteRules = {
   "coherent.test": { fingerprint: { userAgent: DEFAULT_PROFILE.userAgent } },
   "bad.test": { fingerprint: { userAgent: "curl/8.0" } },

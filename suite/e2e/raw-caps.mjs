@@ -1,42 +1,4 @@
-/* Issue #526: real-Chromium acceptance for bounded raw-block
-   buffering in the streaming HTML rewriter.
 
-   The Rust side already pins the byte-level contract: ordinary raw
-   script/style bodies are retained only up to RAW_PASS_CAP (2 MiB),
-   an over-cap block switches to verbatim passthrough (raw_pass_scan
-   streams the remainder without retaining it, locating the close tag
-   on the fly), and blocked-element swallowing is bounded separately
-   by DROP_RAW_CAP (256 KiB) - all covered by the rewriter's unit
-   tests including arbitrary chunk boundaries. What only a genuine
-   browser can prove is this suite's contract:
-
-   - Proxied: a normal inline style is rewritten (engine routes in
-     the served text, no fixture-origin leak) and applies; a normal
-     inline script executes.
-   - Proxied: an over-cap inline style (RAW_PASS_CAP + 64 KiB) and an
-     over-cap inline script are served verbatim, fail-open and
-     complete (the tail rule applies, the tail line executes, the
-     served text length is exact): never truncated at the cap, never
-     dropped, never half-rewritten.
-   - Measurable TTFB/streaming gate: a chunked fixture serves a marker
-     element BEFORE an unterminated 6 MiB raw script block (no close
-     tag, EOF ends it). The marker must become visible in the proxied
-     frame while the bulk is still streaming (< 2 s against a ~2.6 s
-     bulk), proving the engine never full-buffers the document before
-     emitting; and the navigation must complete within a bounded time,
-     proving an unterminated raw block cannot pin the stream or wedge
-     the engine. The direct control pins the same fixture behavior
-     without the engine.
-
-   The retention bound itself (2 MiB) is a fixed rewriter constant
-   enforced and unit-tested in Rust; this browser gate adds the
-   measured latency dimension. A truly infinite response is not
-   simulated (CI wedge risk); the unterminated fixture documents that
-   choice. Ports 6043/7143 never collide with the other suites
-   (e2e 6002/7101, srcdoc-clients 6031/7131, sri 6041/7141,
-   importmap 6036/7136, csp-enforce 6026/7127, vorigin-msg
-   6027/7128, computed-sinks 6023/7123, replay-spool 6025/7125,
-   vctx-restart/blob-workers 6034/7134, guest-sw 6009/7109). */
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -56,17 +18,13 @@ const VIRTUAL_STREAM = FX + "/rc/stream.html";
 const CAP = 2 * 1024 * 1024;
 const OVER = CAP + 64 * 1024;
 
-/* 1x1 transparent PNG for the normal style's url() load. */
+
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64"
 );
 
-/* Over-cap bodies: pure comment filler plus a distinctive tail, so a
-   verbatim complete serve is provable (the tail rule applies / the
-   tail line executes) and a truncation at the cap is impossible to
-   miss. No URL-shaped content: the verbatim fallback must not be
-   conflated with routing questions here. */
+
 function bigStyle() {
   const tail = "\n#bigel { color: rgb(9, 9, 9); }\n";
   const unit = "/*" + "a".repeat(94) + "*/"; // 100 bytes
@@ -133,10 +91,7 @@ async function virtualFrame(page) {
   throw new Error("virtual frame never appeared");
 }
 
-/* The streamed fixture: a marker element, then an unterminated raw
-   script block (EOF closes it) fed in 96 KiB chunks with 40 ms
-   delays: ~6 MiB over ~2.6 s. res.write backpressure is ignored (the
-   loop bounds the total), so the only delay source is deliberate. */
+
 const BULK_CHUNK = "/*" + "c".repeat(96 * 1024 - 6) + "*/";
 const BULK_ROUNDS = 64;
 const BULK_DELAY_MS = 40;
@@ -263,8 +218,7 @@ async function main() {
     if (got > 0) { markerMs = Date.now() - t0; break; }
     await sleep(100);
   }
-  /* Wait for the frame document to finish parsing (EOF ends the
-     unterminated script; the empty comment body executes cleanly). */
+  
   let loadMs = null;
   for (let i = 0; i < 300; i++) {
     const rs = await gateFrame.evaluate(() => document.readyState).catch(() => null);
@@ -288,7 +242,7 @@ async function main() {
   });
   await pctx.close();
 
-  /* --- direct controls: the fixtures themselves, no engine --- */
+  
   const dctx = await browser.newContext();
   const dpage = await dctx.newPage();
   await dpage.goto(FX + "/rc/page.html");

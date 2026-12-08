@@ -12,15 +12,7 @@ import type { ExtensionRecord } from "../types";
 
 const enc = new TextEncoder();
 
-/* Rooted extension pages (#560) carry an injected
-   <base href="/zl-ext/<id>/"> so their relative subresources resolve
-   into the engine's WAR space. The same base turns a TM-style
-   fragment-only anchor (href="#") into a FULL top-level navigation
-   to the extension's bare root /zl-ext/<id>/, which is neither a
-   declared page nor a WAR. That navigation used to dead-end on the
-   raw 404 text (#698). These tests pin the rescue: a bare-root
-   navigation lands on the extension's granted rooted options page
-   instead. */
+
 
 let seq = 0;
 
@@ -57,7 +49,7 @@ describe("extension bare-root navigation (#698 root dead-end)", () => {
     expect(res.status).toBe(302);
     const loc = res.headers.get("location") ?? "";
     expect(loc.startsWith("/options.html?zlExt=" + rec.id + "&zlPageTok=")).toBe(true);
-    /* The redirect target is a grant the rooted layer accepts and serves. */
+    
     const gu = new URL("https://sw.example" + loc);
     const grant = rootedPageGrant(new Request(gu.href), gu, undefined);
     expect(grant).not.toBeNull();

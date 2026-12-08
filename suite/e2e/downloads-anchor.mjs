@@ -1,25 +1,4 @@
-/* #541 e2e: browser-initiated a[download] tracking, end to end through
-   the real stack (injected init script -> zl:dlIntent report -> SW
-   navigation seam -> registry row visible on the control plane).
 
-   Contract pinned:
-   1. Clicking a same-origin a[download="zw-anchor-saved.txt"] anchor on
-      a page served through the engine registers EXACTLY ONE download
-      row with initiator "anchor" and the attribute's filename, even
-      though the response carries NO Content-Disposition header (only
-      the intent seam can classify it).
-   2. Clicking a plain anchor (no download attribute) to the same kind
-      of response registers NOTHING.
-
-   Flow mirrors delivery-fault.mjs: controlledHost at the engine root,
-   zl:navHandle mints for the doc page and both file targets, anchors
-   get their engine hrefs at runtime (the watcher reads getAttribute at
-   click time), the registry is polled via zl:downloads from the host
-   page. Oracle: the #541 registry, not the saved file (the engine
-   cannot write files; the browser's own download machinery owns the
-   disk).
-
-   Run: node suite/e2e/downloads-anchor.mjs */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
@@ -45,8 +24,7 @@ const server = createServer((req, res) => {
     ].join(String.fromCharCode(10)));
     return;
   }
-  /* Both file targets answer text/plain, NO Content-Disposition: a
-     response only the #541 intent seam can classify. */
+  
   if (req.url.split("?")[0] === "/f1") {
     counts.F1++;
     res.setHeader("content-type", "text/plain");
@@ -88,7 +66,7 @@ async function startEngine() {
   });
 }
 
-/* Control-plane round trip, same MessageChannel postMessage the LB UI uses. */
+
 function send(pg, msg, timeoutMs = 20000) {
   return pg.evaluate(([m, t]) => new Promise((res) => {
     const ch = new MessageChannel();
@@ -137,8 +115,7 @@ try {
   page = await ctx.newPage();
   await page.goto(ENGINE + doc.url, { waitUntil: "domcontentloaded", timeout: 60000 });
 
-  /* The anchors' hrefs are set at runtime to the engine form of the
-     two file handles; the watcher reads them at click time. */
+  
   await page.evaluate(([a, b]) => {
     document.getElementById("dl").setAttribute("href", a);
     document.getElementById("plain").setAttribute("href", b);
@@ -146,15 +123,12 @@ try {
 
   const before = (await registry(host)).length;
 
-  /* The #plain negative control first: no attribute, no intent, and no
-     registry row for a response of the same MIME class. */
+  
   await page.click("#plain");
   await sleep(1500);
   const afterPlain = await registry(host);
 
-  /* The download click: headless Chromium turns the same-origin
-     a[download] navigation into a browser download; the engine SW
-     still sees the navigation and consumes the intent. */
+  
   await page.click("#dl");
   let row = null;
   for (let i = 0; i < 40 && !row; i++) {

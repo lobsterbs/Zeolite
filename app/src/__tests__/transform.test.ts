@@ -1,11 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-/* Issue #86 acceptance: focused tests for the streamed and
-   non-streamed response paths of the extracted transform module. The
-   real wasm boundary is exercised by the wasm/browser CI jobs; the
-   mock below is an identity rewriter, so these tests pin only the
-   orchestration contract: init splice placement, the lazy dep seam,
-   onDone, passthrough and degradation reporting. */
+
 
 const mockState = vi.hoisted(() => ({ initFails: false, base: undefined as string | undefined, trace: false, traceDecisions: undefined as string | undefined }));
 
@@ -17,15 +12,14 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
     finish() {
       return "";
     }
-    /* #532: the effective-base export seam; tests set the folded
-       base through mockState. */
+    
     take_base() {
       return mockState.base;
     }
     add_injection(_p: string) {}
     set_blocked_hosts(_h: string[]) {}
     set_lazy_images() {}
-    /* #529: tests feed the drained decision JSON through mockState. */
+    
     set_trace(on: boolean) { mockState.trace = on; }
     take_trace() { return mockState.trace ? (mockState.traceDecisions ?? "[]") : "[]"; }
   }
@@ -98,8 +92,7 @@ function deps(): TransformDeps {
   };
 }
 
-/* The wasm module cache is module state; failure-path tests need a
-   fresh transform instance so the init actually runs. */
+
 async function freshTransform() {
   vi.resetModules();
   const t = await import("../transform");
@@ -141,7 +134,7 @@ describe("rewriteStream (#86)", () => {
   it("splices the init script after the doctype on a streamed (multi-chunk) response", async () => {
     const out = await readAll(rewriteStream(streamOf([DOC.slice(0, 20), DOC.slice(20, 30), DOC.slice(30)]), BASE, {}, [], "text/html"));
     expect(out).toBe(SPLICED);
-    /* the per-site script is fetched lazily through the dep seam */
+    
     expect(siteScript).toHaveBeenCalledWith(BASE);
   });
 
@@ -216,7 +209,7 @@ describe("cssRewriteStream (#86)", () => {
 
   it("a UTF-8 BOM beats a mislabeled header label and never reaches the output", async () => {
     const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode('a{content:"\u00e9"}')]);
-    /* split inside the BOM: the 3-byte hold must still see all of it */
+    
     const body = new ReadableStream<Uint8Array>({
       start(c) {
         c.enqueue(bytes.slice(0, 2));
@@ -265,9 +258,7 @@ describe("transformer seams (#86)", () => {
   });
 });
 
-/* #201: a cancelled consumer must propagate to the upstream reader,
-   and a pre-pump rejection must settle the #99 heartbeat instead of
-   pinning the worker with it armed. */
+
 describe("stream lifecycle (#201)", () => {
   it("rawFrom cancels the upstream reader when the consumer cancels", async () => {
     let cancelled = false;
@@ -401,7 +392,7 @@ describe("effective base delivery (#532)", () => {
       ),
     );
     expect(out).toContain("<base");
-    /* hostless form only: the engine origin and the real host never ride the message */
+    
     expect(seen).toEqual(["/assets/dir/"]);
   });
 
@@ -471,7 +462,7 @@ describe("cosmetic style splice (#551)", () => {
         undefined, true, undefined, undefined, undefined, undefined, TAG),
     );
     expect(out).toContain(TAG);
-    /* After the doctype, ahead of the rewritten document markup. */
+    
     expect(out.startsWith("<!doctype html>")).toBe(true);
     expect(out.indexOf("data-zl-cosmetic")).toBeLessThan(out.indexOf("<title>"));
   });
@@ -500,7 +491,7 @@ describe("#705: the emitted base re-anchors on the clean path (stored-handle tra
   const TAG705 = "<style data-zl-cosmetic>705</style>";
 
   afterEach(() => {
-    /* Route keys and scheme are module state; never leak into other suites. */
+    
     setRouteKeys([]);
     setScheme("/j/");
   });
@@ -516,14 +507,12 @@ describe("#705: the emitted base re-anchors on the clean path (stored-handle tra
     );
     const m705 = out.match(/<base href="([^"]*)"/);
     if (m705 === null) throw new Error("#705: no base tag emitted");
-    /* Stored-handle transport: the emitted base is the CLEAN real path,
-       no token - runtime relative resolutions produce clean engine paths
-       the escaped-fetch arm resolves via the client context. */
+    
     expect(m705[1]).toBe("/assets/dir/");
     expect(m705[1]).not.toContain("zlNavh=");
-    /* #532 contract kept: the runtime virtual base still posts. */
+    
     expect(onVbase).toHaveBeenCalledWith("/assets/dir/");
-    /* Only the first base rides the handle; the rewriter folds once. */
+    
     expect(out).toContain('<base href="y">');
   });
 

@@ -1,5 +1,5 @@
-//! #634/#431 repro: the MSAL login redirect chain replayed through the
-//! bucketed Profile (the storage layer the wasm jar drives), hop by
+
+
 //! hop, the way the SW hop loop calls it:
 //!
 //!   store(bucket_of_response_origin, origin_of_hop, header, ...)
@@ -120,7 +120,7 @@ fn msal_chain_domain_scoping_across_hops() {
     }
 
     // return hop: the full microsoftonline.com session rides along,
-    // in 5.4 order (all paths "/", so creation order), nothing live.com
+    
     let back = header_for(&mut p, AUTHORIZE_2, now).unwrap();
     assert_eq!(
         back,

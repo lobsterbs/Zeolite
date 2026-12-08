@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { libcurlRequest } from "../libcurl-transport-vendored";
 
-/* #454: a non-idempotent request must ride a per-request session (a
-   fresh connection the wasm's libcurl cannot re-send from), closed
-   when the body settles; idempotent methods stay on the pooled
-   client. */
+
 class FakeSession {
   static instances: FakeSession[] = [];
   static log: string[] = [];
@@ -41,9 +38,7 @@ function finishedStream(): ReadableStream<Uint8Array> {
 
 const HEADERS: Array<[string, string]> = [["a", "b"]];
 
-/* Build a client whose pooled session is a FakeSession, then clear the
-   instance log so only per-request sessions created by libcurlRequest
-   count in the assertions below. */
+
 function setup(next: unknown): { request: ReturnType<typeof vi.fn>; c: Parameters<typeof libcurlRequest>[0] } {
   const request = vi.fn().mockResolvedValue({ body: null, headers: [], status: 200, statusText: "OK" });
   const pooled = new FakeSession({ proxy: "socks5h://example/" });
@@ -119,13 +114,7 @@ describe("fresh-session dispatch (#454)", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 });
-/* #525: the vendored wasm curl defaults to CURLOPT_HTTP_VERSION_2_0,
-   which on a cleartext upstream attaches h2c upgrade tokens
-   ("Upgrade: h2c", "HTTP2-Settings", a Connection header naming them).
-   Strict origins classify the request as a protocol upgrade and
-   destroy it; both dispatch paths pin cleartext requests to
-   HTTP/1.1 via the _libcurl_http_version params key, https keeps
-   the default (ALPN negotiates h2 with no wire tokens). */
+
 describe("cleartext HTTP/1.1 pin (#525)", () => {
   beforeEach(() => {
     FakeSession.lastParams = null;

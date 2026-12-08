@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZeoliteEngine } from "../engine";
 
-/* init() must resolve false when the SW never takes control of the
-   page (the host reloads once, guarded) and true when it does: a
-   resolved-but-uncontrolled init() used to look like success. */
+
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,8 +28,7 @@ describe("ZeoliteEngine.init() control verdict", () => {
     const pending = new ZeoliteEngine().init().then((v) => {
       verdict = v;
     });
-    /* the controller poll is 50 x 100ms: advance past its whole
-       window, flushing the awaited sleeps between iterations */
+    
     await vi.advanceTimersByTimeAsync(5200);
     await pending;
     expect(verdict).toBe(false);

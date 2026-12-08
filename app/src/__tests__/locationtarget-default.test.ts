@@ -1,6 +1,4 @@
-/* #456 gate 4: the automatic targeting flag defaults ON. Pinned in
-   its own pristine-import file (the suite file resets the flag and
-   the store in beforeEach), the queryroute-default precedent. */
+
 
 import "fake-indexeddb/auto";
 import { expect, it } from "vitest";

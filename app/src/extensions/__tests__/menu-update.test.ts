@@ -8,9 +8,7 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* #519: Firefox menus.update/remove semantics, duplicate-id rejection,
-   checkbox/radio click state transitions, and OnClickData enrichment.
-   The registry is driven directly (real module, no mocks). */
+
 
 function pkg(name: string): Map<string, Uint8Array> {
   const manifest = {
@@ -52,7 +50,7 @@ describe("menus.update (#519)", () => {
     MENUS.create(rec, { id: "cb", title: "Box", type: "checkbox" });
     MENUS.update(id, "cb", { checked: true });
     expect(MENUS.itemsFor(id).find((x) => x.id === "cb")!.checked).toBe(true);
-    /* c cannot move under its own child; cb can move under p. */
+    
     expect(() => MENUS.update(id, "p", { parentId: "c" })).toThrow(/descendant/);
     MENUS.update(id, "cb", { parentId: "p" });
     expect(MENUS.itemsFor(id).find((x) => x.id === "cb")!.parentId).toBe("p");

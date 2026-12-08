@@ -1,12 +1,6 @@
 /* @ts-self-types="./seam_wasm.d.ts" */
 
-/**
- * rules.kdl body to RulesData JSON; None when the KDL parse
- * fails, which the loader maps to its existing "invalid" doctor
- * state, exactly like the TS parseKdl throw.
- * @param {string} body
- * @returns {string | undefined}
- */
+
 export function parseRulesKdl(body) {
     const ptr0 = passStringToWasm0(body, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
@@ -19,11 +13,7 @@ export function parseRulesKdl(body) {
     return v2;
 }
 
-/**
- * siteconfig.kdl body to SiteRules JSON; None on parse failure.
- * @param {string} body
- * @returns {string | undefined}
- */
+
 export function parseSiteconfigKdl(body) {
     const ptr0 = passStringToWasm0(body, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
@@ -36,14 +26,7 @@ export function parseSiteconfigKdl(body) {
     return v2;
 }
 
-/**
- * CSP engine planner (csp-enforce.ts planEngineCsp): returns the
- * CspEnginePlan JSON. The registry, gate and fetch wiring stay
- * TS-side (#615 scope).
- * @param {string} raw
- * @param {string} doc_url
- * @returns {string}
- */
+
 export function planEngineCsp(raw, doc_url) {
     let deferred3_0;
     let deferred3_1;
@@ -68,13 +51,7 @@ export function planEngineCsp(raw, doc_url) {
     }
 }
 
-/**
- * CSP translation planner (csp-translation.ts planCspTranslation):
- * returns the CspTranslationPlan JSON.
- * @param {string} raw
- * @param {boolean} report_only
- * @returns {string}
- */
+
 export function planTranslation(raw, report_only) {
     let deferred3_0;
     let deferred3_1;
@@ -91,11 +68,7 @@ export function planTranslation(raw, report_only) {
     }
 }
 
-/**
- * diag.ts redactSecrets: the single secret-redaction boundary.
- * @param {string} s
- * @returns {string}
- */
+
 export function redactSecrets(s) {
     let deferred2_0;
     let deferred2_1;

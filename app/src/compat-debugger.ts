@@ -1,9 +1,4 @@
-/* #494: bounded request-level compatibility debugger, pure and inert.
-   Never serialize raw strings from page-controlled headers, URLs, bodies,
-   exception messages, request initiators, rule IDs or transport errors.
-   Each exported fact is an observed numeric value or fixed vocabulary.
-   The control-plane boundary must independently verify host sender,
-   live proxied client, and SW-owned trace -> client identity. */
+
 import type { DiagEvent } from "./diag";
 import type { NetEntry } from "./netlog";
 import type { TraceEntry } from "./tracing";
@@ -67,9 +62,7 @@ const fromSet = (v: unknown, allowed: Set<string>, fallback = "unknown") =>
 const safeNumber = (v: unknown, max: number) =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0;
 
-/** Pure aggregation: a request's verified trace and exact SW client only.
-    A client id is a privacy-sensitive lookup key, never a report field.
-    An omitted record is not interpreted as a successful request. */
+
 export function buildCompatibilityReport(args: {
   clientId: string;
   traceId: string;
@@ -107,8 +100,7 @@ export function buildCompatibilityReport(args: {
   for (const ev of args.tracing) {
     if (ev.traceId !== args.traceId) continue;
     if (steps.length >= 160) break;
-    /* Only a fixed, complete planner tuple is meaningful evidence.
-       A raw trace result or user-defined rule label is NEVER exported. */
+    
     const planner = ev.subsystem === "transport" &&
       (ev.rule === "adaptive-picker" || ev.rule === "adaptive-shadow") &&
       typeof ev.result === "string" && ev.result.length <= 64
@@ -134,8 +126,7 @@ export function buildCompatibilityReport(args: {
     steps,
   };
 }
-/** The fixed-vocabulary serializer is intentionally unable to include
-    raw URLs, credentials, arbitrary strings, or worker-global logs. */
+
 export function compatibilityKdl(report: DebugReport): string {
   const q = (v: string) => JSON.stringify(v);
   return 'zeolite-debug version=1 scope="request" redaction="strict" collection=' +

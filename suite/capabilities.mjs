@@ -1,35 +1,4 @@
-/* Capability scoreboard (2.5 Iodide), rebuilt on the real engine
-   surface. The 1.9 version probed capabilities over HTTP fetches to
-   ${BASE}/j/<b64url>, a route zeolite-server has never had (it is a
-   wisp relay: /wisp/ plus a static fallback); every row failed with
-   404 on the first run that ever executed (36472949276).
 
-   What a wisp relay can actually guarantee is now what is gated,
-   deterministically, against the local fixture origin:
-   - the v2.1 handshake,
-   - TCP CONNECT through the relay,
-   - byte-exact relay of requests and responses (both directions),
-   - upstream status preservation (301/302/307, 404, 500, cookies),
-   - the SSRF policy: a second server started WITHOUT the
-     ZL_TEST_ALLOW_PRIVATE_DESTS + ZL_TEST_EGRESS escape hatch must
-     refuse a loopback CONNECT with close reason 0x48,
-   - auth enforcement: a third server with ZL_WISP_USER /
-     ZL_WISP_PASSWORD set must refuse a keyless client with 0xc2.
-   Rewriting capabilities (html/css/js/url rewriting, opaque URLs,
-   iframes, fetch rerouting) live client-side in the SW's wasm
-   rewriters; they are covered by the app unit suite and the wasm job
-   and are honestly listed as client-runtime, never probed from node.
-
-   Gated rows (gate: true) fail the run; the rest are report-only so
-   the scoreboard surfaces reality without pretending. Verdicts are
-   facts, never invented percentages.
-
-   Usage: node suite/capabilities.mjs --base http://localhost:6002
-   (the base server must run with ZL_TEST_ALLOW_PRIVATE_DESTS=1 and
-   ZL_TEST_EGRESS=1 so it may reach the loopback fixture; the two
-   extra servers it spawns
-   verify the opposite, production-default behaviors).
-   Writes suite/capabilities.json and suite/capabilities.md. */
 
 import { writeFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
@@ -46,14 +15,7 @@ const BASE = process.argv.includes("--base")
 /* Repo-root server binary, independent of the process CWD. */
 const SERVER = fileURLToPath(new URL("../target/release/zeolite-server", import.meta.url));
 
-/* The --port flag was silently ignored by the server (Config is
-   env-only, PORT), so every fixture server bound the 6002 default
-   and died on bind with AddrInUse against the base server - three
-   CI runs blamed the runner for squatting the fixed ports before
-   anyone checked the flag. main.rs parses --port now; the servers
-   bind --port 0, the kernel picks a free port atomically at bind
-   time, and this harness reads the real port from the listening
-   line the server logs. */
+
 const LISTENING_RE = /listening on (\d+\.\d+\.\d+\.\d+):(\d+)/;
 
 const bareEnv = () => {
@@ -77,7 +39,7 @@ const startServer = (env) =>
       clearTimeout(timer);
       fn(arg);
     };
-    // A server that never reports a port (or dies on bind) fails the
+    
     // row loudly instead of hanging the run.
     const timer = setTimeout(
       () => settle(reject, new Error("spawned server never printed its listening line")),
@@ -94,8 +56,7 @@ const startServer = (env) =>
     );
   });
 
-/* Wait for a spawned server to accept wisp sessions. The last error
-   is preserved in the thrown message: the auth row asserts on it. */
+
 async function awaitServer(port, tries = 20) {
   let last = null;
   for (let i = 0; i < tries; i++) {
@@ -109,8 +70,7 @@ async function awaitServer(port, tries = 20) {
   throw new Error(`server on port ${port} never accepted a wisp session: ${last ? last.message : "unknown"}`);
 }
 
-/* The same raw request over a direct socket to the fixture: the
-   reference for byte-exact relay comparison. */
+
 function directRaw(port, request) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -147,8 +107,7 @@ const check = async (name, gate, fn) => {
   process.stdout.write(`${name}: ${status}${note ? " (" + note + ")" : ""}\n`);
 };
 
-/* Every fixture row shares one wisp session: multiplexing streams over
-   one connection is the point of the protocol. */
+
 const session = await wispSession(BASE);
 
 await check("wisp-handshake", true, async () => ({ ok: true, note: "v2.1 INFO exchange + CONTINUE(0)" }));
@@ -163,7 +122,7 @@ await check("tcp-connect", true, async () => {
 await check("relay-response-bytes", true, async () => {
   const viaEngine = await streamRequest(session, fxHost, fxPort, rawGet(fxHost, fxPort, "/page.html"));
   const direct = await directRaw(fxPort, rawGet(fxHost, fxPort, "/page.html"));
-  // Bodies only: the Date header differs between the two requests.
+  
   const a = bodyOf(viaEngine);
   const b = bodyOf(direct);
   return a.equals(b)
@@ -211,8 +170,8 @@ for (const [name, path, want] of [
   ["relay-redirect-307", "/redirect307", 307],
 ]) {
   await check(name, true, async () => {
-    // Raw TCP means no redirect following: the relay must preserve the
-    // upstream status and Location, and following is the client's job
+    
+    
     // (recorded as 200-class in sessions because the SW follows).
     const resp = await streamRequest(session, fxHost, fxPort, rawGet(fxHost, fxPort, path));
     const st = statusLine(resp);
@@ -233,9 +192,7 @@ await check("relay-set-cookie", true, async () => {
 
 session.close();
 
-/* SSRF: the spawned server has NO escape hatch; loopback CONNECT must
-   be refused with close reason 0x48 (policy.rs resolve-then-validate,
-   checked before any connect). */
+
 const ssrfServer = await startServer(bareEnv());
 await check("ssrf-private-blocked", true, async () => {
   const s = await awaitServer(ssrfServer.port);
@@ -250,8 +207,7 @@ await check("ssrf-private-blocked", true, async () => {
 });
 ssrfServer.proc.kill();
 
-/* Auth: a server with password auth configured must refuse a keyless
-   v2 client during the handshake (close 0xc2). */
+
 const authEnv = bareEnv();
 authEnv.ZL_WISP_USER = "probe";
 authEnv.ZL_WISP_PASSWORD = "probe-pass";
@@ -268,10 +224,7 @@ await check("auth-required-refusal", true, async () => {
 });
 authServer.proc.kill();
 
-/* Client-runtime capabilities: honestly not observable from a node
-   probe (the wasm rewriters and the interception paths live in the
-   service worker). Listed so the scoreboard states coverage instead
-   of inventing a result; gated by the app unit suite + wasm job. */
+
 for (const name of [
   "html-links",
   "opaque-urls",

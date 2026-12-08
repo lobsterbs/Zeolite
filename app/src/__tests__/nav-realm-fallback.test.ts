@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { establishContext, establishFromClientUrl, navRealmDest, pruneDeadWindowContexts, unambiguousWindowContext, vouchesBrowsingSurface, type VirtualContext } from "../vctx";
 
-/* #708 run 8: the sign-in page's botguard iframe src ("/_/bscframe",
-   committed at the content-origin root with a live ?zlNavh handle)
-   arrived context-less - no bearing clientId, no referrer any codec
-   arm decodes - so the #101 escape served the origin's SPA catch-all
-   INTO the botguard frame. The recovery is the unambiguous
-   live-window realm: resolve the bare path against the page's own
-   virtual home, with every edge here pinned fail-closed. */
+
 
 const signIn = (map: Map<string, VirtualContext>, id = "w1") =>
   establishContext(
@@ -115,17 +109,7 @@ describe("navigation realm fallback (#708 run-8 class)", () => {
   });
 });
 
-/* #708 run 12: the four-run race conviction. The identifier page's
-   accounts.youtube.com CheckConnection iframe is itself a NAVIGATION
-   (mode navigate, destination iframe) whose src decodes, so the
-   establish seam installs a WINDOW context for it. Once it lands
-   before the botguard /_/bscframe navigation, the strict rule (all
-   live windows on ONE upstream origin) turns ambiguous and the frame
-   escapes to the SPA shell (runs 10, 11, 12; run 9 won only because
-   its warm page cache ordered the race the other way). The tier: a
-   nested subframe is a child of the tab's proxied surface, not an
-   independent browsing surface, so the nav-realm pass may skip it.
-   The strict capability pass must stay strict. */
+
 
 const checkConnection = (map: Map<string, VirtualContext>, id = "f1") =>
   establishContext(
@@ -200,25 +184,9 @@ describe("navigation realm fallback, subframe tier (#708 run-12 race)", () => {
   });
 });
 
-/* #708 run 20: the pane conviction. On the shell browsing surface
-   the identifier page itself commits inside a pane frame, so its
-   own navigation carries destination "iframe": the establish seam
-   stamps the PAGE context subframe alongside the #611 mainSurface
-   class (its document was served from a minted handle). The run-12
-   tier skipped every subframe, so once the CheckConnection context
-   landed first the tier pass was vacuous - an empty pool - and the
-   botguard frame escaped (run 20; runs 13-19 only won the strict
-   pass because their bscframe landed first). The tier now keeps a
-   subframe context that IS a browsing pane's main surface: the
-   page the user is browsing, not a child widget. */
 
-/* #708 run 21: the keep class moved again. Harmotome's tier kept
-   subframes whose mainSurface SHAPE was true, but the navguard
-   re-drives the CheckConnection child realm through the same
-   query-handle shape, so the widget carried the class too and run
-   21's pool stayed ambiguous. The tier now keys on browsingSurface
-   (the INITIATOR's vouch, resolved at the establish seam);
-   mainSurface stays as the #611 Sec-Fetch class, untouched. */
+
+
 
 const signInPane = (map: Map<string, VirtualContext>, id = "p1") =>
   establishContext(
@@ -271,22 +239,14 @@ describe("navigation realm fallback, pane main-surface tier (#708 run-20 race)",
   });
 });
 
-/* #708 run 20: dead-context poisoning. A dead client's context
-   outlives the client (the map only LRU-caps at 256), and both
-   unambiguity passes iterate the map, so one stale window context
-   on a foreign origin keeps every later bare-path subframe
-   ambiguous forever. The consumer seam prunes entries whose
-   client the worker can no longer see before the passes run;
-   lookups that reject or do not answer inside the budget stay
-   (fail closed). */
+
 
 describe("dead window context pruning (#708 run-20 pool honesty)", () => {
   it("prunes a dead foreign context and unblocks the strict pass", async () => {
     const map = fresh();
     signIn(map);
     establishContext(map, "d1", "https://example.com/", "window", false, true);
-    /* Chromium's clients.get resolves null for an unknown client
-       (the TS lib types undefined); the prune must treat both as dead. */
+    
     const clients = { get: async (id: string) => (id === "d1" ? null : { id }) };
     await pruneDeadWindowContexts(map, clients, new Promise(() => {}));
     expect(unambiguousWindowContext(map)?.targetOrigin).toBe(
@@ -312,16 +272,7 @@ describe("dead window context pruning (#708 run-20 pool honesty)", () => {
   });
 });
 
-/* #708 run 21: the Harmotome conviction. The tier keyed on the #611
-   mainSurface SHAPE, but the navguard re-drives child-realm
-   navigations through the same query-handle shape: the
-   accounts.youtube.com CheckConnection widget established with
-   mainSurface true exactly like the pane, the tier kept BOTH
-   contexts, the pool stayed ambiguous and the botguard frame
-   escaped again (run 21). The keep class is now browsingSurface (the
-   INITIATOR's vouch, resolved at the establish seam): the pane
-   carries it, the widget does not. mainSurface stays as the #611
-   Sec-Fetch shape class, untouched. */
+
 describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 race)", () => {
   it("resolves the botguard home when the pane AND the CheckConnection widget both carry the #611 shape (the run-21 pool)", () => {
     const map = fresh();
@@ -374,16 +325,9 @@ describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 ra
     ).toBeNull();
   });
 
-  /* #708 run 23: the live split-origin pool, end to end through the
-     oracle. The pane's browsingSurface is resolved the way the
-     establish seam resolves it (vouchesBrowsingSurface on the token's
-     boot-page root), the CheckConnection widget established FIRST
-     (the cold-cache ordering run 21 convicted), and the botguard
-     frame must still home to the pane's realm instead of escaping
-     to the host shell. */
+  
   it("resolves the botguard home when the pane's vouch rides the boot-page bridge root and the widget established first (the run-23 pool)", async () => {
-    /* Local twins of the oracle describe's fake clients facade and
-       small budget (those are scoped to the other block). */
+    
     const bootClients = (c: unknown): { get(id: string): Promise<unknown> } => ({
       get: (_id: string) => Promise.resolve(c),
     });
@@ -425,13 +369,7 @@ describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 ra
   });
 });
 
-/* #708 run 21: the vouch oracle. Roots are bound only by provenance
-   (the #41 host gate at zl:navHandle, or a vouched requester at
-   zl:mint), so a definite-null root IS the host-side vouch (the
-   cross-origin shell, or a dead continuation root of a vouched
-   mint); a visible root vouches only as the single-origin host
-   shell (top-level, engine origin, outside the engine's own
-   paths). Everything else fails closed to a widget stamp. */
+
 describe("browsing-surface vouch (#708 run-21 oracle)", () => {
   const neverBudget = (): Promise<never> => new Promise(() => {});
   const smallBudget = (): Promise<unknown> =>
@@ -461,16 +399,7 @@ describe("browsing-surface vouch (#708 run-21 oracle)", () => {
     ).resolves.toBe(true);
   });
 
-  /* #708 run 23: the split-origin conviction. The live pane's initial
-     navHandle is minted by the CONTENT worker through the
-     /zlsw-register boot page (LB relays the shell's query over that
-     page's controller), so the token's rootClientId resolves to a
-     NESTED host-path client, not the top-level shell the run-21
-     stance assumed: the pane was never vouched, the tier was vacuous
-     whenever the CheckConnection widget established first, and the
-     botguard frame escaped (run 23). The visible-root arm now defers
-     to the #41 gate's own host-page classifier - exactly the class
-     that can mint. */
+  
   it("vouches a visible root that is the split-origin boot-page bridge (nested host-path client, the run-23 conviction)", async () => {
     const boot = { type: "window", frameType: "nested", url: "https://content.example/zlsw-register" };
     await expect(

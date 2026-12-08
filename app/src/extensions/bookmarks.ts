@@ -1,35 +1,9 @@
-/* Zeolite extension subsystem: browser.bookmarks (#520 slice). A real
-   bookmark tree per extension, persisted to the subsystem's IndexedDB store
-   (STORE_BOOKMARKS) so it survives worker restarts exactly like the alarm
-   table (#594). Implements Firefox's full member surface:
-   create/get/getChildren/getRecent/getTree/getSubTree/search/move/update/remove/removeTree
-   with onCreated/onRemoved/onChanged/onMoved.
-   Firefox semantics honored (from the @types/firefox-webext-browser 143.0.1
-   signatures and the MDN contract): create() defaults to the Other Bookmarks
-   folder ("unfiled_____") and an empty title, a url makes a bookmark, no url
-   a folder, type "separator" a separator; remove() refuses a folder that
-   still has children (removeTree is the recursive form, and per Firefox's
-   documented behavior a recursive removal fires a single onRemoved for the
-   folder and none for its contents); move() cannot place a node inside itself
-   and fires onMoved whenever the (parent, index) position changes; update()
-   changes title/url only, a url only on bookmarks; search() matches a word
-   string against urls and titles, the object form filters url/title verbatim
-   (folders have no url); get()/getChildren()/getRecent() return nodes without
-   children, getTree()/getSubTree() the deep hierarchy.
-   Honest deviations, all documented in COMPAT under "bookmarks.*": the four
-   roots are synthesized with empty titles (the engine has no localized
-   bookmark UI), node ids are engine-generated opaque strings, and
-   onChildrenReordered stays unmounted (Firefox marks it unsupported).
-   Persistence is best-effort exactly like the alarms table: a store that
-   cannot be opened or written degrades to the in-memory tree, never to a
-   failed call.
- */
+
 
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbDelete, idbPut, STORE_BOOKMARKS } from "./idb";
 
-/* Firefox's fixed root ids (toolkit/components/places): the root node
-   and its four permanent folders. */
+
 export const BOOKMARKS_ROOT = "root________";
 export const BOOKMARKS_MENU = "menu________";
 export const BOOKMARKS_TOOLBAR = "toolbar_____";
@@ -95,7 +69,7 @@ export type BookmarkRemovedListener = (id: string, removeInfo: BookmarkRemoveInf
 export type BookmarkChangedListener = (id: string, changeInfo: BookmarkChangeInfo) => void;
 export type BookmarkMovedListener = (id: string, moveInfo: BookmarkMoveInfo) => void;
 
-/** The permanent folders every tree starts with, in Firefox's order. */
+
 const ROOT_FOLDERS = [BOOKMARKS_MENU, BOOKMARKS_TOOLBAR, BOOKMARKS_UNFILED, BOOKMARKS_MOBILE];
 
 const isRootId = (id: string): boolean => id === BOOKMARKS_ROOT || ROOT_FOLDERS.includes(id);
@@ -111,8 +85,7 @@ interface StoredNode {
   dateGroupModified?: number;
 }
 
-/** Hostile or corrupted store records are skipped on hydrate, never
-    trusted (the alarms-table rule). */
+
 function isStoredNode(v: unknown): v is StoredNode {
   if (typeof v !== "object" || v === null) return false;
   const n = v as Record<string, unknown>;
@@ -163,8 +136,7 @@ export class BookmarkRegistry {
     return out;
   }
 
-  /** The public node shape for a stored record; deep also attaches
-      children (folders get children: [] at minimum, as Firefox does). */
+  
   private toNode(r: ExtBookmarks, stored: StoredNode, deep: boolean): BookmarkTreeNode {
     const node: BookmarkTreeNode = {
       id: stored.id,
@@ -222,9 +194,7 @@ export class BookmarkRegistry {
 
   /* ---- API methods -------------------------------------------------- */
 
-  /** Firefox: no parentId means the Other Bookmarks folder; no title
-      means ""; a url makes a bookmark, no url a folder; separators
-      carry neither. index clamps into the destination folder. */
+  
   create(id: ExtensionId, details: BookmarkCreateDetails = {}): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     if (details.parentId === BOOKMARKS_ROOT) {
@@ -272,8 +242,7 @@ export class BookmarkRegistry {
       dateAdded: now,
       ...(type === "folder" ? { dateGroupModified: now } : {}),
     };
-    /* Insert at the clamped position and re-index the right-hand
-       siblings so indexes stay contiguous. */
+    
     for (const s of siblings) if (s.index >= index) s.index += 1;
     r.nodes.set(nodeId, stored);
     if (type === "folder") {
@@ -292,7 +261,7 @@ export class BookmarkRegistry {
     return Promise.resolve(node);
   }
 
-  /** Firefox: every requested id must resolve, or the call rejects. */
+  
   get(id: ExtensionId, idOrIdList: string | string[]): Promise<BookmarkTreeNode[]> {
     const r = this.reg(id);
     const ids = Array.isArray(idOrIdList) ? idOrIdList : [idOrIdList];
@@ -331,9 +300,7 @@ export class BookmarkRegistry {
     return Promise.resolve([node]);
   }
 
-  /** Words AND-match against url+title case-insensitively; the object
-      form filters url/title verbatim (folders have no url). Roots are
-      never returned. */
+  
   search(id: ExtensionId, query: BookmarkSearchQuery): Promise<BookmarkTreeNode[]> {
     const r = this.reg(id);
     const filters: { words: string[]; url?: string; title?: string }[] = [];
@@ -361,9 +328,7 @@ export class BookmarkRegistry {
     return Promise.resolve(out);
   }
 
-  /** Firefox: a node cannot be moved into itself; onMoved fires
-      whenever the (parent, index) position changes, including a
-      reorder inside the same folder. */
+  
   move(id: ExtensionId, nodeId: string, destination: BookmarkMoveDestination): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -376,9 +341,7 @@ export class BookmarkRegistry {
     if (!(isRootId(newParentId) || newParent?.type === "folder")) {
       return Promise.reject(new Error("zeolite: bookmarks.move: destination does not name a folder: " + newParentId));
     }
-    /* Cycle guard: walking up from the destination must never reach
-       the moved node (stored nodes only; the permanent folders cannot
-       be descendants of anything). */
+    
     let walk: string | undefined = newParentId;
     while (walk !== undefined && !isRootId(walk)) {
       if (walk === nodeId) {
@@ -389,9 +352,7 @@ export class BookmarkRegistry {
     const oldParentId = node.parentId;
     const oldIndex = node.index;
     if (oldParentId !== newParentId) {
-      /* Re-index the old folder, then the new one. The destination's
-         children are read BEFORE the node re-parents, so the moved
-         node itself is never in the set being shifted. */
+      
       const olds = this.childrenOf(r, oldParentId);
       for (const s of olds) if (s.index > oldIndex) s.index -= 1;
       const targets = this.childrenOf(r, newParentId);
@@ -422,7 +383,7 @@ export class BookmarkRegistry {
     return Promise.resolve(this.toNode(r, node, false));
   }
 
-  /** Firefox: title and url only; a url only on bookmarks. */
+  
   update(id: ExtensionId, nodeId: string, changes: BookmarkUpdateChanges): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -453,8 +414,7 @@ export class BookmarkRegistry {
     return Promise.resolve(this.toNode(r, node, false));
   }
 
-  /** Firefox: refuses a folder that still has children; removeTree is
-      the recursive form. */
+  
   remove(id: ExtensionId, nodeId: string): Promise<void> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -481,8 +441,7 @@ export class BookmarkRegistry {
     return Promise.resolve();
   }
 
-  /** Recursive removal: a single onRemoved for the subtree root,
-      exactly as Firefox documents. */
+  
   removeTree(id: ExtensionId, nodeId: string): Promise<void> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -550,9 +509,7 @@ export class BookmarkRegistry {
     this.persistExt(id);
   }
 
-  /** Load every persisted tree. Merge-guarded like the alarm table:
-      state already live in memory wins, corrupted records are skipped,
-      and a broken store leaves honest in-memory trees. Idempotent. */
+  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
     this.hydrated = true;
@@ -571,12 +528,11 @@ export class BookmarkRegistry {
         this.persistExt(extId);
       }
     } catch {
-      /* no IndexedDB (or a broken store): in-memory trees only */
+      
     }
   }
 
-  /** Write one extension's tree. Best-effort by design: a rejected
-      write is dropped and never propagates into call semantics. */
+  
   private persistExt(id: ExtensionId): void {
     if (!this.hydrated) return;
     const r = this.exts.get(id);

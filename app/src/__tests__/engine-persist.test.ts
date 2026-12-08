@@ -1,10 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-/* #390: the zl:transport choice must survive an idle worker restart.
-   controllerchange never fires for an instance restart, so the
-   embedder cannot re-send its toggle; engineReady() replays the
-   persisted choice before the first init and every switch persists
-   it. The vendored bundle is node-safe to import here (transport-
-   select.test.ts pins its pure surface directly). */
+
 
 const store = new Map<string, Response>();
 vi.stubGlobal("caches", {
@@ -21,8 +16,7 @@ beforeAll(async () => {
   transport = await import("../transport");
 });
 
-/* engineKeyUrl(): the node-test realm has no self.location, so the
-   fallback origin is used. Keep in sync with transport.ts. */
+
 const KEY = "http://zeolite.test/zl-engine-choice";
 
 /* switchEngine persists fire-and-forget; yield until the put lands. */

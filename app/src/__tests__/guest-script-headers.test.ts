@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #745: the guest register script fetch must carry the browser-
-   shaped headers every engine subresource carries. x.com's edge
-   bot-scores a bare wisp request (403, empty body), the guest
-   registration rejects, and the onboarding boot reload-loops on
-   a blank form. The spy stands in for ghosteryListFetch only; the
-   rest of ../request stays real. */
+
 const scriptFetch = vi.hoisted(() =>
   vi.fn(async (_dest: string, _init?: RequestInit) => new Response("self.x = 1;", { status: 200 })),);
 

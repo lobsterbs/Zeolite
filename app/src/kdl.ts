@@ -1,10 +1,4 @@
-/* Minimal KDL v2-subset parser for the engine's data files
-   (siteconfig.kdl, rules.kdl, the server --config file). Covers
-   the grammar those files use: nodes with string/number/keyword
-   args, name=value props, { children } blocks, semicolons, // and
-   nested block comments. Unsupported KDL features (raw and
-   multiline strings, line continuations) fail with a line number
-   instead of being silently misparsed. */
+
 
 export type KdlValue = string | number | boolean | null;
 
@@ -69,8 +63,7 @@ function skipBlockComment(c: Cursor): void {
   }
 }
 
-/** In-line gaps: spaces plus block comments. Stops at newlines and
-    line comments; both terminate the current node. */
+
 function skipGap(c: Cursor): void {
   for (;;) {
     skipInline(c);
@@ -173,9 +166,7 @@ function parseValue(c: Cursor): KdlValue {
   const ch = peek(c);
   if (ch === '"') return parseString(c);
   if (ch === "#") {
-    /* #631: a keyword must end at a delimiter, mirroring parseNumber;
-       startsWith alone would split #truexyz into true plus a stray
-       bareword and silently misparse configs. */
+    
     const keyword = (word: string): boolean => {
       if (!c.src.startsWith(word, c.pos)) return false;
       const after = c.src[c.pos + word.length];
@@ -265,8 +256,7 @@ function parseChildren(c: Cursor): KdlNode[] {
   }
 }
 
-/** Parse a KDL v2-subset document into nodes. Throws with a line
-    number on malformed input; unsupported syntax fails loudly. */
+
 export function parseKdl(source: string): KdlNode[] {
   const c: Cursor = { src: source, pos: 0, line: 1 };
   const nodes: KdlNode[] = [];

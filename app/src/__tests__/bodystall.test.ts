@@ -65,17 +65,14 @@ describe("withBodyStallDeadline (#140)", () => {
     expect(wrapped.rawHeaders).toEqual([["set-cookie", "a=b; Path=/"]]);
   });
 
-  /* #647/BUG-07: a long-poll that answered 200 headers and sent its
-     first byte is proven alive; it may legitimately hold silence for
-     minutes between reads (gemini batchexecute processSession). The
-     tight 20s bound applies only until the first byte lands. */
+  
   it("gives a silent long-poll the longer post-first-byte bound (#647)", async () => {
     const resp = new Response(stalledBody(), { status: 200, headers: { "content-type": "application/json" } });
     const wrapped = withBodyStallDeadline(resp, 40, "t9", "https://x.example/poll", 120);
     const reader = wrapped.body!.getReader();
     expect((await reader.read()).done).toBe(false);
     const second = reader.read();
-    /* the pre-first-byte deadline (40ms) must NOT abort this read */
+    
     await new Promise((r) => setTimeout(r, 70));
     const settledEarly = await Promise.race([second.then(() => true, () => true), new Promise<boolean>((r) => setTimeout(() => r(false), 0))]);
     expect(settledEarly).toBe(false);
@@ -89,9 +86,7 @@ describe("withBodyStallDeadline (#140)", () => {
   });
 });
 
-/* #200/#201: document bodies get the same idle bound as
-   subresources, and a cancelled consumer cancels the upstream
-   reader instead of leaving it buffered. */
+
 describe("document stall bound and consumer cancel (#200/#201)", () => {
   it("applies the idle bound to document bodies too (#200)", async () => {
     const resp = new Response(stalledBody(), { status: 200, headers: { "content-type": "text/html" } });
@@ -120,11 +115,7 @@ describe("document stall bound and consumer cancel (#200/#201)", () => {
     expect(cancelled).toBe(true);
   });
 
-  /* 2026-11-11 YouTube repro: the wrapper's diag emitted one fixed
-     "body stall deadline" message for every rejection, masking the
-     real transport error (relay zl:relayError, abort). The stream
-     must keep surfacing the ORIGINAL error to the page, and the
-     wrapper must not swallow it. */
+  
   it("preserves the upstream error through the wrapper", async () => {
     const boom = new ReadableStream<Uint8Array>({
       start(controller) {

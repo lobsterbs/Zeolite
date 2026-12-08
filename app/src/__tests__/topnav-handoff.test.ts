@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyEmbedSync, embedPopup } from "../bootstrap/embedsync";
 
-/* #558: a target=_top activation in an embedded realm hands the
-   destination to the embedder, which owns the real top document;
-   the realm never drives the top natively once the embedder is
-   known. A realm without a live embedder keeps the native drive
-   through the fallback. The fail-closed terminal follows the
-   file's own unknown-embedder rule for queued activations: not
-   routed, not driven. */
+
 
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
@@ -108,8 +102,7 @@ describe("embedder top-nav handoff (#558)", () => {
     await settle(calls, { ok: false });
     expect(parent.postMessage).not.toHaveBeenCalled();
     expect(fallback).not.toHaveBeenCalled();
-    /* the terminal noop swallows the request like a popup: the
-       fail-closed rule is one rule for every queued activation. */
+    
     expect(embedPopup(w, "https://accounts.example/two", fallback, true)).toBe(true);
     expect(fallback).not.toHaveBeenCalled();
   });

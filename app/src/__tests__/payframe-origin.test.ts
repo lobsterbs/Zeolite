@@ -9,9 +9,7 @@ import {
 } from "../codec";
 import { virtualGoogleFrameOrigin } from "../request";
 
-/* #653/#654: only the verified page origin may replace a payframe /
-   iframerpc origin= that currently names the engine. No invented
-   origin or registration bypass. */
+
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://shop.example/products?id=1";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -105,9 +103,7 @@ describe("virtualGoogleFrameOrigin (#653/#654)", () => {
   it("repairs a parent= parameter naming the engine on the same endpoints", () => {
     setRouteKey(KEY);
     const ref = ENGINE + encodeDest(PAGE);
-    /* platform.js builds n.parent = location.protocol + "//" +
-       location.host on the same iframe family; the same engine-value
-       gate applies. */
+    
     const both = payframe(ENGINE) + "&parent=" + encodeURIComponent(ENGINE);
     const fixed = payframe("https://shop.example") + "&parent=" + encodeURIComponent("https://shop.example");
     expect(virtualGoogleFrameOrigin(both, ref, ENGINE)).toBe(fixed);

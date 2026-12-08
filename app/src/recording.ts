@@ -1,19 +1,4 @@
-/* Deterministic session recording (Phase 9, 1.9 Fullerene).
 
-   A recording is a structured, replayable artifact of one engine
-   session window: navigations and subresource requests (from the
-   network inspector ring), rewrite decisions (from the opt-in tracing
-   ring), WebSocket lifecycle/message-direction events (also tracing
-   ring entries; payloads are never recorded), and the cookie jar
-   shape (names and scopes only - values are secrets and never land in
-   a plaintext artifact, unlike the encrypted 1.7 session export).
-
-   The module is pure: the service worker feeds it ring slices at
-   zl:recordStop and it normalizes, sorts and redacts them. Replay
-   (suite/replay.mjs) re-issues the recorded destination URLs through
-   an engine and compares stable facts. Determinism rules: given the
-   same ring slices and timestamps, the artifact is byte-identical -
-   no random ids, no wall-clock beyond the two recorded timestamps. */
 
 import { redactSecrets } from "./diag";
 
@@ -48,7 +33,7 @@ export interface RecordedDecision {
 
 export interface RecordedWs {
   seq: number;
-  /** open | error | tx | rx (direction only; payloads never recorded). */
+  
   kind: string;
   url: string;
 }
@@ -73,8 +58,7 @@ export interface SessionRecord {
   cookies: RecordedCookie[];
 }
 
-/** zl:recordStart. Cursors are the current ring sequence numbers so
-    zl:recordStop can slice only the window in between. */
+
 export function beginRecording(opts: {
   id?: unknown;
   now: number;
@@ -92,8 +76,7 @@ export function beginRecording(opts: {
   };
 }
 
-/** zl:recordStop. Builds the artifact from the delta slices the
-    service worker passes in. Pure and deterministic. */
+
 export function finishRecording(
   state: RecordingState,
   input: {
@@ -152,11 +135,7 @@ export function finishRecording(
     .slice()
     .sort((a, b) => a.seq - b.seq)
     .map((e) => {
-      /* The ws bridge traces four shapes: tx/rx (original is the
-         direction tag, result the URL), open/error (original is the
-         URL, result the tag), upgrade (result is the upgraded URL)
-         and abnormal close (result is the reason). Normalize all of
-         them to {kind, url}. */
+      
       let kind = e.original;
       let url = e.result;
       if (e.result === "open" || e.result === "error") {

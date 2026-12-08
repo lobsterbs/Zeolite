@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #87: the shared service-worker runtime state moved out of sw.ts;
-   these tests pin the accessor surface the request engine and the
-   control plane depend on. The transport seam is mocked to the engine
-   name it reports in production: the vendored libcurl bundle is a
-   browser/wasm artifact, and these tests exercise state, not transport. */
+
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
 }));
@@ -36,9 +32,7 @@ import {
   ZEOLITE_VERSION,
 } from "../swstate";
 
-/* The module holds one instance per worker evaluation; tests share it
-   like the SW does. Toggles that must start from a known baseline are
-   reset here; fingerprint state is set inside the tests that read it. */
+
 beforeEach(() => {
   setHttpsUpgrade(false);
   setNavHandles(false);
@@ -150,9 +144,7 @@ describe("fingerprint profile state (1.8 Telluride, #71, #80)", () => {
   it("per-site profiles degrade to null, never throw (#80)", async () => {
     /* Unparseable target: null without touching the network. */
     expect(await siteProfileFor("::bad::")).toBeNull();
-    /* A parseable target resolves through siteconfig data; the fetch
-       fails in this environment, which means "no rules" = null, the
-       same honest degrade a malformed siteconfig.json gets. */
+    
     expect(await siteProfileFor("https://fresh.example/")).toBeNull();
   });
 });
@@ -192,7 +184,7 @@ describe("docCookie port registry (#35)", () => {
   it("caps the registry: past the limit the oldest entry stops receiving", () => {
     const oldest = fakePort();
     registerDocCookiePort("oldest", oldest.port, "https://example.com/");
-    /* Fill to the cap with distinct clients; the oldest is evicted. */
+    
     for (let i = 0; i < 128; i++) {
       registerDocCookiePort("filler" + i, fakePort().port, "https://example.com/");
     }

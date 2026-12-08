@@ -25,8 +25,7 @@ function emitted(prefix: string): number {
   }).length;
 }
 
-/* Every test gets a fresh module graph: the bind seam keeps per-boot
-   state (the bound map, the warned set) at module scope. */
+
 beforeEach(() => {
   (DIAG.emit as unknown as ReturnType<typeof vi.fn>).mockClear();
   vi.resetModules();
@@ -38,9 +37,7 @@ async function fresh(): Promise<{
   registry: typeof import("../modules/registry");
   observer: typeof import("../modules/fixtures/test-observer");
 }> {
-  /* Each fresh() is also a simulated reboot: the bind seam keeps
-     per-boot state at module scope, so the module graph must be
-     reset here again, not only between tests. */
+  
   vi.resetModules();
 
   const db = await openDb();
@@ -125,8 +122,7 @@ describe("modules/bind", () => {
     await first.bind.bindInstalledModules();
     expect(await first.plugins.loadPlugin("test-observer")).not.toBeNull();
     await first.registry.revoke("im.zeolite.test-observer");
-    /* The next boot re-reads the store: the revoked record is excluded
-       from installedRecords, so the name fails closed. */
+    
     const next = await fresh();
     await next.bind.bindInstalledModules();
     expect(await next.plugins.loadPlugin("test-observer")).toBeNull();

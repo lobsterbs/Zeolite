@@ -1,19 +1,13 @@
-/* Issue #37: virtual browser API isolation beyond storage/cookies.
-   Node-env tests against plain fake windows/stores - no DOM, no real
-   BroadcastChannel/StorageEvent constructors, so the duck-typed
-   fallbacks in isolation.ts are what these tests exercise. The
-   browser E2E suite covers the real constructors. */
+
 
 import { describe, expect, it, vi } from "vitest";
 import { applyStorage } from "../bootstrap/storage";
 import { applyIsolation } from "../bootstrap/isolation";
 
-/* #812: the cookieStore install-shape test needs a facade; the real
-   module is covered by bootstrap-cookiestore.test.ts. */
+
 vi.mock("../bootstrap/cookiestore", () => ({ applyCookieStore: vi.fn() }));
 
-/* A minimal Storage over a Map, with the same read semantics the
-   engine shims rely on. */
+
 function fakeStore(): { store: Storage; map: Map<string, string> } {
   const map = new Map<string, string>();
   const s = {
@@ -35,9 +29,7 @@ function fakeStore(): { store: Storage; map: Map<string, string> } {
 
 type Fn = (...a: unknown[]) => unknown;
 
-/* A minimal window: plain object, own add/removeEventListener that a
-   test can inspect so the REAL listener applyIsolation registers is
-   reachable. */
+
 function fakeWindow(local?: Storage, session?: Storage) {
   const listeners: { t: string; l: Fn }[] = [];
   class FakeBC {
@@ -45,8 +37,7 @@ function fakeWindow(local?: Storage, session?: Storage) {
     static sent: unknown[][] = [];
     onmessage: Fn | null = null;
     onmessageerror: Fn | null = null;
-    /* #269: the shim subclasses this ctor and shadows .name with the
-       page-visible spelling; record the internal identity instead. */
+    
     private readonly chan: string;
     constructor(name: string) {
       this.chan = name;
@@ -85,9 +76,7 @@ function isolate(w: Record<string, unknown>, P: string) {
   return st;
 }
 
-/* The single real "storage" listener applyIsolation installs (it uses
-   the ORIGINAL addEventListener, so it is the last one in the list
-   the fake window recorded). */
+
 function realStorageListener(listeners: { t: string; l: Fn }[]): Fn {
   const all = listeners.filter((e) => e.t === "storage");
   const l = all[all.length - 1];
@@ -169,7 +158,7 @@ describe("#37 isolation", () => {
     const seen: unknown[] = [];
     const obj = { handleEvent: (e: unknown) => seen.push(e) };
     (w.addEventListener as Fn)("storage", obj);
-    // Another virtual site's key: dropped for object listeners as well.
+    
     realStorageListener(listeners)(ev("zl:bbb:k", null));
     expect(seen).toHaveLength(0);
     // Own key: delivered through handleEvent, prefix stripped.
@@ -189,7 +178,7 @@ describe("#37 isolation", () => {
     isolate(a1.w, P);
     (a1.w as { name: unknown }).name = "alpha";
     expect((a1.w as { name: unknown }).name).toBe("alpha");
-    // Same site, fresh context: restored from the scoped session store.
+    
     const a2 = fakeWindow(undefined, session.store);
     isolate(a2.w, P);
     expect((a2.w as { name: unknown }).name).toBe("alpha");
@@ -221,7 +210,7 @@ describe("#37 isolation", () => {
     const top = fakeWindow(undefined, fakeStore().store);
     isolate(top.w, P);
     expect((top.w as { name: unknown }).name).toBe("");
-    // A fresh store for another site seeds from its own frame element.
+    
     const bel = {
       getAttribute: (n: string) => (n === "name" ? "a-1b2c" : null),
     };
@@ -283,7 +272,7 @@ describe("#37 isolation", () => {
     (b.w.localStorage as Storage).setItem("k", "b");
     expect((a.w.localStorage as Storage).getItem("k")).toBe("a");
     expect((b.w.localStorage as Storage).getItem("k")).toBe("b");
-    // The real store holds both, each under its own prefix.
+    
     expect(local.map.get("zl:aaa:k")).toBe("a");
     expect(local.map.get("zl:bbb:k")).toBe("b");
   });
@@ -297,8 +286,7 @@ describe("#37 isolation", () => {
   });
 });
 
-/* #475: storage listener registration identity - keyed by
-   (listener, capture), with once and AbortSignal honored. */
+
 describe("storage listener registration identity (#475)", () => {
   it("a capture-flag remove drops only that variant; the bubble registration survives", () => {
     const { w, listeners } = fakeWindow(fakeStore().store, fakeStore().store);

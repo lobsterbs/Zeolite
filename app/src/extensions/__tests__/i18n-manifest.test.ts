@@ -4,11 +4,7 @@ import { extensions } from "../manager";
 
 const enc = new TextEncoder();
 
-/* #523: manifest __MSG_*__ substitution beyond name/description -
-   short_name, the action family default_title, sidebar_action
-   default_title, commands descriptions - plus case-folded message
-   lookup and the Firefox rule that __MSG_*__ without default_locale
-   is an install error. */
+
 
 function pkg(manifest: Record<string, unknown>, messages: Record<string, unknown> | null): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>([
