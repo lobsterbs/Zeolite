@@ -53,7 +53,6 @@ const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual
 /* #812: the init mark must not appear in window enumeration. */
 hideInitMark(w);
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
-
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
    now derived from the engine-computed token instead of a page-held
    real origin. */

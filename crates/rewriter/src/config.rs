@@ -34,6 +34,15 @@ pub struct RewriteConfig {
     /// virtual location global (#236). Parse failures fall back
     /// unchanged, never broken JS.
     pub rewrite_globals: bool,
+    /// #714 gsign-b11: frame mode for the globals pass - the document
+    /// runs inside a (cross-origin) frame, so top/parent location reads
+    /// must stay native: the browser allows a cross-origin Window read
+    /// of .location, but any other property (the renamed
+    /// Symbol.for("__zlLocation") dispatch) throws SecurityError, and
+    /// the frame's own embedder reads (top.location) are how the page
+    /// legitimately sees its ancestor. The frame's OWN location reads
+    /// still rename (the same virtual view).
+    pub frame_globals: bool,
     /// Hybrid policy limits only the location AST pass, not other rewrites.
     pub location_max_bytes: usize,
     pub location_event_attributes: bool,
@@ -54,6 +63,7 @@ impl Default for RewriteConfig {
             block_hosts: Vec::new(),
             lazy_images: false,
             rewrite_globals: true,
+            frame_globals: false,
             location_max_bytes: crate::js::globals::MAX_BYTES,
             location_event_attributes: true,
         }

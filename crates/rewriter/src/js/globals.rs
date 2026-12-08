@@ -352,7 +352,7 @@ pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
     rewrite_with_reason_frame(js, cap, false, false)
 }
 
-fn rewrite_with_reason_frame(
+pub(crate) fn rewrite_with_reason_frame(
     js: &str,
     cap: usize,
     frame: bool,

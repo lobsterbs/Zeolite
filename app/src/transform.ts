@@ -117,6 +117,15 @@ interface JsRewriter {
      eval(__zlRG(a), ...rest). Optional: older wasm keeps the
      sites native. */
   set_eval_rewrite?(on: boolean): void;
+  /* #714 gsign-b11: frame mode for the globals pass - the document
+     runs inside a (cross-origin) frame, so top/parent location
+     receivers stay native: the browser allows a cross-origin Window
+     read of .location, but ANY other property read (the renamed
+     Symbol.for("__zlLocation") dispatch included) throws
+     SecurityError, and the embedder reads are exactly what a framed
+     page's own code legitimately does. Optional: older wasm keeps
+     the top-mode rename. */
+  set_frame_globals?(on: boolean): void;
   /** #745: false keeps JS URL literals whole-token, string-identical
       with the html attribute routes. */
   set_literal_split?(on: boolean): void;
@@ -370,6 +379,11 @@ export function rewriteStream(
      [engineRoute, destKind] pairs as the rewriter emits them while a
      document streams (see prefetch.ts and the request.ts seam). */
   onPrefetch?: (items: Array<[string, string]>) => void,
+  /* #714 gsign-b11: the document runs inside a frame (the navigation
+     request's destination was iframe/frame) - top/parent location
+     receivers stay native in the globals pass (a renamed symbol read
+     on a cross-origin embedder Window throws SecurityError). */
+  frame = false,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
@@ -432,7 +446,7 @@ export function rewriteStream(
         // HTML response with no diag event and no console error.
         const mod = await modP;
         const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
-        configureLocation(rw, resolveLocationPolicy(base, rule));
+        configureLocation(rw, resolveLocationPolicy(base, rule), frame);
         /* #wave2 row 10: the import.meta destination-origin override rides
            every synchronous rewriter call of this document (siteconfig
            import-meta-origin "virtual"). Set/cleared inside the same
@@ -817,13 +831,17 @@ function reportGlobals(mod: RewriterMod): void {
 }
 
 /** Additive WASM methods allow older deployed bundles to stay usable. An
-    explicit policy must never silently run the old, always-on location pass. */
-function configureLocation(rw: JsRewriter, policy: LocationPolicy): boolean {
+    explicit policy must never silently run the old, always-on location pass.
+    #714 gsign-b11: frame=true arms set_frame_globals (top/parent receivers
+    stay native) for a document served inside a frame; older wasm keeps the
+    top-mode rename (fail-closed to the deployed behavior). */
+function configureLocation(rw: JsRewriter, policy: LocationPolicy, frame = false): boolean {
   if (!rw.set_location_policy) {
     if (policy.mode !== "legacy") DIAG.emit({ category: "REWRITE", severity: "warning", message: "location policy unsupported by loaded rewriter" });
     return false;
   }
   rw.set_location_policy(policy.mode, policy.maxBytes);
+  if (frame && rw.set_frame_globals) rw.set_frame_globals(true);
   return true;
 }
 
@@ -885,7 +903,7 @@ export function recaptchaReleaseScript(url: string | undefined | null): boolean 
   }
 }
 
-export async function rewriteJsBody(js: string, base: string, pageBase?: string, relaxPinnedLiteral = false): Promise<string> {
+export async function rewriteJsBody(js: string, base: string, pageBase?: string, relaxPinnedLiteral = false, frame = false): Promise<string> {
   const mod = await rewriter();
   // The owner page chooses policy; a third-party CDN's hostname must not.
   // #456 gate 4: the learned mark rides the same owner-page rule.
@@ -969,7 +987,7 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
   try {
     const rs = rw.rewrite_script;
     let out: string;
-    if (configureLocation(rw, policy) && rs) {
+    if (configureLocation(rw, policy, frame) && rs) {
       out = withMetaDest(() => rs.call(rw, js));
       reportLocation(rw, pageBase);
     } else if (policy.mode !== "legacy") {

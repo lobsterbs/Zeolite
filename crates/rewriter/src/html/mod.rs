@@ -223,6 +223,19 @@ impl Rewriter {
         self.cfg.location_max_bytes = max_bytes.clamp(1, crate::js::globals::MAX_BYTES);
     }
 
+    /// #714 gsign-b11: frame mode for the globals pass - the document runs
+    /// inside a (cross-origin) frame, so top/parent location reads must
+    /// stay native: the browser allows a cross-origin Window read of
+    /// .location, but ANY other property read (the renamed
+    /// Symbol.for("__zlLocation") dispatch included) throws SecurityError,
+    /// and top/parent are exactly how a framed page legitimately reads its
+    /// embedder. The frame's OWN location reads still rename. Set before
+    /// processing; default off (top documents keep the classic rename,
+    /// where top.location IS the page's own location).
+    pub fn set_frame_globals(&mut self, on: bool) {
+        self.cfg.frame_globals = on;
+    }
+
     /// #618: opt out of the #449 origin-pinning literal skip for this
     /// instance. The caller decides (the owner page host, never a
     /// third-party CDN's); see app/src/transform.ts.
@@ -439,7 +452,14 @@ impl Rewriter {
 
     fn location_body(&self, js: &str) -> String {
         let (out, reason) = if self.cfg.rewrite_globals {
-            crate::js::globals::rewrite_with_reason(js, self.cfg.location_max_bytes)
+            // #714 gsign-b11: frame mode keeps top/parent receivers native
+            // (the cross-origin embedder reads must never rename).
+            crate::js::globals::rewrite_with_reason_frame(
+                js,
+                self.cfg.location_max_bytes,
+                self.cfg.frame_globals,
+                false,
+            )
         } else {
             (js.to_owned(), "disabled")
         };
@@ -1136,7 +1156,13 @@ impl Rewriter {
         } else {
             self.turbopack_base_body(&rewritten)
         };
-        let neutral = if self.antiframe_computed {
+        let neutral = if self.cfg.frame_globals {
+            if self.antiframe_computed {
+                crate::js::antiframe_frame(&crate::js::antiframe_computed(&rewritten))
+            } else {
+                crate::js::antiframe_frame(&rewritten)
+            }
+        } else if self.antiframe_computed {
             crate::js::antiframe(&crate::js::antiframe_computed(&rewritten))
         } else {
             crate::js::antiframe(&rewritten)
@@ -1590,7 +1616,15 @@ impl Rewriter {
                             } else {
                                 self.turbopack_base_body(&rewritten)
                             };
-                            let neutral = if self.antiframe_computed {
+                            let neutral = if self.cfg.frame_globals {
+                                if self.antiframe_computed {
+                                    crate::js::antiframe_frame(&crate::js::antiframe_computed(
+                                        &rewritten,
+                                    ))
+                                } else {
+                                    crate::js::antiframe_frame(&rewritten)
+                                }
+                            } else if self.antiframe_computed {
                                 crate::js::antiframe(&crate::js::antiframe_computed(&rewritten))
                             } else {
                                 crate::js::antiframe(&rewritten)
@@ -1943,14 +1977,28 @@ impl Rewriter {
                             Some(e)
                         }
                     } else if is_event_attr(&lower) && self.cfg.rewrite_js_literals {
-                        let neutral = crate::js::antiframe(&crate::js::rewrite_inline(&v, &|u| {
-                            self.enc_literal(u)
-                        }));
+                        let inline = crate::js::rewrite_inline(&v, &|u| self.enc_literal(u));
+                        let neutral = if self.cfg.frame_globals {
+                            crate::js::antiframe_frame(&inline)
+                        } else {
+                            crate::js::antiframe(&inline)
+                        };
                         // #241: handlers read the same virtual
-                        // location as script bodies.
+                        // location as script bodies. Frame mode keeps
+                        // top/parent native here too (#714 gsign-b11).
                         Some(
                             if self.cfg.rewrite_globals && self.cfg.location_event_attributes {
-                                crate::js::globals::rewrite_globals(&neutral)
+                                if self.cfg.frame_globals {
+                                    crate::js::globals::rewrite_with_reason_frame(
+                                        &neutral,
+                                        self.cfg.location_max_bytes,
+                                        true,
+                                        false,
+                                    )
+                                    .0
+                                } else {
+                                    crate::js::globals::rewrite_globals(&neutral)
+                                }
                             } else {
                                 neutral
                             },
@@ -3171,6 +3219,40 @@ mod tests {
             r.rewrite_js_body("location.href");
         }
         assert!(r.take_location_events().split(',').count() <= 32);
+    }
+
+    /// #714 gsign-b11: frame mode - set_frame_globals(true) keeps
+    /// top/parent location receivers native while the frame's own
+    /// reads still rename.
+    #[test]
+    fn frame_globals_keeps_top_parent_native() {
+        let mut r = Rewriter::new(cfg());
+        r.set_location_policy("hybrid", 512 * 1024);
+        r.set_frame_globals(true);
+        let direct = crate::js::globals::rewrite_with_reason_frame(
+            "top.location.href;parent.location;self.location.href",
+            512 * 1024,
+            true,
+            false,
+        )
+        .0;
+        assert_eq!(
+            direct,
+            "top.location.href;parent.location;__zl.href",
+            "pure frame pass: {direct}"
+        );
+        let out = r.rewrite_js_body("top.location.href;parent.location;self.location.href");
+        assert_eq!(
+            out,
+            "top.location.href;parent.location;__zl.href",
+            "rewriter path: {out}"
+        );
+        let out = r.rewrite_js_body("location.pathname");
+        assert_eq!(out, "__zl.pathname", "{out}");
+        /* the flag is a plain toggle: off restores the classic rename */
+        r.set_frame_globals(false);
+        let out = r.rewrite_js_body("top.location.href");
+        assert!(out.contains("[Symbol.for(\"__zlLocation\")]") || out.contains("__zl"), "{out}");
     }
 
     /// #618: the relaxation arm - set_origin_pinning_skip(false) makes

@@ -57,6 +57,14 @@ impl JsRewriter {
         self.inner.set_location_policy(&mode, max_bytes);
     }
 
+    /// #714 gsign-b11: frame mode - keep top/parent location receivers
+    /// native (a framed document's embedder reads hit a cross-origin
+    /// Window where the renamed symbol read throws SecurityError).
+    #[wasm_bindgen(js_name = "set_frame_globals")]
+    pub fn set_frame_globals(&mut self, on: bool) {
+        self.inner.set_frame_globals(on);
+    }
+
     /// #618: opt out of the #449 origin-pinning literal skip (the
     /// owner page host decided; see app/src/transform.ts).
     pub fn set_origin_pinning_skip(&mut self, on: bool) {

@@ -29,6 +29,19 @@
 use super::literals::{find_regex_end, regex_allowed, MAX_KEYWORD};
 
 pub fn antiframe(js: &str) -> String {
+    antiframe_opts(js, false)
+}
+
+/// #714 (gsign-b11): frame-mode documents keep `top.location` /
+/// `parent.location` textual so the globals pass's frame variant can
+/// leave them native — the cross-origin shell allows the `.location`
+/// read, but not any renamed symbol lookup. The sink/read fold below
+/// would rewrite those references to the page's own location first.
+pub fn antiframe_frame(js: &str) -> String {
+    antiframe_opts(js, true)
+}
+
+fn antiframe_opts(js: &str, frame: bool) -> String {
     let mut s = replace_bound(js, "window.self", "self");
     // #636: window.top.location keeps the location pipeline below
     // (navigation writes sink, reads fold to the page's own location);
@@ -61,6 +74,9 @@ pub fn antiframe(js: &str) -> String {
                 s = replace_bound_fold(&s, &format!("{a}{op}{b}"), &format!("self{op}self"));
             }
         }
+    }
+    if frame {
+        return s;
     }
     antiframe_scan(&s)
 }
