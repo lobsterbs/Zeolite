@@ -328,8 +328,12 @@ export function applyIsolation(
     const store = applyCookieStore(P.slice(3, -1), w);
     if (store) {
       Object.defineProperty(w, "cookieStore", {
-        value: store,
+        get: () => store,
+        set: () => {
+          /* native cookieStore is a readonly accessor: ignore writes */
+        },
         configurable: true,
+        enumerable: true,
       });
     }
   } catch {

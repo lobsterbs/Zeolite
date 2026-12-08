@@ -26,7 +26,7 @@
    Absent, the identity falls back to hashing document.baseURI.
  */
 
-import { fnv1a, pageOrigin } from "./bootstrap/siteid";
+import { fnv1a, hideInitMark, pageOrigin } from "./bootstrap/siteid";
 import { applyStorage } from "./bootstrap/storage";
 import { applyPageErrors } from "./bootstrap/pageerr";
 import { applyIsolation } from "./bootstrap/isolation";
@@ -49,6 +49,8 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
 const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string; rawFrame?: "on" } | undefined) ?? {};
+/* #812: the init mark must not appear in window enumeration. */
+hideInitMark(w);
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,

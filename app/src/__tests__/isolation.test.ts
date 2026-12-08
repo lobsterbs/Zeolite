@@ -4,9 +4,13 @@
    fallbacks in isolation.ts are what these tests exercise. The
    browser E2E suite covers the real constructors. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyStorage } from "../bootstrap/storage";
 import { applyIsolation } from "../bootstrap/isolation";
+
+/* #812: the cookieStore install-shape test needs a facade; the real
+   module is covered by bootstrap-cookiestore.test.ts. */
+vi.mock("../bootstrap/cookiestore", () => ({ applyCookieStore: vi.fn() }));
 
 /* A minimal Storage over a Map, with the same read semantics the
    engine shims rely on. */
@@ -337,5 +341,26 @@ describe("storage listener registration identity (#475)", () => {
     ac.abort();
     realStorageListener(listeners)(ev(P + "k", st.realLocal));
     expect(seen).toHaveLength(0); /* the abort dropped the registration */
+  });
+});
+
+
+describe("cookieStore install shape (#812)", () => {
+  it("installs as an enumerable readonly accessor", async () => {
+    const mod = await import("../bootstrap/cookiestore");
+    const fake = { getAll: () => [] };
+    (mod.applyCookieStore as unknown as { mockReturnValue: (v: unknown) => void }).mockReturnValue(fake);
+    const local = fakeStore();
+    const session = fakeStore();
+    const { w } = fakeWindow(local.store, session.store);
+    isolate(w, "zl:p1:");
+    expect(w.cookieStore).toBe(fake);
+    expect(Object.keys(w).includes("cookieStore")).toBe(true);
+    const d = Object.getOwnPropertyDescriptor(w, "cookieStore")!;
+    expect(d.enumerable).toBe(true);
+    expect(typeof d.get).toBe("function");
+    expect(typeof d.set).toBe("function");
+    (w as Record<string, unknown>).cookieStore = { other: true };
+    expect(w.cookieStore).toBe(fake);
   });
 });

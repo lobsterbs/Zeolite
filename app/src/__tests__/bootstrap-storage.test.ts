@@ -163,3 +163,30 @@ describe("applyStorage scoped shims (#262 #263 #264)", () => {
     expect(w.indexedDB).toBe(rawIdb);
   });
 });
+
+
+describe("engine key de-tell (#812)", () => {
+  it("hides engine session keys from every enumeration surface", () => {
+    const w: Record<string, unknown> = {};
+    const ls = fakeStorage();
+    const ss = fakeStorage();
+    w.localStorage = ls;
+    w.sessionStorage = ss;
+    const st = applyStorage(w, "p1");
+    const scoped = st.scopedSession!;
+    scoped.setItem("zl:reload-guard", "1");
+    scoped.setItem("__zl-name", "x");
+    scoped.setItem("theme", "dark");
+    expect(Object.keys(scoped)).toEqual(["theme"]);
+    expect(scoped.length).toBe(1);
+    expect(scoped.key(0)).toBe("theme");
+    expect("zl:reload-guard" in scoped).toBe(false);
+    expect("__zl-name" in scoped).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(scoped, "zl:reload-guard")).toBeUndefined();
+    /* documented residual: a direct getItem on a known engine name answers */
+    expect(scoped.getItem("zl:reload-guard")).toBe("1");
+    /* clear still removes engine keys */
+    scoped.clear();
+    expect(scoped.getItem("zl:reload-guard")).toBe(null);
+  });
+});

@@ -48,6 +48,16 @@ function siteKeys(store: Storage): string[] {
  return ks;
 }
 
+/* #812 de-tell: the engine's own session keys (the reload guard,
+   window.name persistence) ride the same site prefix; the page
+   enumeration surfaces must not list them. getItem on a known
+   engine name still answers (documented residual: the names are
+   engine-private). */
+const HIDE = new Set(["zl:reload-guard", "__zl-name"]);
+function pageKeys(store: Storage): string[] {
+ return siteKeys(store).filter((k) => !HIDE.has(k.slice(P.length)));
+}
+
 {
  for (const name of ["localStorage", "sessionStorage"] as const) {
  const LS = w[name] as Storage | undefined;
@@ -60,11 +70,11 @@ function siteKeys(store: Storage): string[] {
  siteKeys(LS).forEach((k) => LS.removeItem(k));
  },
  key: (i: number) => {
- const k = siteKeys(LS)[i];
+ const k = pageKeys(LS)[i];
  return k ? k.slice(P.length) : null;
  },
  get length() {
- return siteKeys(LS).length;
+ return pageKeys(LS).length;
  },
  };
  /* #273: named props forward to the prefixed backing store like the
@@ -87,12 +97,12 @@ function siteKeys(store: Storage): string[] {
   return true;
  },
  has: (t, p) =>
-  typeof p === "symbol" ? p in t : p in t || LS.getItem(pre(p)) !== null,
- ownKeys: () => siteKeys(LS).map((k) => k.slice(P.length)),
+  typeof p === "symbol" ? p in t : !HIDE.has(String(p)) && LS.getItem(pre(p)) !== null,
+ ownKeys: () => pageKeys(LS).map((k) => k.slice(P.length)),
  getOwnPropertyDescriptor: (t, p) =>
   typeof p === "symbol"
    ? Object.getOwnPropertyDescriptor(t, p)
-   : LS.getItem(pre(p)) === null
+   : HIDE.has(String(p)) || LS.getItem(pre(p)) === null
     ? undefined
     : {
       configurable: true,

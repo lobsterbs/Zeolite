@@ -10,7 +10,14 @@ import { applyCosmeticPage } from "./cosmetic-page";
 
 const G = globalThis as unknown as Record<string, unknown>;
 if (typeof G.__zlCosmeticRun !== "function") {
-  G.__zlCosmeticRun = (payload: unknown): void => {
+  const run = (payload: unknown): void => {
     applyCosmeticPage(G, payload);
   };
+  /* #812 de-tell: non-enumerable like every other engine global;
+     the spliced call is a bare identifier, which still resolves. */
+  try {
+    Object.defineProperty(G, "__zlCosmeticRun", { value: run, writable: true, configurable: true, enumerable: false });
+  } catch {
+    G.__zlCosmeticRun = run;
+  }
 }

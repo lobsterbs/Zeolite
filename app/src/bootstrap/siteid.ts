@@ -41,3 +41,18 @@ export function swc(): ServiceWorker | undefined {
   return sw && sw.controller;
 }
 
+
+
+/* #812 de-tell: pageload.ts installs the init mark with a plain
+   enumerable assignment; a real page realm enumerates window
+   without it. Re-install non-enumerable: every reader (bootstrap,
+   the bridge) uses property access, which is enumeration-independent. */
+export function hideInitMark(w: object): void {
+  const m = (w as { __ZL?: unknown }).__ZL;
+  if (!m || typeof m !== "object") return;
+  try {
+    Object.defineProperty(w, "__ZL", { value: m, writable: true, configurable: true, enumerable: false });
+  } catch {
+    /* read-only window: the mark stays enumerable (documented) */
+  }
+}
