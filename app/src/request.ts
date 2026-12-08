@@ -38,6 +38,7 @@ import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxe
 import { ruleFor, siteRules } from "./siteconfig";
 import { applyOnRequest, applyOnResponse } from "./plugins";
 import { applyRules, loadRules, siteUaFor, type GhosteryRedirect, type ResourceType } from "./rules";
+import { makePrefetchSink, type PrefetchSink } from "./prefetch";
 import { ghosteryLoadInProgress } from "./ghostery";
 import { ghosteryCosmeticsForDocument } from "./cosmetics";
 import { runRequestInterception, runResponseInterception, BODY_LIMIT, type InterceptKind } from "./intercept";
@@ -3264,6 +3265,82 @@ export function scheduleJarClientPrune(): void {
     .finally(() => { jarPruneInFlight = false; });
 }
 
+/* #819: speculative subresource prefetch during HTML streaming. The
+   rewriter drains emitted engine routes per chunk into a per-document
+   sink (prefetch.ts); each admitted route is policy-checked here (block
+   rules first, credentials second, the same gates the real request
+   faces) and then driven through handleFetch with a synthetic GET so
+   the cached copy is shaped exactly like the real subresource
+   request's. Every verdict gets a netlog row. */
+function prefetchDispatch(ctx: {
+  clientId?: string;
+  initiator?: string;
+  keepAlive: (p: Promise<unknown>) => void;
+}): (routeUrl: string, destKind: string, sink: PrefetchSink) => void {
+  return (routeUrl, destKind, sink) => {
+    void (async () => {
+      const verdict = (v: string, dest: string): void => {
+        netLogPush({ clientId: ctx.clientId, method: "GET", path: routeUrl, dest, status: 0, ms: -1, bytes: -1, rtype: "PREFETCH", verdict: v });
+      };
+      let u: URL;
+      try { u = new URL(routeUrl, self.location.origin); } catch { return; }
+      /* #296 class: script-src split routes decode only via recoverPath. */
+      const route = decodePath(u.pathname) ?? recoverPath(u.pathname);
+      const dest = route ? mergeRouteSearch(route, u.search) : "";
+      if (!route || !/^https?:\/\//i.test(dest)) { verdict("skip:engine-route", dest); return; }
+      const rtype = (destKind === "modulepreload" ? "script" : classifyRtype(destKind, "").toLowerCase()) as ResourceType;
+      if ((await applyRules(await loadRules(), dest, rtype, ctx.initiator)).action === "block") {
+        verdict("skip:blocked", dest);
+        return;
+      }
+      /* #179 twin: a credential-bearing prefetch must never populate
+         the shared page cache. */
+      if (requestHasCredentials(new Request(u.href), dest, ctx.clientId)) { verdict("skip:credentials", dest); return; }
+      if (sink.full()) { verdict("skip:full", dest); return; }
+      verdict("prefetch", dest);
+      /* destination is not in this TS lib's RequestInit; the browser
+         accepts any string at runtime (modulepreload included). */
+      const req = new Request(u.href, {
+        method: "GET",
+        destination: destKind,
+        credentials: "include",
+        headers: ctx.initiator ? { [REQUEST_INITIATOR_HEADER]: ctx.initiator } : undefined,
+      } as RequestInit);
+      const keep: Promise<unknown>[] = [];
+      const ev = {
+        request: req,
+        clientId: ctx.clientId ?? "",
+        resultingClientId: "",
+        respondWith: (r: Response | Promise<Response>) => {
+          const p = Promise.resolve(r);
+          keep.push(p);
+          ctx.keepAlive(p);
+          void p.then((resp) => {
+            const len = Number(resp.headers.get("content-length") ?? NaN);
+            if (Number.isFinite(len)) sink.reportBytes(len);
+            /* Drain the served body in the background: the pipeline
+               stored its own copy; this keeps the synthetic response
+               stream from stalling the worker. */
+            void resp.arrayBuffer().catch(() => {});
+          }, () => {});
+        },
+        waitUntil: (p: Promise<unknown>) => { keep.push(p); ctx.keepAlive(p); },
+      } as unknown as FetchEvent;
+      handleFetch(ev);
+      await Promise.allSettled(keep);
+    })().finally(() => sink.release());
+  };
+}
+
+/* #819: one prefetch sink per served document. */
+function prefetchSinkFor(e: FetchEvent, initiator?: string): PrefetchSink {
+  return makePrefetchSink(e.request.url, prefetchDispatch({
+    clientId: e.clientId,
+    initiator,
+    keepAlive: (p) => e.waitUntil(p),
+  }));
+}
+
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
   /* Stored-handle mint route (#714 run-25 conviction, #728 residual):
@@ -6437,7 +6514,10 @@ export function handleFetch(e: FetchEvent): void {
                 /* #714 gsign-b8: the sentinel document's parent
                    virtual path rides the init splice (undefined for
                    every other document). */
-                bscframeDoc(target) ? await sentinelAncPath(e) : undefined),
+                bscframeDoc(target) ? await sentinelAncPath(e) : undefined,
+                /* #819: speculative subresource prefetch off the cached
+                   document stream. */
+                (items) => prefetchSinkFor(e, initiator).push(items)),
                 { status: hit.status, headers: hitHeaders },
               );
             }
@@ -7832,6 +7912,9 @@ export function handleFetch(e: FetchEvent): void {
                   /* #714 gsign-b8: the sentinel document's parent
                      virtual path rides the init splice. */
                   bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
+                  /* #819: speculative subresource prefetch off the live
+                     document stream. */
+                  (items) => prefetchSinkFor(e, initiator).push(items),
                 ),
                 {
                   status: resp.status,
@@ -7860,6 +7943,9 @@ export function handleFetch(e: FetchEvent): void {
                   /* #714 gsign-b8: same init-splice channel for the
                      sniffed sentinel document. */
                   bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
+                  /* #819: speculative subresource prefetch off the sniffed
+                     document stream. */
+                  (items) => prefetchSinkFor(e, initiator).push(items),
                 ),
                 {
                   status: resp.status,

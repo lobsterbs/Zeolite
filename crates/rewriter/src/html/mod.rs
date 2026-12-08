@@ -38,6 +38,26 @@ const RAW_PASS_CAP: usize = 2 * 1024 * 1024;
 /// retained bytes emit verbatim as text and the stream
 /// resynchronizes, so tag-state retention stays bounded.
 const TAG_HOLD_CAP: usize = 256 * 1024;
+/// #819: cap on collected speculative-prefetch candidates per document
+/// rewrite; the SW drains them after every wasm pass.
+const PREFETCH_MAX: usize = 512;
+
+/// #819: minimal JSON string escaping for collected prefetch pairs (the
+/// crate has no serde dependency; trace.rs hand-rolls JSON the same way).
+fn json_str_into(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
 
 /// #456 passthrough carry: bytes this close to the end of the buffer
 /// are re-scanned on the next chunk, so no close or escape token can
@@ -151,6 +171,12 @@ pub struct Rewriter {
     /// ([LegacyUnforgeable]). Default off keeps every body
     /// byte-identical.
     antiframe_computed: bool,
+    /// #819: speculative subresource prefetch collection, armed by the
+    /// SW serve seam while a document streams. RefCell because the
+    /// encode helpers take &self.
+    prefetch_collect: bool,
+    prefetch: std::cell::RefCell<Vec<String>>,
+    prefetch_seen: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 impl Rewriter {
@@ -181,6 +207,9 @@ impl Rewriter {
             eval_rewrite: false,
             literal_split: true,
             antiframe_computed: false,
+            prefetch_collect: false,
+            prefetch: std::cell::RefCell::new(Vec::new()),
+            prefetch_seen: std::cell::RefCell::new(std::collections::HashSet::new()),
         }
     }
 
@@ -234,6 +263,126 @@ impl Rewriter {
     /// off keeps every body byte-identical.
     pub fn set_antiframe_computed(&mut self, on: bool) {
         self.antiframe_computed = on;
+    }
+
+    /// #819: arm speculative-prefetch collection for this instance. The
+    /// SW serve seam arms it while streaming a document; collected engine
+    /// routes drain via take_prefetch_urls after every wasm pass.
+    pub fn set_prefetch_collect(&mut self, on: bool) {
+        self.prefetch_collect = on;
+        if !on {
+            self.prefetch.borrow_mut().clear();
+            self.prefetch_seen.borrow_mut().clear();
+        }
+    }
+
+    /// #819: drain the collected [route, dest-kind] JSON pairs and reset
+    /// the dedup set. "[]" while collection is off or nothing collected.
+    pub fn take_prefetch_urls(&self) -> String {
+        let items = std::mem::take(&mut *self.prefetch.borrow_mut());
+        self.prefetch_seen.borrow_mut().clear();
+        let mut out = String::with_capacity(2 + items.iter().map(String::len).sum::<usize>());
+        out.push('[');
+        for (i, it) in items.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(it);
+        }
+        out.push(']');
+        out
+    }
+
+    /// #819: record one emitted subresource route as a prefetch
+    /// candidate. Only real engine routes qualify (never engine-local
+    /// assets or foreign passthroughs), only http(s) destinations, and
+    /// never a host the block rules would drop: a prefetch must never
+    /// issue a request the page itself would not.
+    fn collect_prefetch(
+        &self,
+        tag: &str,
+        attr: &str,
+        link_rel: &str,
+        link_as: &str,
+        orig: &str,
+        emitted: &str,
+    ) {
+        let dest = if tag == "script" && matches!(attr, "src" | "href") {
+            "script"
+        } else if tag == "link" && attr == "href" {
+            let rel = link_rel.to_ascii_lowercase();
+            let has = |t: &str| rel.split_whitespace().any(|w| w == t);
+            if has("stylesheet") {
+                "style"
+            } else if has("modulepreload") {
+                "modulepreload"
+            } else if has("preload") {
+                // The browser derives the request destination from the 'as'
+                // attribute; mirror it so the cached copy is shaped like the
+                // real one.
+                match link_as.trim().to_ascii_lowercase().as_str() {
+                    "script" => "script",
+                    "style" => "style",
+                    "image" => "image",
+                    "font" => "font",
+                    "audio" => "audio",
+                    "video" => "video",
+                    "track" => "track",
+                    "worker" | "sharedworker" => "worker",
+                    "fetch" | "" => "",
+                    _ => return,
+                }
+            } else if has("icon")
+                || has("shortcut")
+                || has("apple-touch-icon")
+                || has("apple-touch-icon-precomposed")
+            {
+                "image"
+            } else {
+                return;
+            }
+        } else {
+            return;
+        };
+        if self.cfg.origin.is_empty() {
+            return;
+        }
+        // The #161 fragment rides on script srcs; browsers strip it before
+        // requesting, so collect the bare route.
+        let bare = emitted.split('#').next().unwrap_or(emitted);
+        let abs = resolve(bare, &self.cfg.origin);
+        if !abs.starts_with(&self.cfg.origin) {
+            return;
+        }
+        // Only a real engine route is prefetchable; an engine-local or
+        // already-decoded URL unwraps to itself.
+        match self.cfg.unwrap_engine_route(&abs) {
+            Some(inner) if inner != abs => {}
+            _ => return,
+        }
+        let abs_dest = resolve(orig, &self.base);
+        if !abs_dest.starts_with("http://") && !abs_dest.starts_with("https://") {
+            return;
+        }
+        if self.cfg.is_blocked(&abs_dest) {
+            return;
+        }
+        let key = format!("{}\u{1}{}", abs, dest);
+        if self.prefetch_seen.borrow().contains(&key) {
+            return;
+        }
+        let mut buf = self.prefetch.borrow_mut();
+        if buf.len() >= PREFETCH_MAX {
+            return;
+        }
+        self.prefetch_seen.borrow_mut().insert(key);
+        let mut pair = String::with_capacity(abs.len() + dest.len() + 8);
+        pair.push('[');
+        json_str_into(&abs, &mut pair);
+        pair.push(',');
+        json_str_into(dest, &mut pair);
+        pair.push(']');
+        buf.push(pair);
     }
 
     /// #529: opt-in token-level decision tracing for this instance.
@@ -1587,6 +1736,9 @@ impl Rewriter {
         renders white. The href stays provider-direct here; the
         fetch itself is still SW-intercepted and proxied. */
         let mut is_brs_preload = false;
+        // #819: rel/as of a link tag, captured for prefetch dest mapping.
+        let mut link_rel = String::new();
+        let mut link_as = String::new();
         if name == "link" {
             let mut scan = rest;
             let mut rel_preload = false;
@@ -1600,6 +1752,11 @@ impl Rewriter {
                         {
                             rel_preload = true;
                         }
+                        link_rel = val.to_string();
+                    }
+                } else if a.name.eq_ignore_ascii_case("as") {
+                    if let Some(val) = a.value.as_deref() {
+                        link_as = val.to_string();
                     }
                 } else if a.name.eq_ignore_ascii_case("data-bundle") {
                     if let Some(val) = a.value.as_deref() {
@@ -1775,6 +1932,13 @@ impl Rewriter {
                                     self.base = folded;
                                     self.base_seen = true;
                                 }
+                            }
+                            /* #819: speculative-prefetch candidate, armed by
+                            the SW serve seam while a document streams;
+                            drained via take_prefetch_urls after every
+                            wasm pass. */
+                            if self.prefetch_collect {
+                                self.collect_prefetch(&name, &lower, &link_rel, &link_as, &v, &e);
                             }
                             Some(e)
                         }
@@ -5705,5 +5869,53 @@ document.write('<script src=x></script>');
             crate::encode::b64u_encode(b"https://user:pw@example.com/x")
         );
         assert!(out.contains(&route), "href routing must not change: {out}");
+    }
+
+    #[test]
+    fn prefetch_collects_routed_subresources_and_skips_blocked_hosts() {
+        let mut c = cfg();
+        c.origin = "https://jet.example.com".to_string();
+        c.block_hosts = vec!["ads.example.net".to_string()];
+        let mut r = Rewriter::new(c);
+        r.set_base("https://example.com/page/");
+        r.set_prefetch_collect(true);
+        r.process(
+            r#"<html><head><link rel="stylesheet" href="/s.css"><link rel="preload" href="/f.woff2" as="font"><link rel="icon" href="/i.png"></head><body><script src="https://example.com/app.js"></script><script src="https://ads.example.net/t.js"></script><img src="/pic.png"></body></html>"#,
+        );
+        r.finish();
+        let drained = r.take_prefetch_urls();
+        assert_ne!(drained, "[]", "routes must collect");
+        assert!(drained.contains("\"script\""), "{drained}");
+        assert!(drained.contains("\"style\""), "{drained}");
+        assert!(drained.contains("\"font\""), "{drained}");
+        assert!(drained.contains("\"image\""), "{drained}");
+        /* A block-rule host is never prefetched, and an <img> is not a
+        prefetch destination. */
+        assert!(!drained.contains("ads.example.net"), "{drained}");
+        assert!(!drained.contains("pic.png"), "{drained}");
+        /* Draining resets. */
+        assert_eq!(r.take_prefetch_urls(), "[]");
+    }
+
+    #[test]
+    fn prefetch_dedups_ignores_non_routes_and_stays_off_by_default() {
+        let mut c = cfg();
+        c.origin = "https://jet.example.com".to_string();
+        let mut r = Rewriter::new(c);
+        r.set_base("https://example.com/");
+        r.set_prefetch_collect(true);
+        r.process(
+            r#"<script src="/a.js"></script><script src="/a.js"></script><a href="/page">x</a>"#,
+        );
+        r.finish();
+        let drained = r.take_prefetch_urls();
+        /* One pair for the twice-seen script; anchors never collect. */
+        assert_eq!(drained.matches("\"script\"").count(), 1, "{drained}");
+        /* Off by default: nothing collects. */
+        let mut r2 = Rewriter::new(cfg());
+        r2.set_base("https://example.com/");
+        r2.process(r#"<script src="/a.js"></script>"#);
+        r2.finish();
+        assert_eq!(r2.take_prefetch_urls(), "[]");
     }
 }
