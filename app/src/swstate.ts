@@ -17,7 +17,7 @@
   Recording state (zl:recordStart/Stop) is control-plane-local and
   stays with the control plane. */
 
-import type { VirtualContext } from "./vctx";
+import { VCTX_CAP, type VirtualContext } from "./vctx";
 import { documentCookieRead } from "./cookies";
 import {
   engineBindingError,
@@ -57,6 +57,72 @@ export const ZEOLITE_VERSION = withBuildId(ZEOLITE_BASE_VERSION, ZEOLITE_BUILD_I
    referrer compat fallback. Memory-only by design: a restarted SW
    starts empty and re-establishes per client (see ./vctx.ts). */
 export const VCTX = new Map<string, VirtualContext>();
+
+/* #831: pending per-client context promises. VCTX is written when the
+   client's document or worker script is SERVED, so a subresource that
+   races the serve reads an empty VCTX and falls to the referrer
+   ladder, which can misattribute it. Navigation start arms a pending
+   promise for the new client id, every establish seam settles it, and
+   subresource handlers await it (bounded) before resolving
+   attribution. Fail-closed: a settle with no context, or a budget
+   expiry, changes nothing - the ordinary ladder below still runs and
+   still fails closed. Memory-only like VCTX, capped the same way. */
+export const VCTX_PENDING = new Map<string, Promise<VirtualContext | undefined>>();
+const vctxPendingResolvers = new Map<string, (ctx: VirtualContext | undefined) => void>();
+export const VCTX_PENDING_BUDGET_MS = 2_000;
+
+export function armVctxPending(clientId: string | undefined): void {
+  if (!clientId || VCTX.has(clientId) || VCTX_PENDING.has(clientId)) return;
+  if (VCTX_PENDING.size >= VCTX_CAP) {
+    const oldest = VCTX_PENDING.keys().next();
+    if (!oldest.done && oldest.value !== undefined) {
+      VCTX_PENDING.delete(oldest.value);
+      vctxPendingResolvers.delete(oldest.value);
+    }
+  }
+  let resolve!: (ctx: VirtualContext | undefined) => void;
+  const promise = new Promise<VirtualContext | undefined>((r) => {
+    resolve = r;
+  });
+  VCTX_PENDING.set(clientId, promise);
+  vctxPendingResolvers.set(clientId, resolve);
+}
+
+/** Settle (and clear) a client's pending context promise; a null ctx
+    settles with undefined so awaiters fall through, fail-closed. */
+export function settleVctxPending(clientId: string | undefined, ctx: VirtualContext | null): void {
+  if (!clientId) return;
+  const resolve = vctxPendingResolvers.get(clientId);
+  if (!resolve) return;
+  vctxPendingResolvers.delete(clientId);
+  VCTX_PENDING.delete(clientId);
+  resolve(ctx ?? undefined);
+}
+
+/** Await a client's pending context promise, bounded by budgetMs;
+    returns immediately when no navigation is in flight for the
+    client. Never rejects. */
+export async function awaitVctxPending(
+  clientId: string | undefined,
+  budgetMs: number = VCTX_PENDING_BUDGET_MS,
+): Promise<void> {
+  const pending = clientId ? VCTX_PENDING.get(clientId) : undefined;
+  if (!pending) return;
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((r) => setTimeout(r, budgetMs)),
+    ]);
+  } catch {
+    /* never reject: the caller keeps the ordinary ladder */
+  }
+}
+
+/** Tests and the kill switch reset. */
+export function vctxPendingReset(): void {
+  VCTX_PENDING.clear();
+  vctxPendingResolvers.clear();
+}
 
 /* ---- Degraded flag (finding 5, SW half) ----------------------------- */
 
