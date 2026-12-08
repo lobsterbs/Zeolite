@@ -2650,7 +2650,7 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
    decode to a same-origin path-shaped tail. Anything else fails closed
    with a 404 - a forged h never verifies, so the store never holds an
    attacker token. */
-function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
+async function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
   const bad = (): Response =>
     new Response("zeolite: bad navset", { status: 404, headers: { "content-type": "text/plain" } });
   const h = rawQueryParam(url.search, "h");
@@ -2679,14 +2679,16 @@ function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
     origin,
     at: Date.now(),
   };
-  navPut(cid, tailUrl, rec);
-  if (e.resultingClientId && e.resultingClientId !== cid) navPut(e.resultingClientId, tailUrl, rec);
-  return Promise.resolve(
-    new Response(null, {
-      status: 302,
-      headers: { location: tailUrl.pathname + tailUrl.search + tailUrl.hash },
-    }),
-  );
+  const puts = [navPut(cid, tailUrl, rec)];
+  if (e.resultingClientId && e.resultingClientId !== cid) puts.push(navPut(e.resultingClientId, tailUrl, rec));
+  /* #827: the 302 hop immediately follows the mint, so await the IDB
+     write-through here (the redirect latency is already paid): a worker
+     restart between mint and redirect still resolves the clean-URL load. */
+  await Promise.all(puts);
+  return new Response(null, {
+    status: 302,
+    headers: { location: tailUrl.pathname + tailUrl.search + tailUrl.hash },
+  });
 }
 
 /** Stored-handle commit location for a SW-side 302 mint: the navset
