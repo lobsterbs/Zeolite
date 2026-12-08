@@ -143,6 +143,34 @@ fn sole_assignment(b: &[u8], ident: &str) -> bool {
                     }
                     // Destructuring/shorthand reassignment: ban.
                     Some(b'}') => return false,
+                    // #836: array-pattern destructuring ([IDENT] = x)
+                    // reassigns too; a plain computed read
+                    // window[IDENT] (']' followed by an operator) is
+                    // still just a use.
+                    Some(b']') => {
+                        let mut k = i + id.len() + 1;
+                        while k < b.len() && matches!(b[k], b' ' | b'\t' | b'\n' | b'\r') {
+                            k += 1;
+                        }
+                        if b.get(k) == Some(&b'=') && b.get(k + 1) != Some(&b'=') {
+                            return false;
+                        }
+                    }
+                    // #836: for (IDENT of/in ...) heads reassign IDENT
+                    // on every iteration: ban.
+                    Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r') => {
+                        let mut k = i + id.len();
+                        while k < b.len() && matches!(b[k], b' ' | b'\t' | b'\n' | b'\r') {
+                            k += 1;
+                        }
+                        let mut we = k;
+                        while we < b.len() && is_ident(b[we]) {
+                            we += 1;
+                        }
+                        if (&b[k..we] == b"of" || &b[k..we] == b"in") && for_head_before(b, i) {
+                            return false;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -153,6 +181,40 @@ fn sole_assignment(b: &[u8], ident: &str) -> bool {
 }
 
 /// Cheap necessary condition for any comparison fold above: some
+/// True when byte position i sits where a for-head loop variable
+/// sits: for ( ... IDENT, optionally behind const/let/var (#836).
+fn for_head_before(b: &[u8], i: usize) -> bool {
+    let mut j = i;
+    while j > 0 && matches!(b[j - 1], b' ' | b'\t' | b'\n' | b'\r') {
+        j -= 1;
+    }
+    if j > 0 && is_ident(b[j - 1]) {
+        let mut st = j;
+        while st > 0 && is_ident(b[st - 1]) {
+            st -= 1;
+        }
+        if matches!(&b[st..j], b"const" | b"let" | b"var") {
+            j = st;
+            while j > 0 && matches!(b[j - 1], b' ' | b'\t' | b'\n' | b'\r') {
+                j -= 1;
+            }
+        }
+    }
+    if j == 0 || b[j - 1] != b'(' {
+        return false;
+    }
+    j -= 1;
+    while j > 0 && matches!(b[j - 1], b' ' | b'\t' | b'\n' | b'\r') {
+        j -= 1;
+    }
+    let end = j;
+    let mut st = end;
+    while st > 0 && is_ident(b[st - 1]) {
+        st -= 1;
+    }
+    end - st == 3 && &b[st..end] == b"for" && (st == 0 || !is_ident(b[st - 1]))
+}
+
 fn may_fold(s: &str) -> bool {
     const W: [&[u8]; 4] = [b"top", b"parent", b"window", b"self"];
     let b = s.as_bytes();
@@ -847,6 +909,32 @@ mod tests {
     fn computed_top_key_destructuring_fails_open() {
         let src = "var {Ez}=x;Ez=`top`;window.self===window[Ez]";
         assert_eq!(antiframe_computed(src), src);
+    }
+
+    /// #836: for-of/for-in heads reassign the ident every iteration,
+    /// so the computed read keeps its runtime value: fail open.
+    #[test]
+    fn computed_top_key_for_head_fails_open() {
+        for src in [
+            "Ez=`top`;for (Ez in obj) {} window.self===window[Ez]",
+            "Ez='top';for (Ez of arr) {} window[Ez]",
+            "Ez=`top`;for (const Ez of arr) {} window[Ez]",
+        ] {
+            assert_eq!(antiframe_computed(src), src, "{src}");
+        }
+    }
+
+    /// #836: array-pattern destructuring ([IDENT] = x) reassigns:
+    /// fail open, while a plain computed read still folds.
+    #[test]
+    fn computed_top_key_array_pattern_fails_open() {
+        let src = "Ez=`top`;[Ez]=x;window.self===window[Ez]";
+        assert_eq!(antiframe_computed(src), src);
+        let ok = "Ez=`top`;window.self===window[Ez]";
+        assert!(
+            antiframe_computed(ok).contains("window.self===window"),
+            "{ok}"
+        );
     }
 
     #[test]
