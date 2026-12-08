@@ -1306,3 +1306,38 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
     for (const b of bodies) expect(b).not.toContain("Reload loop paused");
   });
 });
+
+describe("#824: accept-encoding identity for rewrite-required destinations", () => {
+  const mk = (destination: string, headers?: Headers) =>
+    ({
+      method: "GET",
+      mode: destination === "document" || destination === "iframe" ? "navigate" : "cors",
+      destination,
+      credentials: "include",
+      headers: headers ?? new Headers(),
+      referrer: "",
+    }) as unknown as Request;
+
+  it("sends identity for documents, stylesheets and script/worker destinations", () => {
+    const dests = ["document", "iframe", "object", "frame", "embed", "fencedframe", "xslt", "style", "script", "worker", "sharedworker"];
+    for (const d of dests) {
+      const out = forwardedHeaders(mk(d), "https://site.example/x", "https://site.example/");
+      expect(out.get("accept-encoding"), d).toBe("identity");
+    }
+  });
+
+  it("keeps the compressed wire default for native-transit and fetch/XHR destinations", () => {
+    const dests = ["image", "font", "audio", "video", "media", "track", "manifest", "prefetch", "webbundle", ""];
+    for (const d of dests) {
+      const out = forwardedHeaders(mk(d), "https://site.example/x", "https://site.example/");
+      expect(out.get("accept-encoding"), JSON.stringify(d)).toBe("br, gzip, deflate");
+    }
+  });
+
+  it("overrides a page-set accept-encoding on rewrite destinations but preserves it on native ones", () => {
+    const hDoc = new Headers({ "accept-encoding": "gzip" });
+    expect(forwardedHeaders(mk("document", hDoc), "https://site.example/", "https://site.example/").get("accept-encoding")).toBe("identity");
+    const hImg = new Headers({ "accept-encoding": "gzip" });
+    expect(forwardedHeaders(mk("image", hImg), "https://site.example/x.png", "https://site.example/").get("accept-encoding")).toBe("gzip");
+  });
+});

@@ -539,3 +539,15 @@ describe("#705: the emitted base re-anchors on the clean path (stored-handle tra
     expect(out).toContain('<base href="x">');
   });
 });
+
+describe("#824: rewrite output is byte-identical across the identity and inflate paths", () => {
+  const DOC824 = "<!doctype html><html><head><base href=\"https://site.example/\"><script src=\"/a.js\"></script><link rel=\"stylesheet\" href=\"/s.css\"></head><body><a href=\"/p\">x</a></body></html>";
+  it("gunzip(gzip(doc)) rewrites to exactly the raw-bytes output", async () => {
+    const raw = await readAll(rewriteStream(streamOf([DOC824]), BASE, {}, [], "text/html; charset=utf-8"));
+    const gz = await new Response(new Blob([DOC824]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    const text = new TextDecoder().decode(plain);
+    const viaInflate = await readAll(rewriteStream(streamOf([text]), BASE, {}, [], "text/html; charset=utf-8"));
+    expect(viaInflate).toBe(raw);
+  });
+});

@@ -147,6 +147,18 @@ export const JS_TRANSFORM_DESTS: ReadonlySet<string> = new Set([
   "sharedworker",
 ]);
 
+/** #824: destinations whose responses the engine rewrites at serve
+    time, decided pre-fetch from the request destination alone (the
+    content-type is not known yet): documents, stylesheets, and
+    script/worker bodies. fetch/XHR (dest "") is deliberately NOT in
+    this set: its rewrite is content-conditional (the serve-time isJs
+    gate) and JSON APIs dominate that destination, so asking identity
+    there would trade real relay bandwidth for a rare inflate. */
+export function rewriteRequiredDest(dest: string): boolean {
+  const d = dest.toLowerCase();
+  return DOC_DESTS.has(d) || d === "style" || d === "script" || d === "worker" || d === "sharedworker";
+}
+
 /** Content-type-less responses to a document destination: sniff the
     head the way the browser's MIME sniffing would, because the
     browser sniffs html for such navigations and an unrewritten
