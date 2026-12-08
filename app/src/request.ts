@@ -667,6 +667,10 @@ type ZlBucket = { cache: string; index: string; limit: number; totalMax: number;
    refresh traffic on the throttled egress lane. */
 export const PAGE_BUCKET: ZlBucket = { cache: ZL_PAGES, index: ZL_PAGE_INDEX, limit: ZL_PAGE_LIMIT, totalMax: ZL_PAGE_TOTAL_MAX, storeMax: ZL_PAGE_STORE_MAX, ttlCap: 24 * 60 * 60 * 1000 };
 export const ASSET_BUCKET: ZlBucket = { cache: ZL_ASSETS, index: ZL_ASSET_INDEX, limit: ZL_ASSET_LIMIT, totalMax: ZL_ASSET_TOTAL_MAX, storeMax: ZL_ASSET_STORE_MAX, ttlCap: 7 * 24 * 60 * 60 * 1000 };
+/* #820: each client (tab/jar binding) gets 1/ZL_CLIENT_SHARE of a
+   bucket's byte budget on top of the global LRU bounds, so one hot
+   client cannot evict another client's warm fleet. */
+const ZL_CLIENT_SHARE = 4;
 /* #688: a navigation (document or frame) keeps the page bucket; every
    other GET rides the asset bucket. */
 function cacheBucketFor(req: Request): ZlBucket {
@@ -701,7 +705,9 @@ export async function syncCacheGeneration(): Promise<void> {
        contexts) must never break activation. */
   }
 }
-type PageCacheUsage = { bytes: number; lastUsed: number };
+/* #820: the storing client rides the usage row (optional: rows written
+   before this lane and rebuilt from entry headers carry none). */
+type PageCacheUsage = { bytes: number; lastUsed: number; client?: string };
 const pageCacheUsage = new Map<string, PageCacheUsage>();
 let pageCacheReservedBytes = 0;
 let pageCacheMutation: Promise<void> = Promise.resolve();
@@ -811,10 +817,11 @@ async function pageCacheIndex(pageCache: Cache, indexName = ZL_PAGE_INDEX): Prom
 
 function validPageCacheUsage(value: unknown, storeMax = ZL_PAGE_STORE_MAX): value is PageCacheUsage {
   if (!value || typeof value !== "object") return false;
-  const usage = value as { bytes?: unknown; lastUsed?: unknown };
+  const usage = value as { bytes?: unknown; lastUsed?: unknown; client?: unknown };
   return typeof usage.bytes === "number" && Number.isSafeInteger(usage.bytes) &&
     usage.bytes >= 0 && usage.bytes <= storeMax &&
-    typeof usage.lastUsed === "number" && Number.isFinite(usage.lastUsed) && usage.lastUsed >= 0;
+    typeof usage.lastUsed === "number" && Number.isFinite(usage.lastUsed) && usage.lastUsed >= 0 &&
+    (usage.client === undefined || typeof usage.client === "string");
 }
 
 async function writePageCacheUsage(req: Request, index: Cache | null, fields: string[], usage: PageCacheUsage, bk: ZlBucket): Promise<void> {
@@ -924,7 +931,7 @@ async function deletePageCacheEntry(req: Request, cache: Cache, index: Cache | n
   });
 }
 
-async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | null, fields: string[], bytes: number, bk: ZlBucket): Promise<boolean> {
+async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | null, fields: string[], bytes: number, bk: ZlBucket, clientId?: string): Promise<boolean> {
   return withPageCacheMutation(async () => {
     if (pageCacheDisabled) return false;
     const keys = await cache.keys();
@@ -932,11 +939,7 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
     const identity = pageCacheIdentity(req, fields, bk);
     const candidates = rows.filter((row) => row.identity !== identity)
       .sort((a, b) => a.usage.lastUsed - b.usage.lastUsed || a.key.url.localeCompare(b.key.url));
-    let count = candidates.length;
-    let totalBytes = pageCacheReservedBytes + bytes + candidates.reduce((total, row) => total + row.usage.bytes, 0);
-    while (count + 1 > bk.limit || totalBytes > bk.totalMax) {
-      const victim = candidates.shift();
-      if (!victim) return false;
+    const evict = async (victim: (typeof candidates)[number]): Promise<boolean> => {
       let removed = false;
       try { removed = await cache.delete(victim.key); } catch { /* fail closed below */ }
       if (!removed) {
@@ -956,6 +959,30 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
         }
       }
       pageCacheUsage.delete(victim.identity);
+      const at = candidates.indexOf(victim);
+      if (at >= 0) candidates.splice(at, 1);
+      return true;
+    };
+    /* #820: per-client byte budget first - evict the storing client's
+       own LRU rows until the new entry fits its share of the bucket;
+       other clients' rows are untouched by this pass. */
+    if (clientId) {
+      const clientCap = Math.ceil(bk.totalMax / ZL_CLIENT_SHARE);
+      const own = candidates.filter((row) => row.usage.client === clientId)
+        .sort((a, b) => a.usage.lastUsed - b.usage.lastUsed || a.key.url.localeCompare(b.key.url));
+      let clientBytes = own.reduce((total, row) => total + row.usage.bytes, 0);
+      while (clientBytes + bytes > clientCap && own.length) {
+        const victim = own.shift()!;
+        if (!(await evict(victim))) return false;
+        clientBytes -= victim.usage.bytes;
+      }
+    }
+    let count = candidates.length;
+    let totalBytes = pageCacheReservedBytes + bytes + candidates.reduce((total, row) => total + row.usage.bytes, 0);
+    while (count + 1 > bk.limit || totalBytes > bk.totalMax) {
+      const victim = candidates.shift();
+      if (!victim) return false;
+      if (!(await evict(victim))) return false;
       count--;
       totalBytes -= victim.usage.bytes;
     }
@@ -1292,7 +1319,7 @@ export async function pageCacheStore(
     mapRefreshHeader(storedHeaders, croute ? mergeRouteSearch(croute, cu.search) : cu.href);
     const fields = varyFields(resp.headers);
     storeVaryMeta(storedHeaders, fields, req.headers);
-    if (!(await reservePageCacheSpace(req, cache, index, fields, reserveBytes, bk))) return null;
+    if (!(await reservePageCacheSpace(req, cache, index, fields, reserveBytes, bk, clientId))) return null;
     reserved = true;
     /* #115 revalidation serves the original stream. Meter a clone so an
        oversized cache branch cannot error the live response branch. */
@@ -1313,7 +1340,7 @@ export async function pageCacheStore(
     stored.headers.set(ZL_PAGE_BYTES, String(reserveBytes));
     if (finalUrl) stored.headers.set(ZL_FINAL_URL, finalUrl);
     await cache.put(req, stored);
-    await writePageCacheUsage(req, index, fields, { bytes: bodyBytes, lastUsed: Date.now() }, bk);
+    await writePageCacheUsage(req, index, fields, { bytes: bodyBytes, lastUsed: Date.now(), ...(clientId ? { client: clientId } : {}) }, bk);
     /* #632: the keepView fork serves the page, so the internal
        bookkeeping headers (#338) must be stripped from the served copy
        while the stored entry keeps them. */
