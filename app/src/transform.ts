@@ -679,6 +679,7 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
       flags: {
         locationMode: policy.mode,
         locationMaxBytes: policy.maxBytes,
+        frameGlobals: frame,
         originPinningSkip: originPinningRelaxed(pageBase) || relaxPinnedLiteral,
         literalUnescape: ownerRule.literalUnescape === "on",
         evalRewrite: ownerRule.evalRewrite === "on",

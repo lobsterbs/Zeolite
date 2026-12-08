@@ -44,6 +44,7 @@ const job = (n = 1) => ({
   flags: {
     locationMode: "legacy",
     locationMaxBytes: 2097152,
+    frameGlobals: false,
     originPinningSkip: false,
     literalUnescape: false,
     evalRewrite: false,

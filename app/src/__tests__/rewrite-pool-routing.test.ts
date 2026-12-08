@@ -106,4 +106,12 @@ describe("#818 rewriteJsBody pool routing", () => {
     expect(f.antiframeComputed).toBe(true);
     expect(f.metaDest).toBe("https://page.example");
   });
+
+  it("#714 gsign-b11: the frame flag reaches pooled bodies", async () => {
+    poolState.result = { out: "P", events: "", globalsFailed: -1 };
+    await rewriteJsBody("x".repeat(200 * 1024), "https://cdn.example/big.js", "https://page.example/p", false, true);
+    expect(poolState.calls[0].flags.frameGlobals).toBe(true);
+    await rewriteJsBody("x".repeat(200 * 1024), "https://cdn.example/big.js", "https://page.example/p");
+    expect(poolState.calls[1].flags.frameGlobals).toBe(false);
+  });
 });

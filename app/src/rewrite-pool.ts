@@ -16,6 +16,7 @@ export const POOL_MIN_BYTES = 128 * 1024;
 export interface PoolJobFlags {
   locationMode: string;
   locationMaxBytes: number;
+  frameGlobals: boolean;
   originPinningSkip: boolean;
   literalUnescape: boolean;
   evalRewrite: boolean;

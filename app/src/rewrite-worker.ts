@@ -5,6 +5,7 @@ import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 interface JobFlags {
   locationMode: string;
   locationMaxBytes: number;
+  frameGlobals: boolean;
   originPinningSkip: boolean;
   literalUnescape: boolean;
   evalRewrite: boolean;
@@ -58,6 +59,7 @@ async function run(job: Job): Promise<void> {
       const hasPolicy = typeof rw.set_location_policy === "function" && typeof rw.rewrite_script === "function";
       if (hasPolicy) {
         rw.set_location_policy(f.locationMode, f.locationMaxBytes);
+        if (f.frameGlobals) rw.set_frame_globals?.(true);
         if (f.originPinningSkip) rw.set_origin_pinning_skip?.(false);
         if (f.literalUnescape) rw.set_literal_unescape?.(true);
         if (f.evalRewrite) rw.set_eval_rewrite?.(true);
