@@ -50,7 +50,7 @@ export interface NetDetail {
   initiator?: string;
   
   initiatorType?: string;
-  /** Redacted request headers. */
+  /** Stored raw; redacted at the pull path (#822). */
   reqHeaders?: Record<string, string>;
   
   wireHeaders?: Record<string, string>;
@@ -58,7 +58,7 @@ export interface NetDetail {
   requestBody?: string;
   
   stages?: Record<string, number>;
-  /** Redacted response headers, when a response was produced. */
+  /** Stored raw; redacted at the pull path (#822). */
   respHeaders?: Record<string, string>;
   
   cookies?: string[];
@@ -70,22 +70,43 @@ export const NET_LIMIT = 256;
 export const netLog: NetEntry[] = [];
 let netSeq = 0;
 
-export function netLogPush(entry: Omit<NetEntry, "seq" | "ts">): void {
-  const headers = (v?: Record<string, string>) => v && Object.fromEntries(Object.entries(v).map(([k, value]) => [k, /^(?:cookie|set-cookie|authorization|proxy-authorization)$/i.test(k) ? "[redacted]" : redactSecrets(value)]));
-  const d = entry.detail;
-  netLog.push({ ...entry,
-    path: redactSecrets(entry.path), dest: redactSecrets(entry.dest),
-    ...(entry.finalDest ? { finalDest: redactSecrets(entry.finalDest) } : {}),
-    ...(entry.err ? { err: redactSecrets(entry.err) } : {}),
-    ...(entry.verdict ? { verdict: redactSecrets(entry.verdict) } : {}),
-    ...(d ? { detail: { ...d, internalUrl: redactSecrets(d.internalUrl),
+const REDACTED_HEADER_NAME = /^(?:cookie|set-cookie|authorization|proxy-authorization)$/i;
+
+function redactHeaderValue(k: string, v: string): string {
+  return REDACTED_HEADER_NAME.test(k) ? "[redacted]" : redactSecrets(v);
+}
+
+function redactHeaders(v?: Record<string, string>): Record<string, string> | undefined {
+  return v && Object.fromEntries(Object.entries(v).map(([k, value]) => [k, redactHeaderValue(k, value)]));
+}
+
+/* #822: the ring stores raw entries; every pull path redacts through
+   redactNetEntry, so no export shape can carry a secret. */
+export function redactNetEntry(e: NetEntry): NetEntry {
+  const d = e.detail;
+  return {
+    ...e,
+    path: redactSecrets(e.path),
+    dest: redactSecrets(e.dest),
+    ...(e.finalDest ? { finalDest: redactSecrets(e.finalDest) } : {}),
+    ...(e.err ? { err: redactSecrets(e.err) } : {}),
+    ...(e.verdict ? { verdict: redactSecrets(e.verdict) } : {}),
+    ...(e.rewritten ? { rewritten: redactSecrets(e.rewritten) } : {}),
+    ...(d ? { detail: { ...d,
+      internalUrl: redactSecrets(d.internalUrl),
+      ...(d.foldSource !== undefined ? { foldSource: redactSecrets(d.foldSource) } : {}),
       ...(d.initiator ? { initiator: redactSecrets(d.initiator) } : {}),
-      reqHeaders: headers(d.reqHeaders), respHeaders: headers(d.respHeaders),
-      wireHeaders: headers(d.wireHeaders),
+      reqHeaders: redactHeaders(d.reqHeaders),
+      respHeaders: redactHeaders(d.respHeaders),
+      wireHeaders: redactHeaders(d.wireHeaders),
       ...(d.requestBody !== undefined ? { requestBody: redactSecrets(d.requestBody) } : {}),
+      ...(d.cookies !== undefined ? { cookies: d.cookies.map((c) => redactSecrets(c)) } : {}),
     } } : {}),
-    clientId: traceClient(entry.traceId), seq: ++netSeq, ts: Date.now(),
-  });
+  };
+}
+
+export function netLogPush(entry: Omit<NetEntry, "seq" | "ts">): void {
+  netLog.push({ ...entry, clientId: traceClient(entry.traceId), seq: ++netSeq, ts: Date.now() });
   if (netLog.length > NET_LIMIT) netLog.shift();
 }
 
@@ -100,16 +121,12 @@ export function netLogAnnotateRewrite(traceId: string, reason: string): void {
 }
 
 
+/* #822: stores the raw value; redaction happens at the pull path. */
 export function flatRed(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   headers.forEach((v, k) => {
-    const name = k.toLowerCase();
-    if (name === "x-zl-i") return;
-    if (name === "cookie" || name === "authorization" || name === "proxy-authorization" || name === "set-cookie") {
-      out[k] = "[redacted]";
-      return;
-    }
-    out[k] = redactSecrets(v);
+    if (k.toLowerCase() === "x-zl-i") return;
+    out[k] = v;
   });
   return out;
 }
@@ -129,7 +146,9 @@ export function netLogGeneration(): number {
 
 
 export function netLogSince(since: number, clientId?: string): NetEntry[] {
-  return netLog.filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId));
+  return netLog
+    .filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId))
+    .map(redactNetEntry);
 }
 
 /** Current ring cursor (zl:recordStart captures it). */

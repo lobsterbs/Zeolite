@@ -22,7 +22,7 @@ describe("classifyStageFailure (#95)", () => {
 describe("diag ring bounds (#95)", () => {
   it("the event ring stays bounded at 512 and keeps the newest events", () => {
     for (let i = 0; i < 600; i++) {
-      DIAG.emit({ category: "TRANSPORT", severity: "info", message: "bound probe " + i });
+      DIAG.emit({ category: "TRANSPORT", severity: "warning", message: "bound probe " + i });
     }
     const snap = DIAG.snapshot(0);
     expect(snap.events.length).toBeLessThanOrEqual(512);
@@ -32,6 +32,15 @@ describe("diag ring bounds (#95)", () => {
     
     const since = snap.lastSeq - 10;
     expect(DIAG.snapshot(since).events.length).toBe(10);
+  });
+  it("info rows demote to a counter under load while the ring stays bounded (#822)", () => {
+    const before = DIAG.snapshot(0).demotedInfo;
+    for (let i = 0; i < 600; i++) {
+      DIAG.emit({ category: "TRANSPORT", severity: "info", message: "info probe " + i });
+    }
+    const snap = DIAG.snapshot(0);
+    expect(snap.events.length).toBeLessThanOrEqual(512);
+    expect(snap.demotedInfo).toBeGreaterThan(before);
   });
   it("redacts stack traces along with message, URL and technical reason (#494)", () => {
     const start = DIAG.snapshot(0).lastSeq;
@@ -54,7 +63,7 @@ describe("diag ring bounds (#95)", () => {
   it("a TRANSPORT_FALLBACK decision event carries the fallback reason", () => {
     DIAG.emit({
       category: "TRANSPORT",
-      severity: "info",
+      severity: "warning",
       stage: "TRANSPORT_FALLBACK",
       traceId: "zl-t-bound-1",
       message: "DOCUMENT_REWRITE_REQUIRED",

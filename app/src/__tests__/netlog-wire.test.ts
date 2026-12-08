@@ -132,7 +132,7 @@ describe("netlog wire header set + pre-dispatch stage (#713)", () => {
     readOnce("../request.ts", "wireShot = flatRed(sendHeaders);", "request.ts");
     readOnce("../request.ts", "tSend = Date.now();", "request.ts");
     readOnce("../netlog.ts", "wireHeaders?: Record<string, string>;", "netlog.ts");
-    readOnce("../netlog.ts", "wireHeaders: headers(d.wireHeaders),", "netlog.ts");
+    readOnce("../netlog.ts", "wireHeaders: redactHeaders(d.wireHeaders),", "netlog.ts");
     readOnce("../netlog.ts", "stages?: Record<string, number>;", "netlog.ts");
     readOnce("../devtools.ts", "page headers (incoming):", "devtools.ts");
     readOnce("../devtools.ts", "wire headers (upstream, post-surgery):", "devtools.ts");

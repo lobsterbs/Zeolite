@@ -61,7 +61,7 @@ describe("netlog ring", () => {
 });
 
 describe("flatRed", () => {
-  it("redacts secret-bearing header values wholesale (#95)", () => {
+  it("stores raw values at ingest; the pull path redacts secret headers (#822)", () => {
     const h = new Headers({
       cookie: "sid=super-secret-session-id",
       authorization: "Bearer eyJ.abc.def",
@@ -69,18 +69,49 @@ describe("flatRed", () => {
       "x-zl-i": "xhr",
     });
     const out = flatRed(h);
-    expect(out["cookie"]).toBe("[redacted]");
-    expect(out["authorization"]).toBe("[redacted]");
-    expect(JSON.stringify(out)).not.toContain("super-secret-session-id");
-    expect(JSON.stringify(out)).not.toContain("eyJ.abc.def");
+    expect(out["cookie"]).toBe("sid=super-secret-session-id");
+    expect(out["authorization"]).toBe("Bearer eyJ.abc.def");
     expect(out["x-plain"]).toBe("harmless");
     expect(out["x-zl-i"]).toBeUndefined();
+    const start = netLogCursor();
+    netLogPush({
+      method: "GET",
+      path: "/p",
+      dest: "https://example.com/p",
+      status: 200,
+      ms: 1,
+      bytes: 2,
+      rtype: "FETCH",
+      detail: { internalUrl: "/", ttfb: 1, reqHeaders: out },
+    });
+    const rows = netLogSince(start);
+    const w = rows[rows.length - 1].detail!.reqHeaders!;
+    expect(w["cookie"]).toBe("[redacted]");
+    expect(w["authorization"]).toBe("[redacted]");
+    expect(w["x-plain"]).toBe("harmless");
+    const json = JSON.stringify(rows);
+    expect(json).not.toContain("super-secret-session-id");
+    expect(json).not.toContain("eyJ.abc.def");
   });
 
-  it("redacts secrets that appear inside otherwise plain values", () => {
+  it("redacts secrets inside otherwise plain values at the pull path (#822)", () => {
     const out = flatRed(new Headers({ "x-note": "token=abc123 and bearer xyz" }));
-    expect(out["x-note"]).not.toContain("abc123");
-    expect(out["x-note"]).not.toContain("xyz");
+    expect(out["x-note"]).toBe("token=abc123 and bearer xyz");
+    const start = netLogCursor();
+    netLogPush({
+      method: "GET",
+      path: "/p",
+      dest: "https://example.com/p",
+      status: 200,
+      ms: 1,
+      bytes: 2,
+      rtype: "FETCH",
+      detail: { internalUrl: "/", ttfb: 1, reqHeaders: out },
+    });
+    const rows = netLogSince(start);
+    const note = rows[rows.length - 1].detail!.reqHeaders!["x-note"]!;
+    expect(note).not.toContain("abc123");
+    expect(note).not.toContain("xyz");
   });
 });
 

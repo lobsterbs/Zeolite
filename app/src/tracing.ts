@@ -46,14 +46,18 @@ export function traceDecision(d: Omit<TraceEntry, "seq" | "ts">, shadow = false)
       traceId: typeof d.traceId === "string" && /^zl-t[a-z0-9]+-[a-z0-9]+$/.test(d.traceId)
         ? d.traceId : undefined };
   }
-  ring.push({
-    ...d,
-    original: redactSecrets(d.original),
-    result: redactSecrets(d.result),
-    seq: ++seq,
-    ts: Date.now(),
-  });
+  ring.push({ ...d, seq: ++seq, ts: Date.now() });
   if (ring.length > LIMIT) ring.shift();
+}
+
+/* #822: the ring stores raw; the pull path redacts. */
+export function redactTraceEntry(e: TraceEntry): TraceEntry {
+  return {
+    ...e,
+    ...(e.rule !== undefined ? { rule: redactSecrets(e.rule) } : {}),
+    original: redactSecrets(e.original),
+    result: redactSecrets(e.result),
+  };
 }
 
 /** Snapshot for the zl:getTracing delta poll. */
@@ -62,7 +66,7 @@ export function tracingSnapshot(since: number): {
   lastSeq: number;
   enabled: boolean;
 } {
-  return { entries: ring.filter((x) => x.seq > since), lastSeq: seq, enabled };
+  return { entries: ring.filter((x) => x.seq > since).map(redactTraceEntry), lastSeq: seq, enabled };
 }
 
 

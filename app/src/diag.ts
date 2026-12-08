@@ -102,6 +102,8 @@ export interface DiagEvent {
 export interface DiagSnapshot {
   events: DiagEvent[];
   lastSeq: number;
+  /** #822: info rows demoted to a counter under load. */
+  demotedInfo: number;
 }
 
 const EVENT_LIMIT = 512;
@@ -112,6 +114,9 @@ const events: DiagEvent[] = [];
 const KEPT_LIMIT = 256;
 const kept: DiagEvent[] = [];
 let diagSeq = 0;
+let demotedInfo = 0;
+let winStart = 0;
+let winCount = 0;
 
 const traceIndex = new Map<string, number>();
 const traceClients = new Map<string, string>();
@@ -158,6 +163,20 @@ export function redactSecrets(s: string): string {
     .replace(/((?:token|password|secret|api[_-]?key)["'\s:=]+)([^&\s;]+)/gi, "$1[redacted]");
 }
 
+const pullOpt = (v: string | undefined): string | undefined =>
+  v === undefined || v === "" ? undefined : redactSecrets(v);
+
+/* #822: every pull path redacts here; the ring stores raw. */
+export function redactDiagEvent(e: DiagEvent): DiagEvent {
+  return {
+    ...e,
+    message: redactSecrets(e.message),
+    technicalReason: pullOpt(e.technicalReason),
+    url: pullOpt(e.url),
+    stack: pullOpt(e.stack),
+  };
+}
+
 class Diag {
   
   trace(clientId?: string): string {
@@ -174,17 +193,29 @@ class Diag {
   emit(e: Omit<DiagEvent, "seq" | "ts">): void {
     try {
       const str = (v: unknown): string => (typeof v === "string" ? v : String(v));
-      const opt = (v: unknown): string | undefined => (v === undefined || v === null || v === "" ? undefined : redactSecrets(str(v)));
+      const raw = (v: unknown): string | undefined => (v === undefined || v === null || v === "" ? undefined : str(v));
+      const now = Date.now();
+      if (now - winStart >= 1000) {
+        winStart = now;
+        winCount = 0;
+      }
+      winCount++;
       const ev: DiagEvent = {
         ...e,
         clientId: traceClient(e.traceId) ?? e.clientId,
-        ts: Date.now(),
+        ts: now,
         seq: ++diagSeq,
-        message: redactSecrets(str(e.message)),
-        technicalReason: opt(e.technicalReason),
-        url: opt(e.url),
-        stack: opt(e.stack),
+        message: str(e.message),
+        technicalReason: raw(e.technicalReason),
+        url: raw(e.url),
+        stack: raw(e.stack),
       };
+      /* #822: under load, hot-path info rows demote to a counter; warning
+         and above are never demoted. */
+      if (ev.severity === "info" && (events.length >= EVENT_LIMIT - 32 || winCount > 240)) {
+        demotedInfo++;
+        return;
+      }
       events.push(ev);
       if (events.length > EVENT_LIMIT) events.shift();
       if (ev.severity !== "info") {
@@ -248,12 +279,14 @@ class Diag {
   eventsSince(since: number, clientId?: string): DiagEvent[] {
     const floor = events.length ? events[0].seq : Infinity;
     const merged = kept.filter((x) => x.seq < floor).concat(events);
-    return merged.filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId));
+    return merged
+      .filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId))
+      .map(redactDiagEvent);
   }
 
   /** Snapshot for the zl:getDiag delta poll. */
   snapshot(since: number, clientId?: string): DiagSnapshot {
-    return { events: this.eventsSince(since, clientId), lastSeq: diagSeq };
+    return { events: this.eventsSince(since, clientId), lastSeq: diagSeq, demotedInfo };
   }
 }
 
