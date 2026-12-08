@@ -148,10 +148,13 @@ export async function navGetPath(u: URL): Promise<NavRec | null> {
   }
 }
 
-/** Record a minted handle for a clean committed URL. Write-through to
-   IndexedDB is fire-and-forget; the memory copy serves the redirect
-   hop that immediately follows. */
-export function navPut(clientId: string, u: URL, rec: NavRec): void {
+/** Record a minted handle for a clean committed URL. The memory copy is
+   written synchronously and stays the primary serve path; the IndexedDB
+   write-through is returned as a promise that resolves on commit (or on
+   best-effort failure) and NEVER rejects. #827: the mint+302 hop
+   awaits it, so a worker restart right after the mint still resolves the
+   clean-URL reload from IDB. */
+export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
   const ck = ckey(clientId, u);
   const pk = pkey(u);
   mem.set(ck, rec);
@@ -181,18 +184,18 @@ export function navPut(clientId: string, u: URL, rec: NavRec): void {
     ppg = { rec, ambiguous: false };
   }
   mem.set(ppk, ppg);
-  if (typeof indexedDB === "undefined") return;
-  void db()
+  if (typeof indexedDB === "undefined") return Promise.resolve();
+  return db()
     .then(
       (d) =>
-        new Promise<void>((resolve, reject) => {
+        new Promise<void>((resolve) => {
           const tx = d.transaction("k", "readwrite");
           tx.objectStore("k").put(rec, ck);
           tx.objectStore("k").put(g, pk);
           tx.objectStore("k").put(ppg, ppk);
           tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error ?? new Error("zl-nav put failed"));
-          tx.onabort = () => reject(tx.error ?? new Error("zl-nav put aborted"));
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
         }),
     )
     .catch(() => {
@@ -243,7 +246,9 @@ export async function navHydrate(): Promise<void> {
   }
 }
 
-/** Test hook: drop the memory map between unit tests. */
+/** Test hook: drop the memory map (and the cached DB handle) between
+   unit tests. */
 export function navStoreReset(): void {
   mem.clear();
+  dbP = null;
 }
