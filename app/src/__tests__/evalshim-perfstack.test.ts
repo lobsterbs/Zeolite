@@ -12,7 +12,7 @@ function makeWin(perfStack?: "on") {
     document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
     location: { origin: "https://engine.host" },
     __zlVO: "https://accounts.google.com",
-    performance: { getEntries: () => [{ name: "https://engine.host/j/abc" }] },
+    performance: { getEntries: () => [{ name: "https://engine.host/x-web/assets/abc.js" }] },
     Error,
   };
   if (perfStack) w.__ZL = { site: "t", vpath: "/", perfStack };
@@ -25,7 +25,7 @@ describe("applyEvalShim perf-stack arm (#wave2)", () => {
     applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on", "off", "off");
     expect(w.__zlPerfStack).toBe(true);
     const perf = w.performance as { getEntries(): Array<{ name: string }> };
-    expect(perf.getEntries()[0].name).toBe("https://accounts.google.com/j/abc");
+    expect(perf.getEntries()[0].name).toBe("https://accounts.google.com/x-web/assets/abc.js");
   });
 
   it("leaves performance native when the mark is absent or the site is not virtual-origin", () => {

@@ -444,7 +444,11 @@ jobs:
           # securityerror fix, #807 scout4, #817 challenge-zone) plus the
           # #812 antiframe-computed #wave2 merge line in siteconfig.ts;
           # measured 74492 on 7dc1c90c.
-          if [ "$SIZE" -ge 74752 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 74752)"; exit 1; fi
+          # Raised 74752 -> 75776 for the #812 perf-entry impossible-name
+          # drop (perfstack.ts drops engine-owned perf entries that
+          # cannot decode instead of origin-swapping them into names a
+          # real x.com page can never serve); measured 75143 locally.
+          if [ "$SIZE" -ge 75776 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 75776)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

@@ -22,7 +22,11 @@
    host - the committed route's origin) first tries a real decode of
    the route path (legacy keyless tails decode to the true
    destination); otherwise the engine origin is swapped for the
-   realm's virtual origin (__zlVO) keeping path/query/fragment. Anything
+   realm's virtual origin (__zlVO) keeping path/query/fragment. #812:
+   an ENGINE-OWNED route that cannot decode page-side (keyed token) is
+   dropped from the entry collections instead - an origin-swapped name
+   (https://<site>/zl/<opaque>) is an URL the real site never serves, a
+   louder tamper signal than a missing entry. Anything
    not under the engine origin passes through untouched. Fail-closed
    everywhere: a sealed performance/Error surface keeps native reads.
 
@@ -30,12 +34,17 @@
    as the window.__ZL init mark and installed by the eval shim; the
    mark is non-enumerable like every other shim mark. */
 
-import { decodePath } from "../codec";
+import { decodePath, engineOwnedPath } from "../codec";
 
-type Relabel = (u: string) => string;
+type Relabel = (u: string) => string | null;
 
-/** Build the engine-route -> virtual-URL relabel for this realm. */
-function makeRelabel(w: Record<string, unknown>): Relabel {
+/** Build the engine-route -> virtual-URL relabel for this realm.
+    #812: entry() may return null - an engine-owned route that cannot
+    decode page-side (keyed token) has no faithful virtual URL, so the
+    ENTRY is dropped from the collection. frame() never nulls: a dropped
+    stack frame would change the stack shape, so engine-internal frames
+    keep the origin swap. */
+function makeRelabel(w: Record<string, unknown>): { entry: Relabel; frame: (u: string) => string } {
   const engineOrigin = (): string => {
     try {
       const lo = w.location as Location | undefined;
@@ -48,7 +57,11 @@ function makeRelabel(w: Record<string, unknown>): Relabel {
     const m = w.__zlVO;
     return typeof m === "string" && m !== "" ? m : null;
   };
-  return (u: string): string => {
+  const swap = (rest: string): string => {
+    const vo = virtualOrigin();
+    return vo !== null ? vo + rest : engineOrigin() + rest;
+  };
+  const core = (u: string): string | null => {
     if (typeof u !== "string" || u === "") return u;
     const eo = engineOrigin();
     if (eo === "" || !u.startsWith(eo)) return u;
@@ -60,9 +73,16 @@ function makeRelabel(w: Record<string, unknown>): Relabel {
       } catch {
         /* undecodable (keyed token without the SW-realm key): fall through */
       }
+      /* #812: keyed engine-owned routes (/zl/<opaque>, /zlsw/navset,
+         /zl-* extensions) cannot decode in the page realm; drop the
+         entry rather than mint an impossible same-site URL. */
+      if (engineOwnedPath(rest)) return null;
     }
-    const vo = virtualOrigin();
-    return vo !== null ? vo + rest : u;
+    return swap(rest);
+  };
+  return {
+    entry: core,
+    frame: (u: string): string => core(u) ?? swap(u.slice(engineOrigin().length)),
   };
 }
 
@@ -72,6 +92,7 @@ function relabelEntry(e: unknown, relabel: Relabel): unknown {
   const name = (e as { name?: unknown }).name;
   if (typeof name !== "string") return e;
   const r = relabel(name);
+  if (r === null) return null; /* #812: engine-internal entry dropped */
   if (r === name) return e;
   return new Proxy(e as object, {
     get(t, p, rec) {
@@ -91,9 +112,9 @@ function relabelList(list: unknown, relabel: Relabel): unknown {
     get(t, p, rec) {
       if (p === "getEntries") {
         return () =>
-          (Reflect.apply(natGet as (...a: unknown[]) => unknown, t, []) as unknown[]).map((e) =>
-            relabelEntry(e, relabel),
-          );
+          (Reflect.apply(natGet as (...a: unknown[]) => unknown, t, []) as unknown[])
+            .map((e) => relabelEntry(e, relabel))
+            .filter((e) => e !== null);
       }
       const v = Reflect.get(t, p, t);
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
@@ -118,7 +139,7 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
   } catch {
     return;
   }
-  const relabel = makeRelabel(w);
+  const { entry: relabel, frame } = makeRelabel(w);
 
   /* performance.getEntries* : wrap the three accessors in place. */
   const perf = w.performance as Record<string, unknown> | undefined;
@@ -130,7 +151,9 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
         Object.defineProperty(perf, m, {
           value: function (this: unknown, ...args: unknown[]) {
             const out = Reflect.apply(nat as (...a: unknown[]) => unknown, this, args);
-            return Array.isArray(out) ? out.map((e) => relabelEntry(e, relabel)) : out;
+            return Array.isArray(out)
+              ? out.map((e) => relabelEntry(e, relabel)).filter((e) => e !== null)
+              : out;
           },
           writable: true,
           configurable: true,
@@ -191,7 +214,7 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
           } catch {
             return cs;
           }
-          const r = typeof f === "string" ? relabel(f) : f;
+          const r = typeof f === "string" ? frame(f) : f;
           if (r === f) return cs;
           changed = true;
           return new Proxy(cs, {

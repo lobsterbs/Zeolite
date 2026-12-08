@@ -18,7 +18,7 @@ type Entry = Map<unknown, unknown> & { name: string };
 
 function makeEntry(): Entry {
   const m = new Map() as Entry;
-  m.name = `${ENGINE}/j/notakeyedtoken!!`;
+  m.name = `${ENGINE}/x-web/assets/receiver.js`;
   return m;
 }
 
@@ -37,7 +37,7 @@ describe("perfstack proxy receiver (#708 Illegal invocation)", () => {
     applyPerfStackShim(w);
     const perf = w.performance as { getEntries(): Entry[] };
     const p = perf.getEntries()[0];
-    expect(p.name).toBe(`${VO}/j/notakeyedtoken!!`);
+    expect(p.name).toBe(`${VO}/x-web/assets/receiver.js`);
     expect(() => p.size).not.toThrow();
     expect(p.size).toBe(0);
   });
@@ -61,13 +61,13 @@ describe("perfstack proxy receiver (#708 Illegal invocation)", () => {
     obs.cb({ getEntries: () => [entry] }, obs);
     const list = seen as { getEntries(): Entry[] };
     const p = list.getEntries()[0];
-    expect(p.name).toBe(`${VO}/j/notakeyedtoken!!`);
+    expect(p.name).toBe(`${VO}/x-web/assets/receiver.js`);
     expect(p.size).toBe(0);
   });
 
   it("prepareStackTrace CallSite proxy: native accessors read with the real receiver", () => {
     const cs = new Map() as Map<unknown, unknown> & { getFileName(): string };
-    cs.getFileName = () => `${ENGINE}/j/notakeyedtoken!!`;
+    cs.getFileName = () => `${ENGINE}/x-web/assets/receiver.js`;
     let recorded: unknown[] = [];
     const E = function () {} as unknown as ErrorConstructor & { prepareStackTrace?: unknown };
     E.prepareStackTrace = (_err: Error, sites: unknown[]) => {
@@ -83,7 +83,7 @@ describe("perfstack proxy receiver (#708 Illegal invocation)", () => {
     const prep = E.prepareStackTrace as (err: Error, sites: unknown[]) => string;
     prep(new Error("boom"), [cs]);
     const p = recorded[0] as Map<unknown, unknown> & { getFileName(): string };
-    expect(p.getFileName()).toBe(`${VO}/j/notakeyedtoken!!`);
+    expect(p.getFileName()).toBe(`${VO}/x-web/assets/receiver.js`);
     expect(p.size).toBe(0);
   });
 });
