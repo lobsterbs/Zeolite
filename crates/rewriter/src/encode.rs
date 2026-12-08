@@ -322,6 +322,17 @@ fn slashes_before_query(s: &str) -> String {
 ///
 /// string and fragment-only references resolve to themselves so the
 /// route for the base document.
+/// Normalize an authority tail: guarantee the leading "/" a browser
+/// adds for origin-only URLs, then remove dot segments (#835/#837).
+fn normalize_tail(tail: &str) -> String {
+    let t = if tail.starts_with('/') {
+        tail.to_string()
+    } else {
+        format!("/{}", tail)
+    };
+    remove_dot_segments(&t)
+}
+
 pub fn resolve(url: &str, base: &str) -> String {
     // WHATWG normalization (#205): remove all ASCII tabs and
 
@@ -347,19 +358,19 @@ pub fn resolve(url: &str, base: &str) -> String {
             // path) before navigating; the encoded destination must
 
             // host matching drift.
+            let slashes = url[ci + 1..]
+                .bytes()
+                .take_while(|b| *b == b'/' || *b == b'\\')
+                .count();
             if (sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
-                && url[ci..].starts_with("://")
+                && slashes >= 1
             {
-                let norm = slashes_before_query(&url[ci + 3..]);
+                let norm = slashes_before_query(&url[ci + 1 + slashes..]);
                 let (userinfo, hostport, tail) = split_authority(norm.trim_start_matches('/'));
                 // #722: a plain absolute URL normalizes its path the
                 // same way a relative one does - dot segments
                 // (including %2e spellings) are removed.
-                let tail = if tail.starts_with('/') {
-                    remove_dot_segments(tail)
-                } else {
-                    tail.to_string()
-                };
+                let tail = normalize_tail(tail);
                 return format!(
                     "{}://{}{}{}",
                     sch.to_ascii_lowercase(),
@@ -402,10 +413,10 @@ pub fn resolve(url: &str, base: &str) -> String {
     if let Some(p) = rel.strip_prefix("//") {
         // Protocol-relative, with the same host normalization.
         let (userinfo, hostport, tail) = split_authority(p.trim_start_matches('/'));
-        return format!("{}{}{}{}", scheme, userinfo, hostport, tail);
+        return format!("{}{}{}{}", scheme, userinfo, hostport, normalize_tail(tail));
     }
     if rel.starts_with('/') {
-        return format!("{}{}", root, rel);
+        return format!("{}{}", root, remove_dot_segments(&rel));
     }
     if rel.starts_with('?') {
         let p = base_path.split(['?', '#']).next().unwrap_or("/");
@@ -616,6 +627,24 @@ mod tests {
             ),
             ("g", "https://example.com", "https://example.com/g"),
             ("/x", b, "https://example.com/x"),
+            // #835: dot segments removed in root-relative and
+            // protocol-relative forms too.
+            ("/a/../b", b, "https://example.com/b"),
+            ("/a/./b", b, "https://example.com/a/b"),
+            ("//cdn.example.net/a/../b", b, "https://cdn.example.net/b"),
+            (
+                "//cdn.example.net/a/../b?q=1",
+                b,
+                "https://cdn.example.net/b?q=1",
+            ),
+            ("https://h/a/../b", b, "https://h/b"),
+            // #837: special-scheme slash leniency; origin-only gains "/".
+            ("https:/example.com/x", b, "https://example.com/x"),
+            ("https:\\example.com\\x", b, "https://example.com/x"),
+            ("http:/example.com", b, "http://example.com/"),
+            ("https://example.com", b, "https://example.com/"),
+            ("https://example.com?q=1", b, "https://example.com/?q=1"),
+            ("//cdn.example.net", b, "https://cdn.example.net/"),
             ("//cdn.example.net/x", b, "https://cdn.example.net/x"),
             // Backslash is slash for special-scheme bases.
             ("\\x", b, "https://example.com/x"),
