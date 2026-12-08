@@ -114,39 +114,32 @@ site "x.com" {
   // injects the entry bundle when they differ (black screen, login
   // shell never hydrates). Keep literals whole-token here.
   js-literal-split "off"
-  // #812: x.com begin_login (jf.x.com onboarding) returns the jetfuel
-  // hard reject (Sorry, something is not right. Please try using a
-  // different method to sign up.) while ScramJet on the same egress IP
-  // and transport lands the captcha tier; the only page-environment
-  // channel in the POST body is the castle request token, and the
-  // SDK location reads resolve to __zl, whose origin members report
-  // the engine origin without this key (probe818: the pane realm reads
-  // lobsterbrowse-content-*.onrender.com). location-origin virtual
-  // makes the __zl origin members report the realm true upstream
-  // origin (https://x.com, worker-delivered #130 marker, fail-closed),
-  // the same #725 lane accounts.google.com ships for BotGuard.
-  location-origin "virtual"
-  // #812: the castle SDK also collects performance.getEntriesByType
-  // names; perf-stack relabels engine-route entry names and Error
-  // stack script URLs to the realm virtual URLs so the token carries
-  // x.com-shaped names (wave2 rows 11/12, the arm accounts.google.com
-  // ships).
-  perf-stack "on"
-  // #812: the castle SDK's frame check reads window['top'] through a
-  // computed string-constant key (Ez=`top`; window.self===window[Ez]),
-  // so the textual frame-buster pass cannot fold it and window.top is
-  // [LegacyUnforgeable] (no runtime lie possible). The pane is framed,
-  // the check reports framed, and the request token carries that into
-  // the begin_login reject. antiframe-computed folds the computed read
-  // to window (sole-assignment proof, fail-open) before the
-  // frame-buster pass, so the check reports the top-level identity.
-  antiframe-computed "on"
-  // #812: begin_login now passes, and the next step is the jetfuel
-  // passkey component, whose ceremony for rpId x.com always throws
-  // SecurityError in the pane (real origin is the engine origin). That
-  // routes to its popup bridge and onError and resets the form. The
-  // hook turns that one error into the NotAllowedError a dismissed
-  // prompt gives, so the flow falls through to the password step.
+  // #812 (pin 317): the virtual arms shipped for this site split the
+  // page's identity surface. The renamed seams report https://x.com
+  // while the seams the renamer cannot reach (document.domain,
+  // window.origin, native performance entry names, computed reads)
+  // keep reporting the engine host, so the castle request token
+  // mixes both shapes in one payload. The passing reference engine
+  // presents one hostname on every seam, renamed and unrenamed
+  // alike, with no virtual origin at all. De-enroll x.com from the
+  // #725 lane so the whole surface reports one consistent host.
+  location-origin "native"
+  // #812 (pin 317): same split as location-origin. Relabeled perf
+  // entry names and stack script URLs disagree with the unrenamed
+  // seams the castle SDK also samples, so keep the native entry
+  // names and let the surface stay one shape.
+  perf-stack "off"
+  // #812 (pin 317): the computed frame check reads the real frame
+  // graph, and the pane is framed. The passing reference engine is
+  // framed too and its flow lands the captcha tier, so report the
+  // honest framed state instead of folding the computed read.
+  antiframe-computed "off"
+  // #812: the jetfuel passkey component's ceremony for rpId x.com
+  // always throws SecurityError in the pane (real origin is the
+  // engine origin). That routes to its popup bridge and onError and
+  // resets the form. The hook turns that one error into the
+  // NotAllowedError a dismissed prompt gives, so the flow falls
+  // through to the password step.
   inject "/hooks/x-passkey.js"
 }
 

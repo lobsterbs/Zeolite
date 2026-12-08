@@ -31,19 +31,21 @@ describe("location rewrite policy (#456)", () => {
     /* #745: the x.com row carries only the literal-split opt-out. */
     expect(ruleFor(rules, "https://x.com/").literalSplit).toBe("off");
     expect(ruleFor(rules, "https://x.com/").evalShim).toBeUndefined();
-  /* #812: x.com ships virtual-origin reporting + perf-stack for
-     the castle request-token lane (the begin_login hard reject). */
-  expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("virtual");
-  expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("virtual");
-  expect(ruleFor(rules, "https://x.com/").perfStack).toBe("on");
-  /* #812: the computed frame-key fold arms the x.com row too. */
-  expect(ruleFor(rules, "https://x.com/").antiframeComputed).toBe("on");
+  /* #812 pin 317: x.com de-virtualizes. The virtual arms split the
+     identity surface (renamed seams report x.com, unrenamed seams
+     keep the engine host) and the castle token mixes both shapes;
+     the passing reference engine presents one consistent host on
+     every seam, so the x.com row ships native + both arms off. */
+  expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("native");
+  expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("native");
+  expect(ruleFor(rules, "https://x.com/").perfStack).toBe("off");
+  expect(ruleFor(rules, "https://x.com/").antiframeComputed).toBe("off");
     expect(locationPolicy(ruleFor(rules, "https://play2048.co/"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     expect(locationPolicy(ruleFor(rules, "https://www.play2048.co/game"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     /* Every other origin keeps the legacy default. */
     expect(locationPolicy(ruleFor(rules, "https://example.com/")).mode).toBe("legacy");
     /* #725: virtual-origin reporting ships for the Google sign-in
-       and x.com origins. */
+       origins (x.com moved to native in pin 317, see above). */
     expect(ruleFor(rules, "https://accounts.google.com/").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://www.accounts.google.com/signin").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://play2048.co/").locationOrigin).toBeUndefined();
