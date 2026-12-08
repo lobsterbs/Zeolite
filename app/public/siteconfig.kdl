@@ -91,6 +91,16 @@ site "accounts.google.com" {
   // instead of the engine-origin virtual URL; every other origin
   // keeps the host-opaque engine-origin shape.
   import-meta-origin "virtual"
+  // #714 gsign-b10 (ScramJet raw-identity parity): cross-frame
+  // identity goes raw. contentWindow returns the real child window
+  // (its own postMessage slot carries the virtual-targetOrigin
+  // rewrite), window.parent stays native, and the vorigin relabel
+  // keeps ev.source raw. This is the ScramJet final state their May
+  // 2026 botguard fix converged on: the VM's frame-graph identity
+  // checks (ev.source === contentWindow, parent/self chains, function
+  // identity through the frame graph) run against native objects
+  // with no minted proxy in between.
+  raw-frame-identity "on"
   // #wave2 rows 11/12: relabel engine-route performance entry names
   // and Error stack script URLs to virtual URLs in this realm;
   // default off everywhere else.

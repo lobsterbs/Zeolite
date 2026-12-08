@@ -47,7 +47,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string; rawFrame?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -81,8 +81,9 @@ applyFindLoad(w);
    reload) when the worker broadcasts zl:engineUpdate; a stale page
    keeps its old rewritten DOM until the user reloads it. */
 applyUpdateNotice(w);
-/* #128: same-site frame messaging repair (virtual targetOrigin). */
-applyPostMessage(w);
+/* #128: same-site frame messaging repair (virtual targetOrigin);
+   raw-frame mode hands out real cross-frame objects instead. */
+applyPostMessage(w, ZL.rawFrame === "on");
 /* #130: virtual-origin marker + message-event origin filter. */
 applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
