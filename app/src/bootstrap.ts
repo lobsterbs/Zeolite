@@ -28,6 +28,7 @@
 
 import { fnv1a, pageOrigin } from "./bootstrap/siteid";
 import { applyStorage } from "./bootstrap/storage";
+import { applyPageErrors } from "./bootstrap/pageerr";
 import { applyIsolation } from "./bootstrap/isolation";
 import { applyCookie } from "./bootstrap/cookie";
 import { applyRelay } from "./bootstrap/relay";
@@ -55,6 +56,7 @@ const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
    real origin. */
 const P = "zl:" + site + ":";
 
+applyPageErrors(window);
 const st = applyStorage(w, P);
 applyCookie(site);
 applyRelay(w, site, loc.href);

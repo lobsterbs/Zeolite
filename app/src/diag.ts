@@ -145,6 +145,11 @@ const EVENT_LIMIT = 512;
 const TRACE_LIMIT = 256;
 
 const events: DiagEvent[] = [];
+/* Warnings and above are also kept here, so a page's burst of info
+   stage events cannot evict the one error that explains a failure
+   (a 512-event ring is minutes of noise on a heavy page). */
+const KEPT_LIMIT = 256;
+const kept: DiagEvent[] = [];
 let diagSeq = 0;
 /** traceId -> most recent event seq, bounded independently of events. */
 const traceIndex = new Map<string, number>();
@@ -212,26 +217,39 @@ class Diag {
     return id;
   }
 
-  /** Record one diagnostic event. Secrets are redacted on entry. */
+  /** Record one diagnostic event. Secrets are redacted on entry.
+      Never throws: a diagnostics failure must not break the request
+      that was being observed, and a non-string field (a caught
+      non-Error, an undefined message) is coerced, not trusted. */
   emit(e: Omit<DiagEvent, "seq" | "ts">): void {
-    const ev: DiagEvent = {
-      ...e,
-      clientId: traceClient(e.traceId),
-      ts: Date.now(),
-      seq: ++diagSeq,
-      message: redactSecrets(e.message),
-      technicalReason: e.technicalReason ? redactSecrets(e.technicalReason) : undefined,
-      url: e.url ? redactSecrets(e.url) : undefined,
-      stack: e.stack ? redactSecrets(e.stack) : undefined,
-    };
-    events.push(ev);
-    if (events.length > EVENT_LIMIT) events.shift();
-    if (ev.traceId) {
-      traceIndex.set(ev.traceId, ev.seq);
-      if (traceIndex.size > TRACE_LIMIT) {
-        const first = traceIndex.keys().next();
-        if (!first.done) traceIndex.delete(first.value);
+    try {
+      const str = (v: unknown): string => (typeof v === "string" ? v : String(v));
+      const opt = (v: unknown): string | undefined => (v === undefined || v === null || v === "" ? undefined : redactSecrets(str(v)));
+      const ev: DiagEvent = {
+        ...e,
+        clientId: traceClient(e.traceId) ?? e.clientId,
+        ts: Date.now(),
+        seq: ++diagSeq,
+        message: redactSecrets(str(e.message)),
+        technicalReason: opt(e.technicalReason),
+        url: opt(e.url),
+        stack: opt(e.stack),
+      };
+      events.push(ev);
+      if (events.length > EVENT_LIMIT) events.shift();
+      if (ev.severity !== "info") {
+        kept.push(ev);
+        if (kept.length > KEPT_LIMIT) kept.shift();
       }
+      if (ev.traceId) {
+        traceIndex.set(ev.traceId, ev.seq);
+        if (traceIndex.size > TRACE_LIMIT) {
+          const first = traceIndex.keys().next();
+          if (!first.done) traceIndex.delete(first.value);
+        }
+      }
+    } catch {
+      /* swallowed on purpose: see above */
     }
   }
 
@@ -276,9 +294,13 @@ class Diag {
     });
   }
 
-  /** Events with seq strictly greater than the cursor. */
+  /** Events with seq strictly greater than the cursor. Warnings and
+      above that already fell out of the main ring are merged back in,
+      in seq order. */
   eventsSince(since: number, clientId?: string): DiagEvent[] {
-    return events.filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId));
+    const floor = events.length ? events[0].seq : Infinity;
+    const merged = kept.filter((x) => x.seq < floor).concat(events);
+    return merged.filter((x) => x.seq > since && (clientId === undefined || x.clientId === clientId));
   }
 
   /** Snapshot for the zl:getDiag delta poll. */
@@ -362,3 +384,53 @@ export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void
 }
 
 export const DIAG = new Diag();
+
+/** Worker-wide failure trap. An uncaught exception or unhandled
+    rejection in the engine worker used to vanish (console only, gone
+    with the worker). Recorded as a SERVICE_WORKER event with the stack,
+    capped per minute so a failing timer cannot flood the ring. Returns
+    the detach function. */
+export function installWorkerErrorTrap(scope: Pick<EventTarget, "addEventListener" | "removeEventListener">, now: () => number = Date.now): () => void {
+  let windowStart = 0;
+  let inWindow = 0;
+  const record = (kind: string, err: unknown, where?: string): void => {
+    const t = now();
+    if (t - windowStart > 60_000) {
+      windowStart = t;
+      inWindow = 0;
+    }
+    if (++inWindow > 20) return;
+    const e = err as { message?: unknown; stack?: unknown } | null | undefined;
+    DIAG.emit({
+      category: "SERVICE_WORKER",
+      cause: "proxy",
+      severity: "error",
+      message: kind + " in the engine worker",
+      technicalReason: (e && typeof e === "object" && e.message !== undefined ? String(e.message) : String(err)) + (where ? " (" + where + ")" : ""),
+      stack: e && typeof e === "object" && typeof e.stack === "string" ? e.stack : undefined,
+    });
+  };
+  const onError = (ev: Event): void => {
+    const x = ev as ErrorEvent;
+    record("uncaught error", x.error ?? x.message, x.filename ? x.filename + ":" + x.lineno : undefined);
+  };
+  const onRejection = (ev: Event): void => record("unhandled rejection", (ev as PromiseRejectionEvent).reason);
+  scope.addEventListener("error", onError);
+  scope.addEventListener("unhandledrejection", onRejection);
+  return () => {
+    scope.removeEventListener("error", onError);
+    scope.removeEventListener("unhandledrejection", onRejection);
+  };
+}
+
+/* Page-reported errors (bootstrap -> zl:pageError) come from untrusted
+   page code, so each document identity gets a small budget; the map is
+   bounded like every other per-client table here. */
+const PAGE_ERROR_BUDGET = 40;
+const pageErrors = new Map<string, number>();
+export function allowPageError(clientId: string): boolean {
+  const n = (pageErrors.get(clientId) ?? 0) + 1;
+  pageErrors.set(clientId, n);
+  if (pageErrors.size > EVENT_LIMIT) pageErrors.delete(pageErrors.keys().next().value!);
+  return n <= PAGE_ERROR_BUDGET;
+}

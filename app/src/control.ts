@@ -24,7 +24,7 @@ import { transportState } from "./transport-lifecycle";
 import { policyDoctorState } from "./policy";
 import { rulesDoctorState } from "./rules";
 import { siteconfigDoctorState } from "./siteconfig";
-import { DIAG, traceClient } from "./diag";
+import { DIAG, allowPageError, traceClient } from "./diag";
 /* #711 C0: lag stats for the zl:getDiag piggyback. */
 import { loopLagStats } from "./looplag";
 /* #451: the bounded per-attempt captcha trace snapshot (zl:captchaTrace). */
@@ -127,6 +127,7 @@ export interface ControlMessage {
     | "zl:decodeRoutes"
     | "zl:navHandle"
     | "zl:navRecord"
+    | "zl:pageError"
     | "zl:rules"
     | "zl:jarProfile"
     | "zl:siteRoute"
@@ -159,6 +160,7 @@ export interface ControlMessage {
     | "zl:cosmeticTokens"
     | "zl:spa404"
     | "zl:navRecord"
+    | "zl:pageError"
     | "zl:dlIntent"
     | "zl:getVirtualOrigin"
     | "zl:embedderOrigin"
@@ -1470,6 +1472,28 @@ case "zl:tracing":
       }
       break;
     }
+    case "zl:pageError": {
+      /* A script error or unhandled rejection in a proxied page,
+         reported by the bootstrap. The page is untrusted: the event is
+         attributed to the sender's OWN client only, every field is
+         type-checked and clipped, the per-document budget bounds the
+         flood, and the cause stays "unknown" (the engine cannot tell a
+         rewrite-induced break from the site's own bug). */
+      if (!sourceClientId || !allowPageError(sourceClientId)) break;
+      const pe = msg as { k?: unknown; m?: unknown; at?: unknown; st?: unknown };
+      const clip = (v: unknown, n: number): string | undefined => (typeof v === "string" && v ? v.slice(0, n) : undefined);
+      DIAG.emit({
+        clientId: sourceClientId,
+        category: "RUNTIME",
+        cause: "unknown",
+        severity: "error",
+        stage: "SCRIPT_EXECUTION",
+        message: (pe.k === "rejection" ? "page unhandled rejection: " : "page script error: ") + (clip(pe.m, 300) ?? "no message") + " [page-reported]",
+        technicalReason: clip(pe.at, 200),
+        stack: clip(pe.st, 600),
+      });
+      break;
+    }
     case "zl:spa404": {
       /* #456 gate 4: the page-side own-404 watcher report (injected
          by the init script). The sender's own client route is the
@@ -2174,7 +2198,7 @@ export async function handleControlEvent(
 // minified build intact; control.test.ts pins it against that switch, so
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
 ]);
 
 

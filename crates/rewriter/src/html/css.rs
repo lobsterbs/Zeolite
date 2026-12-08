@@ -27,7 +27,7 @@
 /// Rewrite every `url(...)` token and `@import "..."` string through
 /// `enc`.
 pub fn rewrite_stylesheet(css: &str, enc: &dyn Fn(&str) -> String) -> String {
-    scan(css, enc, true, None).0
+    scan(css, enc, true, None, &mut 0).0
 }
 
 /// Incremental url() rewriter for streamed stylesheets.
@@ -41,6 +41,10 @@ pub struct CssRewriter {
     /// boundary-checked against this byte, not against a missing
     /// buffer predecessor.
     prev: Option<u8>,
+    /// Bytes of `tail` (an open string starting at tail[0]) already known
+    /// to hold no closing quote, so a long string spanning many chunks is
+    /// scanned once instead of once per chunk.
+    resume: usize,
     enc: Box<dyn Fn(&str) -> String>,
 }
 
@@ -50,16 +54,34 @@ impl CssRewriter {
         Self {
             tail: String::new(),
             prev: None,
+            resume: 0,
             enc,
         }
     }
 
     /// Feed one body chunk, get back everything that can be emitted now.
     pub fn process(&mut self, chunk: &str) -> String {
-        let mut data = std::mem::take(&mut self.tail);
+        // Open string held from its quote: while the new bytes still hold
+        // no closing quote there is nothing to emit or re-scan.
+        if self.resume > 0 {
+            self.tail.push_str(chunk);
+            match scan_string(self.tail.as_bytes(), 0, self.resume) {
+                Err(stop) => {
+                    self.resume = stop;
+                    return String::new();
+                }
+                Ok(_) => self.resume = 0,
+            }
+            let data = std::mem::take(&mut self.tail);
+            return self.scan_chunk(data);
+        }
+        let data = std::mem::take(&mut self.tail) + chunk;
+        self.scan_chunk(data)
+    }
+
+    fn scan_chunk(&mut self, data: String) -> String {
         let prev = self.prev;
-        data.push_str(chunk);
-        match scan(&data, &self.enc, false, prev) {
+        match scan(&data, &self.enc, false, prev, &mut self.resume) {
             // All input consumed: the next chunk starts after this
             // data last byte. Empty input consumes nothing, so the
             // carried byte stays (#507).
@@ -88,7 +110,7 @@ impl CssRewriter {
     pub fn finish(&mut self) -> String {
         let data = std::mem::take(&mut self.tail);
         let prev = self.prev;
-        scan(&data, &self.enc, true, prev).0
+        scan(&data, &self.enc, true, prev, &mut 0).0
     }
 }
 
@@ -132,8 +154,10 @@ fn scan(
     enc: &dyn Fn(&str) -> String,
     final_scan: bool,
     prev: Option<u8>,
+    resume: &mut usize,
 ) -> (String, Option<usize>) {
     let bytes = data.as_bytes();
+    let resume_in = std::mem::take(resume);
     let mut out = String::with_capacity(data.len() + 64);
     let mut i = 0;
     let mut no_comment_close = false;
@@ -252,14 +276,16 @@ fn scan(
             // Top-level CSS string (selector content, @charset, font
             // families...): copy verbatim, escapes honored, so
             // url(/@import text inside string content is never touched.
-            match scan_string(bytes, i) {
-                Some(end) => {
+            let skip = if i == 0 { resume_in } else { 0 };
+            match scan_string(bytes, i, skip) {
+                Ok(end) => {
                     out.push_str(&data[i..end]);
                     i = end;
                     continue;
                 }
-                None => {
+                Err(stop) => {
                     if !final_scan {
+                        *resume = stop - i;
                         return (out, Some(i));
                     }
                 }
@@ -332,9 +358,9 @@ fn scan_url(s: &str) -> UrlTok<'_> {
     let q = s.as_bytes()[j];
     if q == b'\'' || q == b'"' {
         let start = j + 1;
-        let k = match scan_string(s.as_bytes(), j) {
-            Some(end) => end,
-            None => return UrlTok::Open,
+        let k = match scan_string(s.as_bytes(), j, 0) {
+            Ok(end) => end,
+            Err(_) => return UrlTok::Open,
         };
         let inner = &s[start..k - 1];
         // ws/comments, then the close paren.
@@ -388,9 +414,9 @@ fn scan_import(s: &str) -> ImportTok<'_> {
     }
     if c == b'\'' || c == b'"' {
         let start = j + 1;
-        let k = match scan_string(s.as_bytes(), j) {
-            Some(end) => end,
-            None => return ImportTok::Open,
+        let k = match scan_string(s.as_bytes(), j, 0) {
+            Ok(end) => end,
+            Err(_) => return ImportTok::Open,
         };
         return ImportTok::Str {
             body: &s[start..k - 1],
@@ -413,7 +439,7 @@ fn image_set_end(s: &str, open_end: usize) -> Option<usize> {
     let mut j = open_end;
     while j < b.len() {
         if b[j] == b'\'' || b[j] == b'"' {
-            j = scan_string(b, j)?;
+            j = scan_string(b, j, 0).ok()?;
         } else if j + 1 < b.len() && b[j] == b'/' && b[j + 1] == b'*' {
             j += 2 + s[j + 2..].find("*/")? + 2;
         } else {
@@ -443,7 +469,7 @@ fn push_image_set(out: &mut String, s: &str, open_end: usize, enc: &dyn Fn(&str)
     let mut candidate = true;
     while i < b.len() {
         if b[i] == b'\'' || b[i] == b'"' {
-            let end = scan_string(b, i).expect("complete image-set string");
+            let end = scan_string(b, i, 0).expect("complete image-set string");
             let original = &s[i..end];
             if candidate && depth == 1 {
                 let logical = css_unescape(&s[i + 1..end - 1]);
@@ -508,24 +534,24 @@ fn push_image_set(out: &mut String, s: &str, open_end: usize, enc: &dyn Fn(&str)
 /// next byte (UTF-8 continuation bytes are >= 0x80 and never match an
 /// ASCII quote, so byte-level skipping is safe). None when the string
 /// is still open.
-fn scan_string(bytes: &[u8], from: usize) -> Option<usize> {
+fn scan_string(bytes: &[u8], from: usize, skip: usize) -> Result<usize, usize> {
     let quote = bytes[from];
-    let mut k = from + 1;
+    let mut k = from + 1 + skip.saturating_sub(1);
     while k < bytes.len() {
         let c = bytes[k];
         if c == b'\\' {
             if k + 1 >= bytes.len() {
-                return None;
+                return Err(k);
             }
             k += 2;
             continue;
         }
         if c == quote {
-            return Some(k + 1);
+            return Ok(k + 1);
         }
         k += 1;
     }
-    None
+    Err(k)
 }
 
 /// Advance past ASCII whitespace and `/*...*/` comments starting at
@@ -759,6 +785,39 @@ mod tests {
             out.push_str(&r.process(b));
             out.push_str(&r.finish());
             assert_eq!(out, rewrite_stylesheet(css, &enc), "split at {}", s);
+        }
+    }
+
+    /// A string held open across many chunks is resumed, not rescanned:
+    /// every chunking must still match the one-shot pass, including an
+    /// escape split from its quote and a string that never closes (its
+    /// tail is then plain CSS, so the url() after it IS rewritten).
+    #[test]
+    fn open_string_across_many_chunks_is_chunk_invariant() {
+        let cases = [
+            "a{content:\"abc\\\"def\\\\\"}b{background:url(x.png)}",
+            "a{content:'it\\'s a long string value here'}b{c:url(y.png)}",
+            "a{content:\"never closes url(z.png) @import \"q.css\";",
+            "a{b:url(\"data:image/png;base64,AAAA,BBBB\\\\\")}c{d:url(e.png)}",
+            "a{content:\"x\\",
+        ];
+        for css in cases {
+            let want = rewrite_stylesheet(css, &enc);
+            for step in [1usize, 2, 3, 5, 7] {
+                let mut r = CssRewriter::new(Box::new(enc));
+                let mut out = String::new();
+                let mut i = 0;
+                while i < css.len() {
+                    let mut e = (i + step).min(css.len());
+                    while !css.is_char_boundary(e) {
+                        e += 1;
+                    }
+                    out.push_str(&r.process(&css[i..e]));
+                    i = e;
+                }
+                out.push_str(&r.finish());
+                assert_eq!(out, want, "step {} on {:?}", step, css);
+            }
         }
     }
 

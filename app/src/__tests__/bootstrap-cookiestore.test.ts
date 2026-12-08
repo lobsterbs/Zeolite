@@ -144,4 +144,40 @@ describe("cookieStore facade (#534)", () => {
     await ticks(undefined, 50);
     expect(events.length).toBe(2);
   });
+
+  it("getAll(name) and getAll({ name }) filter to that cookie", async () => {
+    const { store, jarPort } = install();
+    jarPort!.onmessage = (ev) => {
+      const d = ev.data as { cs?: { rid?: number } };
+      jarPort!.postMessage({
+        ok: true,
+        cookie: "a=1; b=2",
+        items: [
+          { name: "a", value: "1" },
+          { name: "b", value: "2" },
+        ],
+        rid: d.cs?.rid,
+      });
+    };
+    const getAll = store.getAll as (n?: unknown) => Promise<Array<{ name: string }>>;
+    expect((await getAll("b")).map((i) => i.name)).toEqual(["b"]);
+    expect((await getAll({ name: "a" })).map((i) => i.name)).toEqual(["a"]);
+    expect(await getAll("zz")).toEqual([]);
+    expect((await getAll()).length).toBe(2);
+  });
+
+  it("several change listeners all fire, independent of onchange", async () => {
+    const { store, jarPort } = install();
+    jarPort!.onmessage = null;
+    const a: unknown[] = [];
+    const b: unknown[] = [];
+    const c: unknown[] = [];
+    const add = store.addEventListener as (t: string, h: (ev: unknown) => void) => void;
+    add("change", (ev) => a.push(ev));
+    add("change", (ev) => b.push(ev));
+    store.onchange = (ev: unknown) => c.push(ev);
+    jarPort!.postMessage({ ok: true, cookie: "a=1" });
+    await ticks(() => a.length === 1 && b.length === 1 && c.length === 1);
+    expect([a.length, b.length, c.length]).toEqual([1, 1, 1]);
+  });
 });

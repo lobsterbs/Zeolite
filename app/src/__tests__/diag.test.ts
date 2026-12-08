@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIAG, classifyStageFailure, redactSecrets } from "../diag";
+import { DIAG, classifyStageFailure, installWorkerErrorTrap, redactSecrets } from "../diag";
 
 /* #95: failure events name the stage the request broke at, and the
    stage maps to an honest category/cause - a rewrite failure was
@@ -88,5 +88,50 @@ describe("redactSecrets on hostile length", () => {
     expect(performance.now() - t).toBeLessThan(500);
     expect(out.endsWith("[truncated]")).toBe(true);
     expect(redactSecrets("https://u:LEAK@h/ " + "a".repeat(80_000))).toContain("https://[redacted]@h/");
+  });
+});
+
+describe("diag reliability", () => {
+  it("emit never throws on non-string fields", () => {
+    const start = DIAG.snapshot(0).lastSeq;
+    expect(() =>
+      DIAG.emit({ category: "RUNTIME", severity: "error", message: undefined as unknown as string, technicalReason: { a: 1 } as unknown as string }),
+    ).not.toThrow();
+    const ev = DIAG.snapshot(start).events;
+    expect(ev).toHaveLength(1);
+    expect(ev[0].message).toBe("undefined");
+  });
+
+  it("an info flood cannot evict a warning or error from the snapshot", () => {
+    DIAG.emit({ category: "UPSTREAM", severity: "error", message: "keep me " + "k7q" });
+    for (let i = 0; i < 700; i++) DIAG.emit({ category: "TRANSPORT", severity: "info", message: "noise " + i });
+    const msgs = DIAG.snapshot(0).events.map((e) => e.message);
+    expect(msgs).toContain("keep me k7q");
+    const seqs = DIAG.snapshot(0).events.map((e) => e.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
+  it("the worker trap records uncaught errors and rejections, capped per minute", () => {
+    const t = new EventTarget();
+    let clock = 1_000_000;
+    const off = installWorkerErrorTrap(t, () => clock);
+    const start = DIAG.snapshot(0).lastSeq;
+    const err = new Error("boom");
+    t.dispatchEvent(Object.assign(new Event("error"), { error: err, message: "boom", filename: "sw.js", lineno: 7 }));
+    t.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: new Error("nope") }));
+    for (let i = 0; i < 40; i++) t.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: "flood" }));
+    let ev = DIAG.snapshot(start).events;
+    expect(ev).toHaveLength(20);
+    expect(ev[0]).toMatchObject({ category: "SERVICE_WORKER", severity: "error", message: "uncaught error in the engine worker" });
+    expect(ev[0].technicalReason).toBe("boom (sw.js:7)");
+    expect(ev[0].stack).toContain("boom");
+    expect(ev[1].message).toBe("unhandled rejection in the engine worker");
+    clock += 61_000;
+    t.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: "later" }));
+    expect(DIAG.snapshot(start).events).toHaveLength(21);
+    off();
+    t.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: "detached" }));
+    expect(DIAG.snapshot(start).events).toHaveLength(21);
   });
 });

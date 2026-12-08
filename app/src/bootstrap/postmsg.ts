@@ -206,6 +206,19 @@ export function childProxyByFrame(w: AnyRecord, real: string, src: unknown): Any
   return undefined;
 }
 
+/* The virtual origin a targetOrigin names when it differs from the
+   real one, else "" (star, slash, real, malformed: the native handles
+   those, including its own SyntaxError). */
+function foreignOrigin(t: unknown, real: string): string {
+  if (typeof t !== "string" || t === "*" || t === "/" || t === real) return "";
+  try {
+    const o = new NativeURL(t).origin;
+    return o === real ? "" : o;
+  } catch {
+    return "";
+  }
+}
+
 /* The sender-side delivery function shared by the parent half and
    the child half: normalize every call shape (standard order,
    legacy WebKit order, the bare legacy port call) into the
@@ -224,18 +237,11 @@ function senderPm(
        targetOrigin anywhere, so deliver against the real origin or
        Chromium's legacy overload drops the ports. */
     if (typeof origin !== "string" && hasPorts) to = real;
-    if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
-      let want = "";
-      try {
-        want = new NativeURL(origin).origin;
-      } catch {
-        want = ""; /* malformed: the native keeps its SyntaxError */
-      }
-      if (want && want !== real) {
-        const vo = target.__zlVO;
-        if (typeof vo === "string" && vo && want !== vo) return null; /* #132 parity: the real web drops this */
-        to = real;
-      }
+    const want = foreignOrigin(origin, real);
+    if (want) {
+      const vo = target.__zlVO;
+      if (typeof vo === "string" && vo && want !== vo) return null; /* #132 parity: the real web drops this */
+      to = real;
     }
     return to;
   };
@@ -293,6 +299,23 @@ function proxyOf(
   });
 }
 
+/* Options form postMessage(msg, { targetOrigin, transfer }): the same
+   foreign-origin rewrite as the string forms. Returns the options to
+   deliver with, null to drop (#132 parity, when `vo` is the recipient
+   marker), or undefined when the call needs no rewrite. */
+function rewriteOptions(
+  a2: unknown,
+  real: string,
+  vo?: unknown,
+): AnyRecord | null | undefined {
+  if (!a2 || typeof a2 !== "object" || Array.isArray(a2)) return undefined;
+  const o = a2 as { targetOrigin?: unknown };
+  const want = foreignOrigin(o.targetOrigin, real);
+  if (!want) return undefined;
+  if (typeof vo === "string" && vo && want !== vo) return null;
+  return { ...o, targetOrigin: real };
+}
+
 /* #451: a child realm served verbatim (challenge frames carry no
    bootstrap) has no stash, so mintChildProxy keeps it raw - and a raw
    window's native postMessage throws on a foreign (virtual) targetOrigin.
@@ -311,20 +334,17 @@ export function patchRawChildPm(c: AnyRecord, real: string): void {
   const wrapped = function (...args: unknown[]): void {
     const a2 = args[1];
     const a3 = args[2];
+    const ro = rewriteOptions(a2, real);
+    if (ro) {
+      native.call(c, args[0], ro);
+      return;
+    }
     const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;
-    if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
-      let want = "";
-      try {
-        want = new NativeURL(origin).origin;
-      } catch {
-        want = ""; /* malformed: the native keeps its SyntaxError */
-      }
-      if (want && want !== real) {
-        const ports = typeof a2 === "string" ? a3 : a2;
-        if (Array.isArray(ports)) native.call(c, args[0], real, ports);
-        else native.call(c, args[0], real);
-        return;
-      }
+    if (foreignOrigin(origin, real)) {
+      const ports = typeof a2 === "string" ? a3 : a2;
+      if (Array.isArray(ports)) native.call(c, args[0], real, ports);
+      else native.call(c, args[0], real);
+      return;
     }
     native.apply(c, args);
   };
@@ -458,32 +478,30 @@ export function applyPostMessage(w: AnyRecord, rawIdentity = false): void {
   const wrapped = function (...args: unknown[]): void {
     const a2 = args[1];
     const a3 = args[2];
+    const ro = rewriteOptions(a2, real, w.__zlVO);
+    if (ro === null) return;
+    if (ro) {
+      native.call(w, args[0], ro);
+      return;
+    }
     /* Standard order: (msg, targetOrigin, transfer). Legacy WebKit
        order: (msg, transfer, targetOrigin). */
     const origin = typeof a2 === "string" ? a2 : typeof a3 === "string" ? a3 : undefined;
-    if (typeof origin === "string" && origin !== "*" && origin !== "/" && origin !== real) {
-      let want = "";
-      try {
-        want = new NativeURL(origin).origin;
-      } catch {
-        want = ""; // malformed: keep the native SyntaxError below
-      }
-      if (want && want !== real) {
-        /* #132 parity: the unproxied browser drops a call whose
-           targetOrigin does not match the recipient's origin; the
-           marker still pending -> deliver (never break on the
-           race). */
-        const vo = w.__zlVO;
-        if (typeof vo === "string" && vo && want !== vo) return;
-        /* Foreign target: deliver on the real origin so the browser
-           provides ev.source and transfers the ports; the recipient's
-           filter re-labels the event with the sender's virtual
-           origin. Standard order regardless of the caller's shape. */
-        const ports = typeof a2 === "string" ? a3 : a2;
-        if (Array.isArray(ports)) native.call(w, args[0], real, ports);
-        else native.call(w, args[0], real);
-        return;
-      }
+    const want = foreignOrigin(origin, real);
+    if (want) {
+      /* #132 parity: the unproxied browser drops a call whose
+         targetOrigin does not match the recipient's origin; the
+         marker still pending -> deliver (never break on the race).
+         Otherwise deliver on the real origin so the browser provides
+         ev.source and transfers the ports; the recipient's filter
+         re-labels the event with the sender's virtual origin.
+         Standard order regardless of the caller's shape. */
+      const vo = w.__zlVO;
+      if (typeof vo === "string" && vo && want !== vo) return;
+      const ports = typeof a2 === "string" ? a3 : a2;
+      if (Array.isArray(ports)) native.call(w, args[0], real, ports);
+      else native.call(w, args[0], real);
+      return;
     }
     /* Replay the caller's exact argument list so the native
        overload resolution sees the same call shape it would

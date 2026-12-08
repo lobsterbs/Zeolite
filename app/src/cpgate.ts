@@ -27,6 +27,9 @@ export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
      client + path. The origin is recovered worker-side, never read
      from the page, so this grants no cross-site capability. */
   "zl:navRecord",
+  /* A proxied page reports its own script errors; the worker clips
+     every field, budgets per document, and attributes to the sender. */
+  "zl:pageError",
   "zl:docCookie",
   "zl:wsOpen",
   "zl:ext",
