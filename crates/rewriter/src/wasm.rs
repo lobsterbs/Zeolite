@@ -159,6 +159,18 @@ impl JsRewriter {
     pub fn take_trace(&self) -> String {
         self.inner.take_trace()
     }
+
+    /// #819: arm speculative-prefetch collection for this instance.
+    #[wasm_bindgen(js_name = "set_prefetch_collect")]
+    pub fn set_prefetch_collect(&mut self, on: bool) {
+        self.inner.set_prefetch_collect(on);
+    }
+
+    /// #819: drain collected [route, dest-kind] JSON pairs; resets.
+    #[wasm_bindgen(js_name = "take_prefetch_urls")]
+    pub fn take_prefetch_urls(&self) -> String {
+        self.inner.take_prefetch_urls()
+    }
 }
 
 /// The CSS url() encoder shared by the one-shot pass and the streaming
