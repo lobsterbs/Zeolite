@@ -465,6 +465,13 @@ jobs:
           SIZE=$(wc -c < app/dist/finder.js)
           echo "finder.js: $SIZE bytes"
           if [ "$SIZE" -ge 4096 ]; then echo "::error::FINDER $SIZE bytes (budget 4096)"; exit 1; fi
+      - name: Lazy-shims size budget (on-demand page payload)
+        # #821: dist/lazy-shims.js is posted to the page on first use of a
+        # non-load-bearing shim; keep the payload bounded.
+        run: |
+          SIZE=$(wc -c < app/dist/lazy-shims.js)
+          echo "lazy-shims.js: $SIZE bytes"
+          if [ "$SIZE" -ge 8192 ]; then echo "::error::LAZY-SHIMS $SIZE bytes (budget 8192)"; exit 1; fi
       - name: Cosmetic-runtime size budget (must stay under 4 KiB minified)
         # #551: dist/cosmetics-runtime.js is spliced inline into every
         # adblock-on proxied document next to the cosmetic style tag,

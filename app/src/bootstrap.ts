@@ -2,7 +2,6 @@
 
 import { fnv1a, hideInitMark, pageOrigin } from "./bootstrap/siteid";
 import { applyStorage } from "./bootstrap/storage";
-import { applyPageErrors } from "./bootstrap/pageerr";
 import { applyIsolation } from "./bootstrap/isolation";
 import { applyCookie } from "./bootstrap/cookie";
 import { applyRelay } from "./bootstrap/relay";
@@ -10,7 +9,6 @@ import { applyWs } from "./bootstrap/ws";
 import { applyReemit, routeAnchor } from "./bootstrap/mint";
 import { applyNavGuard, navqToken } from "./bootstrap/navguard";
 import { applyFindLoad } from "./bootstrap/findload";
-import { applyUpdateNotice } from "./bootstrap/update";
 import { applyPostMessage } from "./bootstrap/postmsg";
 import { applyVirtualOrigin } from "./bootstrap/vorigin";
 import { applyVloc } from "./bootstrap/vloc";
@@ -20,6 +18,7 @@ import { applySCTextShim } from "./bootstrap/sctextshim";
 import { applyEmbedSync } from "./bootstrap/embedsync";
 import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 import { runShim } from "./bootstrap/apply";
+import { applyLazy } from "./bootstrap/lazy";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
@@ -31,7 +30,7 @@ const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 const P = "zl:" + site + ":";
 
 
-runShim("pageErrors", applyPageErrors, window);
+runShim("lazy", applyLazy, w);
 const st = runShim("storage", applyStorage, w, P) as ReturnType<typeof applyStorage>;
 runShim("cookie", applyCookie, site);
 runShim("relay", applyRelay, w, site, loc.href);
@@ -46,7 +45,6 @@ runShim("anchor", applyAnchorShim, w);
 runShim("url", applyUrlShim, w);
 runShim("findload", applyFindLoad, w);
 
-runShim("update", applyUpdateNotice, w);
 
 runShim("postmsg", applyPostMessage, w, ZL.rawFrame === "on");
 /* #130: virtual-origin marker + message-event origin filter. */
