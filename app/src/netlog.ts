@@ -63,6 +63,9 @@ export interface NetDetail {
   internalUrl: string;
   /** Time until response headers, ms. */
   ttfb: number;
+  /** #832: which evidence source decided the stray fold target
+      (embedderstore | split-config | registration | boot-page | none). */
+  foldSource?: string;
   /** Destination of the controlling page, when the SW can resolve it. */
   initiator?: string;
   /** Fixed-vocabulary API initiator, only when request evidence proves it. */

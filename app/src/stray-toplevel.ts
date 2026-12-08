@@ -726,54 +726,62 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
     /* restore settled or failed; read the in-memory value */
   });
   let emb = getEmbedderOrigin();
-  /* 2026-12-03 fifth live escape (Xylene #299): the fold must not rest
-     the user on THIS origin's root while the gate is unarmed. A
-     clientless initiator is exclusively the split-shell shape (a
-     genuine standalone top window is same-origin and controlled, so
-     its initiations carry a client), and on a fresh origin the boot
-     page's registration can still be in flight (the ack -> zlRegAsk
-     round-trip, or a cold-boot sequence slower than the pane's first
-     top redirect). Wait bounded for a registration to land and fold
-     to the embedder; the bound expiring keeps the honest standalone
-     scope-root fold (a controlled standalone recapture must not
-     hang). */
-  if (!emb && !e.clientId) {
-    await raceBoot(embedderRegistered(), "embedder registration", strayEmbedderWaitMs).catch(() => {
-      /* no registration in the bound: keep the scope-root fold */
-    });
-    emb = getEmbedderOrigin();
-  }
-  /* 2026-12-03 sixth live escape (Xylene #299): losing every
-     registration post (no active worker at post time, a mid-session
-     swap, a stripped referrer) leaves the gate unarmed for the whole
-     session with an empty durable store, so the wait above expires
-     and the fold rests the user on this origin's root. The boot page
-     client is a live oracle: it derived the embedder origin from its
-     referrer at load and stays embedded for the life of the shell
-     tab. Ask it, bounded, for ANY unattributed fold (clientless or
-     not); a cross-origin reply registers the origin (durably, so the
-     gate self-heals) and the fold returns the user to the app shell.
-     No boot page, a same-origin reply or a timeout keeps the honest
-     standalone scope-root fold. */
-  /* Fourteenth live escape (Xylene #299, 2026-12-04): the boot page
-     dies with the shell tab, so a fold that reaches here with a dead
-     boot page used to fall to the bounce page (or the scope root)
-     forever. The origin server's deployment config is the durable
-     truth: seed it before the boot-page ask, so the fold reaches the
-     configured shell even when no client evidence exists at all. */
+  /* #832: the fold target is decided by ONE final read of the durable
+     embedder origin after every bounded evidence phase, in a fixed
+     priority order: the embedderstore restore, then the origin
+     server's deployment config (/build splitShellOrigin), then
+     in-flight client evidence (a racing registration, then the
+     boot-page ask). Durable truth always wins over in-flight client
+     evidence, and a registration landing at ANY point inside the total
+     bounded window (inside or outside the registration wait) folds the
+     same way, so the same escape can no longer fold to different roots
+     depending on timing. foldSource names the deciding source for the
+     netlog/DIAG rows. (The 2026-12-03 fifth/sixth escapes added the
+     registration wait and the boot-page ask; 2026-12-04
+     fourteenth/fifteenth added the config seed; #832 makes the order
+     durable-first and the decision a single read.) */
+  let foldSource = emb ? "embedderstore" : "";
   if (!emb) {
-    /* Fifteenth live escape: deep config retry - a cold origin server
-       must not park the fold on the bounce page at the content root. */
+    /* Fourteenth/fifteenth live escape: the deployment config is the
+       durable truth - consult it BEFORE the in-flight registration
+       wait, so a configured shell decides without waiting out the
+       window and beats a racing registration for a different origin. A
+       cold origin server must not park the fold on the bounce page at
+       the content root, hence the deep retry. */
     await ensureSplitConfigSeededDeep();
     emb = getEmbedderOrigin();
+    if (emb) foldSource = "split-config";
+  }
+  if (!emb && !e.clientId) {
+    /* 2026-12-03 fifth live escape: a clientless initiator is
+       exclusively the split-shell shape, so wait bounded for a racing
+       registration before falling through to the boot-page ask. */
+    await raceBoot(embedderRegistered(), "embedder registration", strayEmbedderWaitMs).catch(() => {
+      /* no registration in the bound: keep going to the ask */
+    });
+    emb = getEmbedderOrigin();
+    if (emb) foldSource = "registration";
   }
   if (!emb) {
+    /* 2026-12-03 sixth/eighth live escape: ask the boot page client,
+       rescanning inside the ask budget, as the last in-flight oracle. */
     const asked = await askBootPageEmbedder();
     if (asked) {
       setEmbedderOrigin(asked);
       emb = getEmbedderOrigin();
+      if (emb) foldSource = "boot-page";
     }
   }
+  /* #832 deciding read: a registration that landed OUTSIDE the wait
+     but inside a later bounded phase is durable by now
+     (setEmbedderOrigin mirrors to the embedderstore), so it must decide
+     the target exactly like one that landed inside the wait. One read,
+     one target, regardless of which bounded phase it arrived in. */
+  if (!emb) {
+    emb = getEmbedderOrigin();
+    if (emb) foldSource = "registration";
+  }
+  if (!foldSource) foldSource = "none";
   /* Fold target: with a registered embedder (the split-origin shell,
      zl:embedderOrigin) the window folds to the SHELL origin root with
      one 302, so the user never rests top-level on the engine/content
@@ -806,7 +814,7 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       bytes: ZL_ROOT_BOUNCE_HTML.length,
       verdict: "escape: root-path stray held on a self-healing bounce page until the embedder origin is known (Xylene #299)",
       transport: "engine",
-      detail: { internalUrl: "self-healing bounce page", ttfb: 0 },
+      detail: { internalUrl: "self-healing bounce page", ttfb: 0, foldSource },
     });
     return new Response(ZL_ROOT_BOUNCE_HTML, {
       status: 200,
@@ -833,7 +841,7 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
     bytes: 0,
     verdict: "escape: stray top-level content URL recaptured, folded to the shell root (Xylene #299)",
     transport: "engine",
-    detail: { internalUrl: foldTarget, ttfb: 0 },
+    detail: { internalUrl: foldTarget, ttfb: 0, foldSource },
   });
   DIAG.emit({
     traceId: stid,
@@ -841,7 +849,7 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
     category: "SERVICE_WORKER",
     severity: "info",
     stage: "REQUEST_INTERCEPTED",
-    message: "stray top-level content URL recaptured as a tab and folded to the shell root (Xylene #299)",
+    message: "stray top-level content URL recaptured as a tab and folded to the shell root (fold source: " + foldSource + ") (Xylene #299)",
     url: strayDest,
   });
   /* Engine-owned surfaces have no site destination to reopen:

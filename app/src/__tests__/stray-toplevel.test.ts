@@ -28,6 +28,7 @@ vi.mock("../transport", () => ({
 import { establishContext, contextOf } from "../vctx";
 import { markProxiedClient } from "../cpgate";
 import { embedderRestorePendingForTests, getEmbedderOrigin, setEmbedderOrigin, splitConfigSeedDeepForTests, VCTX } from "../swstate";
+import { DIAG } from "../diag";
 import { navPut, navStoreReset } from "../navstore";
 import { isStrayTopLevelLoad, learnEmbedderFromBootPage, mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayAskPollForTests, strayAskWaitForTests, strayEmbedderWaitForTests, strayTopLevelLoadIsBreakout } from "../stray-toplevel";
 import { routeReady } from "../request";
@@ -202,14 +203,65 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(resp.headers.get("location")).toBe("https://app.example/");
   });
 
-  it("does not wait for a registration when the initiator was a controlled client (standalone keeps the immediate scope-root fold)", async () => {
+  it("a registration landing inside the bounded fold phases decides even for a controlled client (#832: one deterministic target, durable truth wins)", async () => {
     const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "pane-1", replacesClientId: "shell-9" });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
     const p = recaptureStrayTopLevel(ev);
     await new Promise((r) => setTimeout(r, 0));
     setEmbedderOrigin("https://app.example");
     const resp = await p;
-    expect(resp.headers.get("location")).toBe("/");
+    expect(resp.headers.get("location")).toBe("https://app.example/");
+  });
+
+  describe("fold target determinism (#832)", () => {
+    it("registration arriving at various points inside/outside the wait window yields ONE deterministic target", async () => {
+      strayEmbedderWaitForTests(20);
+      strayAskWaitForTests(100);
+      strayAskPollForTests(5);
+      /* registration at: just after the fold starts, inside the 20ms
+         wait, outside the wait but inside the 100ms ask, tail of ask */
+      for (const t of [0, 10, 30, 85]) {
+        setEmbedderOrigin("");
+        embedderRestorePendingForTests(false);
+        windowClients = [shellClient(ORIGIN + "/")];
+        const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+        const p = recaptureStrayTopLevel(ev);
+        await new Promise((r) => setTimeout(r, t));
+        setEmbedderOrigin("https://app.example");
+        const resp = await p;
+        expect(resp.status).toBe(302);
+        expect(resp.headers.get("location")).toBe("https://app.example/");
+      }
+    });
+
+    it("no registration at any point keeps the standalone scope-root fold (the control)", async () => {
+      strayEmbedderWaitForTests(20);
+      strayAskWaitForTests(30);
+      strayAskPollForTests(5);
+      windowClients = [shellClient(ORIGIN + "/")];
+      const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+      const resp = await recaptureStrayTopLevel(ev);
+      expect(resp.status).toBe(302);
+      expect(resp.headers.get("location")).toBe("/");
+    });
+
+    it("durable split-config truth decides over a racing registration for a different origin, and the DIAG row names the deciding source", async () => {
+      vi.stubGlobal("fetch", async () => new Response('{"splitShellOrigin":"https://config.example"}', { headers: { "content-type": "application/json" } }));
+      strayEmbedderWaitForTests(30);
+      strayAskWaitForTests(30);
+      strayAskPollForTests(5);
+      windowClients = [shellClient(ORIGIN + "/")];
+      const ev = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "", resultingClientId: "", replacesClientId: "" });
+      const all0 = DIAG.eventsSince(0);
+      const seq0 = all0.length > 0 ? all0[all0.length - 1].seq : 0;
+      const p = recaptureStrayTopLevel(ev);
+      await new Promise((r) => setTimeout(r, 5));
+      setEmbedderOrigin("https://racing.example");
+      const resp = await p;
+      expect(resp.headers.get("location")).toBe("https://config.example/");
+      const evs = DIAG.eventsSince(seq0);
+      expect(evs.some((d) => String(d.message).indexOf("fold source: split-config") >= 0)).toBe(true);
+    });
   });
 
   it("asks the boot page client and folds to its origin when every registration post was lost (2026-12-03 sixth live escape: the unarmed fold rested the user on the content origin root)", async () => {
