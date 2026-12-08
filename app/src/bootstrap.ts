@@ -47,7 +47,7 @@ import { applyAnchorShim, applyUrlShim } from "./bootstrap/anchorshim";
 
 const w = window as unknown as Record<string, unknown>;
 const loc = w.location as Location;
-const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string } | undefined) ?? {};
+const ZL = (w.__ZL as { site?: string; vpath?: string; locationOrigin?: "virtual"; evalShim?: "on"; evalProxy?: "on"; queryRoutes?: "on"; evalShimRenamer?: "on"; evalRewrite?: "on"; evalSentinel?: "on"; ancPath?: string; rawFrame?: "on" } | undefined) ?? {};
 const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 /* "zl:" + opaque per-site token + ":": same scoping as before #32,
@@ -81,13 +81,43 @@ applyFindLoad(w);
    reload) when the worker broadcasts zl:engineUpdate; a stale page
    keeps its old rewritten DOM until the user reloads it. */
 applyUpdateNotice(w);
-/* #128: same-site frame messaging repair (virtual targetOrigin). */
-applyPostMessage(w);
+/* #128: same-site frame messaging repair (virtual targetOrigin);
+   raw-frame mode hands out real cross-frame objects instead. */
+applyPostMessage(w, ZL.rawFrame === "on");
 /* #130: virtual-origin marker + message-event origin filter. */
 applyVirtualOrigin(w);
 /* #236: the virtual location the #235 renames read; pathname-
    routed SPAs see their real path without a document reload. */
 applyVloc(w, ZL.vpath, ZL.locationOrigin, ZL.queryRoutes === "on");
+/* #714: Chromium injects three chrome.* members only for the real
+   accounts origin (the sync-encryption bridge), so a virtualized page
+   reads three fewer keys off window.chrome than a direct load. No
+   rename reaches this: it is a property read on a native object.
+   BotGuard samples window.chrome, so synthesize the trio as inert
+   callbacks when the origin is virtualized and the members are
+   absent. A host that seals window.chrome keeps the native shape. */
+if (ZL.locationOrigin === "virtual") {
+  const ch = (w as { chrome?: Record<string, unknown> }).chrome;
+  if (ch && typeof ch === "object") {
+    for (const k of [
+      "setSyncEncryptionKeys",
+      "setClientEncryptionKeys",
+      "addTrustedSyncEncryptionRecoveryMethod",
+    ]) {
+      if (typeof ch[k] === "function") continue;
+      try {
+        Object.defineProperty(ch, k, {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value: function (): void {},
+        });
+      } catch {
+        /* sealed chrome object: keep the native key set */
+      }
+    }
+  }
+}
 /* #726 residual wave: the Object.prototype dispatch for alias-receiver
    location reads (the globals pass re-targets them; locmap resolves
    this realm's window/document to the virtual view, every other

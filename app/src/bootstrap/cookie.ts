@@ -49,6 +49,13 @@ export function applyCookie(site: string, doc: Document = document): void {
  const ctl = swc();
  if (ctl && site) {
  let cur = "";
+ /* Every read used to post an ask to the worker. A page that
+    samples document.cookie in a loop (BotGuard's VM does) then pays a
+    worker round trip per read, which is what a 390ms step against a
+    67ms baseline is made of. The optimistic copy below is already
+    authoritative for this document's own writes, so one ask per task
+    is enough: a read refreshes at most once every 50ms. */
+ let lastAsk = 0;
  /* One channel lives for the page's lifetime: the SW keeps the far
     end and answers every message with the authoritative jar view. */
  const ch = new MessageChannel();
@@ -65,7 +72,11 @@ export function applyCookie(site: string, doc: Document = document): void {
  Object.defineProperty(doc, "cookie", {
  configurable: true,
  get: () => {
+ const now = Date.now();
+ if (now - lastAsk > 50) {
+ lastAsk = now;
  sy();
+ }
  return cur;
  },
  set: (v: string) => {

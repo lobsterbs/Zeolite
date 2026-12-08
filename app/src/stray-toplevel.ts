@@ -629,7 +629,7 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
       ch.port1.onmessage = (ev) => { clearTimeout(to); res(ev.data && typeof ev.data.origin === "string" ? ev.data.origin : null); };
       sw.postMessage({ type: "zl:learnEmbedder" }, [ch.port2]);
     } catch { res(null); }
-  };
+  });
   const t0 = Date.now();
   let lastLearn = 0;
   let lastBack = 0;

@@ -273,9 +273,13 @@ function proxyOf(
       if (p === "postMessage") return pm;
       const d = Reflect.getOwnPropertyDescriptor(t, p);
       const v = Reflect.get(t, p, t);
-      return !d || !d.configurable || typeof v !== "function"
-        ? v
-        : (v as (...a: unknown[]) => unknown).bind(t);
+      if (typeof v !== "function") return v;
+      /* Inherited natives brand-check their receiver, and this proxy is not
+         a Window: an unbound EventTarget method called through it threw
+         "Illegal invocation" and every guard attachment on a contentWindow
+         read failed silently (navguard's click/auxclick, mint's pagehide).
+         Own non-configurable functions keep raw identity. */
+      return d && !d.configurable ? v : (v as (...a: unknown[]) => unknown).bind(t);
     },
     /* #745 pin 288: forward sets with the TARGET as receiver, mirroring
        the get trap's Reflect.get(t, p, t). The default proxy set uses
@@ -337,10 +341,21 @@ export function patchRawChildPm(c: AnyRecord, real: string): void {
    PARENT realm (the unproxied shape). Cached per child window so
    identity holds across reads. A child without the stash (native,
    pre-bootstrap, cross-origin) keeps its raw window. */
-function applyChildWindowShim(w: AnyRecord, real: string): void {
+function applyChildWindowShim(w: AnyRecord, real: string, rawIdentity = false): void {
   const wrap = (child: unknown): unknown => {
     const c = child as AnyRecord | null;
     if (!c || typeof c !== "object") return child;
+    if (rawIdentity) {
+      /* #714 gsign-b10: raw identity mode - return the REAL
+         contentWindow (ScramJet's final state). The child's own
+         postMessage slot carries the virtual-targetOrigin rewrite
+         (its own bootstrap, or patchRawChildPm for a realm whose
+         bootstrap has not landed yet), so delivery works without
+         wrapping the window, and ev.source === contentWindow holds
+         natively on both sides. */
+      patchRawChildPm(c, real);
+      return child;
+    }
     const px = mintChildProxy(real, c);
     if (px) return px;
     patchRawChildPm(c, real);
@@ -374,7 +389,7 @@ function applyChildWindowShim(w: AnyRecord, real: string): void {
 /* #131/#132: the sender-side halves. Runs in every engine realm
    (from applyPostMessage) and every guarded inline child realm
    (from navguard's guardChild). */
-export function applySenderShim(w: AnyRecord): void {
+export function applySenderShim(w: AnyRecord, rawIdentity = false): void {
   let real = "";
   try {
     real = (w.location as Location | undefined)?.origin ?? "";
@@ -384,7 +399,16 @@ export function applySenderShim(w: AnyRecord): void {
   if (!real) return;
   /* The child half applies in every realm: any engine realm can be
      the parent of an iframe. */
-  applyChildWindowShim(w, real);
+  applyChildWindowShim(w, real, rawIdentity);
+  if (rawIdentity) {
+    /* #714 gsign-b10: raw identity mode - window.parent stays the
+       native WindowProxy. The parent's own postMessage slot is
+       wrapped by its own bootstrap, so a child call
+       parent.postMessage(msg, virtualOrigin) rewrites through the
+       parent's own wrapper, and ev.source === window.parent holds
+       natively on both sides without a minted proxy. */
+    return;
+  }
   let pw: AnyRecord | undefined;
   let np: ((...a: unknown[]) => void) | undefined;
   try {
@@ -410,7 +434,7 @@ export function applySenderShim(w: AnyRecord): void {
   }
 }
 
-export function applyPostMessage(w: AnyRecord): void {
+export function applyPostMessage(w: AnyRecord, rawIdentity = false): void {
   const native = w.postMessage as ((...a: unknown[]) => void) | undefined;
   if (typeof native !== "function") return;
   let real = "";
@@ -481,6 +505,8 @@ export function applyPostMessage(w: AnyRecord): void {
     /* read-only: native messaging stays (documented gap) */
   }
   /* #131/#132: this realm's own calls get the sender-side halves
-     (a no-op parent half for a top-level realm). */
-  applySenderShim(w);
+     (a no-op parent half for a top-level realm). #714 gsign-b10:
+     raw-identity mode skips the minted-proxy halves; the raw
+     child's own postMessage slot is patched instead. */
+  applySenderShim(w, rawIdentity);
 }

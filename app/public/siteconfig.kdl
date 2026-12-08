@@ -50,21 +50,15 @@ site "accounts.google.com" {
   location-origin "virtual"
   eval-shim "off"
   eval-shim-renamer "on"
-  // #726 (issue #726, the #725 residual): the eval Proxy lane is
-  // ARMED, scoped by construction to the /_/bscframe sentinel
-  // document only - transform.ts hard-ANDs bscframeDoc, so the
-  // Proxy can never install in the identifier page realm (the
-  // pin-230 page-UI break). The AST call-site wrap below leaves
-  // member callees (window.eval), sequence callees ((0, eval)),
-  // shadowed bindings and optional calls native; the BotGuard VM
-  // program arrives as a string eval'd through exactly those paths
-  // inside the adopted bscframe realm, so the Proxy over the
-  // realm's eval binding is the lane that runs it through
-  // rewriteGlobals before native eval. Accepted residual, honest:
-  // inside the sentinel realm a syntactically direct eval under
-  // the Proxy runs in global scope (spec-guaranteed indirect
-  // eval); the VM's string programs are eval'd indirectly anyway.
-  eval-shim-proxy "on"
+  // #726: the eval Proxy lane is DISARMED (measured live). The old
+  // "the VM's string programs are eval'd indirectly anyway" claim is
+  // false: under the Proxy the VM's first program dies at
+  // "ReferenceError: U is not defined" - a Proxy makes the call
+  // non-direct, so the program loses the closure bindings it reads
+  // (spec-guaranteed global scope). The AST call-site wrap below is
+  // the lane that keeps the call DIRECT and still renames, so the
+  // Proxy has nothing left to do here but break scope.
+  eval-shim-proxy "off"
   // #726/#708 (ScramJet wrap parity): the rewriter wraps bare
   // direct eval call sites at serve time, eval(a, ...rest) ->
   // eval(__zlRG(a), ...rest). The call stays a DIRECT eval (local
@@ -97,6 +91,16 @@ site "accounts.google.com" {
   // instead of the engine-origin virtual URL; every other origin
   // keeps the host-opaque engine-origin shape.
   import-meta-origin "virtual"
+  // #714 gsign-b10 (ScramJet raw-identity parity): cross-frame
+  // identity goes raw. contentWindow returns the real child window
+  // (its own postMessage slot carries the virtual-targetOrigin
+  // rewrite), window.parent stays native, and the vorigin relabel
+  // keeps ev.source raw. This is the ScramJet final state their May
+  // 2026 botguard fix converged on: the VM's frame-graph identity
+  // checks (ev.source === contentWindow, parent/self chains, function
+  // identity through the frame graph) run against native objects
+  // with no minted proxy in between.
+  raw-frame-identity "on"
   // #wave2 rows 11/12: relabel engine-route performance entry names
   // and Error stack script URLs to virtual URLs in this realm;
   // default off everywhere else.

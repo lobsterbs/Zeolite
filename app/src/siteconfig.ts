@@ -101,6 +101,19 @@ export interface SiteRule {
       literal URLs (creepjs.org's partner dataset); the default "on"
       keeps the literal pass for every other origin. */
   literalRewrite?: "on" | "off";
+  /** #714 gsign-b10 (ScramJet raw-identity parity): "on" hands the
+      page REAL cross-frame objects - contentWindow returns the raw
+      child window (its own postMessage slot patched for the
+      virtual-targetOrigin rewrite) and window.parent stays native -
+      and the vorigin relabel stops replacing ev.source with the
+      minted child proxy. BotGuard's frame-graph identity checks
+      (ev.source === contentWindow, parent/self chains, function
+      identity through the frame) then run against native objects,
+      which is the ScramJet final state their May 2026 botguard fix
+      converged on (their 9763d2a removed the proxy-era hacks).
+      Default "off" keeps the #132/#451 proxy-cache identity for
+      every other origin. */
+  rawFrame?: "on" | "off";
   /** Script paths (engine-origin) injected into <head> after the
       bootstrap, userscript-style. */
   inject?: string[];
@@ -248,6 +261,10 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       else if (child.name === "literal-rewrite") {
         const mode = child.args[0];
         if (mode === "on" || mode === "off") rule.literalRewrite = mode;
+      }
+      else if (child.name === "raw-frame-identity") {
+        const mode = child.args[0];
+        if (mode === "on" || mode === "off") rule.rawFrame = mode;
       }
       else if (child.name === "inject") rule.inject = strs;
       else if (child.name === "block") rule.block = strs;
