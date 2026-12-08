@@ -439,7 +439,12 @@ jobs:
           # zl:pageError, so an uncaught script error on a proxied page
           # reaches the engine diagnostics ring); measured 74000 on the
           # local build.
-          if [ "$SIZE" -ge 74240 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 74240)"; exit 1; fi
+          # Raised 74240 -> 74752 for the 2026-12-08 branch-consolidation
+          # wave (#815 diag upstream-response-shape, #816 x-passkey
+          # securityerror fix, #807 scout4, #817 challenge-zone) plus the
+          # #812 antiframe-computed #wave2 merge line in siteconfig.ts;
+          # measured 74492 on 7dc1c90c.
+          if [ "$SIZE" -ge 74752 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 74752)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command
