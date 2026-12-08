@@ -20,6 +20,7 @@ import { buildQueryHandleUrl, cleanCommitTail, currentPrefix, NAVH_TTL_MS } from
 import * as rewriterWasm from "./rewriter_wasm/rewriter_wasm.js";
 import { sriScanner } from "./sri";
 import { importmapScanner } from "./importmaps";
+import { poolRewrite, POOL_MIN_BYTES } from "./rewrite-pool";
 
 /* #705: a document base outlives the navigation hop that fetched it,
    so the emitted base handle rides a longer-lived origin token than a
@@ -795,14 +796,9 @@ export function prewarmRewriter(): Promise<void> {
    honest signal is a diagnostic, not a broken script. Diffed per
    call: one diag per new failure, never one per script. */
 let lastGlobalsFailed = 0;
-function reportGlobals(mod: RewriterMod): void {
-  if (typeof mod.globalsStats !== "function") return;
-  let failed = -1;
-  try {
-    failed = Number(mod.globalsStats().split(",")[1]);
-  } catch {
-    return;
-  }
+/* #818: shared with the pooled path, which receives the counter from
+   the worker instead of reading the module. */
+function reportGlobalsFailed(failed: number): void {
   if (!Number.isFinite(failed) || failed <= lastGlobalsFailed) return;
   lastGlobalsFailed = failed;
   DIAG.emit({
@@ -810,6 +806,14 @@ function reportGlobals(mod: RewriterMod): void {
     severity: "warning",
     message: "js globals pass parse failures: " + String(failed),
   });
+}
+function reportGlobals(mod: RewriterMod): void {
+  if (typeof mod.globalsStats !== "function") return;
+  try {
+    reportGlobalsFailed(Number(mod.globalsStats().split(",")[1]));
+  } catch {
+    return;
+  }
 }
 
 /** Additive WASM methods allow older deployed bundles to stay usable. An
@@ -823,8 +827,7 @@ function configureLocation(rw: JsRewriter, policy: LocationPolicy): boolean {
   return true;
 }
 
-function reportLocation(rw: JsRewriter, owner?: string): void {
-  const events = rw.take_location_events?.();
+function reportLocationEvents(events: string | undefined, owner?: string): void {
   if (!events) return;
   // Fixed vocabulary only: no source, destinations or tokens in diagnostics.
   const counts = new Map<string, number>();
@@ -836,6 +839,10 @@ function reportLocation(rw: JsRewriter, owner?: string): void {
   /* #456 gate 4: the pathname-reading half of the auto-targeting
      evidence (observe-only; the mark lives in location-targeting). */
   if (owner && (counts.get("rewritten") ?? 0) > 0) recordDocumentLocationReads(owner);
+}
+
+function reportLocation(rw: JsRewriter, owner?: string): void {
+  reportLocationEvents(rw.take_location_events?.(), owner);
 }
 
 /* #618: the #449 needle (^https?:) also fires on generic
@@ -898,6 +905,45 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
     const armed = callSetImportMetaDest(mod, metaDest);
     try { return fn(); } finally { if (armed) callSetImportMetaDest(mod, null); }
   };
+  /* #818: byte-heavy bodies rewrite in a dedicated worker pool so the
+     SW event loop keeps dispatching fetches during the parse. The pool
+     is fail-open (saturated, unspawnable or dead worker) and smaller
+     bodies stay in-SW, where the postMessage round-trip would cost more
+     than the rewrite. */
+  if (js.length >= POOL_MIN_BYTES) {
+    const pooled = await poolRewrite({
+      js,
+      origin: self.location.origin,
+      base,
+      prefix: currentPrefix(),
+      scheme: "b64u",
+      key: deps!.routeKey() ?? undefined,
+      flags: {
+        locationMode: policy.mode,
+        locationMaxBytes: policy.maxBytes,
+        originPinningSkip: originPinningRelaxed(pageBase) || relaxPinnedLiteral,
+        literalUnescape: ownerRule.literalUnescape === "on",
+        evalRewrite: ownerRule.evalRewrite === "on",
+        literalSplitOff: ownerRule.literalSplit === "off",
+        antiframeComputed: ownerRule.antiframeComputed === "on",
+        metaDest,
+      },
+    }).catch((err) => {
+      DIAG.emit({ category: "REWRITE", severity: "warning", message: "pooled rewrite failed; fell back to in-SW rewrite", technicalReason: String(err) });
+      return null;
+    });
+    if (pooled) {
+      reportLocationEvents(pooled.events, pageBase);
+      if (pooled.globalsFailed >= 0) reportGlobalsFailed(pooled.globalsFailed);
+      let out = pooled.out;
+      /* #wave2 row 2: the sentinel pass stays in-SW (a cheap one-shot
+         module export over the pooled output). */
+      if (sentinel && typeof mod.rewriteGlobalsSentinel === "function") {
+        try { out = mod.rewriteGlobalsSentinel(out); } catch { /* frame-mode body serves */ }
+      }
+      return out;
+    }
+  }
   const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined);
   /* #618: the owner page's host relaxes the #449 literal skip for
      this one-shot pass. #451: the caller may pass the same relaxation
