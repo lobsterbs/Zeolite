@@ -5,62 +5,33 @@
 //! they passed through verbatim: bare-specifier keys still matched, but
 //! their target URLs stayed upstream-shaped, so every mapped module
 //! escaped the engine browser-direct (a cross-origin fetch the service
-
-
 //! working through engine routes:
 //!
-
 //!   browser matches the specifier text, which the engine never
-
-
-
-
-
 //!   spec's block form keeps failing the load natively.
-
-
 //!   exactly; prefix keys (trailing "/") are re-encoded through the
 //!   path-preserving split shape (<origin>/zl/<origin-token>/<real
-
-
-
 //!   through the engine before either (no regression, an honest
 //!   residual). The scope's inner map is rewritten like "imports".
-
 //!   preserved: the browser's lookup semantics do not shift.
 //!
-
-
 //! Node-style package resolution.
 //!
 //! Honest limits:
 //! - "imports" prefix keys (trailing "/") match specifier URL
 //!   prefixes; page-space specifier URLs are per-file tokens whose
-
 //!   prefix-match. Those entries still go through the split-shape rule:
 //!   it matches the rare split-routed specifier and stays verbatim
 //!   when the codec has no split form.
-
 //!   their native error behavior: nothing is added or removed.
-
-
-
 use std::fmt::Write as _;
-
 
 pub const IMPORTMAP_CAP: usize = 256 * 1024;
 
 /* ---- minimal strict JSON (RFC 8259) --------------------------------- */
 //
 
-
-
-
-
-
-
 /// duplicates (the browser's lookup takes the last duplicate; every
-
 pub enum Json {
     Null,
     Bool(bool),
@@ -76,13 +47,8 @@ struct JsonParser<'a> {
     depth: u8,
 }
 
-
-
-
 /// never fails the page.
 const JSON_DEPTH_CAP: u8 = 64;
-
-
 
 pub fn parse_json(src: &str) -> Option<Json> {
     JsonParser {
@@ -206,8 +172,6 @@ impl<'a> JsonParser<'a> {
     }
 
     /// One JSON string (opening quote already consumed). Escapes are
-    
-    
     /// original bytes verbatim instead of corrupting them.
     fn string(&mut self) -> Option<String> {
         let mut out = String::new();
@@ -396,9 +360,7 @@ fn escape_into(s: &str, out: &mut String) {
 
 /* ---- key classification ---------------------------------------------- */
 
-
 /// specifiers ("lodash") and bare prefix keys ("lodash/"). URL-like
-
 /// match specifier URLs instead and must be re-encoded.
 fn key_is_bare(k: &str) -> bool {
     if k.starts_with('/') || k.starts_with("./") || k.starts_with("../") {
@@ -412,17 +374,7 @@ fn key_is_bare(k: &str) -> bool {
 
 /* ---- the rewrite ------------------------------------------------------ */
 
-
-
-
 /// Route one prefix-key VALUE through the path-preserving split form.
-
-
-
-
-
-
-
 /// its upstream address (cross-origin page imports still ride the
 /// engine through the fetch seam) instead of being ignored.
 fn rewrite_value_split(v: Json, enc_split: &dyn Fn(&str) -> Option<String>) -> Json {
@@ -463,12 +415,7 @@ fn rewrite_value(v: Json, enc: &dyn Fn(&str) -> String) -> Json {
     }
 }
 
-
-
-
 /// hits); prefix keys (trailing "/") re-encode through enc_prefix
-
-
 /// historical passthrough).
 fn rewrite_entry(
     k: String,
@@ -505,11 +452,7 @@ fn rewrite_map(
     )
 }
 
-
 /// forms against the document base); enc_prefix routes a trailing
-
-
-
 /// browser produces exactly its native error.
 pub fn rewrite_importmap(
     raw: &str,
@@ -649,7 +592,6 @@ mod tests {
 
     #[test]
     fn bare_prefix_keys_keep_their_text_and_the_value_keeps_its_slash() {
-        
         let out = round("{\"imports\":{\"lodash/\":\"https://cdn.example/l/\"}}");
         assert!(
             out.contains("\"lodash/\":\"S[https://cdn.example/l/]\""),

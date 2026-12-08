@@ -1,5 +1,4 @@
 //! Wisp v2 protocol extension IDs and metadata encoding/decoding.
-
 use crate::error::{Result, WispError};
 
 /// Extension IDs negotiated in INFO packets.

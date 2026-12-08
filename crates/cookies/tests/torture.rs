@@ -2,14 +2,11 @@
 //!
 //! Row-for-row port of the TS specification tests: every date
 //! grammar shape, the storage-step identity semantics, expiry
-
 //! eviction policy. Not ported here (they test TS machinery
-
 //! rows (TS notify), the persistence/IndexedDB rows (TS), the
 //! zl:importSession seam rows (TS), and the tough-cookie fuzz
 //! differential (needs tough-cookie in the runner). The wasm
 //! wiring lands in a follow-up.
-
 use zeolite_cookies::{
     parse_cookie_date, parse_http_url, parse_set_cookie, Jar, Origin, Reject, SetCookie,
     StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
@@ -139,7 +136,7 @@ fn identity_is_scheme_and_port_blind_but_not_host_blind() {
         jar.header_for(&org("https://a.example/"), NOW).as_deref(),
         Some("b=3")
     );
-    
+
     assert!(matches!(
         store(&mut jar, "https://sub.a.example/", "b=4"),
         StoreOutcome::Stored {
@@ -279,7 +276,7 @@ fn future_expires_stores() {
         "https://a.example/",
         "a=1; Expires=Wed, 01 Jan 2031 00:00:00 GMT",
     );
-    
+
     assert_eq!(stored(o).expires, NOW + 34_560_000_000);
 }
 
@@ -414,7 +411,7 @@ fn creation_order_breaks_path_ties() {
 fn host_prefix_deletion_cannot_break_the_rules() {
     let mut jar = Jar::new();
     store(&mut jar, "https://a.example/", "__Host-k=1; Secure");
-    
+
     assert_eq!(
         rejected(store(
             &mut jar,
@@ -507,7 +504,7 @@ fn bare_parts_never_smuggle_attributes() {
     ));
     assert_eq!(jar.cookies()[0].value, "; Secure");
     assert!(!jar.cookies()[0].secure);
-    
+
     let sc2 = parse_set_cookie("k=1; Secure").unwrap();
     assert!(sc2.secure);
     assert_eq!(sc2.value, "1");
@@ -526,7 +523,6 @@ fn store_n(jar: &mut Jar, host: &str, n: usize, header: impl Fn(usize) -> String
 fn per_domain_cap_evicts_soonest_expiry() {
     let mut jar = Jar::new();
     store_n(&mut jar, "a.example", COOKIE_MAX_PER_DOMAIN, |i| {
-        
         if i == 1 {
             "d1=1; Max-Age=10".to_string()
         } else if i % 2 == 1 {
@@ -557,7 +553,7 @@ fn fresh_cookie_survives_its_own_admission() {
         format!("s{}=1", i)
     });
     let o = org("https://a.example/");
-    
+
     let out = jar.store(&o, "keep=1; Max-Age=10", false, NOW, NO_PS);
     match out {
         StoreOutcome::Stored { evicted, .. } => {
@@ -572,7 +568,7 @@ fn fresh_cookie_survives_its_own_admission() {
 #[test]
 fn total_cap_evicts_earliest_created_overall() {
     let mut jar = Jar::new();
-    
+
     let full = COOKIE_MAX_TOTAL / COOKIE_MAX_PER_DOMAIN;
     let rem = COOKIE_MAX_TOTAL % COOKIE_MAX_PER_DOMAIN;
     for d in 0..full {
@@ -586,7 +582,7 @@ fn total_cap_evicts_earliest_created_overall() {
         store_n(&mut jar, &host, rem, |i| format!("c{}=1", i));
     }
     assert_eq!(jar.cookies().len(), COOKIE_MAX_TOTAL);
-    
+
     let o = org("https://overflow.example/");
     let out = jar.store(&o, "over=1", false, NOW, NO_PS);
     match out {
@@ -633,7 +629,6 @@ fn size_cap_in_bytes_and_deletion_exempt() {
 
 #[test]
 fn duplicate_identities_collapse_on_replacement() {
-    
     let mut jar = Jar::new();
     store(
         &mut jar,
@@ -671,7 +666,6 @@ fn malformed_and_control_character_headers_refused() {
 
 #[test]
 fn empty_domain_suffix_rules_hold() {
-    
     let mut jar = Jar::new();
     assert_eq!(
         rejected(store(
@@ -690,7 +684,7 @@ fn empty_domain_suffix_rules_hold() {
         )),
         Reject::Domain
     );
-    
+
     let mut jar2 = Jar::new();
     assert!(matches!(
         store(&mut jar2, "http://intranet/", "x=1; Domain=intranet"),

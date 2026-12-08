@@ -1,8 +1,5 @@
-
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceExpression {
-    
     SelfKeyword,
     Any,
     Scheme {
@@ -20,9 +17,9 @@ pub enum SourceExpression {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenVerdict {
     Parsed(SourceExpression),
-    
+
     Ignore,
-    
+
     Unverifiable,
 }
 
@@ -54,14 +51,14 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     if tok == "*" {
         return TokenVerdict::Parsed(SourceExpression::Any);
     }
-    
+
     if !tok.starts_with('\'') && is_hash_source(tok) {
         return TokenVerdict::Unverifiable;
     }
     /* Scheme-only source. */
     if is_scheme_source(tok) {
         let scheme = tok[..tok.len() - 1].to_ascii_lowercase();
-        
+
         // reach plain http(s) fetches, see plan.rs scheme_source_matches).
         return if matches!(scheme.as_str(), "http" | "https" | "ws" | "wss") {
             TokenVerdict::Parsed(SourceExpression::Scheme { scheme })
@@ -109,7 +106,6 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     }
 }
 
-
 fn is_network_scheme(s: &str) -> bool {
     matches!(s, "http" | "https" | "ws" | "wss")
 }
@@ -156,7 +152,6 @@ fn valid_scheme_body(body: &str) -> bool {
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '.' || c == '-')
 }
-
 
 fn split_host_source(tok: &str) -> Option<HostSourceParts<'_>> {
     match tok.find("://") {

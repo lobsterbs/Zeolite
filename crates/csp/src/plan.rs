@@ -1,11 +1,8 @@
-
-
 use crate::source::{parse_source_list, SourceExpression};
 use crate::translate::valid_directive_name;
 use crate::url::Url;
 use crate::{MAX_DIRECTIVES, MAX_POLICY_BYTES, MAX_SOURCES};
 use std::collections::{BTreeMap, BTreeSet};
-
 
 const FETCH_DIRECTIVES: [&str; 6] = [
     "script-src",
@@ -18,13 +15,12 @@ const FETCH_DIRECTIVES: [&str; 6] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnginePlan {
-    
     pub self_origin: String,
-    
+
     pub page_scheme: String,
     /* Fully evaluable directives, in policy order. */
     pub enforced: Vec<String>,
-    
+
     pub unsupported: Vec<String>,
     pub sources: BTreeMap<String, Vec<SourceExpression>>,
     pub default_src: Option<Vec<SourceExpression>>,
@@ -42,7 +38,6 @@ impl Default for EnginePlan {
         }
     }
 }
-
 
 fn utf16_len(s: &str) -> usize {
     s.chars().map(char::len_utf16).sum()
@@ -83,11 +78,11 @@ pub fn plan_engine(raw: &str, doc_url: &str) -> EnginePlan {
                 ..EnginePlan::default()
             };
         }
-        
+
         if tokens.len() < 2 {
             continue;
         }
-        
+
         if tokens.len() - 1 > MAX_SOURCES {
             plan.unsupported.push(name);
             continue;
@@ -117,7 +112,6 @@ const SCHEME_DEFAULT_PORTS: [(&str, &str); 4] = [
     ("wss", "443"),
 ];
 
-
 fn scheme_ok(src: &str, url: &str) -> bool {
     src == url
         || matches!(
@@ -133,7 +127,6 @@ fn default_port(scheme: &str) -> Option<&str> {
         .map(|(_, p)| *p)
 }
 
-
 fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
     if source == url_scheme {
         return true;
@@ -148,7 +141,6 @@ fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
 /* CSP3 host-source matching against the decoded upstream URL. */
 pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> bool {
     match s {
-        
         SourceExpression::SelfKeyword => {
             url.origin() == plan.self_origin
                 || plan
@@ -177,14 +169,13 @@ pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> boo
                 return false;
             }
             match port {
-                
                 None => {
                     if !url.port.is_empty() {
                         return false;
                     }
                 }
                 Some(p) if p == "*" => {}
-                
+
                 Some(p) => {
                     let def = default_port(scheme.as_deref().unwrap_or(&plan.page_scheme));
                     let sp: &str = if Some(p.as_str()) == def {
@@ -210,7 +201,6 @@ pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> boo
         }
     }
 }
-
 
 pub fn engine_marker(plan: &EnginePlan) -> Option<String> {
     let mut enforced = plan.enforced.clone();

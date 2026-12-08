@@ -1,11 +1,6 @@
 //! Wisp v2 handshake state machine.
 //!
-
-
-
-
 //! server sends is a CONTINUE on stream 0 instead.
-
 use crate::extension::ExtensionId;
 use crate::packet::{CloseReason, Packet, StreamKind};
 
@@ -27,7 +22,6 @@ pub enum NegotiatedVersion {
 /// Server-side handshake state.
 #[derive(Debug)]
 pub struct ServerHandshake {
-    
     pub server_extensions: Vec<(ExtensionId, Vec<u8>)>,
     version: Option<NegotiatedVersion>,
     client_info: Option<Packet>,
@@ -42,12 +36,10 @@ impl ServerHandshake {
         }
     }
 
-    
     pub fn wants_v2(subprotocol_header_present: bool) -> bool {
         subprotocol_header_present
     }
 
-    
     pub fn opening_packets(&self, use_v2: bool) -> Vec<Packet> {
         if use_v2 {
             vec![Packet::Info {
@@ -61,7 +53,6 @@ impl ServerHandshake {
                     .collect(),
             }]
         } else {
-            
             vec![Packet::Continue {
                 stream_id: 0,
                 buffer_remaining: INITIAL_BUFFER_SIZE,
@@ -118,11 +109,6 @@ impl ServerHandshake {
             .collect()
     }
 
-    /// Extensions both sides declared, with the CLIENT's payloads -
-    /// the credential data an authenticator verifies. The server's
-    /// INFO metadata (common_extensions) says what the server
-    
-    /// it to verify_payload rejects every honest attempt.
     pub fn client_extensions(&self) -> Vec<(ExtensionId, Vec<u8>)> {
         let Some(Packet::Info { extensions, .. }) = &self.client_info else {
             return Vec::new();
@@ -137,7 +123,6 @@ impl ServerHandshake {
             .collect()
     }
 }
-
 
 pub fn handshake_reject(reason: CloseReason) -> Packet {
     Packet::Close {
@@ -221,7 +206,7 @@ mod tests {
             hs.client_extensions(),
             vec![(ExtensionId::PasswordAuth, vec![3, b'a', b'd', b'a'])]
         );
-        
+
         let mut hs2 = ServerHandshake::new(vec![]);
         hs2.handle(&info_packet(2, vec![(0x02, vec![9])])).unwrap();
         assert!(hs2.client_extensions().is_empty());
@@ -254,7 +239,6 @@ mod tests {
 
     #[test]
     fn lower_major_rejected() {
-        
         let mut hs = ServerHandshake::new(vec![]);
         assert_eq!(
             hs.handle(&info_packet(1, vec![])),

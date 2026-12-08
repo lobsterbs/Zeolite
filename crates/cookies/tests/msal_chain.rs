@@ -1,5 +1,3 @@
-
-
 //! hop, the way the SW hop loop calls it:
 //!
 //!   store(bucket_of_response_origin, origin_of_hop, header, ...)
@@ -10,7 +8,6 @@
 //! honestly rejected) -> login.live.com/Me.htm?v=3 -> 302 (Set-Cookie
 //! .live.com batch) -> back to login.microsoftonline.com, which must
 //! carry every cookie that scopes it.
-
 use zeolite_cookies::profile::Profile;
 use zeolite_cookies::url::parse_http_url;
 use zeolite_cookies::{Reject, StoreOutcome};
@@ -120,7 +117,7 @@ fn msal_chain_domain_scoping_across_hops() {
     }
 
     // return hop: the full microsoftonline.com session rides along,
-    
+
     let back = header_for(&mut p, AUTHORIZE_2, now).unwrap();
     assert_eq!(
         back,

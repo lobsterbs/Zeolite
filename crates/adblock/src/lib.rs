@@ -1,12 +1,6 @@
 //! zeolite-adblock: the Rust adblock filter engine for Zeolite (#613).
 //!
-
-
-
-
-
 //! executed.
-
 use adblock::lists::ParseOptions;
 use adblock::request::Request;
 use adblock::{Engine, FilterSet};
@@ -15,8 +9,6 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 mod resources;
-
-
 
 /// ||doubleclick.net^$xhr rule uBlock Origin ships in filters-2021.
 const CANARY_URL: &str = "https://adserver.doubleclick.net/adj/zeolite";
@@ -29,17 +21,15 @@ pub struct NetworkDecision {
     pub matched: bool,
     /// Whether an exception rule matched, preventing the block.
     pub exception: bool,
-    
+
     pub redirect: Option<String>,
 }
-
-
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CosmeticDecision {
     /// Whether any cosmetic action applies to this page.
     pub active: bool,
-    
+
     pub style: String,
     /// Procedural or scriptlet rules seen and refused, never executed.
     pub unsupported: usize,
@@ -68,7 +58,6 @@ fn css_rules(mut selectors: Vec<String>) -> String {
     style
 }
 
-
 pub struct AdblockEngine {
     engine: Engine,
     input_rules: usize,
@@ -76,8 +65,6 @@ pub struct AdblockEngine {
 }
 
 impl AdblockEngine {
-    
-    
     pub fn from_lists(lists: &[String]) -> Result<Self, String> {
         let nl = newline();
         let mut joined = String::new();
@@ -101,7 +88,6 @@ impl AdblockEngine {
         })
     }
 
-    
     /// parsed, which callers must treat as no match.
     pub fn check_network(
         &self,
@@ -134,8 +120,6 @@ impl AdblockEngine {
         }
     }
 
-    
-    
     pub fn hidden_css(&self, url: &str, classes: &[String], ids: &[String]) -> String {
         let found = self.engine.url_cosmetic_resources(url);
         if found.generichide {
@@ -147,20 +131,15 @@ impl AdblockEngine {
         css_rules(selectors)
     }
 
-    
     pub fn input_rules(&self) -> usize {
         self.input_rules
     }
 
-    
-    
     pub fn canary_blocks(&self) -> bool {
         self.check_network(CANARY_URL, CANARY_SOURCE, "xhr", "get")
             .is_some_and(|d| d.matched)
     }
 }
-
-
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
@@ -214,7 +193,6 @@ impl WasmAdblock {
 mod tests {
     use super::*;
 
-    
     #[test]
     fn canary_blocks_on_ubo_doubleclick_xhr_rule() {
         let engine =

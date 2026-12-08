@@ -1,22 +1,16 @@
 //! Typed rules and siteconfig layers (port of parseRulesKdl in
 //! rules.ts and rulesFromNodes/kdlNodeValue in siteconfig.ts):
 //! the pure data shapes the interception and siteconfig runtimes
-
 //! are ignored, non-string/empty hosts are dropped, a bad file
 //! still means "no rules".
 //!
 //! Not ported here (#616 scope): compileRules/applyRules URL
 //! matching (the interception runtime), ruleFor host-suffix
-
 //! URL parser and the fingerprint registry, which stay TS-side
 //! until the wasm-bindgen wiring phase.
-
 use std::collections::BTreeMap;
 
 use crate::kdl::{KdlNode, KdlValue};
-
-
-
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum KdlData {
@@ -29,7 +23,6 @@ pub enum KdlData {
 }
 
 impl KdlData {
-    
     pub fn get(&self, key: &str) -> Option<&KdlData> {
         match self {
             KdlData::Map(entries) => entries.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -48,7 +41,6 @@ fn kdl_value_data(v: &KdlValue) -> KdlData {
 }
 
 /// Insert with TS object-assignment semantics: an existing key
-
 fn map_insert(map: &mut Vec<(String, KdlData)>, key: String, value: KdlData) {
     if let Some(slot) = map.iter_mut().find(|(k, _)| *k == key) {
         slot.1 = value;
@@ -109,7 +101,6 @@ pub struct RulesData {
     pub modify: Vec<ModifyEntry>,
 }
 
-
 /// first types child; None when the child is absent.
 fn types_of(node: &KdlNode) -> Option<Vec<String>> {
     node.children.iter().find(|c| c.name == "types").map(|t| {
@@ -132,8 +123,6 @@ fn header_insert(headers: &mut Vec<(String, String)>, name: String, value: Strin
 }
 
 /// Parse the rules.kdl grammar into rule data (parseRulesKdl).
-
-
 pub fn parse_rules(doc: &[KdlNode]) -> RulesData {
     let mut data = RulesData::default();
     for node in doc {
@@ -195,7 +184,6 @@ pub enum LocationMode {
 }
 
 /// location-origin modes (#725): the __zl view's origin members
-
 /// true upstream origin when the site opted in (worker-delivered
 /// on the page side, fail-closed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,7 +210,6 @@ impl EvalShimMode {
     }
 }
 
-
 /// count in (0, 2MiB].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocationPolicy {
@@ -246,39 +233,32 @@ pub fn location_policy(rule: &SiteRule) -> LocationPolicy {
 }
 
 /// One per-site rule (TS SiteRule). inject/block/plugins are Some
-
 /// like the TS assignment.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SiteRule {
     pub location_rewrite: Option<LocationPolicy>,
     pub location_origin: Option<LocationOriginMode>,
     pub eval_shim: Option<EvalShimMode>,
-    
+
     /// eval-shim-renamer / eval-shim-proxy siteconfig keys.
     pub eval_shim_renamer: Option<EvalShimMode>,
     pub eval_shim_proxy: Option<EvalShimMode>,
     /// #726/#708: the per-site 'eval-rewrite' key: arms the AST
     /// direct-eval call-site wrap (eval(a, ...rest) ->
     /// eval(__zlRG(a), ...rest)). The wasm seam parser is the
-    
     /// knows but this mirror drops silently never reaches the
     /// rewriter (the pin-244 precedent). Same on/off shape as the
     /// eval-shim family.
     pub eval_rewrite: Option<EvalShimMode>,
     /// #714 token-diff: the per-site `js-literal-unescape` key. The
     /// wasm seam parser is the worker's PREFERRED siteconfig path
-    
-    
     /// the pin-244 CheckConnection miss. Same on/off shape as the
     /// eval-shim family.
     pub literal_unescape: Option<EvalShimMode>,
     /// The per-site `js-literal-split` key (#745): "off" keeps JS
     /// URL literals in the whole-token route form, string-identical
-    
     /// page loaders comparing getAttribute('href') against a
     /// literal still match (x.com's boot loader). Default "on"
-    
-    
     /// knows but this mirror drops silently never reaches the
     /// rewriter (the #714 pin-244 precedent).
     pub literal_split: Option<EvalShimMode>,
@@ -309,12 +289,6 @@ fn is_bare_hostname(key: &str) -> bool {
 }
 
 /// location-rewrite child: mode plus an optional integer byte
-
-
-
-
-
-
 /// policy.
 fn apply_location_rewrite(rule: &mut SiteRule, child: &KdlNode) {
     let mode_str = match child.args.first() {
@@ -341,7 +315,6 @@ fn apply_location_rewrite(rule: &mut SiteRule, child: &KdlNode) {
         _ => None,
     };
     if let Some(mode) = mode {
-        
         if max.fract() == 0.0 && max > 0.0 && max <= 4.0 * 1024.0 * 1024.0 {
             rule.location_rewrite = Some(LocationPolicy {
                 mode,
@@ -353,7 +326,6 @@ fn apply_location_rewrite(rule: &mut SiteRule, child: &KdlNode) {
 
 /// location-origin child (#725): "native" (today's view) or
 /// "virtual" (the __zl origin members report the realm's true
-
 /// silently enabled one.
 fn apply_location_origin(rule: &mut SiteRule, child: &KdlNode) {
     let mode = match child.args.first() {
@@ -368,8 +340,6 @@ fn apply_location_origin(rule: &mut SiteRule, child: &KdlNode) {
         rule.location_origin = Some(mode);
     }
 }
-
-
 
 /// enabled one (same contract as location-origin).
 fn set_eval_mode(slot: &mut Option<EvalShimMode>, child: &KdlNode) {
@@ -400,7 +370,6 @@ fn apply_eval_shim_proxy(rule: &mut SiteRule, child: &KdlNode) {
 }
 
 /// eval-rewrite child (#726/#708): arms the AST direct-eval
-
 /// eval-shim family.
 fn apply_eval_rewrite(rule: &mut SiteRule, child: &KdlNode) {
     set_eval_mode(&mut rule.eval_rewrite, child);
@@ -413,7 +382,6 @@ fn apply_js_literal_unescape(rule: &mut SiteRule, child: &KdlNode) {
     set_eval_mode(&mut rule.literal_unescape, child);
 }
 
-
 /// literal split routes so JS literals stay string-identical with
 /// the html attribute routes. Same on/off contract as the
 /// eval-shim family.
@@ -421,11 +389,7 @@ fn apply_js_literal_split(rule: &mut SiteRule, child: &KdlNode) {
     set_eval_mode(&mut rule.literal_split, child);
 }
 
-
-
 /// case-insensitive and ruleFor matches against the lowercased
-
-
 /// rule and is dropped at parse rather than lingering.
 pub fn rules_from_nodes(nodes: &[KdlNode]) -> SiteRules {
     let mut rules = SiteRules::new();

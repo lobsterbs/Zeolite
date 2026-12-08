@@ -1,6 +1,4 @@
-
 //! plus payload encoding/decoding into typed packets.
-
 use crate::error::{Result, WispError};
 use crate::packet::{CloseReason, Packet, PacketType, StreamKind};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -24,8 +22,6 @@ impl Frame {
         out.extend_from_slice(&self.payload);
     }
 
-    
-    
     /// message is consumed.
     pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>> {
         if buf.len() < HEADER_LEN {
@@ -92,14 +88,6 @@ impl Frame {
         }
     }
 
-    
-    ///
-    
-    /// hostname without a length prefix (see `parse_hostname_v1`). All
-    
-    
-    
-    
     pub fn parse_packet_v1(&self) -> Result<Packet> {
         if self.packet_type != PacketType::Connect {
             return self.parse_packet();
@@ -138,8 +126,7 @@ fn parse_hostname(p: &[u8]) -> Result<String> {
             have: p.len(),
         });
     }
-    
-    
+
     // truncation elsewhere produces exactly this shape), never a
     // valid one.
     if p.len() > 4 + hostlen {
@@ -149,8 +136,6 @@ fn parse_hostname(p: &[u8]) -> Result<String> {
     }
     Ok(std::str::from_utf8(&p[4..4 + hostlen])?.to_string())
 }
-
-
 
 fn parse_hostname_v1(p: &[u8]) -> Result<String> {
     if p.len() < 3 {
@@ -213,7 +198,7 @@ pub fn encode_packet(packet: &Packet) -> Result<Frame> {
             hostname,
         } => {
             let host = hostname.as_bytes();
-            
+
             // hostname must fail the encode instead of silently
             // truncating to a different destination in release builds.
             if host.len() > 255 {
@@ -285,7 +270,6 @@ mod tests {
 
     #[test]
     fn connect_hostname_longer_than_u8_prefix_fails_encode() {
-        
         // prefix; the encode must fail instead of silently truncating
         // to a different destination in release builds.
         let pkt = Packet::Connect {
@@ -303,7 +287,6 @@ mod tests {
 
     #[test]
     fn connect_parse_rejects_trailing_bytes_after_host() {
-        
         // malformed; the strict check catches silent truncations.
         let mut p = vec![StreamKind::Tcp as u8];
         p.extend_from_slice(&443u16.to_le_bytes());
@@ -360,7 +343,6 @@ mod tests {
 
     #[test]
     fn v1_connect_parses_without_length_prefix() {
-        
         // hostname "example.com" running to the end of the payload.
         let host = b"example.com";
         let mut raw = vec![0x01u8, 0x01, 0x00, 0x00, 0x00, 0x01, 0xBB, 0x01];
@@ -381,8 +363,7 @@ mod tests {
             }
             other => panic!("expected CONNECT, got {other:?}"),
         }
-        
-        
+
         assert!(frame.parse_packet().is_err());
     }
 

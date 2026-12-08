@@ -1,4 +1,3 @@
-
 //! found defect with the spec-true expectation before the fix).
 //!
 //! 1. loopback secure-origin gate over-matches: any host whose
@@ -9,14 +8,11 @@
 //! 2. the 6265bis name prefixes are CASE-INSENSITIVE; the gate
 //!    compared case-sensitively, so "__secure-k" without Secure
 //!    was admitted.
-
 //!    BEFORE the per-domain evictions were applied, over-evicting
 //!    (and double-reporting) whenever an import/restore landed
 //!    over both limits at once.
 //! 4. Domain/Path attribute values carrying control characters
-
 //!    5.2 grammar is ignored, not ingested.
-
 use zeolite_cookies::{
     parse_http_url, parse_set_cookie, Cookie, Jar, MergeRule, Origin, Profile, Reject,
     StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
@@ -76,7 +72,7 @@ fn loopback_secure_gate_accepts_only_real_loopback_hosts() {
             "{host} is loopback and must admit Secure cookies"
         );
     }
-    
+
     for host in [
         "http://127.0.0.1.evil.com/",
         "http://127.example.com/",
@@ -108,7 +104,7 @@ fn secure_and_host_prefixes_match_case_insensitively() {
         )),
         Reject::HostPrefixRequiresRoot
     );
-    
+
     assert!(matches!(
         store(&mut jar, "https://a.example/", "__HOST-k=1; Secure"),
         StoreOutcome::Stored { .. }
@@ -129,12 +125,12 @@ fn secure_and_host_prefixes_match_case_insensitively() {
 #[test]
 fn profile_sweep_domain_pass_precedes_total_pass() {
     let mut p = Profile::new();
-    
+
     let d: Vec<Cookie> = (0..COOKIE_MAX_PER_DOMAIN + 10)
         .map(|i| sc("k", "v", "d.example", i as i64))
         .collect();
     p.set_bucket("b1", d);
-    
+
     let others = COOKIE_MAX_TOTAL - COOKIE_MAX_PER_DOMAIN;
     let domains = others / COOKIE_MAX_PER_DOMAIN + 1;
     let mut e: Vec<Cookie> = Vec::new();
@@ -153,7 +149,7 @@ fn profile_sweep_domain_pass_precedes_total_pass() {
     p.set_bucket("b2", e);
 
     let evicted = p.sweep(None, NOW);
-    
+
     assert_eq!(
         evicted.len(),
         10,
@@ -186,7 +182,6 @@ fn profile_sweep_domain_pass_precedes_total_pass() {
 
 #[test]
 fn attribute_values_with_control_characters_are_ignored() {
-    
     let p = parse_set_cookie("a=1; Path=/x\r\ny").unwrap();
     assert_eq!(p.path, None);
     let d = parse_set_cookie("a=1; Domain=e\u{1d}vil.com").unwrap();
@@ -197,12 +192,10 @@ fn attribute_values_with_control_characters_are_ignored() {
     assert_eq!(ok.domain.as_deref(), Some("evil.com"));
 }
 
-
-
 #[test]
 fn merge_conflict_spans_buckets() {
     let mut p = Profile::new();
-    
+
     p.store(
         "W",
         &org("https://www.example.com/"),
@@ -211,7 +204,7 @@ fn merge_conflict_spans_buckets() {
         NOW,
         NO_PS,
     );
-    
+
     let c = sc("k", "v2", "example.com", NOW + 1);
     let entries = vec![("A".to_string(), vec![c])];
     let (jars, cookies, conflicts) = p.merge(&entries, MergeRule::ImportWins);

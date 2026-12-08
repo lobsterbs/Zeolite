@@ -1,15 +1,10 @@
-
 //!
-
 //! module keeps the profile/namespace machinery, persistence and
 //! the facade surfaces; this crate owns the pure semantics:
 //! 5.1.1 date parsing, 5.2 Set-Cookie parsing into typed
 //! attributes, 5.3 storage steps (identity, replacement,
-
 //! deterministic eviction policy. Attributes are typed structures
-
 //! class made unrepresentable instead of merely tested against).
-
 pub mod date;
 pub mod jar;
 pub mod parse;

@@ -1,14 +1,10 @@
-
 //! crates stay serde-free and the lockfile gains nothing. Every
 //! emitted shape mirrors the TS structure exactly - optional
-
 //! sourceMatches branches, since null !== undefined in JS),
 //! empty rules lists are omitted like parseRulesKdl's {} output,
 //! and maps keep insertion order, never sorted. Non-finite
-
 //! hostile 1e999 arg dies there instead of poisoning the
 //! payload (profile validation rejects it either way).
-
 use zeolite_config::{
     EvalShimMode, KdlData, LocationMode, LocationOriginMode, RulesData, SiteRule, SiteRules,
 };
@@ -37,7 +33,6 @@ pub(crate) fn jstr(s: &str, out: &mut String) {
 }
 
 /// JS-Number-shaped output. JSON has no Infinity or NaN: those
-
 /// value but profile validation rejects non-finite caps anyway).
 fn num(n: f64) -> String {
     if !n.is_finite() {
@@ -177,7 +172,6 @@ pub(crate) fn engine_plan(p: &EnginePlan) -> String {
     out.push('}');
     out
 }
-
 
 /// exactly like the TS {} + push-on-demand output.
 pub(crate) fn rules_data(d: &RulesData) -> String {
@@ -343,7 +337,6 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
     }
     out.push('}');
 }
-
 
 /// the fingerprint null-drop already happened in the crate
 /// (kdlNodeValue null never assigns), matching rulesFromNodes.

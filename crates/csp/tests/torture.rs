@@ -1,5 +1,3 @@
-
-
 use std::collections::BTreeMap;
 
 use zeolite_csp::gate::{gate_decision, GateDecision};
@@ -646,7 +644,6 @@ fn marker_carries_whitelisted_names_only() {
         Some("engine script-src,default-src")
     );
 }
-
 
 fn blocked_by(policy: &str, doc: &str, dest: &str, url: &str) -> bool {
     let plan = plan_engine(policy, doc);

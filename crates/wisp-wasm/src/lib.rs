@@ -1,11 +1,6 @@
 //! wisp-wasm: thin wasm-bindgen wrapper over LobsterBrowse's wisp-core
-
 //! frames; the protocol is NOT reimplemented here.
 //!
-
-
-
-
 use bytes::BytesMut;
 use wasm_bindgen::prelude::*;
 use wisp_core::extension::{password_auth_client, ExtensionId};
@@ -22,8 +17,7 @@ pub struct JsFrame {
     pub packet_type: u8,
     #[wasm_bindgen(js_name = "streamId")]
     pub stream_id: u32,
-    
-    
+
     payload: Vec<u8>,
 }
 
@@ -43,7 +37,6 @@ impl JsFrame {
     }
     #[wasm_bindgen(getter, js_name = "closeReason")]
     pub fn close_reason(&self) -> u8 {
-        
         // no-op conditional; unknown codes map to Unspecified.
         if !self.is_close() {
             return 0;
@@ -81,9 +74,7 @@ pub fn handshake_info() -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-
 /// wisp-core encoder. The browser's vendored libcurl/epoxy transport
-
 /// browsing until the vendor connection owns this negotiated frame.
 /// Invalid credentials fail closed (None), never become URL parameters.
 #[wasm_bindgen(js_name = "handshakeInfoPassword")]
@@ -103,9 +94,8 @@ pub fn handshake_info_password(username: String, password: String) -> Option<Vec
 /// CONNECT for a new TCP stream to host:port.
 #[wasm_bindgen(js_name = "connectTcp")]
 pub fn connect_tcp(stream_id: u32, port: u16, hostname: String) -> Option<Vec<u8>> {
-    
     // cannot be encoded. Like handshake_info_password, the boundary
-    
+
     // truncated (different) destination.
     if hostname.len() > 255 {
         return None;
@@ -126,7 +116,6 @@ pub fn data_packet(stream_id: u32, payload: Vec<u8>) -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-
 #[wasm_bindgen(js_name = "continuePacket")]
 pub fn continue_packet(stream_id: u32, buffer_remaining: u32) -> Vec<u8> {
     let pkt = Packet::Continue {
@@ -136,7 +125,6 @@ pub fn continue_packet(stream_id: u32, buffer_remaining: u32) -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-
 #[wasm_bindgen(js_name = "closePacket")]
 pub fn close_packet(stream_id: u32, reason: u8) -> Vec<u8> {
     // #421: unknown close reasons map to Unspecified, not Voluntary.
@@ -144,8 +132,6 @@ pub fn close_packet(stream_id: u32, reason: u8) -> Vec<u8> {
     let pkt = Packet::Close { stream_id, reason };
     encode_into_bytes(&pkt)
 }
-
-
 
 #[wasm_bindgen(js_name = "parseFrame")]
 pub fn parse_frame(msg: Vec<u8>) -> Option<JsFrame> {
@@ -175,7 +161,6 @@ mod tests {
 
     #[test]
     fn connect_tcp_rejects_hostname_past_u8_prefix() {
-        
         // thrown error instead of a silent truncation.
         assert!(
             connect_tcp(1, 443, "a".repeat(256)).is_none(),

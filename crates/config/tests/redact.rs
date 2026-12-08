@@ -1,11 +1,9 @@
 //! #616 redaction oracle: exact-output rows from the diag.ts
 //! redactSecrets behavior (diag.test.ts asserts containment;
-
 //! regex chain) plus hostile-input rows: the passes are linear
 //! single-pass scanners, so hostile shapes complete instead of
 //! backtracking - linear completion IS the guarantee, no timing
 //! asserts.
-
 use zeolite_config::redact_secrets;
 
 #[test]
@@ -60,7 +58,7 @@ fn case_insensitive_across_all_passes() {
         redact_secrets("AUTHORIZATION: BEARER Secret1"),
         "AUTHORIZATION: [redacted]"
     );
-    
+
     assert_eq!(
         redact_secrets("Cookie: SESSION=abc; path=/"),
         "Cookie: [redacted]"
@@ -74,8 +72,6 @@ fn case_insensitive_across_all_passes() {
 
 #[test]
 fn unicode_whitespace_terminates_values_like_js_s() {
-    
-    
     let src = "?code=abc\u{a0}def&x=1";
     assert_eq!(redact_secrets(src), "?code=[redacted]\u{a0}def&x=1");
 }
@@ -108,11 +104,8 @@ fn hostile_inputs_complete_linearly() {
     assert_eq!(redact_secrets(&userinfo), "http://[redacted]@x");
 }
 
-
-
 /// bounds, trapping the seam wasm. netlog redacts header values
 /// individually and Origin / access-control-allow-origin values
-
 /// string passes through unchanged.
 #[test]
 fn bare_origin_strings_pass_through_without_userinfo() {
@@ -132,7 +125,7 @@ fn every_pair_of_a_cookie_request_header_is_redacted() {
         redact_secrets("Cookie: sid=abc123; csrf=LEAK2; theme=dark"),
         "Cookie: [redacted]"
     );
-    
+
     assert_eq!(
         redact_secrets("Set-Cookie: sid=abc; Path=/; HttpOnly"),
         "Set-Cookie: [redacted]"

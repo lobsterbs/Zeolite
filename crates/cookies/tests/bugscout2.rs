@@ -1,21 +1,9 @@
-
-
-
 //! app/src/__tests__/cookies-bugscout2.test.ts.
 //!
-
-
-
 //!    leading-dot strip is an empty domain-attribute -> host-only.
-
-
 //!    to the limit; deletions are unaffected.
-
 //!    cookie received over a non-secure connection aborts when it
-
-
 //!    degrades to host-only instead of aborting.
-
 use zeolite_cookies::{
     parse_cookie_date, parse_http_url, Jar, Origin, Profile, Reject, StoreOutcome,
 };
@@ -249,7 +237,7 @@ fn shadow_path_comparison_is_bis_directional() {
         NOW,
         NO_PS,
     );
-    
+
     let out = jar.store(
         &org("http://example.com/"),
         "tok=2; Path=/deep",
@@ -299,7 +287,7 @@ fn secure_writers_and_loopback_keep_full_power() {
         jar.header_for(&org("https://example.com/"), NOW).as_deref(),
         Some("sid=2")
     );
-    
+
     let mut jar = Jar::new();
     jar.store(
         &org("http://localhost/"),

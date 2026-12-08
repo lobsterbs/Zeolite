@@ -1,8 +1,6 @@
 //! Pinned upstream DNS for wisp destinations.
 //!
-
 //! through the pinned public resolver, not the deployment host's
-
 //!
 //! - "quad9" (default): Quad9 anycast 9.9.9.9 + 149.112.112.112 over
 //!   DNS-over-HTTPS (https://dns.quad9.net/dns-query), TLS name
@@ -15,30 +13,16 @@
 //!   (explicit operator opt-out for restricted-egress hosts; the
 //!   startup log names whatever is active)
 //!
-
-
-
 //! answer over HTTPS/443 with the resolver's certificate validated
-
-
-
 //! silently falls back to the system resolver.
 //!
-
 //! it never silently falls back to the system resolver.
 //!
 //! Filtered-answer fallback (2026-10-14 report): the default pinned
 //! endpoint, 9.9.9.9 / dns.quad9.net, is Quad9's MALWARE-BLOCKING
-
-
-
 //! (hickory folds the whole 5xx response-code family into one
-
-
 //! LookupError::NotFound, its own diagnostic. The pinned-DoH
-
 //! resolver, never the system resolver.
-
 use std::net::{IpAddr, SocketAddr};
 use std::sync::OnceLock;
 use tracing::{debug, info, warn};
@@ -61,8 +45,6 @@ fn parse_mode(v: &str) -> Option<Mode> {
 
 static MODE: OnceLock<Mode> = OnceLock::new();
 
-
-
 /// default, never to the system resolver).
 pub fn mode() -> &'static Mode {
     MODE.get_or_init(|| match std::env::var("ZL_DNS") {
@@ -77,7 +59,6 @@ pub fn mode() -> &'static Mode {
     })
 }
 
-
 /// answers NXDOMAIN/SERVFAIL. System mode has no pinned fallback.
 fn fallback_mode(m: &Mode) -> Option<Mode> {
     match m {
@@ -86,7 +67,6 @@ fn fallback_mode(m: &Mode) -> Option<Mode> {
         Mode::System => None,
     }
 }
-
 
 pub fn nameservers(m: &Mode) -> Vec<IpAddr> {
     match m {
@@ -98,8 +78,6 @@ pub fn nameservers(m: &Mode) -> Vec<IpAddr> {
         Mode::System => Vec::new(),
     }
 }
-
-
 
 /// DoH to a bare anycast IP verifiable.
 fn tls_dns_name(m: &Mode) -> &'static str {
@@ -123,13 +101,10 @@ pub fn mode_description() -> String {
     }
 }
 
-
 const RESOLVER_CACHE_SIZE: usize = 1024;
 
 static PINNED: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
 static PINNED_FALLBACK: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
-
-
 
 /// the config itself is unit-testable without the process-wide
 /// OnceLock.
@@ -154,24 +129,21 @@ fn build_resolver(m: &Mode) -> hickory_resolver::TokioResolver {
 }
 
 /// Why a pinned lookup failed. Implements [std::error::Error]: this
-
 /// it into generic error handling (LobsterBrowse's reqwest DNS
 /// resolver broke its build when the impl was missing).
 #[derive(Debug, thiserror::Error)]
 pub enum LookupError {
     /// NXDOMAIN/SERVFAIL from the active provider AND the fallback:
-    
     /// not a generic unreachable.
     #[error(
         "dns filtered or not found: NXDOMAIN/SERVFAIL from the active provider and the fallback"
     )]
     NotFound,
-    
+
     /// string names the last error for the log.
     #[error("pinned resolver lookup failed: {0}")]
     Pinned(String),
 }
-
 
 #[cfg(test)]
 static TEST_LOOKUP: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<SocketAddr>>>> =
@@ -180,7 +152,7 @@ static TEST_LOOKUP: std::sync::Mutex<Option<std::collections::HashMap<String, Ve
 #[cfg(test)]
 pub(crate) fn set_test_lookup(entries: Option<Vec<(&str, Vec<SocketAddr>)>>) {
     let mut g = TEST_LOOKUP.lock().expect("test lookup lock");
-    
+
     let map = g.get_or_insert_with(std::collections::HashMap::new);
     match entries {
         Some(v) => {
@@ -191,7 +163,6 @@ pub(crate) fn set_test_lookup(entries: Option<Vec<(&str, Vec<SocketAddr>)>>) {
         None => map.clear(),
     }
 }
-
 
 #[cfg(test)]
 pub(crate) fn remove_test_lookup(hostname: &str) {
@@ -211,7 +182,6 @@ fn test_lookup(hostname: &str) -> Option<Vec<SocketAddr>> {
 }
 
 /// Resolve a hostname to candidate SocketAddrs through the pinned
-
 /// asked for the name. System mode delegates to tokio::net::lookup_host.
 pub async fn lookup(hostname: &str, port: u16) -> Result<Vec<SocketAddr>, LookupError> {
     #[cfg(test)]
@@ -238,7 +208,7 @@ pub async fn lookup(hostname: &str, port: u16) -> Result<Vec<SocketAddr>, Lookup
             if !e.is_no_records_found() {
                 return Err(LookupError::Pinned(e.to_string()));
             }
-            
+
             let Some(fb) = fallback_mode(active) else {
                 return Err(LookupError::NotFound);
             };
@@ -370,8 +340,7 @@ mod tests {
     }
 
     // Real-network check: run manually with
-    
-    
+
     #[tokio::test]
     #[ignore]
     async fn resolves_real_names_through_the_pinned_doh_resolver() {

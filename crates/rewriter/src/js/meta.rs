@@ -1,16 +1,10 @@
 //! #525: import.meta.url string-value virtualization for module
 //! bodies. Through the engine a module's import.meta.url is the
-
-
 //! against a known URL) break while relative RESOLUTION still
-
-
 //! the real path/query/fragment, the same host-opaque shape the
 //! virtual location view serves (#32/#144 contract). Direct control
-
 //! design, exactly like __zl.href.
 //!
-
 //! - import.meta.resolve stays native: bare-specifier resolution is
 //!   the import-map question (#554), never a URL fold.
 //! - Aliasing (const m = import.meta; m.url) and destructuring
@@ -18,9 +12,7 @@
 //!   through a binding this pass does not track.
 //! - Writes/deletes/update targets stay native (the literal is not
 //!   assignable, and import.meta.url is frozen anyway).
-
 //!   native; broken JS and oversized bodies return unchanged.
-
 use std::collections::HashSet;
 use std::sync::Mutex;
 
@@ -33,21 +25,16 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-
 pub const MAX_BYTES: usize = crate::js::globals::MAX_BYTES;
 
 /// #wave2 row 10: destination-origin override for gated sites
 /// (siteconfig `import-meta-origin "virtual"`). The serve caller
 /// computes the engine-origin virtual URL (host-opaque #32 contract);
-
 /// path/query/fragment, so import.meta.url no longer names the engine
 /// host. The SW sets this synchronously immediately before each
-
-
 /// after; None restores the engine-origin default. Invalid values are
 /// dropped at set time - fail-closed to the default.
 static IMPORT_META_DEST: Mutex<Option<String>> = Mutex::new(None);
-
 
 /// override around one synchronous rewriter call.
 #[wasm_bindgen(js_name = "setImportMetaDest")]
@@ -55,10 +42,9 @@ pub fn set_import_meta_dest(dest: Option<String>) {
     let Ok(mut g) = IMPORT_META_DEST.lock() else {
         return;
     };
-    
+
     *g = dest.filter(|d| is_http_origin(d));
 }
-
 
 /// whitespace or quote bytes (an origin string from URL.origin).
 fn is_http_origin(u: &str) -> bool {
@@ -76,7 +62,6 @@ fn is_http_origin(u: &str) -> bool {
 }
 
 /// The URL the import.meta.url literal should carry: the destination
-
 /// the virtual URL unchanged.
 fn effective_virtual_url(virtual_url: &str) -> String {
     let Ok(g) = IMPORT_META_DEST.lock() else {
@@ -87,8 +72,6 @@ fn effective_virtual_url(virtual_url: &str) -> String {
         None => virtual_url.to_string(),
     }
 }
-
-
 
 /// the setter; a malformed virtual_url falls back to itself.
 fn replace_origin(virtual_url: &str, dest: &str) -> String {
@@ -134,8 +117,6 @@ fn is_absolute_http(u: &str) -> bool {
     (u.starts_with("https://") || u.starts_with("http://"))
         && u.find("://").is_some_and(|i| u[i + 3..].contains('/'))
 }
-
-
 
 fn collect(js: &str) -> Option<Vec<(usize, usize)>> {
     let allocator = Allocator::default();
@@ -210,9 +191,6 @@ impl<'a> Visit<'a> for Walker {
         }
     }
 }
-
-
-
 
 /// the rewritten body).
 fn string_literal(url: &str) -> String {
@@ -387,7 +365,6 @@ mod tests {
         assert_eq!(out, format!("export const u={}.split('/').pop();", vl()));
     }
 
-    
     static SERIAL: Mutex<()> = Mutex::new(());
 
     fn dest_lit() -> String {

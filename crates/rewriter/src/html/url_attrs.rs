@@ -1,9 +1,6 @@
 //! Which attributes of which tags carry URLs. Case-insensitive matching;
 //! `srcset` handled specially (WHATWG candidate parsing).
-
 /// URL-bearing attributes per tag (lowercase tag, lowercase attr).
-
-
 /// carry no URL semantics in HTML.
 pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     match attr {
@@ -14,7 +11,7 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
         // sprites are the canonical case).
         // `script` is the SVG external-script spelling (`<script
         // href="lib.js">` in SVG2 markup); an HTML `<script>` carrying
-        
+
         // working page.
         "href" => matches!(
             tag,
@@ -45,12 +42,10 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     }
 }
 
-
 /// filter reference. Fragment-only references (`url(#gradient)`) stay
 /// client-side; external references are rewritten by
 /// [`rewrite_svg_paint`]. Tag-agnostic: none of these names carry
 /// non-URL semantics in HTML (`<input pattern>` is deliberately not
-
 pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
     matches!(
         attr,
@@ -68,7 +63,6 @@ pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
 
 /// Challenge-provider script URLs whose <script src> must stay
 /// provider-direct. Cloudflare Turnstile's api.js locates its own
-
 /// self-location and the widget never injects (an infinite spinner
 /// where the captcha should be). Mirrors the fetch-seam challenge
 /// list in app/src/request.ts (isChallengeFrameUrl); only hosts with
@@ -85,24 +79,17 @@ pub fn is_challenge_script_src(url: &str) -> bool {
     host.eq_ignore_ascii_case("challenges.cloudflare.com")
 }
 
-
-
 /// `url(...)` token at all pass through unchanged: plain colors,
 /// `none`. Fragment-only references (`url(#local)`, never a request)
 /// pass through untouched, whatever follows them.
 ///
-
-
-
-
 /// is rewritten, and the tail is kept verbatim.
 pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     let t = value.trim();
     let Some(rest) = t.strip_prefix("url(") else {
         return value.to_string();
     };
-    
-    
+
     // ')' unescaped, so the first ')' closes the token.
     let (body, tail) = match rest.chars().next() {
         Some(q @ ('\'' | '"')) => {
@@ -130,19 +117,10 @@ pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     format!("url('{}'){}", enc(url), tail)
 }
 
-
 /// a srcset attribute" candidate rules.
 ///
-
-
-
-
-
 /// last character before whitespace or end of input) separates
 /// candidates. Descriptors after the URL are whitespace-separated
-
-
-
 pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut rest = srcset;
@@ -157,8 +135,7 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
         let tok_end = t.find(|c: char| c.is_ascii_whitespace()).unwrap_or(t.len());
         let mut url = &t[..tok_end];
         rest = &t[tok_end..];
-        
-        
+
         // candidate. Otherwise a comma right after the whitespace ends
         // the candidate with no descriptors either.
         let mut descs: Vec<&str> = Vec::new();
@@ -262,9 +239,8 @@ mod tests {
 
     #[test]
     fn srcset_data_urls_keep_commas() {
-        
         // "candidates" "data:image/png;base64,iVBORw0KGgoAAA 1x" and
-        
+
         // descriptor. The spec keeps the whole non-whitespace run.
         let out = rewrite_srcset("data:image/png;base64,iVBORw0KGgoAAA 1x, b.png 2x", &|u| {
             format!("[{}]", u)
@@ -275,17 +251,16 @@ mod tests {
     #[test]
     fn srcset_spec_separator_shapes() {
         let enc = |u: &str| format!("[{}]", u);
-        
+
         // descriptor token's tail.
         assert_eq!(
             rewrite_srcset("a.png 1x,b.png 2x", &enc),
             "[a.png] 1x, [b.png] 2x"
         );
-        
+
         // comma (exactly how the browser reads it).
         assert_eq!(rewrite_srcset("a.png,b.png", &enc), "[a.png,b.png]");
-        
-        
+
         // srcset attribute, step "url ends with comma").
         assert_eq!(rewrite_srcset("a.png, b.png", &enc), "[a.png], [b.png]");
         assert_eq!(
@@ -293,7 +268,7 @@ mod tests {
             "[a.png], [b.png] 2x"
         );
         // Multiple descriptors: the spec collects tokens until one
-        
+
         // (invalid) descriptors of a.png, exactly as a browser reads
         // it.
         assert_eq!(

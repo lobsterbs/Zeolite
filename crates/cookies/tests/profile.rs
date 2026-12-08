@@ -1,11 +1,9 @@
 //! Cross-bucket jar-profile semantics, ported from the TS seams
 //! (cookies.ts): identity, replacement and per-domain capacity
-
 //! flat-jar torture suite (tests/torture.rs) covers the pure
 //! semantics; this file pins the bucketed behaviors the wasm
 //! registry ships, including the sibling-duplicate collapse the
 //! TS seams perform over pre-fix admissions and imports.
-
 use zeolite_cookies::jar::{Cookie, Reject, StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL};
 use zeolite_cookies::profile::{CookieIdentity, MergeRule, Profile};
 use zeolite_cookies::url::parse_http_url;
@@ -112,7 +110,6 @@ fn host_only_cookie_never_crosses_hosts() {
 
 #[test]
 fn deletion_retires_the_identity_from_sibling_buckets() {
-    
     let mut p = Profile::new();
     p.set_bucket("A", vec![domain_cookie("k", "1", NOW)]);
     p.set_bucket("B", vec![domain_cookie("k", "2", NOW + 100)]);
@@ -151,12 +148,12 @@ fn script_writes_never_touch_httponly_identities() {
         NOW,
         never_psl
     )));
-    
+
     assert_eq!(
         p.store("A", &o, "k=; Max-Age=0", true, LATER, never_psl),
         StoreOutcome::Noop
     );
-    
+
     assert_eq!(
         *rejected(&p.store("A", &o, "k=2", true, LATER, never_psl)),
         Reject::HttpOnlyScriptWrite
@@ -212,7 +209,7 @@ fn replacement_collapses_sibling_duplicates_into_canonical_home() {
         }
         other => panic!("expected stored, got {:?}", other),
     }
-    
+
     let mut homes: Vec<String> = Vec::new();
     for (key, list) in p.buckets() {
         for c in list {
@@ -253,7 +250,7 @@ fn sweep_counts_per_domain_across_buckets() {
     let b = origin("https://b.example.com/");
     /* COOKIE_MAX_PER_DOMAIN live Domain=example cookies across two
     buckets. */
-    
+
     for i in 0..COOKIE_MAX_PER_DOMAIN {
         let h = format!("k{}=v; Domain=example.com; Path=/", i);
         if i % 2 == 0 {
@@ -303,7 +300,7 @@ fn sweep_protects_the_fresh_identity() {
     let mut p = Profile::new();
     let a = origin("https://a.example.com/");
     let b = origin("https://b.example.com/");
-    
+
     for i in 0..COOKIE_MAX_PER_DOMAIN {
         let h = format!("k{}=v; Domain=example.com; Path=/", i);
         if i % 2 == 0 {
@@ -325,7 +322,7 @@ fn sweep_protects_the_fresh_identity() {
         other => panic!("expected stored, got {:?}", other),
     };
     let removed = p.sweep(Some(&fresh), NOW + 500);
-    
+
     assert_eq!(removed.len(), 1);
     assert_ne!(removed[0].name, "extra");
     assert_eq!(count_named(&p, "extra"), 1);
@@ -334,7 +331,7 @@ fn sweep_protects_the_fresh_identity() {
 #[test]
 fn total_cap_counts_across_buckets() {
     let mut p = Profile::new();
-    
+
     let excess = 50usize;
     let total = COOKIE_MAX_TOTAL + excess;
     let buckets = total / COOKIE_MAX_PER_DOMAIN + 1;
@@ -361,7 +358,7 @@ fn total_cap_counts_across_buckets() {
     }
     assert_eq!(made, total);
     let removed = p.sweep(None, LATER);
-    
+
     assert_eq!(removed.len(), excess);
     assert!(removed.iter().all(|c| c.domain == "d0.example"));
     let mut left = 0;
@@ -428,7 +425,7 @@ fn secure_storage_admits_loopback_but_attach_never_does() {
     let o = origin("http://a.example/");
     let out = p.store("A", &o, "k=1; Secure", false, NOW, never_psl);
     assert_eq!(*rejected(&out), Reject::SecureFromInsecureOrigin);
-    
+
     let lo = origin("http://localhost/");
     assert!(found(&p.store(
         "L",
@@ -477,7 +474,6 @@ fn remove_identities_spans_buckets() {
 
 #[test]
 fn merge_import_wins_replaces_wholesale() {
-    
     let mut p = Profile::new();
     let o = origin("https://a.example.com/");
     assert!(found(&p.store("A", &o, "k=old", false, NOW, never_psl)));

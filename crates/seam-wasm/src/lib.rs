@@ -1,24 +1,16 @@
 //! #614/#615/#616 wiring: the wasm-bindgen seam over the pure
 //! Rust ports (zeolite-csp, zeolite-config). Every export is a
 //! pure string-in/JSON-out function whose output matches the TS
-
 //! implementation: they keep their own bodies as the fail-safe
 //! fallback (app/src/seam.ts), and when the module is missing,
-
 //! today. wasm-pack builds it as seam_wasm.js / seam_wasm_bg.wasm;
-
 //! rewriter_wasm precedent).
 //!
-
 //! stateful multi-profile orchestration, not a pure seam, and its
 //! wiring phase stays tracked on the issue.
 //!
 //! Documented divergence beyond TS, inherited from the crates: a
-
-
-
 //! in the loaders' existing "invalid" doctor state.
-
 mod json;
 
 use wasm_bindgen::prelude::*;
@@ -40,8 +32,6 @@ pub fn plan_translation_js(raw: &str, report_only: bool) -> String {
 pub fn plan_engine_js(raw: &str, doc_url: &str) -> String {
     json::engine_plan(&plan_engine(raw, doc_url))
 }
-
-
 
 /// state, exactly like the TS parseKdl throw.
 #[wasm_bindgen(js_name = "parseRulesKdl")]
@@ -118,10 +108,9 @@ mod tests {
 
     #[test]
     fn siteconfig_literal_unescape_reaches_the_json() {
-        
         // preferred siteconfig path; a key missing here silently
         // disarms the rewriter's escape-aware literal pass even when
-        
+
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  js-literal-unescape \"on\"\n}\nsite \"off.test\" { js-literal-unescape \"off\" }\nsite \"bad.test\" { js-literal-unescape \"sometimes\" }",
         )
@@ -136,7 +125,7 @@ mod tests {
     fn siteconfig_literal_split_reaches_the_json() {
         // #745: the wasm seam parser is the worker's preferred
         // siteconfig path; a key missing here silently keeps the
-        
+
         // TS fallback parser both carry the opt-out (the #714
         // pin-244 precedent).
         let j = parse_siteconfig_js(
@@ -154,7 +143,7 @@ mod tests {
         // #726/#708: the wasm seam parser is the worker's preferred
         // siteconfig path; a key missing here silently disarms the
         // rewriter's direct-eval call-site wrap even when the served
-        
+
         // pin-244 precedent).
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  eval-rewrite \"on\"\n}\nsite \"off.test\" { eval-rewrite \"off\" }\nsite \"bad.test\" { eval-rewrite \"sometimes\" }",
@@ -180,7 +169,6 @@ mod tests {
         );
     }
 
-    
     #[test]
     fn bare_origin_redaction_does_not_trap() {
         assert_eq!(

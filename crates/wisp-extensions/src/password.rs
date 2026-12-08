@@ -1,18 +1,14 @@
 //! Password authentication extension (0x02).
 //!
-
 //! payload. The client replies with
 //! [user_len u8][user][password]. On mismatch the server must send
 //! CLOSE(0xc0) and drop the websocket.
-
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 /// #198: PBKDF2-HMAC-SHA256 work factor (OWASP 2023 minimum for this
-
-
 /// that cost onto every guess.
 const PBKDF2_ROUNDS: u32 = 600_000;
 /// #198: fresh random salt per stored user.
@@ -30,7 +26,6 @@ pub struct PasswordAuth {
 }
 
 impl PasswordAuth {
-    
     /// store entry now.
     pub fn new(required: bool, users: Vec<(String, String)>) -> Self {
         Self {
@@ -75,7 +70,7 @@ impl PasswordAuth {
             let candidate = Self::hash(salt, password);
             let user_match = user.as_bytes().ct_eq(username.as_bytes());
             let hash_match = candidate.ct_eq(stored);
-            
+
             if bool::from(user_match) && bool::from(hash_match) {
                 ok = true;
             }
@@ -106,7 +101,6 @@ mod tests {
         assert!(!auth.verify_payload(&[99, 1, 2])); // malformed
     }
 
-    
     /// stores built from identical credentials hold different
     /// digests; verification still works per-store.
     #[test]
@@ -117,7 +111,7 @@ mod tests {
         assert!(b.verify("ada", "hunter2"));
         // Salt is the store's own; cross-store digests differ (salt
         // differs, PBKDF2 output follows). Observable only via verify
-        
+
         let (user, salt, digest) = &a.users[0];
         assert_eq!(user, "ada");
         assert_eq!(salt.len(), SALT_LEN);

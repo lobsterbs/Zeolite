@@ -1,9 +1,7 @@
 //! RFC 6265 5.2 Set-Cookie parsing into typed attributes.
 //!
-
 //! attribute-smuggling class is unrepresentable at this boundary
 //! instead of being filtered downstream.
-
 use crate::date::parse_cookie_date;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,7 +10,6 @@ pub enum SameSite {
     Lax,
     None,
 }
-
 
 /// Optional attributes absent from the header are None.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +26,6 @@ pub struct SetCookie {
 }
 
 impl SetCookie {
-    
     /// attribute interpretation at all, for callers that hold the
     /// parts separately (cookieStore.set). A value like
     /// "; Secure" stays a literal value.
@@ -58,7 +54,6 @@ fn has_control_char(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f)
 }
 
-
 /// cannot overflow i64 (an absurd delta saturates instead of
 /// panicking, the same effective behavior Number() gives).
 fn parse_max_age(val: &str) -> Option<i64> {
@@ -70,15 +65,11 @@ fn parse_max_age(val: &str) -> Option<i64> {
         return None;
     }
     let v: i128 = digits.bytes().fold(0i128, |acc, b| {
-        
         acc.saturating_mul(10).saturating_add(i128::from(b - b'0'))
     });
     let bound = i128::from((i64::MAX - 1) / 1000);
     Some((v.clamp(-bound, bound) * sign) as i64)
 }
-
-
-
 
 /// undecodable attributes are ignored per 5.2.
 pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
@@ -125,7 +116,6 @@ pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
         };
         match key.as_str() {
             "domain" => {
-                
                 if !val.is_empty() && !has_control_char(val) {
                     let d = val.strip_prefix('.').unwrap_or(val);
                     if !d.is_empty() {
@@ -134,7 +124,6 @@ pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
                 }
             }
             "path" => {
-                
                 if val.starts_with('/') && !has_control_char(val) {
                     out.path = Some(val.to_string());
                 }

@@ -1,23 +1,24 @@
 //! URL codec: destination URLs encoded into engine-local paths.
 //!
-
 //! scheme configurable per deployment). Phase 1 ships Base64Url under
 //! `/j/` and a path-mirror stub for future schemes.
-
 /// Installed codec scheme.
 #[derive(Debug, Clone)]
 pub enum Codec {
     /// `/j/<base64url of absolute destination URL>` (default).
-    Base64Url { prefix: String },
-    
+    Base64Url {
+        prefix: String,
+    },
+
     PathMirror,
-    
+
     /// dest XOR keystream>`, minted and verified with a 16-byte
     /// SW-realm key. Legacy tails still decode under this codec
-    
-    Keyed { prefix: String, key: [u8; 16] },
+    Keyed {
+        prefix: String,
+        key: [u8; 16],
+    },
 }
-
 
 /// not belong to the engine's path scheme.
 pub fn decode_path(codec: &Codec, origin: &str, path: &str) -> Option<String> {
@@ -44,10 +45,6 @@ pub fn decode_path(codec: &Codec, origin: &str, path: &str) -> Option<String> {
     }
 }
 
-
-
-
-
 /// and fragment are never payload for encoded tails (#20).
 pub(crate) fn decode_tail(codec: &Codec, rest: &str) -> Option<String> {
     let end = rest.find(['?', '#']).unwrap_or(rest.len());
@@ -60,8 +57,6 @@ pub(crate) fn decode_tail(codec: &Codec, rest: &str) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
-
-
 
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -85,7 +80,6 @@ pub fn b64u_encode(data: &[u8]) -> String {
 }
 
 pub fn b64u_decode(s: &str) -> Option<Vec<u8>> {
-    
     if s.len() % 4 == 1 {
         return None;
     }
@@ -108,7 +102,7 @@ pub fn b64u_decode(s: &str) -> Option<Vec<u8>> {
             out.push((buf >> bits) as u8);
         }
     }
-    
+
     // exactly one valid encoding.
     if bits > 0 && (buf & ((1 << bits) - 1)) != 0 {
         return None;
@@ -119,9 +113,6 @@ pub fn b64u_decode(s: &str) -> Option<Vec<u8>> {
 /* ---- keyed opaque routes (issue #55) -------------------------------- */
 
 /// One SipHash-2-4 round, the reference schedule (veorq/SipHash): no
-
-
-
 fn sipround(state: &mut [u64; 4]) {
     state[0] = state[0].wrapping_add(state[1]);
     state[1] = state[1].rotate_left(13);
@@ -174,7 +165,6 @@ fn siphash24(key: &[u8; 16], msg: &[u8]) -> u64 {
     v[0] ^ v[1] ^ v[2] ^ v[3]
 }
 
-
 fn keystream_block(key: &[u8; 16], iv: &[u8], block: u32) -> [u8; 8] {
     let mut msg = Vec::with_capacity(iv.len() + 5);
     msg.extend_from_slice(iv);
@@ -183,21 +173,15 @@ fn keystream_block(key: &[u8; 16], iv: &[u8], block: u32) -> [u8; 8] {
     siphash24(key, &msg).to_le_bytes()
 }
 
-
-
 pub fn parse_key(s: &str) -> Option<[u8; 16]> {
     b64u_decode(s)?.try_into().ok()
 }
-
-
-
 
 fn dest_mac(key: &[u8; 16], dest: &[u8], dom: u8) -> [u8; 8] {
     let mut msg = dest.to_vec();
     msg.push(dom);
     siphash24(key, &msg).to_le_bytes()
 }
-
 
 pub(crate) fn keyed_token(key: &[u8; 16], dest: &[u8]) -> Vec<u8> {
     let iv = [dest_mac(key, dest, 1), dest_mac(key, dest, 2)].concat();
@@ -210,13 +194,10 @@ pub(crate) fn keyed_token(key: &[u8; 16], dest: &[u8]) -> Vec<u8> {
     out
 }
 
-
 /// base64url-decoded). Fails closed (None) on: invalid UTF-8, an IV
-
 /// destination - the engine routes nothing else. Mirrors keyedDecode
 /// in app/src/codec.ts byte for byte.
 /// Lenient base64url decode for concatenated split tails: decode only
-
 /// b64uDecodeLenient in app/src/codec.ts).
 pub(crate) fn b64u_decode_lenient(s: &str) -> Option<Vec<u8>> {
     let mut end = s.len();
@@ -230,8 +211,6 @@ pub(crate) fn b64u_decode_lenient(s: &str) -> Option<Vec<u8>> {
 }
 
 /// recoverPath mirror (app/src/codec.ts recoverPathFrom): the keyed
-
-
 /// destination verbatim. The http(s):// gate on the first decrypted
 /// block keeps wrong-key tails O(1).
 fn recover_tail(key: &[u8; 16], rest: &str) -> Option<String> {
@@ -306,7 +285,6 @@ fn keyed_decode(key: &[u8; 16], token: &[u8]) -> Option<String> {
     Some(s)
 }
 
-
 pub(crate) fn is_scheme(s: &str) -> bool {
     let mut b = s.bytes();
     match b.next() {
@@ -318,7 +296,6 @@ pub(crate) fn is_scheme(s: &str) -> bool {
 
 /// Split `s` (an authority followed by its path/query/fragment tail)
 /// into userinfo, lowercased host:port and tail. WHATWG special schemes
-
 /// (issue #19).
 fn split_authority(s: &str) -> (String, String, &str) {
     let auth_end = s.find(['/', '?', '#']).unwrap_or(s.len());
@@ -330,8 +307,6 @@ fn split_authority(s: &str) -> (String, String, &str) {
     (userinfo.to_string(), hostport.to_ascii_lowercase(), tail)
 }
 
-
-
 fn slashes_before_query(s: &str) -> String {
     let cut = s.find(['?', '#']).unwrap_or(s.len());
     let mut out = s[..cut].replace('\\', "/");
@@ -340,22 +315,18 @@ fn slashes_before_query(s: &str) -> String {
 }
 
 /// Resolve `url` against `base` (the current page's real destination URL).
-
-
 /// (absolute, protocol-relative, root-relative, path-relative,
 /// query-only): dot segments with trailing-segment semantics, preserved
 /// empty path segments, backslash-as-slash for special-scheme bases and
 /// scheme/host lowercasing all match `new URL(url, base)` (issue #19).
 ///
-
 /// string and fragment-only references resolve to themselves so the
-
 /// route for the base document.
 pub fn resolve(url: &str, base: &str) -> String {
     // WHATWG normalization (#205): remove all ASCII tabs and
-    
+
     // The browser's URL parser does this before anything else;
-    
+
     // string than the one the fetch actually reaches.
     let url: String = url
         .chars()
@@ -366,7 +337,7 @@ pub fn resolve(url: &str, base: &str) -> String {
         return url.to_string();
     }
     // Engine-local paths and other non-URLs pass through untouched.
-    
+
     // 3986; anything else falls through to relative resolution.
     if let Some(ci) = url.find(':') {
         if is_scheme(&url[..ci]) {
@@ -374,7 +345,7 @@ pub fn resolve(url: &str, base: &str) -> String {
             // WHATWG parity (issue #19): for special schemes the
             // browser lowercases scheme and host (never userinfo or
             // path) before navigating; the encoded destination must
-            
+
             // host matching drift.
             if (sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
                 && url[ci..].starts_with("://")
@@ -415,7 +386,7 @@ pub fn resolve(url: &str, base: &str) -> String {
     };
     let (host, base_path) = match rest.find(['/', '?', '#']) {
         Some(i) if rest.as_bytes()[i] == b'/' => (&rest[..i], &rest[i..]),
-        
+
         Some(i) => (&rest[..i], "/"),
         None => (rest, "/"),
     };
@@ -441,8 +412,7 @@ pub fn resolve(url: &str, base: &str) -> String {
         return format!("{}{}{}", root, p, rel);
     }
     // Path-relative: WHATWG dot-segment elimination against the base's
-    
-    
+
     // preserved (issue #19).
     let base_dir = base_path.split(['?', '#']).next().unwrap_or("/");
     let dir = match base_dir.rfind('/') {
@@ -454,7 +424,6 @@ pub fn resolve(url: &str, base: &str) -> String {
     format!("{}{}", root, path)
 }
 
-
 /// "%2e", ".." / ".%2e" / "%2e." / "%2e%2e", case-insensitive).
 /// Some(true) is "..", Some(false) is ".".
 fn dot_segment(seg: &str) -> Option<bool> {
@@ -464,9 +433,6 @@ fn dot_segment(seg: &str) -> Option<bool> {
         _ => None,
     }
 }
-
-
-
 
 /// empty segments from "//" are preserved (issue #19).
 fn remove_dot_segments(tail: &str) -> String {
@@ -478,7 +444,7 @@ fn remove_dot_segments(tail: &str) -> String {
     let mut segs: Vec<&str> = Vec::new();
     for (i, seg) in parts.iter().enumerate() {
         let last = i + 1 == parts.len();
-        
+
         // root marker, not a segment
         if i == 0 && seg.is_empty() {
             continue;
@@ -507,7 +473,6 @@ fn remove_dot_segments(tail: &str) -> String {
 }
 
 /// Extract the host from an absolute URL (scheme://[user@]host[:port]/...).
-
 /// or non-HTTP URLs. IPv6 bracket form supported.
 pub fn url_host(url: &str) -> Option<&str> {
     let idx = url.find("://")?;
@@ -557,7 +522,7 @@ mod tests {
             "ab",
             "abc",
             "https://example.com/x?y=1",
-            "Ã¼nÃ¯code",
+            "ÃÂ¼nÃÂ¯code",
         ] {
             assert_eq!(
                 b64u_decode(&b64u_encode(s.as_bytes())).unwrap(),
@@ -585,7 +550,7 @@ mod tests {
     #[test]
     fn resolve_dot_segments_including_percent2e() {
         // #722: %2e spellings are dot segments in path-relative refs,
-        
+
         let b = "https://example.com/a/b/c.html";
         assert_eq!(resolve("%2e/d.png", b), "https://example.com/a/b/d.png");
         assert_eq!(resolve("%2E%2e/up", b), "https://example.com/a/up");
@@ -623,7 +588,6 @@ mod tests {
     }
 
     /// Issue #19: WHATWG conformance table. Every expected value is
-    
     /// documented deviations (empty and fragment-only references return
     /// themselves so the rewriter keeps them client-side, see #12).
     #[test]
@@ -721,7 +685,6 @@ mod tests {
     }
 
     /// #55: keyed tokens round-trip, carry no destination in the
-    
     #[test]
     fn keyed_split_tail_recovers_path_732() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);
@@ -744,7 +707,7 @@ mod tests {
             decoded2,
             "https://www.tiktok.com/module_meta/common-login/vmok-remote-entry.dcc1391a.js"
         );
-        
+
         // closed, remainder notwithstanding.
         let bad_key: [u8; 16] = core::array::from_fn(|i| i as u8 ^ 0xff);
         let bad = format!(
@@ -787,7 +750,6 @@ mod tests {
     /// #100: long-destination interop vector with the TS codec
     /// (app/src/__tests__/codec.test.ts): same key, same 639-byte
     /// destination, same token string. A long destination spans
-    
     /// shape too.
     #[test]
     fn keyed_token_long_dest_vector() {
@@ -805,8 +767,6 @@ mod tests {
         assert_eq!(decode_path(&c, "", &path).unwrap(), dest);
     }
 
-    
-    
     #[test]
     fn keyed_codec_decodes_legacy_tails() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);
@@ -820,7 +780,6 @@ mod tests {
     }
 
     /// Pinned SipHash-2-4 reference vectors (veorq/SipHash test set):
-    
     #[test]
     fn siphash_reference_vectors() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);
@@ -830,8 +789,6 @@ mod tests {
     }
 
     /// #205: WHATWG normalization happens before anything else: all
-    
-    
     /// see the same host.
     #[test]
     fn whatwg_normalization_strips_tabs_and_newlines() {

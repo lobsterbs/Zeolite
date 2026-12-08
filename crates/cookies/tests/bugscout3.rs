@@ -1,14 +1,11 @@
 //! Bug-scout #3 probes (#670): the restore/clear seams, pinned at
-
 //! pins the same behaviors in cookies-bugscout3.test.ts.
 //!
 //! 1. zl:clearJar(origin) must span buckets (#337/#49 class): a
-
 //!    bucket while still attaching to the cleared host.
 //! 2. Restored and imported records are content-gated: a control
 //!    character in any stored string would re-open the #349
 //!    poisoned-Cookie-header class from inside the store.
-
 use zeolite_cookies::{parse_http_url, Cookie, MergeRule, Origin, Profile, SameSite};
 
 const NOW: i64 = 1_735_689_600_000;
@@ -55,12 +52,12 @@ fn clear_scoped_spans_buckets_like_identity_removal() {
         NO_PS,
     );
     let (jars, cookies) = p.clear_scoped("example.com");
-    
+
     assert_eq!((jars, cookies), (2, 2));
     assert!(p
         .match_document(&org("https://example.com/"), NOW)
         .is_empty());
-    
+
     let live = p.match_document(&org("https://sub.example.com/"), NOW);
     let names: Vec<&str> = live.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, vec!["sub", "dsc"]);
@@ -85,8 +82,6 @@ fn clear_scoped_keeps_unrelated_scopes_and_is_honest_when_empty() {
         1
     );
 }
-
-
 
 #[test]
 fn clean_imports_keep_their_same_site_field() {

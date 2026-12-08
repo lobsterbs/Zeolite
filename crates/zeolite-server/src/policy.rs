@@ -1,9 +1,6 @@
 //! Destination policy for TCP, UDP and DNS destinations.
 //!
-
-
 //! - hostnames are checked before DNS resolution (local names),
-
 //!   rebinding answer pointing into private space is rejected.
 //!
 //! Blocked ranges: loopback, private (RFC1918), link-local (including
@@ -14,11 +11,8 @@
 //! unique-local fc00::/7, link-local fe80::/10, site-local fec0::/10,
 //! multicast ff00::/8, documentation 2001:db8::/32, Teredo 2001::/32,
 //! local-use NAT64 64:ff9b:1::/48 (issue #197)
-
 //! (mapped ::ffff:0:0/96, compatible ::/96, NAT64 64:ff9b::/96, 6to4
-
 //! so the v4 rules apply to them (issue #14).
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Verdict for a requested destination.
@@ -27,7 +21,6 @@ pub enum Verdict {
     Allow,
     Block,
 }
-
 
 #[derive(Debug, Clone)]
 pub struct DestinationPolicy {
@@ -39,11 +32,10 @@ pub struct DestinationPolicy {
 
 impl Default for DestinationPolicy {
     fn default() -> Self {
-        
         // the in-repo harnesses (compat/e2e/diag jobs) set
         // ZL_TEST_ALLOW_PRIVATE_DESTS=1 together with ZL_TEST_EGRESS=1
         // so the engine may reach fixture origins on 127.0.0.1.
-        
+
         // deployment disables nothing; the default stays fully locked
         // down.
         let test_private = std::env::var("ZL_TEST_ALLOW_PRIVATE_DESTS")
@@ -93,8 +85,7 @@ impl DestinationPolicy {
             IpAddr::V4(v4) => v4_blocked(v4),
             // Issue #14: canonicalize embedded IPv4 first. A dual-stack
             // Linux socket routes ::ffff:127.0.0.1 (and the NAT64/6to4
-            
-            
+
             // the v4 rules, not the v6 ones.
             IpAddr::V6(v6) => match embedded_v4(v6) {
                 Some(v4) => v4_blocked(&v4),
@@ -108,7 +99,6 @@ impl DestinationPolicy {
         }
     }
 }
-
 
 /// RFC1918 private, link-local (169.254.0.0/16, which includes the
 /// 169.254.169.254 cloud metadata services), broadcast, unspecified
@@ -130,7 +120,6 @@ fn v4_blocked(v4: &Ipv4Addr) -> bool {
         || (o[0] == 203 && o[1] == 0 && o[2] == 113) // 203.0.113.0/24 TEST-NET-3
         || (o[0] & 0xf0) == 0xf0 // 240.0.0.0/4 reserved
 }
-
 
 fn v6_blocked(v6: &Ipv6Addr) -> bool {
     let s = v6.segments();
@@ -155,7 +144,6 @@ fn embedded_v4(v6: &Ipv6Addr) -> Option<Ipv4Addr> {
     }
     let s = v6.segments();
     if s[0] == 0x2002 {
-        
         return Some(Ipv4Addr::new(
             (s[1] >> 8) as u8,
             (s[1] & 0xff) as u8,
@@ -164,7 +152,6 @@ fn embedded_v4(v6: &Ipv6Addr) -> Option<Ipv4Addr> {
         ));
     }
     if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0 {
-        
         return Some(Ipv4Addr::new(
             (s[6] >> 8) as u8,
             (s[6] & 0xff) as u8,
@@ -214,7 +201,6 @@ mod tests {
         );
     }
 
-    
     #[test]
     fn blocks_special_use_ranges() {
         let p = DestinationPolicy::default();

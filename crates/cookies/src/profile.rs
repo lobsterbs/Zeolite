@@ -1,15 +1,9 @@
-
-
 //! (cookies.ts). One Profile is one cookie namespace; buckets are
 //! keyed by the bare virtual-origin id. Identity, replacement,
 //! deletion and the per-domain capacity counts CROSS buckets
-
 //! origin must be deletable, replaceable and countable wherever a
-
 //! stays the specification layer for the pure semantics.
 //!
-
-
 //! protected, and the persist seam runs it without protection.
 //! sweep() carries that contract.
 //!
@@ -17,7 +11,6 @@
 //! TS Map is insertion-ordered; the only observable difference is
 //! the loser of a capacity tie between same-domain candidates
 //! with identical expiry AND creation times in different buckets.
-
 use crate::jar::{
     build_cookie, domain_match, order_key, path_match, same_identity, secure_connection, Cookie,
     Reject, StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
@@ -31,7 +24,7 @@ use std::collections::BTreeMap;
 pub enum MergeRule {
     ImportWins,
     KeepNewest,
-    
+
     /// jarMerge "keep-existing" rule).
     KeepExisting,
 }
@@ -68,7 +61,6 @@ impl Profile {
         self.buckets.iter()
     }
 
-    
     /// response origin's bucket.
     pub fn store<P>(
         &mut self,
@@ -92,10 +84,8 @@ impl Profile {
     }
 
     /// 5.3 storage steps with cross-bucket identity semantics: a
-    
     /// a replacement keeps the earliest-created copy's bucket and
     /// creation time and collapses sibling-bucket duplicates, and
-    
     /// admission sweep runs here (the caller sweeps with the
     /// fresh identity protected).
     pub fn store_parsed<P>(
@@ -114,7 +104,7 @@ impl Profile {
             Ok(x) => x,
             Err(r) => return StoreOutcome::Rejected(r),
         };
-        
+
         if !fresh.secure && !secure_connection(origin) {
             let shadow = self.buckets.values().any(|list| {
                 list.iter().any(|c| {
@@ -205,7 +195,6 @@ impl Profile {
         }
     }
 
-    
     /// algorithm: expired cookies first, then per-domain excess,
     /// then total excess, candidates sorted by (expiry, created)
     /// with session cookies last; protect shields one identity
@@ -253,7 +242,7 @@ impl Profile {
                 }
             }
         }
-        
+
         for (k, d) in &doomed {
             if let Some(list) = self.buckets.get_mut(k) {
                 if let Some(i) = list.iter().position(|c| c == d) {
@@ -273,7 +262,7 @@ impl Profile {
                 doomed.push((e.0.clone(), e.1.clone()));
             }
         }
-        
+
         for (k, d) in &doomed {
             if let Some(list) = self.buckets.get_mut(k) {
                 if let Some(i) = list.iter().position(|c| c == d) {
@@ -366,7 +355,6 @@ impl Profile {
     }
 
     /// Import one bucket (persistence restore, session import). An
-    
     /// store empty jars.
     pub fn set_bucket(&mut self, id: &str, cookies: Vec<Cookie>) {
         if cookies.is_empty() {
@@ -384,10 +372,6 @@ impl Profile {
         }
     }
 
-    
-    
-    
-    
     /// every host it applied to. Returns (buckets touched, cookies
     /// removed).
     pub fn clear_scoped(&mut self, host: &str) -> (usize, usize) {
@@ -422,8 +406,6 @@ impl Profile {
 
     /// Session-import merge: identity conflicts resolve by the rule.
     /// Identity is name+domain+host_only+path and spans buckets (the
-    
-    
     /// a duplicate identity that would attach twice. Returns
     /// (jars touched, cookies added, conflicts seen).
     pub fn merge(

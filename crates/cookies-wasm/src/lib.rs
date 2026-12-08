@@ -1,27 +1,16 @@
 //! #614 wiring: the wasm-bindgen wrapper over zeolite-cookies.
 //!
-
-
 //! by namespace key. The TS seam (cookies.ts) keeps persistence,
 //! profile assignment and every facade surface; it calls these
-
-
 //! rewriter/seam/adblock precedents.
 //!
 //! Boundary contract: every export is strings-in/JSON-out with
 //! the camelCase cookie shape the TS seam already stores
 //! (name, value, domain, hostOnly, path, secure, httpOnly,
-
 //! TS arm maps outcomes without translation. The public-suffix
-
-
 //! widen the Domain gate.
 //!
-
-
-
 //! arm can note evictions exactly like its own sweepJarLimits.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -41,7 +30,6 @@ thread_local! {
 }
 
 /// The injected PSL predicate. Unset, throwing or non-boolean
-
 fn is_public_suffix(domain: &str) -> bool {
     PSL.with(|cell| {
         let f = cell.borrow().clone();
@@ -52,8 +40,6 @@ fn is_public_suffix(domain: &str) -> bool {
         }
     })
 }
-
-
 
 /// missing namespace answer None and the caller fails safe.
 fn with_ns<R>(ns: &str, init: bool, f: impl FnOnce(&mut Profile) -> R) -> Option<R> {
@@ -94,7 +80,6 @@ fn cookie_json(c: &Cookie) -> Value {
     })
 }
 
-
 /// storage fields (value included) is dropped, never admitted.
 fn cookie_from_json(v: &Value) -> Option<Cookie> {
     let name = v.get("name")?.as_str()?;
@@ -116,7 +101,7 @@ fn cookie_from_json(v: &Value) -> Option<Cookie> {
         },
         _ => return None,
     };
-    
+
     let ctl = |s: &str| s.bytes().any(|b| b < 0x20 || b == 0x7f);
     if ctl(name) || ctl(value) || ctl(domain) || ctl(path) {
         return None;
@@ -134,8 +119,6 @@ fn cookie_from_json(v: &Value) -> Option<Cookie> {
         created,
     })
 }
-
-
 
 /// name so the TS arm can shape its SetCookieResult.
 fn header_name(header: &str) -> String {
@@ -167,9 +150,7 @@ fn reject_str(r: &Reject) -> &'static str {
 }
 
 /// The SetCookieResult shape the TS arm consumes: stored carries
-
 /// evicted list; deleted carries the earliest-created retired copy
-
 /// string.
 fn outcome_json(name: &str, out: &StoreOutcome, evicted: &[Cookie]) -> Value {
     match out {
@@ -222,13 +203,10 @@ fn profile_entries(p: &Profile) -> Value {
     )
 }
 
-
 #[wasm_bindgen(js_name = "setPsl")]
 pub fn set_psl(f: js_sys::Function) {
     PSL.with(|cell| *cell.borrow_mut() = Some(f));
 }
-
-
 
 /// order. Malformed arguments fail safe: no admissions, [].
 #[wasm_bindgen(js_name = "storeBatch")]
@@ -266,8 +244,6 @@ pub fn store_batch(
     })
     .unwrap_or_else(|| "[]".to_string())
 }
-
-
 
 /// reschedules persistence when purged is non-empty).
 #[wasm_bindgen(js_name = "matchRequest")]
@@ -372,7 +348,6 @@ pub fn export_all_js() -> String {
 
 /// Replace a whole namespace from the export shape. Malformed
 /// records are dropped, never admitted; empty buckets drop, like
-
 /// cookies the namespace now holds.
 #[wasm_bindgen(js_name = "replaceNs")]
 pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
@@ -400,7 +375,6 @@ pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
 
 /// Session-import merge (jarMerge): bucket-local conflicts resolve
 /// by the rule ("import-wins" default, "keep-newest" the other).
-
 #[wasm_bindgen(js_name = "mergeNs")]
 pub fn merge_ns_js(ns: &str, entries_json: &str, rule: &str) -> String {
     let rule = match rule {
@@ -446,7 +420,6 @@ pub fn clear_bucket_js(ns: &str, bucket: &str) -> usize {
     with_ns(ns, false, |p| p.clear_bucket(bucket)).unwrap_or(0)
 }
 
-
 /// namespace's buckets (#337/#49); { jars, cookies } JSON.
 #[wasm_bindgen(js_name = "clearScoped")]
 pub fn clear_scoped_js(ns: &str, host: &str) -> String {
@@ -456,8 +429,6 @@ pub fn clear_scoped_js(ns: &str, host: &str) -> String {
     })
     .unwrap_or_else(|| json!({"jars": 0, "cookies": 0}).to_string())
 }
-
-
 
 #[wasm_bindgen(js_name = "clearAll")]
 pub fn clear_all_js() {
@@ -475,7 +446,6 @@ mod tests {
         serde_json::from_str(s).unwrap()
     }
 
-    
     fn headers(list: &[&str]) -> String {
         serde_json::to_string(list).unwrap()
     }
@@ -581,7 +551,6 @@ mod tests {
 
     #[test]
     fn control_character_reject_uses_ts_string() {
-        
         let bad = format!("k{}=1", char::from_u32(1).unwrap());
         let headers = serde_json::to_string(&vec![bad]).unwrap();
         let out = store_batch(
@@ -837,7 +806,6 @@ mod tests {
 
     #[test]
     fn import_gates_drop_control_characters() {
-        
         let bad = json!({
             "name": "sid", "value": "1\r\nX-Evil: 1", "domain": "a.example.com",
             "hostOnly": true, "path": "/", "secure": false, "httpOnly": false,
@@ -861,7 +829,6 @@ mod tests {
 
     #[test]
     fn clear_scoped_counts_and_isolates_honestly() {
-        
         store_batch(
             "nsclr",
             "A",

@@ -4,14 +4,10 @@
 //! tough-cookie token algorithm) with the documented deviations:
 //! the RFC-optional seconds field, the 1601 year floor, and
 //! day-of-month overflow normalized the way Date.UTC normalizes
-
-
-
 /// lives inside the time token.
 fn is_delim(c: char) -> bool {
     matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')
 }
-
 
 fn leading_digits(tok: &str, max: usize) -> (i64, usize) {
     let mut value: i64 = 0;
@@ -57,7 +53,6 @@ fn time_token(tok: &str) -> Option<(i64, i64, i64)> {
     Some((hour, minute, second))
 }
 
-
 fn day_token(tok: &str) -> Option<i64> {
     let (d, n) = leading_digits(tok, 2);
     if n == 0 || digit_at(tok, n) {
@@ -66,14 +61,13 @@ fn day_token(tok: &str) -> Option<i64> {
     Some(d)
 }
 
-
 /// year windowing (>= 70 -> 19xx, else 20xx).
 fn year_token(tok: &str) -> Option<i64> {
     let (y, n) = leading_digits(tok, 4);
     if !(2..=4).contains(&n) || digit_at(tok, n) {
         return None;
     }
-    
+
     Some(if y <= 99 {
         if y >= 70 {
             1900 + y
@@ -114,7 +108,6 @@ fn month_token(tok: &str) -> Option<i64> {
     })
 }
 
-
 /// date (Howard Hinnant's algorithm, valid over the full i64
 /// range the parser can produce).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -126,9 +119,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146097 + doe - 719468
 }
-
-
-
 
 /// for another, matching the app parser's continue-on-match).
 /// Returns epoch milliseconds, or None when the grammar rejects.
@@ -179,7 +169,7 @@ pub fn parse_cookie_date(s: &str) -> Option<i64> {
             }
         }
     }
-    
+
     if overflow_day > 0 && day == -1 {
         day = overflow_day - 1;
         if (1..=31).contains(&day) {
@@ -192,7 +182,7 @@ pub fn parse_cookie_date(s: &str) -> Option<i64> {
     if year < 1601 || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
-    
+
     let days = days_from_civil(year, month + 1, 1) + day - 1;
     Some((((days * 24 + hour) * 60 + minute) * 60 + second) * 1000)
 }

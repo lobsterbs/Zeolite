@@ -1,9 +1,6 @@
-
 //! exercise it. See `zeolite_server` docs for the architecture.
-
 use std::io::Write;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-
 
 struct NonBlockingWriter {
     tx: SyncSender<Vec<u8>>,
@@ -65,10 +62,9 @@ async fn main() {
         .init();
 
     // Fail closed: a half-set or malformed auth configuration must
-    
+
     // Config layering: defaults < KDL file (ZL_CONFIG / --config)
-    
-    
+
     // malformed file refuses to start instead of running defaults.
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut cfg = match config_path(&argv) {
@@ -82,11 +78,9 @@ async fn main() {
         None => zeolite_server::Config::from_env().unwrap_or_else(|e| abort(&e)),
     };
     // --port, --static, --bind and --config are parsed here (file,
-    
-    
+
     // once silently ignored: every compat fixture server bound the
-    
-    
+
     // fixed ports before anyone checked whether the flag worked.
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -115,13 +109,10 @@ async fn main() {
     let bind = cfg.bind.clone();
     let app = zeolite_server::build_app(zeolite_server::Shared::new(cfg));
 
-    
-    
     // operator's explicit choice (ZL_BIND / --bind).
     let addr = format!("{}:{}", bind, port);
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
-    
-    
+
     // parses this line to learn the real port.
     let local = listener.local_addr().expect("local_addr");
     let version = env!("CARGO_PKG_VERSION");
@@ -135,7 +126,6 @@ async fn main() {
     .expect("serve");
 }
 
-
 /// ZL_CONFIG environment variable; an empty ZL_CONFIG means none.
 fn config_path(argv: &[String]) -> Option<String> {
     if let Some(i) = argv.iter().position(|a| a == "--config") {
@@ -147,7 +137,6 @@ fn config_path(argv: &[String]) -> Option<String> {
     }
     std::env::var("ZL_CONFIG").ok().filter(|v| !v.is_empty())
 }
-
 
 /// with settings that only look right.
 fn abort(msg: &str) -> ! {

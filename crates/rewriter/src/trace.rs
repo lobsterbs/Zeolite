@@ -1,21 +1,14 @@
 //! #529: opt-in token-level decision tracing.
 //!
-
 //! strip) that `docs/tracing.md` historically documented as not surfaced.
 //! This module surfaces them, cheaply and safely:
 //!
 //! - Opt-in per instance: `Rewriter::set_trace(true)` installs an
 //!   aggregator; while off, `record()` checks a `None` refcell first
 //!   and allocates nothing.
-
-
-
 //! - Aggregated, not per-token: a `BTreeMap` counts (pass, decision)
-
-
 //! - Deterministic drain: `take_json()` emits sorted keys and resets,
 //!   so repeated runs and snapshot tests are stable.
-
 use std::collections::BTreeMap;
 
 /// Aggregated (pass, decision) counters for one rewriter instance.
@@ -25,14 +18,11 @@ pub struct TraceAgg {
 }
 
 impl TraceAgg {
-    
     /// are compile-time constants; callers cannot inject page data.
     pub fn record(&mut self, pass: &'static str, decision: &'static str) {
         *self.counts.entry((pass, decision)).or_insert(0) += 1;
     }
 
-    
-    
     /// (pass, decision), then reset. `"[]"` when nothing was recorded.
     pub fn take_json(&mut self) -> String {
         if self.counts.is_empty() {

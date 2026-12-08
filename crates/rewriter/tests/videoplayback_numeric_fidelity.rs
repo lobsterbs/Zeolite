@@ -1,4 +1,3 @@
-
 //! numeric fields (expire/mt/lmt/dur/itag) of googlevideo videoplayback
 //! URLs inside a YouTube player response?
 //!
@@ -8,28 +7,16 @@
 //! the report (expire=8784516783 == mt, lmt=2944452072092938,
 //! dur=72844043 with no decimal point, year 2248).
 //!
-
 //! `Rewriter::rewrite_js_body` the wasm JsRewriter drives, plus the
-
-
-
-
-
 //!
-
-
 //! unattested clients), not produced by an engine pass.
-
 use zeolite_rewriter::{decode_path, Codec, RewriteConfig, Rewriter};
-
 
 /// ytInitialPlayerResponse (`=` -> `\u003d`, `/` -> `\/`).
 const ANOMALOUS_ESCAPED: &str = r"https:\/\/rr2---sn-q4flrner.googlevideo.com\/videoplayback?expire\u003d8784516783&mt\u003d8784516783&lmt\u003d2944452072092938&dur\u003d72844043&itag=18&ip=46.57.69.50";
 
-
 /// numerics: expire = fetch+21599, dur with a decimal point).
 const GENUINE_ESCAPED: &str = r"https:\/\/rr1---sn-q4flrnsd.googlevideo.com\/videoplayback?expire=1794452226&mt=1794430686&lmt=1794355401938478&dur=220.000&itag=18";
-
 
 const PLAIN_URL: &str =
     "https://rr4---sn-4g5e6nzl.googlevideo.com/videoplayback?expire=1794433226&itag=18&dur=220.000";
@@ -56,7 +43,6 @@ fn keyed_cfg() -> RewriteConfig {
         ..Default::default()
     }
 }
-
 
 /// or CDN edge would read).
 fn digit_runs(s: &str) -> Vec<String> {
@@ -105,8 +91,7 @@ fn js_body_pass_preserves_videoplayback_numeric_fields_byte_wise() {
     let out = rw.rewrite_js_body(&fixture);
 
     // 1. The \u003d-mixed literal is left completely verbatim (json_unescape
-    
-    
+
     //    byte-identical, including expire == mt and the pointless dur.
     assert!(
         out.contains(&format!("\"{ANOMALOUS_ESCAPED}\"")),
@@ -121,10 +106,6 @@ fn js_body_pass_preserves_videoplayback_numeric_fields_byte_wise() {
         assert!(out.contains(needle), "missing {needle} in:\n{out}");
     }
 
-    
-    
-    
-    
     let routes = emitted_routes(&out, "https://engine.example");
     assert_eq!(
         routes.len(),
@@ -172,7 +153,7 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
             "digit run {run} missing/altered in document output:\n{out}"
         );
     }
-    
+
     // visible) - the rewrite is alive, not skipped wholesale.
     assert!(
         out.contains("https://engine.example/j/"),
@@ -182,8 +163,6 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
 
 #[test]
 fn legacy_base64url_codec_round_trips_the_anomalous_url() {
-    
-    
     let cfg = RewriteConfig {
         origin: "https://engine.example".to_string(),
         codec: Codec::Base64Url {

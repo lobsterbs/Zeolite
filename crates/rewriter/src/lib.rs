@@ -1,15 +1,11 @@
 //! Zeolite rewriter: streaming HTML/CSS/JS-literal URL rewriting.
 //!
 //! Two faces:
-
 //!   future server-side caller.
 //! - wasm-bindgen entry (`JsRewriter`), used by the service worker.
 //!
 //! Design: a hand-rolled incremental tokenizer that rewrites in emit.
-
-
 //! token tail for the next call.
-
 pub const VERSION: &str = "3.4.2 Ferrierite";
 
 pub mod config;

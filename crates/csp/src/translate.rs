@@ -1,5 +1,3 @@
-
-
 use crate::{MAX_DIRECTIVES, MAX_POLICY_BYTES};
 use std::collections::BTreeSet;
 
@@ -47,7 +45,6 @@ pub enum TranslationDecision {
 }
 
 impl TranslationDecision {
-    
     pub fn marker(&self) -> String {
         match self {
             Self::Candidate { directives, .. } => {
@@ -71,7 +68,7 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
             reason: UnsupportedReason::Oversize,
         };
     }
-    
+
     if raw.trim().is_empty() || raw.bytes().any(|b| b < 0x20 || b == 0x7f || b == b',') {
         return Unsupported {
             reason: UnsupportedReason::InvalidSyntax,
@@ -107,7 +104,7 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
                 reason: UnsupportedReason::UnsupportedDirective,
             };
         }
-        
+
         if tokens.len() != 2 || !tokens[1].eq_ignore_ascii_case("'none'") {
             return Unsupported {
                 reason: UnsupportedReason::UnsupportedSource,
@@ -130,7 +127,6 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
         directives: names,
     }
 }
-
 
 pub fn plan_headers(
     enforcing: Option<&str>,

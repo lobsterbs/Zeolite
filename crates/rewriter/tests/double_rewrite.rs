@@ -1,11 +1,4 @@
-
-
-
-
-
-
 //! white page).
-
 use zeolite_rewriter::config::RewriteConfig;
 use zeolite_rewriter::encode::Codec;
 use zeolite_rewriter::rewrite_html;
@@ -21,7 +14,6 @@ fn cfg() -> RewriteConfig {
         ..Default::default()
     }
 }
-
 
 const ME_HTM: &str = r##"<!DOCTYPE html>
 <html><head>
@@ -79,7 +71,6 @@ fn bootstrap_injected_exactly_once_across_two_passes() {
         "second pass must not inject another bootstrap: {twice}"
     );
 }
-
 
 fn keyed_cfg() -> RewriteConfig {
     let key: [u8; 16] = core::array::from_fn(|i| i as u8 ^ 0x5a);

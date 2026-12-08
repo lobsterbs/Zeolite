@@ -5,7 +5,6 @@
 //! the challenge with Ed25519 and replies with
 //! [user_len u8][user][algorithm u8][pubkey hash 32B][signature].
 //! On failure the server sends CLOSE(0xc1).
-
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rand::RngCore;
 
@@ -54,7 +53,7 @@ impl KeyAuth {
         if algorithm & ED25519_MASK == 0 {
             return false;
         }
-        
+
         use sha2::Digest;
         for (user, key) in &self.keys {
             let mut h = sha2::Sha256::new();

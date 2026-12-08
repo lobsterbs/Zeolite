@@ -2,17 +2,11 @@
 //!
 //! Flat-profile port of the TS jar (cookies.ts): one Vec-backed
 //! jar, identity keyed on name+domain+host_only+path, deletion
-
 //! deterministic 6.1 eviction (expired first, then per-domain
 //! excess, then total excess, both by expiry then creation).
-
-
-
 //! policy knob, not storage semantics).
-
 use crate::parse::{parse_set_cookie, SameSite, SetCookie};
 use crate::url::Origin;
-
 
 /// parity (kDomainMaxCookies = 180, kMaxCookies = 3300); the old
 /// 50/3000 was stricter than every shipping browser.
@@ -42,7 +36,7 @@ pub enum Reject {
     ControlCharacter,
     /// 5.3 step: SameSite=None needs Secure (5.4 beta).
     SameSiteNoneWithoutSecure,
-    
+
     /// loopback exception (the TS engine grants it).
     SecureFromInsecureOrigin,
     Domain,
@@ -51,7 +45,7 @@ pub enum Reject {
     Size,
     /// A script write targeting an HttpOnly identity.
     HttpOnlyScriptWrite,
-    
+
     /// non-secure connection would shadow an existing Secure
     /// cookie (leave secure cookies alone).
     SecureShadow,
@@ -79,7 +73,6 @@ fn looks_like_ip(host: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-
 /// that is not an IP literal.
 pub(crate) fn domain_match(host: &str, domain: &str) -> bool {
     host == domain || (host.ends_with(&format!(".{}", domain)) && !looks_like_ip(host))
@@ -105,13 +98,11 @@ fn is_secure_origin(origin: &Origin) -> bool {
     origin.secure || is_loopback_host(&origin.host)
 }
 
-
 /// leave-secure-cookies-alone gate (the engine's UA definition
 /// includes the #191 loopback grant).
 pub(crate) fn secure_connection(origin: &Origin) -> bool {
     is_secure_origin(origin)
 }
-
 
 fn default_path(req_path: &str) -> String {
     if !req_path.starts_with('/') {
@@ -145,10 +136,6 @@ pub(crate) fn order_key(c: &Cookie) -> (i64, i64) {
 
 /// The shared 5.3 admission gates and fresh-cookie construction:
 /// SameSite=None needs Secure, Secure needs a secure origin, the
-
-
-
-
 pub(crate) fn build_cookie<P>(
     origin: &Origin,
     sc: &SetCookie,
@@ -174,7 +161,6 @@ where
         .clone()
         .unwrap_or_else(|| default_path(&origin.path));
     if !host_only {
-        
         if is_public_suffix(&domain) {
             if domain != host {
                 return Err(Reject::Domain);
@@ -185,7 +171,7 @@ where
             return Err(Reject::Domain);
         }
     }
-    
+
     let lname = sc.name.to_ascii_lowercase();
     if (lname.starts_with("__secure-") || lname.starts_with("__host-")) && !sc.secure {
         return Err(Reject::PrefixRequiresSecure);
@@ -197,7 +183,7 @@ where
         Some(m) => m <= 0,
         None => sc.expires.is_some_and(|t| t <= now),
     };
-    
+
     const COOKIE_AGE_LIMIT_S: i64 = 34_560_000;
     let expiry = sc
         .max_age
@@ -207,7 +193,7 @@ where
                 .map(|t| t.min(now + COOKIE_AGE_LIMIT_S * 1000))
                 .unwrap_or(0)
         });
-    
+
     if !is_deletion && sc.name.len() + sc.value.len() > COOKIE_MAX_BYTES {
         return Err(Reject::Size);
     }
@@ -242,7 +228,6 @@ impl Jar {
         &self.cookies
     }
 
-    
     /// injected (epoch millis) so tests are deterministic; the
     /// wasm boundary passes Date.now(). `is_public_suffix` gates
     /// Domain attributes (PSL stays at the caller).
@@ -284,7 +269,7 @@ impl Jar {
             Ok(x) => x,
             Err(r) => return StoreOutcome::Rejected(r),
         };
-        
+
         if !fresh.secure
             && !secure_connection(origin)
             && self.cookies.iter().any(|c| {
@@ -314,7 +299,7 @@ impl Jar {
             }
             return StoreOutcome::Deleted { cookie: removed };
         }
-        
+
         let mut target: Option<usize> = None;
         for (i, c) in self.cookies.iter().enumerate() {
             if same_identity(c, &fresh) {
@@ -332,7 +317,7 @@ impl Jar {
                 replaced = true;
                 let mut fresh2 = fresh.clone();
                 fresh2.created = self.cookies[t].created;
-                
+
                 let mut kept: Vec<Cookie> = Vec::with_capacity(self.cookies.len());
                 for (i, c) in std::mem::take(&mut self.cookies).into_iter().enumerate() {
                     if i == t {
@@ -355,8 +340,6 @@ impl Jar {
 
     /// 6.1 capacity limits. The just-stored cookie is protected
     /// from its own admission eviction. Pass 1 drops the
-    
-    
     /// but evicted only from unprotected candidates, in order_key
     /// order (soonest expiry first, session last, ties by
     /// creation).
@@ -417,7 +400,6 @@ impl Jar {
 
     /// 5.4 matching + 5.4 attachment order (longer paths first,
     /// then earlier created first) serialized as a Cookie header,
-    
     /// loopback exception here (pinned #191 deviation).
     pub fn header_for(&mut self, request: &Origin, now: i64) -> Option<String> {
         self.cookies.retain(|c| c.expires == 0 || c.expires > now);
