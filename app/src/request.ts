@@ -31,7 +31,7 @@ import { planRange, ZL_RANGE_MAX } from "./range";
 import { applyEngineCors } from "./cors";
 import { classifyFailure, errorPage, type ErrorCategory } from "./errorpage";
 import { rewriteModuleWorkerImports } from "./worker-imports";
-import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, isChallengeMitigated, originOf, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
+import { decideTransport, isCdnCgiUrl, planJsServeOutcome, planResponseTransit, reasonOf, sniffsAsHtml, transitRecord, relayRecord, wispRecord, DOC_DESTS, JS_TRANSFORM_DESTS, rewriteRequiredDest, isChallengeMitigated, originOf, relabelChallengeZone, spliceChallengeFirewall, CHALLENGE_ZONE_PATCH_CAP, type TransitDecision } from "./transit";
 import { loadPolicy, behaviorMatch, transportMatch, type CompiledPolicy } from "./policy";
 import { relayAvailable, relayFetch, requestRelayReRegister } from "./relayfetch";
 import { boundedBody, cssRewriteStream, isCss, isHtml, isJs, originPinningRelaxed, passthroughStream, rawFrom, recaptchaReleaseScript, rewriteJsBody, rewriteStream, scriptPinsOrigins, workerPrelude, type BoundedBody } from "./transform";
@@ -10451,7 +10451,13 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
      Chrome value when the page did not send one. Same for priority:
      "u=0, i" on documents, "u=1, i" on XHR/fetch (the batchexecute
      shape); other subresource classes keep whatever the page sent. */
-  if (!out.has("accept-encoding")) out.set("accept-encoding", "br, gzip, deflate");
+  /* #824: rewrite-required destinations (documents, stylesheets,
+     script/worker bodies) ask for identity upstream so the SW never
+     pays inflate-to-rewrite on the hot thread; the rewriter sees the
+     same decoded bytes either way. NativeTransit resources (images,
+     media, fonts, fetch/XHR data) keep the compressed wire default. */
+  if (rewriteRequiredDest(req.destination)) out.set("accept-encoding", "identity");
+  else if (!out.has("accept-encoding")) out.set("accept-encoding", "br, gzip, deflate");
   if (!out.has("priority")) {
     if (req.mode === "navigate") out.set("priority", "u=0, i");
     else if (req.mode === "cors") out.set("priority", "u=1, i");
