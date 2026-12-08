@@ -3237,14 +3237,12 @@ mod tests {
         )
         .0;
         assert_eq!(
-            direct,
-            "top.location.href;parent.location;__zl.href",
+            direct, "top.location.href;parent.location;__zl.href",
             "pure frame pass: {direct}"
         );
         let out = r.rewrite_js_body("top.location.href;parent.location;self.location.href");
         assert_eq!(
-            out,
-            "top.location.href;parent.location;__zl.href",
+            out, "top.location.href;parent.location;__zl.href",
             "rewriter path: {out}"
         );
         let out = r.rewrite_js_body("location.pathname");
@@ -3252,7 +3250,10 @@ mod tests {
         /* the flag is a plain toggle: off restores the classic rename */
         r.set_frame_globals(false);
         let out = r.rewrite_js_body("top.location.href");
-        assert!(out.contains("[Symbol.for(\"__zlLocation\")]") || out.contains("__zl"), "{out}");
+        assert!(
+            out.contains("[Symbol.for(\"__zlLocation\")]") || out.contains("__zl"),
+            "{out}"
+        );
     }
 
     /// #618: the relaxation arm - set_origin_pinning_skip(false) makes
