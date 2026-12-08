@@ -88,7 +88,7 @@ import { anySessionProfileActive, applySetCookie, cookieHeaderFor, flushJarPersi
    contexts, route-shape toggles, route key, fingerprint profile +
    per-site profile cache) lives in ./swstate; the engine and the
    control plane are call sites. */
-import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, ZEOLITE_BASE_VERSION, ZEOLITE_VERSION } from "./swstate";
+import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorkerScript, httpExemptAdd, httpExemptHas, isHttpsUpgrade, navHandlesEnabled, adaptiveTransitEnabled, pushDocCookieView, queryRoutesEnabled, reloadBypassArmed, recordRealmOrigin, setAdaptiveTransit, setCoi, setHttpsUpgrade, setNavHandles, setQueryRoutes, setReloadBypass, setRouteKey, siteDisabled, replayBodyCapBytes, siteProfileFor, spoolUploadsEnabled, setStrictOpacity, strictOpacityEnabled, VCTX, armVctxPending, awaitVctxPending, settleVctxPending, VCTX_PENDING_BUDGET_MS, ZEOLITE_BASE_VERSION, ZEOLITE_VERSION } from "./swstate";
 import { newSriRegistry, SRI_VERIFY_BYTE_CAP, sriBlockedResponse, sriClearClient, sriExpectation, sriNote, sriVerifyBytes } from "./sri";
 import { newImportmapRegistry, importmapNote, importmapReset, resolveBareImportFor, pageKeyOf } from "./importmaps";
 
@@ -2878,6 +2878,8 @@ export async function rehydrateClientContext(
       /* fail closed: a broken record installs nothing */
     }
   }
+  /* #831: a rehydrated context also settles a pending navigation waiter */
+  settleVctxPending(clientId, ctx);
   if (!ctx) return undefined;
   capContexts(VCTX, VCTX_CAP);
   const rtid = DIAG.trace(clientId);
@@ -3356,6 +3358,13 @@ export function handleFetch(e: FetchEvent): void {
   if (url.pathname === NAVSET_PATH) {
     e.respondWith(navsetRedirect(e, url));
     return;
+  }
+  /* #831: a document or worker-script navigation creates its client;
+     arm a pending context promise now so subresources racing the serve
+     await the establish seam instead of falling to the referrer
+     ladder. */
+  if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
+    armVctxPending(e.resultingClientId || e.clientId);
   }
   /* Stored-handle transport: the nav handle for a clean committed URL
      is looked up in the nav store (client + path/search key). */
@@ -4557,6 +4566,13 @@ export function handleFetch(e: FetchEvent): void {
           const stripped = url.pathname.slice(currentPrefix().length);
           const relTail = (stripped === "" ? "/" : stripped) + url.search;
           raw = resolveRelative(VCTX, e.clientId, relTail);
+          /* #831: this subresource may have raced the client's document
+             serve (VCTX is written there); await the pending context,
+             bounded, before the referrer compat fallback runs. */
+          if (!raw) {
+            await awaitVctxPending(e.clientId, VCTX_PENDING_BUDGET_MS);
+            raw = resolveRelative(VCTX, e.clientId, relTail);
+          }
           /* #535: a restarted worker has never seen this client id;
              rehydrate the context from the browser-committed client
              URL before the referrer compat fallback runs. */
@@ -4707,6 +4723,13 @@ export function handleFetch(e: FetchEvent): void {
         let ctxDest = legacyFirst || joinedFirst !== null
           ? null
           : resolveRelative(VCTX, e.clientId, url.pathname + url.search);
+        /* #831: the document serve may still be in flight (this request
+           raced it); await the pending context, bounded, before the
+           restart rehydrate and referrer fallback run. */
+        if (!legacyFirst && joinedFirst === null && !ctxDest) {
+          await awaitVctxPending(e.clientId, VCTX_PENDING_BUDGET_MS);
+          ctxDest = resolveRelative(VCTX, e.clientId, url.pathname + url.search);
+        }
         /* #535: a worker restart wiped this client's context; the
            browser-committed client URL re-establishes it before the
            bare path is declared unresolvable. */
@@ -5890,7 +5913,12 @@ export function handleFetch(e: FetchEvent): void {
             self.location.origin,
           );
         }
-        if (newClient && establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)) {
+        const estCtx = newClient
+          ? establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)
+          : null;
+        /* #831: settle the pending context promise armed at navigation start */
+        if (newClient) settleVctxPending(newClient, estCtx);
+        if (estCtx) {
           capContexts(VCTX, VCTX_CAP);
           /* #451: broadcast this document's virtual origin under every
              engine URL it can commit (codec route and query-route clean
@@ -6668,9 +6696,7 @@ export function handleFetch(e: FetchEvent): void {
                 literalOut = null;
               } else {
                 try {
-                  /* #714 gsign-b11: the fresh path's twin of the frame
-                     arm (the owning client's subframe context stamp). */
-                  src = await rewriteJsBody(src, cacheRewriteBase(hit, target), initiator, recaptchaReleaseScript(target), !!contextOf(VCTX, e.clientId)?.subframe);
+                  src = await rewriteJsBody(src, cacheRewriteBase(hit, target), initiator, recaptchaReleaseScript(target));
                   literalOut = src;
                 } catch (err) {
                   /* A wasm load failure must not break the hit: the
@@ -7457,7 +7483,12 @@ export function handleFetch(e: FetchEvent): void {
                  wipe it mid-navigation. */
               /* #708 run 21: the same browsing-surface vouch,
                  resolved once at the serve seam above. */
-              if (navClient && establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched))
+              const estNav = navClient
+                ? establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)
+                : null;
+              /* #831: settle the pending context promise armed at navigation start */
+              if (navClient) settleVctxPending(navClient, estNav);
+              if (estNav)
                 capContexts(VCTX, VCTX_CAP);
               if (e.request.mode === "navigate") {
                 sriClearClient(SRI, navClient);
@@ -7919,10 +7950,6 @@ export function handleFetch(e: FetchEvent): void {
                   /* #819: speculative subresource prefetch off the live
                      document stream. */
                   (items) => prefetchSinkFor(e, initiator).push(items),
-                  /* #714 gsign-b11: a framed document keeps top/parent
-                     location reads native (the renamed symbol read on a
-                     cross-origin embedder Window throws SecurityError). */
-                  e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
                   status: resp.status,
@@ -7954,9 +7981,6 @@ export function handleFetch(e: FetchEvent): void {
                   /* #819: speculative subresource prefetch off the sniffed
                      document stream. */
                   (items) => prefetchSinkFor(e, initiator).push(items),
-                  /* #714 gsign-b11: same frame-mode arm for the sniffed
-                     document. */
-                  e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
                   status: resp.status,
@@ -8180,10 +8204,7 @@ export function handleFetch(e: FetchEvent): void {
               literalOut = null;
             } else {
               try {
-                /* #714 gsign-b11: the owning client's context knows the
-                   frame-ness (a subframe context = top/parent reads stay
-                   native in the globals pass). */
-                src = await rewriteJsBody(src, target, initiator, recaptchaReleaseScript(target), !!ctx?.subframe);
+                src = await rewriteJsBody(src, target, initiator, recaptchaReleaseScript(target));
                 literalOut = src;
               } catch (err) {
                 literalOut = null;
