@@ -1,9 +1,6 @@
-
-
 import { openDb, idbGetAll, idbDelete, idbPut, idbClear, STORE_HISTORY } from "./idb";
 
 export interface VisitItem {
-  /** Milliseconds since epoch, Firefox's visitTime. */
   visitTime: number;
 }
 
@@ -18,7 +15,7 @@ export interface HistoryQuery {
   startTime?: number;
   endTime?: number;
   text?: string;
-  
+
   maxResults?: number;
 }
 
@@ -36,7 +33,6 @@ interface HistoryRecord {
   visits: number[];
 }
 
-
 const ZL_HISTORY_URLS = 10_000;
 const ZL_HISTORY_VISITS = 100;
 const RING_WARN = "zeolite: history store degraded to memory-only";
@@ -45,11 +41,9 @@ export class HistoryStore {
   private readonly byUrl = new Map<string, HistoryRecord>();
   private readonly visited = new Set<VisitedListener>();
   private readonly deleted = new Set<VisitsDeletedListener>();
-  /* sequential ids start past every restored record's id. */
   private seq = 0;
   private hydrated = false;
 
-  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
     this.hydrated = true;
@@ -71,11 +65,10 @@ export class HistoryStore {
     }
     restored.sort((a, b) => a.visits[a.visits.length - 1]! - b.visits[b.visits.length - 1]!);
     for (const r of restored) this.byUrl.set(r.url, r);
-    
+
     this.seq = restored.reduce((m, r) => Math.max(m, r.id), 0);
   }
 
-  
   noteVisit(url: string, ts = Date.now()): void {
     if (typeof url !== "string" || url === "" || url.length > 8192) return;
     const rec = this.byUrl.get(url);
@@ -88,7 +81,7 @@ export class HistoryStore {
     } else {
       this.byUrl.set(url, { id: ++this.seq, url, visits: [ts] });
       if (this.byUrl.size > ZL_HISTORY_URLS) {
-        
+
         let oldest: string | null = null;
         let oldestTs = Infinity;
         for (const [u, r] of this.byUrl) {
@@ -106,10 +99,9 @@ export class HistoryStore {
       try {
         l(item);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
-    
+
     void this.persistOne(url).catch(() => console.warn(RING_WARN));
   }
 
@@ -133,7 +125,6 @@ export class HistoryStore {
       const db = await openDb();
       await Promise.all(urls.map((u) => idbDelete(db, STORE_HISTORY, u)));
     } catch {
-      /* memory-only degradation: the ring is still the truth */
       console.warn(RING_WARN);
     }
   }
@@ -145,7 +136,7 @@ export class HistoryStore {
     const max = typeof query.maxResults === "number" && query.maxResults > 0 ? Math.min(query.maxResults, 100) : 100;
     const out: HistoryItem[] = [];
     for (const r of this.byUrl.values()) {
-      
+
       const last = r.visits[r.visits.length - 1] ?? 0;
       if (last < start || last > end) continue;
       const inWindow = r.visits.filter((t) => t >= start && t <= end).length;
@@ -172,7 +163,6 @@ export class HistoryStore {
     return true;
   }
 
-  
   deleteRange(startTime: number, endTime: number): void {
     if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime) {
       throw new Error("zeolite: history.deleteRange requires startTime <= endTime");
@@ -206,13 +196,12 @@ export class HistoryStore {
     if (had) this.fireDeleted({ allHistory: true, urls: [] });
   }
 
-  
   removeHistory(filter: { since?: number; origins?: string[] }): number {
     const since = typeof filter.since === "number" ? filter.since : -Infinity;
     const origins = Array.isArray(filter.origins) ? new Set(filter.origins) : null;
     const gone: string[] = [];
     for (const [u, r] of [...this.byUrl]) {
-      
+
       const relevant = r.visits.filter((t) => t >= since);
       if (relevant.length === 0) continue;
       if (origins !== null) {
@@ -234,7 +223,6 @@ export class HistoryStore {
     return gone.length;
   }
 
-  
   topSites(limit = 12): HistoryItem[] {
     const rows = [...this.byUrl.values()]
       .map((r) => this.itemView(r))
@@ -257,12 +245,10 @@ export class HistoryStore {
       try {
         l(change);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
 
-  /** Tests only. */
   resetForTests(): void {
     this.byUrl.clear();
     this.visited.clear();

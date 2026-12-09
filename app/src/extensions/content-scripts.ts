@@ -1,5 +1,3 @@
-
-
 import type { ContentScriptSpec, ExtensionId, ExtensionRecord } from "./types";
 import { REGISTRATIONS } from "./registrations";
 import { hostPatternsMatch } from "./permissions";
@@ -37,7 +35,6 @@ export interface ResolvedContentScripts {
   css: string[];
   runAt: ContentScriptSpec["run_at"];
 }
-
 
 export function resolveContentScripts(
   exts: ExtensionRecord[],

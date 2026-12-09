@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "../diag";
 import { openDb, idbDelete, idbGetAll, idbPut, STORE_HANDOFFS } from "./idb";
 import type { ExtensionRecord } from "./types";
@@ -13,7 +11,7 @@ export interface DownloadOptions {
 export interface DownloadOp {
   op: "download";
   id: number;
-  
+
   extId: string;
   url: string;
   filename?: string;
@@ -33,10 +31,9 @@ export interface DownloadState {
   error?: string;
   started: number;
   ended?: number;
-  
+
   recoveredAt?: number;
 }
-
 
 export interface DownloadChange {
   id: number;
@@ -54,7 +51,6 @@ export type DownloadCreatedListener = (item: DownloadState) => void;
 export type DownloadErasedListener = (downloadId: number) => void;
 
 const TERMINAL: Record<string, boolean> = { done: true, error: true, cancelled: true };
-
 
 export const HANDOFF_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -77,14 +73,13 @@ export class DownloadsHost {
   private readonly changed = new Map<string, Set<DownloadsChangedListener>>();
   private readonly created = new Map<string, Set<DownloadCreatedListener>>();
   private readonly erased = new Map<string, Set<DownloadErasedListener>>();
-  
+
   private readonly terminalWarned = new Set<number>();
 
   setDispatch(fn: ((op: DownloadOp) => void) | null): void {
     this.dispatch = fn;
   }
 
-  
   private async persistState(st: DownloadState): Promise<void> {
     try {
       const db = await openDb();
@@ -129,14 +124,13 @@ export class DownloadsHost {
       started: Date.now(),
     };
     this.states.set(id, st);
-    
+
     await this.persistState(st);
-    
+
     this.fireCreated(st.extId, { ...st });
     return id;
   }
 
-  
   applyState(
     id: number,
     status: string,
@@ -177,13 +171,12 @@ export class DownloadsHost {
     };
   }
 
-  
   async load(): Promise<void> {
     let db: IDBDatabase;
     try {
       db = await openDb();
     } catch {
-      return; /* storage unavailable: in-memory registry only */
+      return;
     }
     let rows: unknown[];
     try {
@@ -207,11 +200,11 @@ export class DownloadsHost {
         continue;
       }
       this.states.set(st.id, TERMINAL[st.status] ? st : { ...st, recoveredAt: now });
-      
+
       if (st.id > this.seq) this.seq = st.id;
     }
   }
-  
+
   clearHistory(filter: { since?: number } = {}): number {
     let removed = 0;
     for (const [id, st] of this.states) {
@@ -223,7 +216,6 @@ export class DownloadsHost {
     return removed;
   }
 
-  /** Tests only. */
   resetForTests(): void {
     this.states.clear();
     this.changed.clear();
@@ -233,7 +225,6 @@ export class DownloadsHost {
     this.dispatch = null;
   }
 
-  
   search(ext: ExtensionRecord, query: { id?: number } = {}): DownloadState[] {
     if (!ext.permissions.includes("downloads")) {
       throw new Error("zeolite: permission 'downloads' not granted to this extension");
@@ -253,7 +244,6 @@ export class DownloadsHost {
     return () => set?.delete(l);
   }
 
-  
   notify(extId: string, delta: DownloadChange): void {
     const set = this.changed.get(extId);
     if (!set) return;
@@ -261,12 +251,10 @@ export class DownloadsHost {
       try {
         l(delta);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
 
-  
   async erase(ext: ExtensionRecord, query: { id?: number; limit?: number } = {}): Promise<number[]> {
     if (!ext.permissions.includes("downloads")) {
       throw new Error("zeolite: permission 'downloads' not granted to this extension");
@@ -284,7 +272,6 @@ export class DownloadsHost {
       const db = await openDb();
       for (const st of rows) void idbDelete(db, STORE_HANDOFFS, String(st.id));
     } catch {
-      /* storage unavailable: in-memory registry only */
     }
     return rows.map((s) => s.id);
   }
@@ -316,7 +303,6 @@ export class DownloadsHost {
       try {
         l(item);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
@@ -328,7 +314,6 @@ export class DownloadsHost {
       try {
         l(downloadId);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }

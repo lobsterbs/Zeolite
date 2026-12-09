@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId, ExtensionRecord } from "./types";
 
 export interface NotificationButton {
@@ -20,7 +18,6 @@ export interface NotifyOp {
   op: "create" | "clear";
   extId: ExtensionId;
   id: string;
-  /** Present for op:"create": what the host should render. */
   notification?: { title: string; message: string; iconUrl: string | null; buttons: NotificationButton[] };
 }
 
@@ -84,7 +81,6 @@ export class NotificationsHost {
     return Promise.resolve(nid);
   }
 
-  
   update(ext: ExtensionRecord, id: string, opts: Record<string, unknown>): Promise<boolean> {
     const rec = this.owned(ext, id);
     if (!rec) return Promise.resolve(false);
@@ -116,7 +112,6 @@ export class NotificationsHost {
     return Promise.resolve(out);
   }
 
-  
   getPermissionLevel(ext: ExtensionRecord): Promise<'granted'> {
     if (!ext.permissions.includes('notifications')) {
       return Promise.reject(
@@ -126,12 +121,10 @@ export class NotificationsHost {
     return Promise.resolve('granted');
   }
 
-  
   listFor(extId: ExtensionId): NotificationRecord[] {
     return [...this.notes.values()].filter((n) => n.extId === extId).map((n) => ({ ...n }));
   }
 
-  /** Existence + ownership check for the zl:notifyEvent reply. */
   exists(extId: string, id: string): boolean {
     const rec = this.notes.get(id);
     return !!rec && rec.extId === extId;
@@ -164,7 +157,6 @@ export class NotificationsHost {
     return () => set?.delete(l);
   }
 
-  
   event(extId: string, id: string, kind: NotifyEventKind, buttonIndex?: number): boolean {
     const rec = this.notes.get(id);
     if (!rec || rec.extId !== extId) return false;
@@ -175,7 +167,6 @@ export class NotificationsHost {
         try {
           (l as (...a: unknown[]) => void)(...args);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }
     };

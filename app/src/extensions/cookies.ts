@@ -1,5 +1,3 @@
-
-
 import type { ExtensionRecord } from "./types";
 import { hostPatternsMatch } from "./permissions";
 import { documentCookieWrite, jarDefaultEnumeration, jarRemoveIdentities, onCookieJarChange, isDefaultJarNamespace } from "../cookies";
@@ -26,7 +24,6 @@ function urlFacts(u: string): UrlFacts | null {
   }
 }
 
-/* Same match rule the jar's admission uses (cookies.ts). */
 function domainMatch(host: string, domain: string): boolean {
   if (host === domain) return true;
   return host.endsWith("." + domain) && !/^\d+\.\d+\.\d+\.\d+$/.test(host);
@@ -37,14 +34,12 @@ function pathMatch(reqPath: string, cookiePath: string): boolean {
   return reqPath.startsWith(cookiePath) && (cookiePath.endsWith("/") || reqPath[cookiePath.length] === "/");
 }
 
-
 function applies(c: Cookie, f: UrlFacts, now: number): boolean {
   if (c.expires !== 0 && c.expires <= now) return false;
   if (c.secure && !f.secure) return false;
   return c.hostOnly ? f.host === c.domain : domainMatch(f.host, c.domain);
 }
 
-/** Firefox Cookie view of one jar cookie. */
 function view(c: Cookie): Record<string, unknown> {
   return {
     name: c.name,
@@ -60,7 +55,6 @@ function view(c: Cookie): Record<string, unknown> {
   };
 }
 
-/** Active-profile jar with real origin strings. */
 function activeOrigins(): Array<{ origin: string; cookies: Cookie[] }> {
   const p = jarDefaultEnumeration().find((x) => x.active);
   const out: Array<{ origin: string; cookies: Cookie[] }> = [];
@@ -71,10 +65,6 @@ function activeOrigins(): Array<{ origin: string; cookies: Cookie[] }> {
   return out;
 }
 
-
-/* ---- cookies.onChanged (LB #76: more APIs) ------------------------ */
-
-
 export interface CookieChange {
   cause: "explicit" | "overwrite" | "expired_overwrite";
   removed: boolean;
@@ -83,7 +73,6 @@ export interface CookieChange {
 
 export type CookieChangeListener = (change: CookieChange) => void;
 
-
 const cookieListeners = new Map<CookieChangeListener, ExtensionRecord>();
 
 export function onCookieChanged(ext: ExtensionRecord, l: CookieChangeListener): () => void {
@@ -91,7 +80,6 @@ export function onCookieChanged(ext: ExtensionRecord, l: CookieChangeListener): 
   cookieListeners.set(l, ext);
   return () => cookieListeners.delete(l);
 }
-
 
 let jarSubscribed = false;
 function ensureJarSubscription(): void {
@@ -109,7 +97,6 @@ function ensureJarSubscription(): void {
     emitCookieChange({ cause, removed: !result.stored, cookie: view(c) });
   });
 }
-
 
 function changeVisible(ext: ExtensionRecord, cookie: Record<string, unknown>): boolean {
   if (!ext.permissions.includes("cookies")) return false;
@@ -129,11 +116,9 @@ function emitCookieChange(change: CookieChange): void {
     try {
       l(change);
     } catch {
-      /* a listener must never break the API call */
     }
   }
 }
-
 
 function gate(ext: ExtensionRecord, url: unknown): UrlFacts | string {
   if (!ext.permissions.includes("cookies")) {
@@ -148,14 +133,11 @@ function gate(ext: ExtensionRecord, url: unknown): UrlFacts | string {
   return f;
 }
 
-
 export const ZEOLITE_COOKIE_STORE_ID = "zeolite-default";
-
 
 function storeIdGate(details: Record<string, unknown>): boolean {
   return typeof details?.storeId !== "string" || details.storeId === ZEOLITE_COOKIE_STORE_ID;
 }
-
 
 export function cookiesGetAllCookieStores(): Array<Record<string, unknown>> {
   return [{ id: ZEOLITE_COOKIE_STORE_ID, tabIds: TABS.list().map((t) => t.id) }];
@@ -178,7 +160,7 @@ export function cookiesGet(
   for (const { cookies } of activeOrigins()) {
     for (const c of cookies) {
       if (c.name !== name || !applies(c, f, now) || !pathMatch(f.path, c.path)) continue;
-      
+
       if (!best || c.path.length > best.path.length ||
         (c.path.length === best.path.length && c.created > best.created)) {
         best = c;
@@ -225,7 +207,7 @@ export function cookiesGetAll(
     }
     return Promise.resolve(out);
   }
-  
+
   for (const { origin, cookies } of activeOrigins()) {
     if (!hostPatternsMatch(ext.hostPermissions, origin)) continue;
     for (const c of cookies) {
@@ -265,7 +247,7 @@ export function cookiesSet(
   if (typeof details.expirationDate === "number" && details.expirationDate > 0) {
     parts.push("Expires=" + new Date(details.expirationDate * 1000).toUTCString());
   }
-  
+
   const r = documentCookieWrite(String(details.url), parts.join("; "));
   if (!r.stored && !r.deleted) return Promise.resolve(null);
   return cookiesGet(ext, { url: details.url, name });
@@ -284,7 +266,7 @@ export function cookiesRemove(
   if (!storeIdGate(details)) return Promise.resolve(null);
   const f = g;
   const now = Date.now();
-  
+
   const targets = new Set<string>();
   for (const { cookies } of activeOrigins()) {
     for (const c of cookies) {
@@ -294,7 +276,7 @@ export function cookiesRemove(
     }
   }
   if (!targets.size) return Promise.resolve(null);
-  
+
   const ids = [...targets].map((t) => {
     const [domain, hostOnly, cpath] = t.split("|");
     return { name, domain, hostOnly: hostOnly === "1", path: cpath };
@@ -311,4 +293,3 @@ export function cookiesRemove(
   }
   return Promise.resolve(removedIds > 0 ? { url: String(details.url), name } : null);
 }
-

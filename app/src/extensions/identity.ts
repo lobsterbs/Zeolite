@@ -1,12 +1,9 @@
-
-
 import type { ExtensionRecord } from "./types";
-
 
 export function sha1Hex(input: string): string {
   const bytes = new TextEncoder().encode(input);
   const len = bytes.length;
-  
+
   const blocks = ((len + 8) >> 6) + 1;
   const data = new Uint8Array(blocks * 64);
   data.set(bytes);
@@ -65,9 +62,7 @@ export function sha1Hex(input: string): string {
   return hex(h0) + hex(h1) + hex(h2) + hex(h3) + hex(h4);
 }
 
-
 const REDIRECT_DOMAIN = "extensions.allizom.org";
-
 
 export function redirectUrlFor(extensionId: string, path?: string): string {
   const url = new URL("https://" + sha1Hex(extensionId) + "." + REDIRECT_DOMAIN + "/");
@@ -75,10 +70,9 @@ export function redirectUrlFor(extensionId: string, path?: string): string {
   return url.href;
 }
 
-
 export function identityNs(ext: ExtensionRecord): Record<string, unknown> {
   return {
-    
+
     getRedirectURL: (path?: string): string => redirectUrlFor(ext.id, path),
   };
 }

@@ -1,7 +1,5 @@
 import { encodeDest } from "./codec";
 
-
-
 export const HOSTILE = [
   "content-security-policy",
   "content-security-policy-report-only",
@@ -13,20 +11,20 @@ export const HOSTILE = [
   "permissions-policy",
   "set-cookie",
   "set-cookie2",
-  
+
   "content-encoding",
   "content-length",
-  
+
   "link",
   "content-location",
   "x-original-url",
-  
+
   "clear-site-data",
-  
+
   "report-to",
   "nel",
   "reporting-endpoints",
-  
+
   "timing-allow-origin",
 ];
 
@@ -38,16 +36,14 @@ export function stripHostile(headers: Headers): Headers {
   return out;
 }
 
-
 export function mapRefreshHeader(headers: Headers, dest: string): void {
   const refresh = headers.get("refresh");
   if (!refresh) return;
-  
+
   const m = refresh.match(/url\s*=\s*/i);
   if (!m || m.index === undefined) return;
   let v = refresh.slice(m.index + m[0].length).trim();
-  
-  
+
   if (v.startsWith('"') || v.startsWith("'")) {
     const q = v[0]!;
     const end = v.indexOf(q, 1);
@@ -57,7 +53,7 @@ export function mapRefreshHeader(headers: Headers, dest: string): void {
     if (semi !== -1) v = v.slice(0, semi).trim();
   }
   try {
-    
+
     const full = new URL(v, dest);
     const hash = full.hash;
     full.hash = "";
@@ -66,7 +62,6 @@ export function mapRefreshHeader(headers: Headers, dest: string): void {
     headers.delete("refresh");
   }
 }
-
 
 export function mapLocationHeader(headers: Headers, base: string): void {
   const loc = headers.get("location");
@@ -77,11 +72,8 @@ export function mapLocationHeader(headers: Headers, base: string): void {
     full.hash = "";
     headers.set("location", encodeDest(full.href) + hash);
   } catch {
-    /* unreachable/relative Location: leave as-is */
   }
 }
-
-
 
 export function charsetFromHeader(contentType: string): string | null {
   const m = /charset\s*=\s*"?([A-Za-z0-9:_-]+)"?/i.exec(contentType);
@@ -100,10 +92,9 @@ function latin1(head: Uint8Array, max: number): string {
   return s;
 }
 
-/** The TextDecoder label a rewritable body decodes with. */
 export function resolveCharset(contentType: string, head: Uint8Array | null, html: boolean): string {
   const fromHeader = charsetFromHeader(contentType);
-  
+
   if (head && head.length >= 2) {
     for (const [bom, label] of BOMS) {
       if (bom.every((b, i) => head[i] === b)) return label;
@@ -123,7 +114,6 @@ export function resolveCharset(contentType: string, head: Uint8Array | null, htm
   return html ? "windows-1252" : "utf-8";
 }
 
-
 export function makeDecoder(label: string): TextDecoder {
   try {
     return new TextDecoder(label);
@@ -132,11 +122,9 @@ export function makeDecoder(label: string): TextDecoder {
   }
 }
 
-
 export function decodeBody(buf: ArrayBuffer, contentType: string): string {
   return makeDecoder(resolveCharset(contentType, new Uint8Array(buf), false)).decode(buf);
 }
-
 
 export function utf8ContentType(contentType: string): string {
   const ct = contentType.trim();

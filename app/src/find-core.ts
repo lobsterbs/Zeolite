@@ -1,11 +1,8 @@
-
-
 export interface FindOptions {
   caseSensitive?: boolean;
   wholeWord?: boolean;
   wrap?: boolean;
 }
-
 
 export function buildRegex(pattern: string, o: FindOptions): RegExp | null {
   if (!pattern) return null;
@@ -13,7 +10,6 @@ export function buildRegex(pattern: string, o: FindOptions): RegExp | null {
   if (o.wholeWord) src = "\\b(?:" + src + ")\\b";
   return new RegExp(src, o.caseSensitive ? "g" : "gi");
 }
-
 
 export function matchPositions(data: string, re: RegExp): number[] {
   const r = new RegExp(re.source, re.flags);
@@ -25,7 +21,6 @@ export function matchPositions(data: string, re: RegExp): number[] {
   }
   return out;
 }
-
 
 export function stepOrdinal(cur: number, count: number, dir: 1 | -1, wrap: boolean): number {
   if (count <= 0) return -1;

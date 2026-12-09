@@ -1,5 +1,3 @@
-
-
 export interface InventoryMember {
   name: string;
   kind: "method" | "event" | "constant";
@@ -15,7 +13,6 @@ export function isEventObject(v: unknown): boolean {
   const o = v as Record<string, unknown>;
   return typeof o.addListener === "function" && typeof o.removeListener === "function" && typeof o.hasListener === "function";
 }
-
 
 export function buildInventory(api: Record<string, unknown>): InventoryNamespace[] {
   const out: InventoryNamespace[] = [];
@@ -37,7 +34,6 @@ export function buildInventory(api: Record<string, unknown>): InventoryNamespace
   }
   return out;
 }
-
 
 export const NAMESPACE_COMPAT: Record<string, string[]> = {
   action: ["action.* / browserAction.* / pageAction.*"],

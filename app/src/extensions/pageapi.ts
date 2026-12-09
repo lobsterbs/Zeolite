@@ -1,5 +1,3 @@
-
-
 import { MESSENGER, getExtensionContext } from "./context";
 import { DEVTOOLS } from "./devtools";
 import type { ExtensionRecord } from "./types";
@@ -15,7 +13,7 @@ export const PAGE_APIS = new Set([
   "action",
   "browserAction",
   "pageAction",
-  
+
   "devtools",
 ]);
 
@@ -27,7 +25,6 @@ export interface ExtPageCall {
 function msgOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
-
 
 export function pageCallList(rec: ExtensionRecord, isDevtoolsPage = false): string[] {
   const calls: string[] = ["runtime.getManifest", "runtime.sendMessage"];
@@ -48,7 +45,7 @@ export function pageCallList(rec: ExtensionRecord, isDevtoolsPage = false): stri
   for (const ns of ["contextMenus", "menus"]) {
     for (const op of ["create", "update", "remove", "removeAll"]) calls.push(ns + "." + op);
   }
-  
+
   const actionKindOf = rec.action?.kind;
   if (actionKindOf === "page_action") {
     for (const op of ["isShown", "show", "hide", "getTitle", "setTitle", "getPopup", "setPopup", "setIcon"]) {
@@ -72,12 +69,11 @@ export function pageCallList(rec: ExtensionRecord, isDevtoolsPage = false): stri
     }
   }
   if (isDevtoolsPage) {
-    
+
     calls.push("devtools.inspectedWindow.eval", "devtools.inspectedWindow.reload", "devtools.panels.create");
   }
   return calls;
 }
-
 
 export function pageNamespaceList(rec: ExtensionRecord): string[] {
   const ns: string[] = [];
@@ -110,7 +106,7 @@ export async function handleExtPageCall(
     }
   }
   if (path[0] === "devtools") {
-    
+
     return DEVTOOLS.handleDevtoolsCall(rec, senderClientId, path, args);
   }
   if (path[0] === "runtime" && path[1] === "sendMessage") {
@@ -119,7 +115,7 @@ export async function handleExtPageCall(
         extensionId: rec.id,
         id: rec.id,
         context: "extension-page",
-        
+
         url: null,
       }, args[0]);
       return { ok: true, response: reply };

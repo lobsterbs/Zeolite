@@ -1,5 +1,3 @@
-
-
 import type { ResourceType } from "./rules";
 
 export type InterceptKind =
@@ -18,11 +16,9 @@ export interface InterceptRequestCtx {
 }
 
 export interface InterceptRequestResult {
-  /** Cancel the request (the page sees a 403). */
   block?: boolean;
-  /** Rewrite the destination URL. */
   url?: string;
-  
+
   headers?: Record<string, string>;
 }
 
@@ -34,27 +30,25 @@ export interface InterceptResponseCtx {
 }
 
 export interface InterceptResponseResult {
-  
+
   headers?: Record<string, string>;
-  
+
   body?: (text: string) => string;
-  
+
   stream?: InterceptStreamTransform;
 }
 
-
 export interface InterceptStreamTransform {
-  
+
   stream: TransformStream<Uint8Array, Uint8Array>;
-  
+
   maxInputBytes: number;
-  
+
   firstOutputMs?: number;
 }
 
 export type RequestHandler = (ctx: InterceptRequestCtx) => InterceptRequestResult | void;
 export type ResponseHandler = (ctx: InterceptResponseCtx) => InterceptResponseResult | void;
-
 
 export const BODY_LIMIT = 512 * 1024;
 
@@ -67,7 +61,6 @@ const reqHandlers: Record<Exclude<InterceptKind, "response">, RequestHandler[]> 
 };
 
 const resHandlers: ResponseHandler[] = [];
-
 
 export function intercept(
   kind: InterceptKind,
@@ -89,7 +82,6 @@ export function intercept(
     if (i >= 0) list.splice(i, 1);
   };
 }
-
 
 export function runRequestInterception(
   kinds: Exclude<InterceptKind, "response">[],
@@ -113,7 +105,6 @@ export function runRequestInterception(
   return out;
 }
 
-
 export function runResponseInterception(
   ctx: InterceptResponseCtx,
 ): {
@@ -135,7 +126,7 @@ export function runResponseInterception(
     }
     if (!r) continue;
     if (r.headers) out.headers = { ...(out.headers ?? {}), ...r.headers };
-    
+
     if (!out.stream && !out.body) {
       if (r.stream) out.stream = r.stream;
       else if (r.body) out.body = r.body;
@@ -144,7 +135,6 @@ export function runResponseInterception(
   return out;
 }
 
-/** Tests only: drop every registered handler. */
 export function resetInterceptorsForTests(): void {
   for (const k of Object.keys(reqHandlers) as Exclude<InterceptKind, "response">[]) {
     reqHandlers[k].length = 0;

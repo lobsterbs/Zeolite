@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId } from "./types";
 import { idbGet, idbGetAllKeys, idbPut, openDb, STORE_STORAGE } from "./idb";
 
@@ -7,7 +5,6 @@ export type StorageAreaName = "local" | "sync" | "session";
 export type StorageValue = null | boolean | number | string | StorageValue[] | { [k: string]: StorageValue };
 export type StorageChange = { oldValue: StorageValue | undefined; newValue: StorageValue | undefined };
 export type ChangeListener = (changes: Record<string, StorageChange>, area: string) => void;
-
 
 export const SYNC_QUOTA_BYTES = 102400;
 export const SYNC_QUOTA_BYTES_PER_ITEM = 8192;
@@ -17,7 +14,6 @@ export const SYNC_MAX_WRITE_OPERATIONS_PER_MINUTE = 120;
 
 const DEFAULT_QUOTA = { local: 5 * 1024 * 1024, sync: SYNC_QUOTA_BYTES, session: 1 * 1024 * 1024 };
 
-
 export type SessionAccessLevel =
   | "TRUSTED_CONTEXTS_ONLY"
   | "TRUSTED_AND_UNTRUSTED_CONTEXTS";
@@ -26,7 +22,6 @@ const sessionAccess = new Map<ExtensionId, SessionAccessLevel>();
 export function sessionAccessLevelOf(id: ExtensionId): SessionAccessLevel {
   return sessionAccess.get(id) ?? "TRUSTED_CONTEXTS_ONLY";
 }
-
 
 export function setSessionAccessLevel(id: ExtensionId, arg: unknown): void {
   const level =
@@ -49,11 +44,9 @@ export function dropSessionAccess(id: ExtensionId): void {
   sessionAccess.delete(id);
 }
 
-
 export function contentScriptMayUseSession(id: ExtensionId): boolean {
   return sessionAccessLevelOf(id) === "TRUSTED_AND_UNTRUSTED_CONTEXTS";
 }
-
 
 export function makeManagedArea(): Record<string, unknown> {
   const readOnly = (): Promise<never> =>
@@ -63,7 +56,7 @@ export function makeManagedArea(): Record<string, unknown> {
       if (keys === null || keys === undefined) return {};
       if (typeof keys === "string") return {};
       if (Array.isArray(keys)) return {};
-      
+
       if (typeof keys === "object") return { ...(keys as Record<string, unknown>) };
       return {};
     },
@@ -73,7 +66,6 @@ export function makeManagedArea(): Record<string, unknown> {
     clear: readOnly,
   };
 }
-
 
 class WriteRateLimiter {
   private readonly ops: number[] = [];
@@ -99,7 +91,6 @@ class WriteRateLimiter {
 }
 const PREFIX = (id: ExtensionId, area: StorageAreaName, key: string): string =>
   id + ":" + area + ":" + key;
-
 
 function freeze(v: unknown): { ok: boolean; json: string } {
   try {
@@ -128,7 +119,7 @@ export class ExtensionStorageArea {
     private readonly id: ExtensionId,
     readonly name: StorageAreaName,
     private readonly area: "local" | "sync" | "session",
-    
+
     private readonly quotaOverride?: number
   ) {}
 
@@ -169,7 +160,7 @@ export class ExtensionStorageArea {
     const defaults: Record<string, StorageValue> = typeof keys === "object" && !Array.isArray(keys) ? keys : {};
     for (const k of wanted) {
       const json = this.mem.get(k);
-      
+
       if (json !== undefined) {
         out[k] = thaw(json);
       } else if (k in defaults) {
@@ -183,7 +174,7 @@ export class ExtensionStorageArea {
     const db = this.area === "session" ? null : await openDb();
     const changes: Record<string, StorageChange> = {};
     if (this.area === "sync") {
-      
+
       const keys = new Set([...this.mem.keys(), ...Object.keys(items)]);
       if (keys.size > SYNC_MAX_ITEMS) {
         throw new Error("zeolite: storage.sync MAX_ITEMS (" + SYNC_MAX_ITEMS + ") exceeded");

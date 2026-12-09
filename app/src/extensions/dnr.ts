@@ -1,16 +1,11 @@
-
-
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbPut, idbDelete, STORE_DNR, STORE_FILES } from "./idb";
 import { hostPatternsMatch } from "./permissions";
-
-/* ---- quotas (engine-defined, documented) ---- */
 
 export const MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES = 5000;
 export const GUARANTEED_MINIMUM_STATIC_RULES = 5000;
 export const MAX_NUMBER_OF_STATIC_RULESETS = 100;
 export const MAX_NUMBER_OF_ENABLED_STATIC_RULESETS = 50;
-
 
 export const DYNAMIC_RULESET_ID = "_dynamic";
 export const SESSION_RULESET_ID = "_session";
@@ -19,15 +14,11 @@ export const MAX_NUMBER_OF_SESSION_RULES = 5000;
 export const MAX_NUMBER_OF_REGEX_RULES = 1000;
 export const MAX_NUMBER_OF_DISABLED_STATIC_RULES = 5000;
 
-/* ---- vocabulary ---- */
-
-
 const RESOURCE_TYPES = new Set([
   "main_frame", "sub_frame", "stylesheet", "script", "image", "imageset",
   "font", "object", "xmlhttprequest", "ping", "csp_report", "media",
   "websocket", "webtransport", "webbundle", "other",
 ]);
-
 
 const ACTION_CLASS: Record<string, number> = {
   allow: 0,
@@ -38,14 +29,11 @@ const ACTION_CLASS: Record<string, number> = {
   modifyHeaders: 5,
 };
 
-/* ---- shapes ---- */
-
 export interface DnrModifyHeaderOp {
   header: string;
   operation: "set" | "remove" | "append";
   value?: string;
 }
-
 
 export interface DnrRequestFacts {
   url: string;
@@ -54,13 +42,11 @@ export interface DnrRequestFacts {
   initiator?: string;
 }
 
-/** One static ruleset declared by a manifest. */
 export interface DnrRulesetSpec {
   id: string;
   path: string;
   enabled: boolean;
 }
-
 
 export interface DnrExtView {
   id: ExtensionId;
@@ -70,14 +56,11 @@ export interface DnrExtView {
   staticRulesets: DnrRulesetSpec[];
 }
 
-
 export type DnrVerdict = { kind: "none" } | { kind: "block" } | { kind: "redirect"; url: string };
 
 export type DnrPermProvider = () => DnrExtView[];
 
-
 type DnrMatchSource = "session" | "dynamic" | "static";
-
 
 export interface DnrMatchedRule {
   extensionId: string;
@@ -91,7 +74,6 @@ export interface DnrMatchedRule {
   redirectUrl?: string;
   timestamp: number;
 }
-
 
 const MATCHED_LOG_MAX = 500;
 
@@ -116,11 +98,9 @@ interface NormRule {
   excludedInitiatorDomains: Set<string> | null;
   requestMethods: Set<string> | null;
   raw: unknown;
-  
+
   rulesetId?: string;
 }
-
-/* ---- validation ---- */
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -138,7 +118,6 @@ function strDomainArr(v: unknown, field: string): string[] | null {
   }
   return out;
 }
-
 
 export function urlFilterToRegex(filter: string): RegExp {
   const anchoredStart = filter.startsWith("|");
@@ -176,7 +155,6 @@ function validateHeaderOps(v: unknown, field: string): DnrModifyHeaderOp[] {
   return out;
 }
 
-
 export function validateRule(v: unknown): NormRule {
   if (!isObj(v)) throw new Error("zeolite: rule must be an object");
   const id = v.id;
@@ -201,11 +179,11 @@ export function validateRule(v: unknown): NormRule {
       "zeolite: rule.action.type must be block, allow, modifyHeaders, redirect, upgradeScheme or allowAllRequests",
     );
   }
-  
+
   if ((actionType === "upgradeScheme" || actionType === "allowAllRequests") && actionRaw.redirect !== undefined) {
     throw new Error("zeolite: rule action '" + actionType + "' does not take a redirect object");
   }
-  
+
   let redirectUrl: string | null = null;
   if (actionType === "redirect") {
     const rd = actionRaw.redirect;
@@ -297,8 +275,6 @@ export function validateRule(v: unknown): NormRule {
   };
 }
 
-/* ---- matching ---- */
-
 function hostOf(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -306,7 +282,6 @@ function hostOf(url: string): string | null {
     return null;
   }
 }
-
 
 function domainMatches(host: string, domain: string): boolean {
   return host === domain || host.endsWith("." + domain);
@@ -344,7 +319,6 @@ function matchRule(r: NormRule, f: DnrRequestFacts): boolean {
   return true;
 }
 
-
 function parseTestRequest(request: unknown): DnrRequestFacts {
   if (!isObj(request)) throw new Error("zeolite: request must be an object");
   if (typeof request.url !== "string") throw new Error("zeolite: request.url must be a string");
@@ -365,12 +339,8 @@ function throwBadOptions(): never {
   throw new Error("zeolite: options must be an object");
 }
 
-/* ---- #521 slice 3: allowAllRequests frame bypass ---- */
-
-
 const BYPASS_TTL_MS = 10 * 60_000;
 const BYPASS_MAX_ORIGINS = 256;
-
 
 function upgradeSchemeTarget(url: string): string | null {
   let u: URL;
@@ -385,8 +355,6 @@ function upgradeSchemeTarget(url: string): string | null {
   return u.href;
 }
 
-/* ---- registry ---- */
-
 interface StaticCacheEntry {
   key: string;
   rules: NormRule[];
@@ -396,26 +364,25 @@ interface StaticCacheEntry {
 export class DnrRegistry {
   private readonly dynamic = new Map<ExtensionId, Map<number, NormRule>>();
   private readonly session = new Map<ExtensionId, Map<number, NormRule>>();
-  
+
   private readonly enabledStatic = new Map<ExtensionId, Set<string>>();
-  
+
   private readonly disabledStaticRules = new Map<ExtensionId, Map<string, Set<number>>>();
   private readonly staticCache = new Map<ExtensionId, StaticCacheEntry>();
   private provider: DnrPermProvider | null = null;
-  
+
   private hydrated = false;
   private readonly inflight = new Set<Promise<void>>();
-  
+
   private readonly matchedLog: DnrMatchedRule[] = [];
   private readonly matchedListeners = new Set<(m: DnrMatchedRule) => void>();
-  
+
   private readonly frameBypass = new Map<ExtensionId, Map<string, { priority: number; until: number }>>();
 
   setPermProvider(p: DnrPermProvider): void {
     this.provider = p;
   }
 
-  
   private bestMatch(
     f: DnrRequestFacts,
     v: DnrExtView,
@@ -428,7 +395,7 @@ export class DnrRegistry {
     let bestSource: DnrMatchSource = "dynamic";
     const consider = (r: NormRule, rank: number): void => {
       if (!matchRule(r, f)) return;
-      
+
       if (bypass !== null && r.priority <= bypass.priority) return;
       const cls = ACTION_CLASS[r.actionType] ?? 9;
       const cur = best;
@@ -454,7 +421,6 @@ export class DnrRegistry {
     return snap ? snap.has(rs.id) : rs.enabled;
   }
 
-  
   private ensureStatic(v: DnrExtView): StaticCacheEntry {
     const enabled = v.staticRulesets.filter((rs) => this.effectiveEnabled(v, rs));
     const key = enabled.map((rs) => rs.id).sort().join("\u0000");
@@ -485,24 +451,22 @@ export class DnrRegistry {
           for (const item of arr) {
             try {
               const nr = validateRule(item);
-              
+
               if (disabled !== undefined && disabled.has(nr.id)) continue;
               nr.rulesetId = rs.id;
               rules.push(nr);
             } catch {
-              /* an invalid static rule is silently ignored */
             }
           }
         }
       } catch {
-        
+
       }
     })();
     this.staticCache.set(v.id, entry);
     return entry;
   }
 
-  
   async decideRequestVerdict(f: DnrRequestFacts): Promise<DnrVerdict> {
     const views = this.provider?.() ?? [];
     let redirect: string | null = null;
@@ -517,21 +481,21 @@ export class DnrRegistry {
         st = entry.rules;
       }
       if (!dyn && !ses && !(st && st.length > 0)) continue;
-      
+
       const bypass = this.liveBypass(v, f);
       if (bypass !== null && f.type === "sub_frame") {
-        
+
         this.armBypass(v.id, originOf(f.url), bypass.priority);
       }
       const best = this.bestMatch(f, v, st, bypass);
       if (best === null) continue;
       if (best.rule.actionType === "block") {
-        
+
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         this.recordMatch(v, best.rule, best.source, f, "block");
         return { kind: "block" };
       }
-      
+
       if (best.rule.actionType === "upgradeScheme" && redirect === null) {
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         const up = upgradeSchemeTarget(f.url);
@@ -540,7 +504,7 @@ export class DnrRegistry {
           redirect = up;
         }
       }
-      
+
       if (best.rule.actionType === "allowAllRequests") {
         if (v.withHostAccess && !hostPatternsMatch(v.hosts, f.url)) continue;
         if (f.type === "main_frame" || f.type === "sub_frame") {
@@ -556,12 +520,10 @@ export class DnrRegistry {
     return redirect !== null ? { kind: "redirect", url: redirect } : { kind: "none" };
   }
 
-  
   async decideRequest(f: DnrRequestFacts): Promise<boolean> {
     return (await this.decideRequestVerdict(f)).kind === "block";
   }
 
-  
   private recordMatch(v: DnrExtView, r: NormRule, source: DnrMatchSource, f: DnrRequestFacts, kind: "block" | "redirect", redirectUrl?: string): void {
     const rec: DnrMatchedRule = {
       extensionId: v.id,
@@ -581,17 +543,14 @@ export class DnrRegistry {
       try {
         l(rec);
       } catch {
-        /* a broken debug listener is swallowed */
       }
     }
   }
 
-  
   async getMatchedRules(): Promise<DnrMatchedRule[]> {
     return this.matchedLog.slice();
   }
 
-  
   readonly onRuleMatchedDebug = {
     addListener: (l: (m: DnrMatchedRule) => void): void => {
       this.matchedListeners.add(l);
@@ -602,9 +561,6 @@ export class DnrRegistry {
     hasListener: (l: (m: DnrMatchedRule) => void): boolean => this.matchedListeners.has(l),
   };
 
-  /* ---- #521 slice 3: allowAllRequests frame bypass ---- */
-
-  
   private liveBypass(v: DnrExtView, f: DnrRequestFacts): { priority: number; until: number } | null {
     const map = this.frameBypass.get(v.id);
     if (!map || map.size === 0) return null;
@@ -615,7 +571,6 @@ export class DnrRegistry {
     return e;
   }
 
-  
   private armBypass(id: ExtensionId, origin: string | null, priority: number): void {
     if (origin === null) return;
     let map = this.frameBypass.get(id);
@@ -632,7 +587,6 @@ export class DnrRegistry {
     }
   }
 
-  
   private modifyAllowed(v: DnrExtView, f: DnrRequestFacts): boolean {
     if (!hostPatternsMatch(v.hosts, f.url)) return false;
     if (f.type === "sub_frame" && f.initiator && !hostPatternsMatch(v.hosts, f.initiator)) return false;
@@ -657,17 +611,13 @@ export class DnrRegistry {
     return out;
   }
 
-  
   applyRequestHeaders(f: DnrRequestFacts, headers: Headers): void {
     for (const { ops } of this.walkHeaderOps(f, (r) => r.requestHeaders)) applyOps(headers, ops);
   }
 
-  /** Engine hook: same for response headers. */
   applyResponseHeaders(f: DnrRequestFacts, headers: Headers): void {
     for (const { ops } of this.walkHeaderOps(f, (r) => r.responseHeaders)) applyOps(headers, ops);
   }
-
-  
 
   private parseUpdate(update: unknown): { adds: NormRule[]; removes: number[] } {
     if (!isObj(update)) throw new Error("zeolite: update must be an object");
@@ -772,7 +722,6 @@ export class DnrRegistry {
     this.persist(id);
   }
 
-  /** Chrome's getEnabledRulesets shape: ruleset id to disabled flag. */
   getEnabledRulesets(id: ExtensionId): Record<string, { disabled: boolean }> {
     const view = (this.provider?.() ?? []).find((v) => v.id === id) ?? null;
     const out: Record<string, { disabled: boolean }> = {};
@@ -789,9 +738,6 @@ export class DnrRegistry {
     return Math.max(0, GUARANTEED_MINIMUM_STATIC_RULES - entry.rules.length);
   }
 
-  
-
-  
   isRegexSupported(regexValue: unknown, _caseSensitive?: unknown): { isSupported: boolean; reason?: string } {
     if (typeof regexValue !== "string") {
       return { isSupported: false, reason: "regexValue must be a string" };
@@ -807,13 +753,11 @@ export class DnrRegistry {
     }
   }
 
-  
   private knownRulesets(id: ExtensionId): Set<string> {
     const view = (this.provider?.() ?? []).find((v) => v.id === id) ?? null;
     return new Set(view ? view.staticRulesets.map((rs) => rs.id) : []);
   }
 
-  
   async updateStaticRules(id: ExtensionId, update: unknown): Promise<void> {
     if (!isObj(update)) throw new Error("zeolite: update must be an object");
     const rulesetId = update.rulesetId;
@@ -853,7 +797,6 @@ export class DnrRegistry {
     this.persist(id);
   }
 
-  
   getDisabledRuleIds(id: ExtensionId, options: unknown): { rulesetIds: number[] } {
     if (!isObj(options) || typeof options.rulesetId !== "string" || options.rulesetId.length === 0) {
       throw new Error("zeolite: options.rulesetId must be a non-empty string");
@@ -866,7 +809,6 @@ export class DnrRegistry {
     return { rulesetIds: set ? [...set].sort((a, b) => a - b) : [] };
   }
 
-  
   async testMatchOutcome(
     id: ExtensionId,
     request: unknown,
@@ -906,18 +848,15 @@ export class DnrRegistry {
     return { effect, matchedRules: matched };
   }
 
-  /* ---- persistence (#594's alarms pattern) ---- */
-
   private persist(id: ExtensionId): void {
     if (!this.hydrated) {
-      /* pre-hydration writes would clobber boot state with partials */
       return;
     }
     const p = openDb()
       .then((db) =>
         idbPut(db, STORE_DNR, id, {
           dynamic: this.getDynamicRules(id),
-          
+
           enabledStatic: this.enabledStatic.has(id) ? [...this.enabledStatic.get(id)!] : null,
           disabledStatic: [...(this.disabledStaticRules.get(id)?.entries() ?? [])].map(
             ([rs, ids]) => [rs, [...ids]] as const,
@@ -931,10 +870,9 @@ export class DnrRegistry {
     });
   }
 
-  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
-    this.hydrated = true; /* set first: mutations from here on persist */
+    this.hydrated = true;
     try {
       const db = await openDb();
       const keys = await idbGetAllKeys(db, STORE_DNR);
@@ -948,16 +886,15 @@ export class DnrRegistry {
             const r = validateRule(item);
             map.set(r.id, r);
           } catch {
-            /* a corrupted persisted rule is skipped, never trusted */
           }
         }
         if (map.size > 0) this.dynamic.set(extId, map);
         const enabled = Array.isArray(rec.enabledStatic) ? rec.enabledStatic : [];
-        
+
         if (rec.enabledStatic !== null && enabled.every((e) => typeof e === "string")) {
           this.enabledStatic.set(extId, new Set(enabled as string[]));
         }
-        
+
         if (Array.isArray(rec.disabledStatic)) {
           const perExt = new Map<string, Set<number>>();
           for (const pair of rec.disabledStatic) {
@@ -971,11 +908,9 @@ export class DnrRegistry {
         }
       }
     } catch {
-      /* no IndexedDB: in-memory rules only, the pre-persist behavior */
     }
   }
 
-  /** Engine hook: drop everything an extension owned (uninstall). */
   async drop(id: ExtensionId): Promise<void> {
     this.dynamic.delete(id);
     this.session.delete(id);
@@ -987,16 +922,13 @@ export class DnrRegistry {
       const db = await openDb();
       await idbDelete(db, STORE_DNR, id);
     } catch {
-      /* store gone; memory is already dropped */
     }
   }
 
-  /** Tests: await every in-flight persistence write. */
   async flushForTests(): Promise<void> {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
   }
 
-  
   resetForTests(): void {
     this.dynamic.clear();
     this.session.clear();

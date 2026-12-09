@@ -1,5 +1,3 @@
-
-
 const DB_NAME = "zl-extensions";
 
 const DB_VERSION = 9;
@@ -8,7 +6,6 @@ export const STORE_FILES = "files";
 export const STORE_STORAGE = "storage";
 export const STORE_COOKIES = "cookies";
 export const STORE_DOWNLOADS = "downloads";
-/* #118: partial download bytes per registry entry id. */
 export const STORE_PARTIALS = "download-partials";
 
 export const STORE_HANDOFFS = "download-handoffs";
@@ -48,14 +45,13 @@ export function openDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => {
-      
+
       dbp = null;
       reject(req.error ?? new Error("zeolite: indexeddb open failed"));
     };
   });
   return dbp;
 }
-
 
 export function resetDbForTests(): void {
   dbp = null;

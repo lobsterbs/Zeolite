@@ -1,5 +1,3 @@
-
-
 import type { ExtensionRecord, ExtensionId } from "./types";
 import { extensionUrl } from "./origin";
 import { TABS, tabView, changeView } from "./tabs";
@@ -91,12 +89,10 @@ export function makeEvent<L>(): EventNamespace<L> & { _listeners: Set<L> } {
 export interface ApiDeps {
   messenger: ExtensionMessenger;
   storage: { local: ExtensionStorageArea; sync: ExtensionStorageArea; session: ExtensionStorageArea };
-  
-  
+
   i18n?: I18nResolved;
   manager?: ExtensionManager;
 }
-
 
 function chromePortShape(p: ExtensionPort): {
   name: string;
@@ -148,9 +144,6 @@ function wrapArea(area: ExtensionStorageArea): Record<string, unknown> {
   };
 }
 
-/* ---- tabs / windows event plumbing -------------------------------- */
-
-
 function tabsEventArgs(
   ext: ExtensionRecord,
   kind: "created" | "updated" | "activated" | "removed",
@@ -179,12 +172,11 @@ function makeTabsEvent(
       offs.set(l, TABS.subscribe((ev) => {
         const args = tabsEventArgs(ext, kind, ev);
         if (!args) return;
-        
+
         if (kind === "updated" && args[1] && typeof args[1] === "object" && Object.keys(args[1]).length === 0) return;
         try {
           l(...args);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }));
     },
@@ -195,7 +187,6 @@ function makeTabsEvent(
     hasListener: (l) => offs.has(l),
   };
 }
-
 
 function makeWebNavEvent(
   ext: ExtensionRecord,
@@ -214,7 +205,6 @@ function makeWebNavEvent(
         try {
           l(info);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       };
       const urls = (Array.isArray(filter?.urls) ? filter!.urls : []).map(String);
@@ -261,7 +251,6 @@ function makeMenusEvent(extId: ExtensionId): EventNamespace<(info: unknown, tab:
         try {
           l(info, tab);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }));
     },
@@ -272,7 +261,6 @@ function makeMenusEvent(extId: ExtensionId): EventNamespace<(info: unknown, tab:
     hasListener: (l) => offs.has(l),
   };
 }
-
 
 function makeDownloadsEvent(extId: ExtensionId): EventNamespace<(delta: unknown) => void> {
   const offs = new Map<unknown, () => void>();
@@ -283,7 +271,6 @@ function makeDownloadsEvent(extId: ExtensionId): EventNamespace<(delta: unknown)
         try {
           l(delta);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }));
     },
@@ -294,7 +281,6 @@ function makeDownloadsEvent(extId: ExtensionId): EventNamespace<(delta: unknown)
     hasListener: (l) => offs.has(l),
   };
 }
-
 
 function hostOs(ua: string): string {
   if (/Android/i.test(ua)) return "android";
@@ -326,7 +312,6 @@ function hostBrowserInfo(): { name: string; version: string } {
   const m = /(Firefox|Edg|OPR|Chrome)[/]([0-9.]+)/.exec(ua);
   return { name: brand, version: m ? m[1] : "" };
 }
-
 
 function legacyInjectCall(
   kind: "js" | "css" | "rmcss",
@@ -379,10 +364,9 @@ function legacyInjectCall(
   if (kind !== "js" && d.cssOrigin !== undefined && d.cssOrigin !== "author") {
     throw new Error("zeolite: cssOrigin '" + String(d.cssOrigin) + "' is not available (the page listener injects author styles only)");
   }
-  
+
   return { tabId, details: out, callback };
 }
-
 
 function finishLegacyInject<T>(p: Promise<T>, callback?: (value?: unknown) => void): Promise<T> {
   if (callback) {
@@ -401,7 +385,7 @@ export function buildApi(
   sender: MessageSender,
   deps: ApiDeps
 ): { browser: Record<string, unknown>; chrome: Record<string, unknown> } {
-  
+
   const offs = new Map<unknown, () => void>();
   function bridged<L>(reg: (l: L) => () => void): EventNamespace<L> {
     return {
@@ -416,12 +400,12 @@ export function buildApi(
       hasListener: (l: L) => offs.has(l),
     };
   }
-  
+
   const onSuspendEvent = makeEvent<() => void>();
   if (sender.context === "background" && backgroundIsServiceWorker(ext)) {
     registerSuspendEvent(ext.id, onSuspendEvent);
   }
-  
+
   const i18nRes: I18nResolved =
     deps.i18n ?? {
       locale: typeof ext.manifest.default_locale === "string" ? ext.manifest.default_locale : "en",
@@ -429,35 +413,34 @@ export function buildApi(
     };
   const runtime = {
     id: ext.id,
-    
+
     getManifest: (): Record<string, unknown> =>
       substituteManifestStrings(JSON.parse(JSON.stringify(ext.manifest)) as Record<string, unknown>, i18nRes),
     getURL: (path: string): string => extensionUrl(ext.id, path),
-    
+
     getPlatformInfo: (): Promise<{ os: string; arch: string }> =>
       Promise.resolve(hostPlatformInfo()),
     getBrowserInfo: (): Promise<{ name: string; version: string }> =>
       Promise.resolve(hostBrowserInfo()),
-    
+
     getContexts: async (): Promise<Array<{ contextType: string }>> => [
       { contextType: "BACKGROUND" },
       ...pageClientsOf(ext.id).map(() => ({ contextType: "TAB" })),
     ],
-    
+
     requestUpdateCheck: (): Promise<{ status: "no_update" }> => Promise.resolve({ status: "no_update" }),
-    
+
     setUninstallURL: (url?: unknown) => {
       setUninstallUrlOf(ext.id, url);
       return Promise.resolve();
     },
-    
-    
+
     openOptionsPage: (): Promise<void> => {
       const url = extPageOpenUrl(ext, "options");
       if (!url) return Promise.reject(new Error("zeolite: no options page declared"));
       return TABS.create({ url, active: true }).then(() => undefined);
     },
-    
+
     reload: (): void => {
       if (!mgr) throw new Error("zeolite: no manager attached to this engine");
       void (async () => {
@@ -466,12 +449,12 @@ export function buildApi(
         const live = mgr.get(ext.id);
         if (!live || !live.enabled || !live.background) return;
         if (backgroundIsServiceWorker(live)) {
-          idleTerminate(ext.id); /* the next event wakes the fresh code */
+          idleTerminate(ext.id);
           return;
         }
         await bootExtension(live);
       })().catch(() => {
-        
+
       });
     },
     sendMessage: (...args: unknown[]): Promise<unknown> => {
@@ -483,14 +466,14 @@ export function buildApi(
       return deps.messenger.sendMessage(ext.id, sender, a);
     },
     onMessage: bridged<MessageListener>((l) => deps.messenger.onMessage(ext.id, l)),
-    
+
     connect: (...args: unknown[]): ExtensionPort => {
       const [a, b] = args;
       const nameOf = (v: unknown): string =>
         v && typeof v === "object" && typeof (v as { name?: unknown }).name === "string"
           ? (v as { name: string }).name
           : "";
-      
+
       if (typeof a === "string" && args.length > 1) {
         const name = nameOf(b);
         if (a === ext.id) return chromePortShape(deps.messenger.connect(ext.id, name, sender)) as unknown as ExtensionPort;
@@ -505,19 +488,19 @@ export function buildApi(
     get lastError(): null {
       return null;
     },
-    
+
     onInstalled: makeEvent<(details: unknown) => void>(),
     onStartup: makeEvent<() => void>(),
-    
+
     onUpdateAvailable: makeEvent<(details: unknown) => void>(),
     onSuspend: onSuspendEvent,
-    
+
     onMessageExternal: bridged<MessageListener>((l) => deps.messenger.onMessageExternal(ext.id, l)),
     onConnectExternal: bridged<ConnectListener>((l) =>
       deps.messenger.onConnectExternal(ext.id, (raw) => l(chromePortShape(raw) as unknown as ExtensionPort)),
     ),
   };
-  
+
   const extensionNs =
     ext.manifestVersion === 2
       ? {
@@ -525,7 +508,7 @@ export function buildApi(
           getURL: runtime.getURL,
           getBackgroundPage: (): null => null,
           getViews: (): unknown[] => [],
-          
+
           isAllowedFileSchemeAccess: (): Promise<boolean> => Promise.resolve(false),
           isAllowedIncognitoAccess: (): Promise<boolean> => Promise.resolve(false),
           get lastError(): null {
@@ -533,9 +516,9 @@ export function buildApi(
           },
         }
       : undefined;
-  
+
   const i18nNs = makeI18nNs(i18nRes);
-  
+
   const storageNs = ext.permissions.includes("storage")
     ? (() => {
         const areas = [deps.storage.local, deps.storage.sync, deps.storage.session];
@@ -546,7 +529,6 @@ export function buildApi(
               try {
                 l(changes, area);
               } catch {
-                /* a broken listener is the extension's own problem */
               }
             };
             for (const a of areas) a.addListener(wrap);
@@ -572,16 +554,16 @@ export function buildApi(
           },
           session: {
             ...wrapArea(deps.storage.session),
-            
+
             setAccessLevel: (arg: unknown) => setSessionAccessLevel(ext.id, arg),
           },
-          
+
           managed: makeManagedArea(),
           onChanged,
         };
       })()
     : undefined;
-  
+
   const tabsLegacyNs =
     ext.manifest.manifest_version === 2
       ? {
@@ -592,10 +574,10 @@ export function buildApi(
               if (tabId === undefined) {
                 return Promise.reject(new Error("zeolite: tabs.executeScript requires a tabId (no active tab)"));
               }
-              
+
               return finishLegacyInject(
                 SCRIPTING.legacyExecute(ext, tabId, call.details).then((results) => {
-                  
+
                   const failed = results.find((r) => typeof r.error === "string");
                   if (failed) throw new Error(failed.error);
                   return results.map((r) => r.result);
@@ -603,7 +585,7 @@ export function buildApi(
                 call.callback,
               );
             } catch (e) {
-              
+
               return Promise.reject(e instanceof Error ? e : new Error(String(e)));
             }
           },
@@ -634,7 +616,6 @@ export function buildApi(
         }
       : undefined;
 
-  
   const tabsNs = {
     get: (id: number) => {
       const t = TABS.get(id);
@@ -643,7 +624,7 @@ export function buildApi(
     getCurrent: () =>
       Promise.reject(new Error("zeolite: tabs.getCurrent may only be called from a tab context")),
     query: (q: Record<string, unknown> = {}) => {
-      
+
       if (!ext.permissions.includes("tabs") && (q.url !== undefined || q.title !== undefined)) {
         return Promise.resolve(
           TABS.query(q)
@@ -660,9 +641,8 @@ export function buildApi(
     remove: (ids: number | number[]) => TABS.remove(Array.isArray(ids) ? ids : [ids]),
     sendMessage: (tabId: number, msg: unknown, options?: { frameId?: number }) =>
       TABS.sendMessage(ext, tabId, msg, options),
-    /* #519: Firefox's TAB_ID_NONE (-1) for no-browser-window states. */
     TAB_ID_NONE: -1,
-    
+
     duplicate: (tabId: number, props?: { index?: number; active?: boolean }) => {
       const t = TABS.get(tabId);
       if (!t) return Promise.reject(new Error("Invalid tab ID: " + tabId));
@@ -672,7 +652,7 @@ export function buildApi(
         ...(props?.index !== undefined ? { index: props.index } : {}),
       });
     },
-    
+
     highlight: async (info: { tabs?: unknown }) => {
       const ids = info && typeof info === "object" && Array.isArray(info.tabs) ? info.tabs : null;
       if (!ids || ids.length === 0) {
@@ -685,14 +665,14 @@ export function buildApi(
       }
       await TABS.update(ids[ids.length - 1] as number, { active: true });
     },
-    
+
     ...(tabsLegacyNs ?? {}),
     onCreated: makeTabsEvent(ext, "created"),
     onUpdated: makeTabsEvent(ext, "updated"),
     onActivated: makeTabsEvent(ext, "activated"),
     onRemoved: makeTabsEvent(ext, "removed"),
   };
-  
+
   const win = (populate: boolean) => ({
     id: 1,
     focused: true,
@@ -713,22 +693,22 @@ export function buildApi(
     getAll: (opts?: { populate?: boolean }) => Promise.resolve([win(!!opts?.populate)]),
     onFocusChanged: makeEvent<(windowId: number) => void>(),
   };
-  
+
   const scriptingNs = {
     executeScript: (inj: ScriptingInjection) => SCRIPTING.executeScript(ext, inj),
     insertCSS: (inj: ScriptingInjection) => SCRIPTING.insertCSS(ext, inj),
     removeCSS: (inj: ScriptingInjection) => SCRIPTING.removeCSS(ext, inj),
   };
-  
+
   const webNavigationNs = {
     onBeforeNavigate: makeWebNavEvent(ext, "beforeNavigate"),
     onCommitted: makeWebNavEvent(ext, "committed"),
     onCompleted: makeWebNavEvent(ext, "completed"),
     onDOMContentLoaded: makeWebNavEvent(ext, "domcontentloaded"),
   };
-  
+
   const contextMenusNs = {
-    
+
     ACTION_MENU_TOP_LEVEL_LIMIT: 6,
     create: (props: Record<string, unknown> = {}) => MENUS.create(ext, props),
     update: async (id: string | number, props: Record<string, unknown> = {}) => {
@@ -740,20 +720,20 @@ export function buildApi(
     removeAll: () => MENUS.removeAll(ext.id),
     onClicked: makeMenusEvent(ext.id),
   };
-  
+
   const downloadsNs = {
     download: (opts: Record<string, unknown>) =>
       DOWNLOADS.download(ext, opts as unknown as { url: string; filename?: string; saveAs?: boolean }),
     search: (query: Record<string, unknown> = {}) =>
       Promise.resolve(DOWNLOADS.search(ext, query as { id?: number })),
-    
+
     erase: (query: Record<string, unknown> = {}) =>
       DOWNLOADS.erase(ext, query as { id?: number; limit?: number }),
     onChanged: makeDownloadsEvent(ext.id),
     onCreated: bridged<DownloadCreatedListener>((l) => DOWNLOADS.onCreated(ext.id, l)),
     onErased: bridged<DownloadErasedListener>((l) => DOWNLOADS.onErased(ext.id, l)),
   };
-  
+
   const notificationsNs = ext.permissions.includes("notifications")
     ? (() => {
         return {
@@ -771,9 +751,9 @@ export function buildApi(
         };
       })()
     : undefined;
-  
+
   const actionNsFor = (kind: ActionKind) => {
-    
+
     ACTION.touch(ext, kind);
     return {
     isEnabled: async (details?: { tabId?: number | null }) => ACTION.isEnabled(ext, kind, details),
@@ -806,7 +786,7 @@ export function buildApi(
       ACTION.onClicked(ext.id, kind, (c) => {
         try {
           if (kind === "action") {
-            
+
             const { tab, button, modifiers } = c;
             l(
               tab,
@@ -819,7 +799,6 @@ export function buildApi(
             l(c.tab);
           }
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }),
     ),
@@ -827,7 +806,7 @@ export function buildApi(
   };
   const actionNs = ext.action?.kind === "action" ? actionNsFor("action") : undefined;
   const browserActionNs = ext.action?.kind === "browser_action" ? actionNsFor("browser_action") : undefined;
-  
+
   const pageActionNs = ext.action?.kind === "page_action"
     ? (() => {
         ACTION.touch(ext, "page_action");
@@ -854,14 +833,13 @@ export function buildApi(
             try {
               l(c.tab);
             } catch {
-              /* a broken listener is the extension's own problem */
             }
           }),
         ),
         };
       })()
     : undefined;
-  
+
   const cookiesNs = ext.permissions.includes("cookies")
     ? (() => {
         return {
@@ -869,14 +847,14 @@ export function buildApi(
           getAll: (d?: Record<string, unknown>) => cookiesGetAll(ext, d),
           set: (d: Record<string, unknown> = {}) => cookiesSet(ext, d),
           remove: (d: Record<string, unknown> = {}) => cookiesRemove(ext, d),
-          
+
           getAllCookieStores: () => cookiesGetAllCookieStores(),
-          
+
           onChanged: bridged<CookieChangeListener>((l) => onCookieChanged(ext, l)),
         };
       })()
     : undefined;
-  
+
   const permissionsNs = {
     contains: (perms: ApiPermissions = {}) => Promise.resolve(PERMS.contains(ext, perms)),
     getAll: () => Promise.resolve(PERMS.getAll(ext)),
@@ -885,10 +863,10 @@ export function buildApi(
     onAdded: bridged<PermListener>((l) => PERMS.subscribeAdded(l)),
     onRemoved: bridged<PermListener>((l) => PERMS.subscribeRemoved(l)),
   };
-  
+
   const webRequestNs = ext.permissions.includes("webRequest")
     ? (() => {
-        
+
         const SPEC_KEYS = new Set([
           "blocking",
           "requestHeaders",
@@ -916,7 +894,7 @@ export function buildApi(
                 (kind === "beforeSendHeaders" || kind === "headersReceived") &&
                 !ext.permissions.includes("webRequestBlocking")
               ) {
-                
+
                 const wantsBlocking = spec === undefined || spec.includes("blocking");
                 if (wantsBlocking) {
                   throw new Error("zeolite: " + kind + " requires the 'webRequestBlocking' permission");
@@ -926,7 +904,7 @@ export function buildApi(
               offs.set(
                 l,
                 WEBREQ.register(ext.id, kind, l as never, {
-                  
+
                   perm: () => ({
                     hostPatterns: [...ext.hostPermissions],
                     canBlock: ext.permissions.includes("webRequestBlocking"),
@@ -943,7 +921,7 @@ export function buildApi(
             hasListener: (l: unknown) => offs.has(l),
           };
         };
-        
+
         const behaviorCalls: number[] = [];
         return {
           onBeforeRequest: reg("beforeRequest"),
@@ -972,7 +950,6 @@ export function buildApi(
       })()
     : undefined;
 
-  
   const dnrNs =
     ext.permissions.includes("declarativeNetRequest") ||
     ext.permissions.includes("declarativeNetRequestWithHostAccess")
@@ -988,7 +965,7 @@ export function buildApi(
           updateEnabledRulesets: (u: unknown) => DNR.updateEnabledRulesets(ext.id, u),
           getEnabledRulesets: () => Promise.resolve(DNR.getEnabledRulesets(ext.id)),
           getAvailableStaticRuleCount: () => DNR.getAvailableStaticRuleCount(ext.id),
-          
+
           DYNAMIC_RULESET_ID,
           SESSION_RULESET_ID,
           MAX_NUMBER_OF_DYNAMIC_RULES,
@@ -999,7 +976,7 @@ export function buildApi(
           updateStaticRules: (u: unknown) => DNR.updateStaticRules(ext.id, u),
           getDisabledRuleIds: (o: unknown) => DNR.getDisabledRuleIds(ext.id, o),
           testMatchOutcome: (req: unknown, opts?: unknown) => DNR.testMatchOutcome(ext.id, req, opts),
-          
+
           ...(ext.permissions.includes("declarativeNetRequestFeedback")
             ? {
                 getMatchedRules: () => DNR.getMatchedRules(),
@@ -1012,7 +989,7 @@ export function buildApi(
             : {}),
         }
       : undefined;
-  
+
   const alarmsNs = ext.permissions.includes("alarms")
     ? (() => {
         const offs = new Map<unknown, () => void>();
@@ -1040,7 +1017,7 @@ export function buildApi(
         };
       })()
     : undefined;
-  
+
   const mgr = deps.manager ?? null;
   const mgmtPerm = () => {
     if (!ext.permissions.includes("management")) {
@@ -1080,8 +1057,6 @@ export function buildApi(
     onDisabled: bridged<MgmtListener>((l) => MGMT.on("disabled", l)),
   };
 
-  
-  
   const browsingDataRemoveTypes: Record<string, (o: BrowsingDataOptions) => Promise<void>> = {
     appcache: () => browsingDataUnreachable("removeAppcache")(),
     cache: (o) => browsingDataRemoveCache(o),
@@ -1130,7 +1105,6 @@ export function buildApi(
       }
     : undefined;
 
-  
   const historyNs = ext.permissions.includes("history")
     ? (() => {
         return {
@@ -1162,7 +1136,7 @@ export function buildApi(
             return Promise.resolve();
           },
           deleteAll: () => Promise.resolve(HISTORY.deleteAll()),
-          
+
           onVisited: bridged((l: (item: HistoryItem) => void) =>
             HISTORY.onVisited((item) => {
               if (ext.permissions.includes("history")) l(item);
@@ -1175,7 +1149,6 @@ export function buildApi(
       })()
     : undefined;
 
-  
   const topSitesNs = ext.permissions.includes("topSites")
     ? {
         get: (details?: { limit?: unknown }) =>
@@ -1186,7 +1159,6 @@ export function buildApi(
       }
     : undefined;
 
-  
   const bookmarksNs = ext.permissions.includes("bookmarks")
     ? (() => {
         return {
@@ -1209,7 +1181,6 @@ export function buildApi(
       })()
     : undefined;
 
-  
   const identityExtNs = ext.permissions.includes("identity") ? identityNs(ext) : undefined;
   const browser: Record<string, unknown> = {
     runtime,
@@ -1238,10 +1209,7 @@ export function buildApi(
     ...(bookmarksNs && !isApiDetached("bookmarks") ? { bookmarks: bookmarksNs } : {}),
     ...(identityExtNs && !isApiDetached("identity") ? { identity: identityExtNs } : {}),
   };
-  
+
   installArgValidation(browser);
-  /* Share implementations while honoring Chrome callbacks. */
   return { browser, chrome: chromeApi(browser) };
 }
-
-

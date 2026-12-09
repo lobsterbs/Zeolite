@@ -1,5 +1,3 @@
-
-
 import type {
   ActionSpec,
   BackgroundSpec,
@@ -47,7 +45,6 @@ function iconMap(v: unknown): Record<string, string> {
   return out;
 }
 
-
 export function looksLikeHostPattern(p: string): boolean {
   return p === "<all_urls>" || p.includes("://") || p.startsWith("*.");
 }
@@ -66,18 +63,15 @@ const KNOWN_FIELDS = new Set([
   "incognito", "offline_enabled", "optional_host_permissions",
   "granted_host_permissions", "hidden", "user_scripts", "export",
   "default_icon",
-  
+
   "theme", "dictionaries", "developer", "lwt_background", "lwt_alpha",
-  /* #521: parsed into the record's declarativeNetRequest field. */
   "declarative_net_request",
 ]);
-
 
 function validGeckoId(id: string): boolean {
   if (/^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$/.test(id)) return true;
   return /^[a-zA-Z0-9-._]+@[a-zA-Z0-9-._]+$/.test(id);
 }
-
 
 function dottedVersion(v: unknown): string | null {
   if (typeof v !== "string" || v.length === 0) return null;
@@ -111,7 +105,6 @@ function parseContentScripts(v: unknown, diags: ManifestDiagnostics): ContentScr
   }
   return out;
 }
-
 
 function parseDnr(v: unknown, diags: ManifestDiagnostics): DnrManifestSpec | null {
   if (v === undefined || v === null) return null;
@@ -188,7 +181,7 @@ function parseAction(
       enabled: true,
     };
   };
-  
+
   const order: ActionSpec["kind"][] =
     mv === 3 ? ["action", "browser_action", "page_action"] : ["browser_action", "action", "page_action"];
   for (const kind of order) {
@@ -213,9 +206,8 @@ function parseWebAccessible(
   }>;
 } {
   if (Array.isArray(v)) {
-    /* MV2: plain string globs. */
     if (mv === 2) return { globs: strArr(v), scoped: [] };
-    
+
     const globs: string[] = [];
     const scoped: Array<{
       resources: string[];
@@ -289,7 +281,7 @@ export function parseManifest(
       : null;
   const gecko = bss && isObj(bss.gecko) ? (bss.gecko as Record<string, unknown>) : null;
   const geckoId = gecko && typeof gecko.id === "string" ? gecko.id : null;
-  
+
   if (geckoId !== null && !validGeckoId(geckoId)) {
     diags.errors.push(
       "browser_specific_settings.gecko.id: '" + geckoId + "' is not a valid extension ID (a GUID like {12345678-...} or an id like add-on@example.org)",
@@ -309,7 +301,7 @@ export function parseManifest(
       }
     }
   }
-  
+
   const geckoMinVersion =
     gecko && typeof gecko.strict_min_version === "string" && gecko.strict_min_version.length > 0
       ? gecko.strict_min_version
@@ -324,7 +316,7 @@ export function parseManifest(
   if (gecko?.strict_max_version !== undefined && dottedVersion(gecko.strict_max_version) === null) {
     diags.warnings.push("browser_specific_settings.gecko.strict_max_version: '" + String(gecko.strict_max_version) + "' is not a dotted version, recorded as-is");
   }
-  
+
   const themeRaw = isObj(raw.theme) ? (raw.theme as Record<string, unknown>) : null;
   const theme = themeRaw
     ? {
@@ -332,7 +324,7 @@ export function parseManifest(
         images: isObj(themeRaw.images) ? { ...(themeRaw.images as Record<string, unknown>) } : {},
       }
     : null;
-  
+
   const dictionaries = isObj(raw.dictionaries)
     ? Object.fromEntries(
         Object.entries(raw.dictionaries as Record<string, unknown>).filter(
@@ -359,7 +351,6 @@ export function parseManifest(
     diags.warnings.push("options: page path missing");
   }
 
-  
   const devtoolsPage =
     typeof raw.devtools_page === "string" && raw.devtools_page.trim() !== ""
       ? raw.devtools_page
@@ -392,7 +383,6 @@ export function parseManifest(
     if (!KNOWN_FIELDS.has(key)) diags.unsupportedFields.push(key);
   }
 
-  
   const war = parseWebAccessible(raw.web_accessible_resources, mv, diags);
   const parsed: ParsedExtension = {
     name,
@@ -426,8 +416,6 @@ export function parseManifest(
   return { ok: diags.errors.length === 0, parsed, diags };
 }
 
-
-
 export function resolveManifestI18n(
   raw: Record<string, unknown>,
   parsed: ParsedExtension,
@@ -435,7 +423,7 @@ export function resolveManifestI18n(
   diags: ManifestDiagnostics,
 ): void {
   const locale = typeof raw.default_locale === "string" ? raw.default_locale : "";
-  
+
   let folded: Record<string, unknown> | null = null;
   let looked = false;
   const loadMessages = (): Record<string, unknown> | null => {
@@ -499,7 +487,7 @@ export function resolveManifestI18n(
   };
   apply("name", parsed.name, (t) => {
     parsed.name = t;
-    
+
     raw.name = t;
   });
   if (typeof raw.description === "string") {
@@ -512,7 +500,7 @@ export function resolveManifestI18n(
       raw.short_name = t;
     });
   }
-  
+
   for (const key of ["action", "browser_action", "page_action"]) {
     const block = isObj(raw[key]) ? (raw[key] as Record<string, unknown>) : null;
     if (block && typeof block.default_title === "string") {

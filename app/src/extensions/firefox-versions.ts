@@ -1,13 +1,11 @@
-
-
 export interface FirefoxVersionInfo {
-  
+
   added: string | null;
-  
+
   deprecated: boolean;
-  
+
   unsupported?: boolean;
-  
+
   removed?: string;
 }
 
@@ -508,7 +506,6 @@ export const FIREFOX_VERSIONS: Record<string, FirefoxVersionInfo> = {
   "windows.remove": { added: "45", deprecated: false },
   "windows.update": { added: "45", deprecated: false },
 };
-
 
 export const VERSION_GAPS: Record<string, string> = {
   "activityLog": "the namespace has no entry in @mdn/browser-compat-data 8.1.9 webextensions data",

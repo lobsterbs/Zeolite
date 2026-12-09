@@ -1,5 +1,3 @@
-
-
 export interface I18nEntry {
   message: string;
   placeholders: Record<string, string>;
@@ -8,10 +6,9 @@ export interface I18nEntry {
 export interface I18nResolved {
   locale: string;
   messages: Record<string, I18nEntry>;
-  
+
   id?: string;
 }
-
 
 export function messagesFromJson(raw: unknown): Record<string, I18nEntry> {
   if (typeof raw !== "object" || raw === null) return {};
@@ -66,16 +63,15 @@ export async function resolvePackageI18n(
       try {
         return messagesFromJson(JSON.parse(new TextDecoder().decode(bytes)));
       } catch {
-        /* malformed messages.json: keep looking; Chrome falls back too */
       }
     }
     return null;
   };
-  
+
   let fallback: Record<string, I18nEntry> = {};
   if (defaultLocale) fallback = (await catalog(defaultLocale)) ?? {};
   for (const lc of candidates) {
-    if (lc === defaultLocale) continue; /* already the fallback base */
+    if (lc === defaultLocale) continue;
     const ui = await catalog(lc);
     if (!ui) continue;
     return { locale: lc, messages: { ...fallback, ...ui }, ...(id ? { id } : {}) };
@@ -85,7 +81,7 @@ export async function resolvePackageI18n(
 
 export function i18nGetMessage(res: I18nResolved, name: unknown, substitutions?: unknown): string {
   if (typeof name !== "string") return "";
-  
+
   const pre = predefinedMessage(res, name);
   if (pre !== null) return pre;
   const entry = res.messages[name.toLowerCase()];
@@ -95,7 +91,6 @@ export function i18nGetMessage(res: I18nResolved, name: unknown, substitutions?:
     : substitutions === undefined || substitutions === null
       ? []
       : [String(substitutions)];
-  /* Placeholders first: their content may itself carry $n. */
   let out = entry.message.replace(/\$([A-Za-z0-9_@]+)\$/g, (full, key: string) => {
     const ph = entry.placeholders[key.toLowerCase()];
     return ph !== undefined ? ph : full;
@@ -124,7 +119,7 @@ export function makeI18nNs(res: I18nResolved): {
           ? [...navigator.languages]
           : [res.locale],
       ),
-    
+
     getPreferredSystemLanguages: (): Promise<string[]> =>
       Promise.resolve(
         typeof navigator !== "undefined" &&
@@ -135,7 +130,6 @@ export function makeI18nNs(res: I18nResolved): {
       ),
   };
 }
-
 
 const RTL = new Set(["ar", "he", "fa", "ur", "ps", "yi", "ckb", "sd", "ug"]);
 export function predefinedMessage(res: I18nResolved, name: string): string | null {
@@ -152,7 +146,6 @@ export function predefinedMessage(res: I18nResolved, name: string): string | nul
 const keyChar = (c: string): boolean =>
   (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c === "_" || c === "@";
 
-
 export function substituteCss(css: string, res: I18nResolved): string {
   if (!css.includes("__MSG_")) return css;
   let out = "";
@@ -163,7 +156,7 @@ export function substituteCss(css: string, res: I18nResolved): string {
     let end = at + 6;
     while (end < css.length && keyChar(css[end]) && css.slice(end, end + 2) !== "__") end++;
     if (css.slice(end, end + 2) !== "__") {
-      
+
       out += css.slice(i, end);
       i = end;
       continue;
@@ -174,7 +167,6 @@ export function substituteCss(css: string, res: I18nResolved): string {
     i = end + 2;
   }
 }
-
 
 export function substituteManifestStrings<T>(manifest: T, res: I18nResolved): T {
   if (typeof manifest !== "object" || manifest === null) return manifest;
@@ -193,7 +185,6 @@ export function substituteManifestStrings<T>(manifest: T, res: I18nResolved): T 
   }
   return out as T;
 }
-
 
 const i18nMemo = new WeakMap<object, Promise<I18nResolved>>();
 export function recordI18n(

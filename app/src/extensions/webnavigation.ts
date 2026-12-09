@@ -1,5 +1,3 @@
-
-
 import { TABS } from "./tabs";
 import { hostPatternsMatch } from "./permissions";
 
@@ -16,11 +14,9 @@ export interface NavigationCommitted {
   timeStamp: number;
 }
 
-
 export type NavigationInfo = NavigationCommitted;
 
 export type NavigationListener = (info: NavigationInfo) => void;
-
 
 export interface NavigationUrlFilter {
   urlMatches?: string;
@@ -30,7 +26,7 @@ export interface NavigationUrlFilter {
   urlContains?: string;
   hostEquals?: string;
   queryEquals?: string;
-  
+
   ports?: Array<number | [number, number]>;
 }
 
@@ -48,7 +44,6 @@ function portMatches(filter: NonNullable<NavigationUrlFilter["ports"]>, u: URL):
   if (explicit === null) return false;
   return filter.some((p) => (Array.isArray(p) ? explicit >= p[0] && explicit <= p[1] : explicit === p));
 }
-
 
 export function navigationFilterPredicate(f: NavigationUrlFilter): (url: string) => boolean {
   const urlRe = f.urlMatches !== undefined ? new RegExp(f.urlMatches) : null;
@@ -89,7 +84,6 @@ function storedFilterOf(filter: NavFilter | undefined): StoredFilter | null {
 export class NavigationRegistry {
   private readonly listeners = new Map<NavigationKind, Map<NavigationListener, StoredFilter | null>>();
 
-  
   subscribeKind(kind: NavigationKind, l: NavigationListener, filter?: NavFilter): () => void {
     let set = this.listeners.get(kind);
     if (!set) {
@@ -102,7 +96,6 @@ export class NavigationRegistry {
     };
   }
 
-  
   subscribeKindAnd(
     kind: NavigationKind,
     l: NavigationListener,
@@ -120,12 +113,10 @@ export class NavigationRegistry {
     };
   }
 
-  /** Backcompat: subscribe to committed only. */
   subscribe(l: NavigationListener): () => void {
     return this.subscribeKind("committed", l);
   }
 
-  
   fire(kind: NavigationKind, url: string): void {
     const tab = TABS.list().find((t) => t.url === url);
     if (!tab) return;
@@ -145,27 +136,22 @@ export class NavigationRegistry {
       try {
         l(info);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
 
-  /** Navigation-mode request intercepted for url. */
   beforeNavigate(url: string): void {
     this.fire("beforeNavigate", url);
   }
 
-  
   committed(url: string): void {
     this.fire("committed", url);
   }
 
-  /** Document stream finished delivering for url. */
   completed(url: string): void {
     this.fire("completed", url);
   }
 
-  /** The page-world bridge reported DOM readiness for url. */
   domContentLoaded(url: string): void {
     this.fire("domcontentloaded", url);
   }

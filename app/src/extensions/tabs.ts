@@ -1,5 +1,3 @@
-
-
 import type { ExtensionRecord } from "./types";
 import { hostPatternsMatch } from "./permissions";
 import { checkPageToken } from "./serve";
@@ -13,7 +11,6 @@ export interface UiTab {
   incognito?: boolean;
   pinned?: boolean;
   windowId?: number;
-  /** UI-set marker used to resolve a pending tabs.create(). */
   nonce?: string;
 }
 
@@ -39,8 +36,6 @@ export interface TabsOp {
   props?: Record<string, unknown>;
 }
 
-/** One background -> content-script message envelope
-    (tabs.sendMessage). */
 export interface TabMessage {
   nonce: string;
   msg: unknown;
@@ -62,7 +57,6 @@ function validUrl(url: string): boolean {
   }
 }
 
-
 function validExtPageUrl(url: string): boolean {
   if (!url.startsWith("/")) return false;
   let u: URL;
@@ -78,7 +72,6 @@ function validExtPageUrl(url: string): boolean {
 }
 
 type PendingUpdate = { want: UpdateProps; resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
-
 
 const OP_DEADLINE_MS = 30000;
 
@@ -105,14 +98,12 @@ export class TabRegistry {
     this.dispatch = fn;
   }
 
-  
   setMessageDispatch(
     fn: ((tabId: number, tabUrl: string, extId: string, payload: TabMessage) => void) | null,
   ): void {
     this.messageDispatch = fn;
   }
 
-  
   sendMessage(
     ext: ExtensionRecord,
     tabId: number,
@@ -135,7 +126,7 @@ export class TabRegistry {
       return Promise.reject(new Error("zeolite: no tab host attached to this engine"));
     }
     const dispatch = this.messageDispatch;
-    
+
     const nonce =
       "zl-m-" +
       (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -163,7 +154,6 @@ export class TabRegistry {
     });
   }
 
-  
   private rejectPendingForTab(tabId: number): void {
     for (const [nonce, p] of this.pendingMessages) {
       if (p.tabId !== tabId) continue;
@@ -172,19 +162,16 @@ export class TabRegistry {
     }
   }
 
-  
   resolveTabMessage(nonce: string, extId: string, response: unknown): void {
     const p = this.pendingMessages.get(nonce);
-    
+
     if (!p || p.extId !== extId) return;
     this.pendingMessages.delete(nonce);
     p.resolve(response);
   }
 
-  
   rejectTabMessage(nonce: string, extId: string, error: string): void {
     const p = this.pendingMessages.get(nonce);
-    /* #185: same binding as resolveTabMessage. */
     if (!p || p.extId !== extId) return;
     this.pendingMessages.delete(nonce);
     p.reject(new Error(error));
@@ -211,7 +198,6 @@ export class TabRegistry {
     return null;
   }
 
-  
   private titleMatch(pat: string, title: string): boolean {
     if (!pat.includes("*")) return pat === title;
     const re = new RegExp(
@@ -221,7 +207,6 @@ export class TabRegistry {
   }
 
   query(q: Record<string, unknown>): UiTab[] {
-    /* #286: title filtering (string or array of patterns). */
     const titlePats =
       q.title === undefined
         ? null
@@ -242,7 +227,6 @@ export class TabRegistry {
     return out.sort((a, b) => a.index - b.index);
   }
 
-  
   syncFromUi(incoming: UiTab[]): void {
     const next = new Map<number, UiTab>();
     for (const raw of incoming) {
@@ -261,7 +245,7 @@ export class TabRegistry {
           w.done();
         }
       }
-      
+
       const ups = this.pendingUpdate.get(id);
       if (ups) {
         this.pendingUpdate.delete(id);
@@ -291,7 +275,7 @@ export class TabRegistry {
     }
     this.tabs.clear();
     for (const [id, t] of next) this.tabs.set(id, t);
-    
+
     for (const t of this.tabs.values()) {
       if (typeof t.nonce !== "string") continue;
       const resolve = this.pendingCreate.get(t.nonce);
@@ -300,7 +284,6 @@ export class TabRegistry {
       delete t.nonce;
       if (resolve) resolve(done);
     }
-    /* Pending updates resolve when the change is observed. */
     for (const [id, waits] of [...this.pendingUpdate.entries()]) {
       const t = this.tabs.get(id);
       const still: PendingUpdate[] = [];
@@ -327,7 +310,7 @@ export class TabRegistry {
       return Promise.reject(new Error("zeolite: tabs.create: unsupported URL: " + String(props.url)));
     }
     const nonce = "zl-c" + ++this.nonceSeq;
-    
+
     const p = new Promise<UiTab>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pendingCreate.delete(nonce)) {
@@ -358,7 +341,7 @@ export class TabRegistry {
         waits = [];
         this.pendingUpdate.set(id, waits);
       }
-      
+
       const timer = setTimeout(() => {
         const list = this.pendingUpdate.get(id);
         if (!list) return;
@@ -387,7 +370,7 @@ export class TabRegistry {
           waits = [];
           this.pendingRemove.set(id, waits);
         }
-        
+
         const timer = setTimeout(() => {
           const list = this.pendingRemove.get(id);
           if (!list) return;
@@ -416,7 +399,6 @@ export class TabRegistry {
       try {
         l(ev);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
@@ -427,7 +409,6 @@ export const TABS = new TabRegistry();
 function canSeeUrl(ext: ExtensionRecord, url: string): boolean {
   return ext.permissions.includes("tabs") || hostPatternsMatch(ext.hostPermissions, url);
 }
-
 
 export function tabView(ext: ExtensionRecord, tab: UiTab): Record<string, unknown> {
   const allowed = canSeeUrl(ext, tab.url);
@@ -442,7 +423,6 @@ export function tabView(ext: ExtensionRecord, tab: UiTab): Record<string, unknow
   };
 }
 
-
 export function changeView(
   ext: ExtensionRecord,
   change: TabChangeInfo,
@@ -456,5 +436,3 @@ export function changeView(
   }
   return out;
 }
-
-

@@ -1,5 +1,3 @@
-
-
 import type { ContentScriptSpec, ExtensionId } from "./types";
 import { parseHostPattern } from "./permissions";
 import { openDb, idbPut, idbDelete, STORE_CSREG } from "./idb";
@@ -7,7 +5,7 @@ import { openDb, idbPut, idbDelete, STORE_CSREG } from "./idb";
 export type RegistrationOrigin = "contentScripts" | "scripting" | "userScripts";
 
 export interface RegisteredScript {
-  
+
   id: string;
   origin: RegistrationOrigin;
   spec: ContentScriptSpec;
@@ -21,7 +19,6 @@ interface PersistedRecord {
 }
 
 const CSREG_WARN = "zeolite: content-script registrations degraded to memory-only";
-
 
 export interface RegistrationOptions {
   matches?: unknown;
@@ -47,14 +44,13 @@ const strArray = (v: unknown): string[] | null => {
   return out;
 };
 
-
 const fileList = (v: unknown, what: string): string[] => {
   if (v === undefined) return [];
   if (!Array.isArray(v)) throw new Error("zeolite: " + what + " must be an array of {file}");
   const out: string[] = [];
   for (const e of v) {
     if (typeof e === "string") {
-      
+
       out.push(e.startsWith("/") ? e : "/" + e);
       continue;
     }
@@ -68,7 +64,6 @@ const fileList = (v: unknown, what: string): string[] => {
   return out;
 };
 
-
 function mustBeStrArray(v: unknown, what: string): string[] {
   const arr = strArray(v);
   if (arr === null) {
@@ -76,7 +71,6 @@ function mustBeStrArray(v: unknown, what: string): string[] {
   }
   return arr;
 }
-
 
 export function normalizeRegistration(
   opts: RegistrationOptions,
@@ -166,7 +160,6 @@ export class RegistrationStore {
     }
   }
 
-  
   register(
     extId: ExtensionId,
     opts: RegistrationOptions,
@@ -189,7 +182,6 @@ export class RegistrationStore {
     return { ...script, spec: { ...script.spec } };
   }
 
-  
   update(extId: ExtensionId, opts: RegistrationOptions): RegisteredScript {
     if (typeof opts.id !== "string" || opts.id === "") {
       throw new Error("zeolite: update requires an id");
@@ -217,7 +209,6 @@ export class RegistrationStore {
     return { ...hit, spec: { ...hit.spec } };
   }
 
-  
   unregister(extId: ExtensionId, ids?: string[]): boolean {
     const rec = this.byExt.get(extId);
     if (!rec) return false;
@@ -233,20 +224,16 @@ export class RegistrationStore {
     return true;
   }
 
-  /** Uninstall/reset cleanup: drop everything the extension
-      registered. */
   dropAll(extId: ExtensionId): void {
     this.byExt.delete(extId);
     void this.forgetOne(extId);
   }
 
-  /** The merge surface: registered specs in registration order. */
   specsFor(extId: ExtensionId): ContentScriptSpec[] {
     const rec = this.byExt.get(extId);
     return rec ? rec.scripts.map((s) => s.spec) : [];
   }
 
-  /** getRegisteredContentScripts: full API view, copies only. */
   recordsFor(extId: ExtensionId): RegisteredScript[] {
     const rec = this.byExt.get(extId);
     return rec ? rec.scripts.map((s) => ({ ...s, spec: { ...s.spec } })) : [];
@@ -281,13 +268,11 @@ export class RegistrationStore {
     }
   }
 
-  /** Tests only. */
   resetForTests(): void {
     this.byExt.clear();
     this.hydrated = false;
   }
 }
-
 
 async function idbGetAllKeysSafe(db: IDBDatabase): Promise<unknown[]> {
   const store = db.transaction(STORE_CSREG, "readonly").objectStore(STORE_CSREG);

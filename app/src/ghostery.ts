@@ -1,7 +1,3 @@
-
-
-
-
 import {
   FiltersEngine,
   Request as GhosteryRequest,
@@ -24,7 +20,6 @@ let retryDelay = RETRY_AFTER_MS;
 declare const __ZL_LISTS_ORIGIN__: string;
 const LISTS_ORIGIN = __ZL_LISTS_ORIGIN__;
 const LISTS_PATH = "/ghostery/adblocker/master/packages/adblocker/assets/";
-
 
 export const WASM_LIST_URLS: readonly string[] = [
   LISTS_ORIGIN + LISTS_PATH + "easylist/easylist.txt",
@@ -62,7 +57,6 @@ export interface GhosteryDecision {
   host: string;
   redirect?: GhosteryRedirect;
 }
-
 
 export function requestType(type: ResourceType, destination?: string): RequestType {
   if (destination === "iframe" || destination === "frame") return "sub_frame";
@@ -109,7 +103,7 @@ async function loadEngine(force = false): Promise<void> {
   loading = (async () => {
     try {
       let installed = false;
-      
+
       if (!wasmDead) {
         let glue: AdblockWasmGlue | undefined;
         try {
@@ -133,7 +127,7 @@ async function loadEngine(force = false): Promise<void> {
             const lists = await Promise.all(WASM_LIST_URLS.map(fetchListsText));
             const fresh = new glue.WasmAdblock(JSON.stringify(lists));
             const rules = fresh.input_rules();
-            
+
             if (rules < MIN_NETWORK_FILTERS || !fresh.canary_blocks()) {
               DIAG.emit({
                 requestId: DIAG.trace(),
@@ -166,12 +160,12 @@ async function loadEngine(force = false): Promise<void> {
         }
       }
       if (!installed) {
-        
+
         const bodies = await Promise.all(WASM_LIST_URLS.map(fetchListsText));
         const fresh = await FiltersEngine.parse(bodies.join("\n"), {
           enableCompression: false,
         });
-        
+
         const network = fresh.getFilters().networkFilters.length;
         if (network < MIN_NETWORK_FILTERS) {
           retryAt = Date.now() + retryDelay;
@@ -196,7 +190,7 @@ async function loadEngine(force = false): Promise<void> {
       retryDelay = RETRY_AFTER_MS;
       refreshAt = Date.now() + REFRESH_AFTER_MS;
     } catch (err) {
-      
+
       retryAt = Date.now() + retryDelay;
       refreshAt = retryAt;
       retryDelay = Math.min(retryDelay * 4, RETRY_CAP_MS);
@@ -218,7 +212,6 @@ async function loadEngine(force = false): Promise<void> {
   return loading;
 }
 
-
 const KICK_IDLE_POLL_MS = 250;
 let kickTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -233,7 +226,7 @@ function kickListLoad(force = false): void {
       kickTimer = setTimeout(poll, KICK_IDLE_POLL_MS);
       return;
     }
-    
+
     quiet += 1;
     if (quiet < 2) {
       kickTimer = setTimeout(poll, KICK_IDLE_POLL_MS);
@@ -243,7 +236,6 @@ function kickListLoad(force = false): void {
   };
   kickTimer = setTimeout(poll, 0);
 }
-
 
 export function configureGhostery(fetcher: typeof fetch): void {
   fetchLists = async (input, init) => {
@@ -256,7 +248,7 @@ export function configureGhostery(fetcher: typeof fetch): void {
       url.origin !== LISTS_ORIGIN ||
       url.username ||
       url.password ||
-      
+
       url.port !== new URL(LISTS_ORIGIN).port ||
       !url.pathname.startsWith(LISTS_PATH) ||
       url.search ||
@@ -274,27 +266,22 @@ export function configureGhostery(fetcher: typeof fetch): void {
   };
 }
 
-
 export function ghosteryListFetcher(): typeof fetch {
   if (!fetchLists) throw new Error("configureGhostery has not run");
   return fetchLists;
 }
 
-
 export function ghosteryEngine(): FiltersEngine | null {
   return engine;
 }
-
 
 export function ghosteryLoadInProgress(): Promise<void> | null {
   return loading;
 }
 
-
 export function wasmAdblockEngine(): WasmAdblockLike | null {
   return wasmEngine;
 }
-
 
 function dataUrlRedirect(dataUrl: string): GhosteryRedirect | null {
   const comma = dataUrl.indexOf(",");
@@ -311,7 +298,6 @@ function dataUrlRedirect(dataUrl: string): GhosteryRedirect | null {
   }
 }
 
-
 export function ghosteryBlock(
   url: string,
   type: ResourceType,
@@ -319,7 +305,7 @@ export function ghosteryBlock(
   destination?: string,
 ): GhosteryDecision | null {
   if (!engine && !wasmEngine) {
-    
+
     if (!notLoadedReported) {
       notLoadedReported = true;
       DIAG.emit({
@@ -336,7 +322,7 @@ export function ghosteryBlock(
   }
   if (Date.now() >= refreshAt) kickListLoad(true);
   if (wasmEngine) {
-    
+
     try {
       const raw = wasmEngine.check_network(url, sourceUrl ?? "", requestType(type, destination), "get");
       if (raw === null) return null;
@@ -347,14 +333,13 @@ export function ghosteryBlock(
       try {
         host = new URL(url).hostname || host;
       } catch {
-        /* keep the generic label */
       }
       return { host, ...(redirect ? { redirect } : {}) };
     } catch {
       return null;
     }
   }
-  
+
   if (!engine) return null;
   try {
     const result = engine.match(

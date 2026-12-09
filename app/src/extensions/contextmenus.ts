@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId, ExtensionRecord } from "./types";
 
 export interface MenuItem {
@@ -8,18 +6,16 @@ export interface MenuItem {
   title: string;
   contexts: string[];
   enabled: boolean;
-  
+
   parentId: string | null;
-  /** "normal" | "checkbox" | "radio" | "separator". */
   type: string;
-  /** Checkbox/radio initial state; false for normal/separator. */
   checked: boolean;
 }
 
 export interface MenuClickInfo {
   menuItemId: string;
   pageUrl: string;
-  
+
   parentId?: string;
   checked?: boolean;
   wasChecked?: boolean;
@@ -35,7 +31,6 @@ export interface MenuClickInfo {
 }
 
 export type MenuClickedListener = (info: MenuClickInfo, tab: unknown) => void;
-
 
 const MENU_MODIFIERS = new Set(["Command", "Ctrl", "Shift", "Alt", "MacCtrl"]);
 
@@ -67,12 +62,12 @@ export class ContextMenusHost {
       list = [];
       this.items.set(ext.id, list);
     }
-    
+
     const parentId = props.parentId == null ? null : String(props.parentId);
     if (parentId !== null && !list.some((x) => x.id === parentId)) {
       throw new Error("zeolite: menus.create parentId not found for this extension");
     }
-    
+
     if (list.some((x) => x.id === String(id))) {
       throw new Error("zeolite: menus.create duplicate id '" + String(id) + "' for this extension");
     }
@@ -94,7 +89,6 @@ export class ContextMenusHost {
     return id;
   }
 
-  
   update(extId: ExtensionId, id: string, props: Record<string, unknown>): void {
     const list = this.items.get(extId);
     const item = list?.find((x) => x.id === id);
@@ -126,7 +120,7 @@ export class ContextMenusHost {
       if (parentId !== null) {
         const parent = list!.find((x) => x.id === parentId);
         if (!parent) throw new Error("zeolite: menus.update: parentId not found for this extension");
-        
+
         let cursor: string | null = parent.parentId;
         while (cursor !== null) {
           if (cursor === id) throw new Error("zeolite: menus.update: cannot re-parent under a descendant");
@@ -137,7 +131,6 @@ export class ContextMenusHost {
     }
   }
 
-  
   remove(extId: ExtensionId, id: string): void {
     const list = this.items.get(extId);
     if (!list || !list.some((x) => x.id === id)) {
@@ -175,7 +168,6 @@ export class ContextMenusHost {
     return () => set?.delete(l);
   }
 
-  
   click(extId: ExtensionId, info: MenuClickInfo, tab: unknown): void {
     const list = this.items.get(extId);
     const item = list?.find((x) => x.id === info.menuItemId);
@@ -214,7 +206,6 @@ export class ContextMenusHost {
       try {
         l(out, tab);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }

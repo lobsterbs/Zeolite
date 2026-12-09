@@ -1,5 +1,3 @@
-
-
 export interface ZipLimits {
   maxEntries: number;
   maxFileBytes: number;
@@ -23,7 +21,6 @@ function u16(b: Uint8Array, o: number): number {
 function u32(b: Uint8Array, o: number): number {
   return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 }
-
 
 async function inflateRaw(comp: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   const stream = new Blob([comp.slice().buffer as ArrayBuffer]).stream().pipeThrough(
@@ -50,7 +47,6 @@ async function inflateRaw(comp: Uint8Array, maxBytes: number): Promise<Uint8Arra
   }
   return out;
 }
-
 
 export async function readZip(
   bytes: Uint8Array,
@@ -88,7 +84,7 @@ export async function readZip(
     const name = new TextDecoder().decode(bytes.subarray(off + 46, off + 46 + nameLen));
     off += 46 + nameLen + extraLen + commentLen;
 
-    if (name.endsWith("/")) continue; /* directory entry */
+    if (name.endsWith("/")) continue;
     if (
       name.includes("\u0000") || name.includes("\\") || name.startsWith("/") ||
       /^[a-zA-Z]:/.test(name) || name.split("/").includes("..")
@@ -124,7 +120,6 @@ export async function readZip(
   if (out.size === 0) throw new Error("zeolite: archive contains no files");
   return out;
 }
-
 
 export function locateManifest(files: Map<string, Uint8Array>): { manifestPath: string; root: string } | null {
   if (files.has("manifest.json")) return { manifestPath: "manifest.json", root: "" };

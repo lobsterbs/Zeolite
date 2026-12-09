@@ -1,5 +1,3 @@
-
-
 export const EXT_SCHEME = "extension://";
 export const EXT_ID_RE = /^[a-f0-9]{32}$/;
 
@@ -23,7 +21,6 @@ export function parseExtensionUrl(u: string): ExtensionUrl | null {
   if (path === null) return null;
   return { id, path };
 }
-
 
 export function normalizeExtensionPath(p: string): string | null {
   if (p.includes("\u0000")) return null;

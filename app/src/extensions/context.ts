@@ -1,5 +1,3 @@
-
-
 import { buildApi } from "./runtime";
 import { resolvePackageI18n } from "./i18n";
 import { ExtensionStorageArea } from "./storage";
@@ -9,7 +7,6 @@ import { extensions } from "./manager";
 import type { ExtensionId, ExtensionRecord } from "./types";
 
 export const MESSENGER = new ExtensionMessenger();
-
 
 MESSENGER.setExternallyConnectableProvider((id) => extensions.get(id) ?? null);
 
@@ -28,7 +25,7 @@ export async function getExtensionContext(ext: ExtensionRecord): Promise<Extensi
   let ctx = contexts.get(ext.id);
   if (ctx) return ctx;
   const db = await openDb();
-  
+
   const local = new ExtensionStorageArea(
     ext.id,
     "local",

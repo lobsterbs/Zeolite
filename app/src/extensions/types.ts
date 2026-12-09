@@ -1,7 +1,4 @@
-
-
 export type ExtensionId = string;
-
 
 export type ExtensionState =
   | "installing"
@@ -28,7 +25,7 @@ export interface ContentScriptSpec {
 export interface BackgroundSpec {
   scripts: string[];
   page: string | null;
-  
+
   serviceWorker: string | null;
   persistent: boolean;
 }
@@ -59,7 +56,6 @@ export interface SidebarActionSpec {
   defaultIcon: Record<string, string>;
 }
 
-
 export interface DnrRulesetSpec {
   id: string;
   path: string;
@@ -82,10 +78,10 @@ export interface ExtensionRecord {
   manifestVersion: 2 | 3;
   manifest: Record<string, unknown>;
   geckoId: string | null;
-  
+
   geckoMinVersion?: string | null;
   geckoMaxVersion?: string | null;
-  
+
   theme?: ThemeSpec | null;
   dictionaries?: Record<string, string> | null;
   permissions: string[];
@@ -95,11 +91,11 @@ export interface ExtensionRecord {
   background: BackgroundSpec | null;
   action: ActionSpec | null;
   options: OptionsSpec | null;
-  
+
   devtoolsPage?: string | null;
   icons: Record<string, string>;
   webAccessibleResources: string[];
-  
+
   webAccessibleScoped: Array<{
     resources: string[];
     matches: string[];
@@ -110,7 +106,7 @@ export interface ExtensionRecord {
   commands: Record<string, unknown>;
   contentSecurityPolicy: string | null;
   sidebarAction: SidebarActionSpec | null;
-  
+
   declarativeNetRequest: DnrManifestSpec | null;
   state: ExtensionState;
   enabled: boolean;

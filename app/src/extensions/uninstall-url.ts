@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId } from "./types";
 
 const urls = new Map<ExtensionId, string>();

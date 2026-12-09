@@ -1,5 +1,3 @@
-
-
 import { buildRegex, matchPositions, stepOrdinal } from "./find-core";
 
 interface FindLoadMessage {
@@ -12,22 +10,20 @@ interface FindLoadMessage {
 type FindReply = {
   ok: boolean;
   matches: number;
-  
+
   ordinal: number;
-  
+
   highlight: "css-highlights" | "none";
   error?: string;
 };
 
 const G = window as unknown as Record<string, unknown>;
 
-
 if (typeof G.__zlFind !== "function") {
   const HL_ALL = "__zl_find";
   const HL_CUR = "__zl_cur";
   const STYLE_ID = "__zl-find-style";
 
-  
   const cssHigh = (CSS as unknown as {
     highlights?: { set(k: string, v: unknown): void; delete(k: string): boolean };
   }).highlights;
@@ -56,7 +52,7 @@ if (typeof G.__zlFind !== "function") {
     const cur = ranges[ord];
     if (cur) {
       const h = new H(cur);
-      
+
       h.priority = 1;
       cssHigh.set(HL_CUR, h);
     }
@@ -78,11 +74,10 @@ if (typeof G.__zlFind !== "function") {
     try {
       const el = r.startContainer.parentElement;
       (el ?? (document.scrollingElement as Element | null))?.scrollIntoView({ block: "center" });
-    } catch { /* detached range: nothing to scroll */ }
+    } catch {  }
   }
 
   function collectTexts(root: Node, acc: Text[]): void {
-    /* 4 = NodeFilter.SHOW_TEXT; skip the non-rendered text holders. */
     const tw = document.createTreeWalker(root, 4, {
       acceptNode(n: Node) {
         const p = (n as Text).parentElement;
@@ -91,7 +86,7 @@ if (typeof G.__zlFind !== "function") {
       },
     });
     for (let n = tw.nextNode(); n; n = tw.nextNode()) acc.push(n as Text);
-    
+
     const te = document.createTreeWalker(root, 1, null);
     for (let n = te.nextNode(); n; n = te.nextNode()) {
       const sr = (n as Element).shadowRoot;
@@ -100,7 +95,7 @@ if (typeof G.__zlFind !== "function") {
   }
 
   function find(pattern: string, options: { caseSensitive?: boolean; wholeWord?: boolean }): FindReply {
-    
+
     ranges = [];
     ord = -1;
     const re = buildRegex(pattern, options);
@@ -147,7 +142,7 @@ if (typeof G.__zlFind !== "function") {
   G.__zlFind = (ev: MessageEvent): void => {
     const m = ev.data as FindLoadMessage;
     if (!m || m.type !== "zl:findLoad") return;
-    
+
     const port = ev.ports && ev.ports[0];
     if (!port) return;
     const fail = (error: string): FindReply => ({ ok: false, matches: 0, ordinal: 0, highlight: canPaint ? "css-highlights" : "none", error });

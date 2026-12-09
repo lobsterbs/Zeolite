@@ -1,5 +1,3 @@
-
-
 import type { ExtensionManager, LifecycleListener } from "./manager";
 import type { ExtensionRecord, ExtensionId } from "./types";
 
@@ -39,7 +37,6 @@ export class ManagementEvents {
   private readonly last = new Map<ExtensionId, { enabled: boolean; state: string }>();
   private off: (() => void) | null = null;
 
-  
   wire(m: ExtensionManager): void {
     this.off?.();
     this.last.clear();
@@ -57,7 +54,6 @@ export class ManagementEvents {
         try {
           f(info);
         } catch {
-          /* a broken listener is the extension's own problem */
         }
       }
     };

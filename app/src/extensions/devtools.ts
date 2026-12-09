@@ -1,5 +1,3 @@
-
-
 import { SCRIPTING } from "./scripting";
 import { TABS } from "./tabs";
 import type { ExtensionRecord } from "./types";
@@ -8,7 +6,6 @@ export interface DevtoolsBinding {
   extId: string;
   tabId: number;
 }
-
 
 const devtoolsClients = new Map<string, DevtoolsBinding>();
 
@@ -24,7 +21,6 @@ export function devtoolsTabOf(clientId: string | undefined): number | null {
   const b = devtoolsBindingOf(clientId);
   return b ? b.tabId : null;
 }
-
 
 export interface DevtoolsPanel {
   id: string;
@@ -90,7 +86,7 @@ class DevtoolsHost {
         const b = this.binding(rec, clientId);
         const tab = TABS.get(b.tabId);
         if (!tab) return { ok: false, error: "Invalid tab ID: " + b.tabId };
-        
+
         await TABS.update(b.tabId, { url: tab.url });
         return { ok: true };
       }
@@ -112,7 +108,7 @@ class DevtoolsHost {
         const id = crypto.randomUUID();
         panels.set(id, { id, extId: rec.id, clientId: clientId ?? "", tabId: b.tabId, title, iconPath, pagePath });
         this.dispatch?.({ type: "createPanel", extId: rec.id, tabId: b.tabId, panelId: id, title, iconPath, pagePath });
-        
+
         return { ok: true, response: { id, title } };
       }
       return { ok: false, error: "no such api: devtools." + ns + (op ? "." + op : "") };

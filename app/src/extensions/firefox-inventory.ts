@@ -1,9 +1,6 @@
-
-
 import type { InventoryMember } from "./inventory";
 
 type MemberKind = InventoryMember["kind"];
-
 
 export const FIREFOX_API: Record<string, Record<string, MemberKind>> = {
   action: { disable: "method", enable: "method", getBadgeBackgroundColor: "method", getBadgeText: "method", getBadgeTextColor: "method", getPopup: "method", getTitle: "method", getUserSettings: "method", isEnabled: "method", onClicked: "event", openPopup: "method", setBadgeBackgroundColor: "method", setBadgeText: "method", setBadgeTextColor: "method", setIcon: "method", setPopup: "method", setTitle: "method" },
@@ -71,7 +68,6 @@ export const FIREFOX_API: Record<string, Record<string, MemberKind>> = {
   windows: { WINDOW_ID_CURRENT: "constant", WINDOW_ID_NONE: "constant", create: "method", get: "method", getAll: "method", getCurrent: "method", getLastFocused: "method", onCreated: "event", onFocusChanged: "event", onRemoved: "event", remove: "method", update: "method" },
 };
 
-
 export const FIREFOX_UNMOUNTED_REASONS: Record<string, string> = {
   activityLog: "privileged namespace (System-privileged add-ons only); no engine surface",
   browserSettings: "host settings (homepage, new-tab override, cache) have no engine surface (#521)",
@@ -112,7 +108,6 @@ export const FIREFOX_UNMOUNTED_REASONS: Record<string, string> = {
   userScripts: "userScripts registration needs the isolated-world work (#517)",
 };
 
-
 export const ENGINE_EXTRA_MEMBERS: Record<string, Record<string, { reason: string; compatKey: string }>> = {
   browsingData: {
     removeServiceWorkers: {
@@ -137,7 +132,6 @@ export const ENGINE_EXTRA_MEMBERS: Record<string, Record<string, { reason: strin
     },
   },
 };
-
 
 export const FIREFOX_MEMBER_GAP_REASONS: Record<string, string> = {
   "action.getUserSettings": "toolbar placement and user toggles are host-UI state the engine cannot see",
@@ -243,14 +237,12 @@ export const FIREFOX_MEMBER_GAP_REASONS: Record<string, string> = {
 };
 
 export interface FirefoxGapReport {
-  /** Firefox namespaces not mounted, with their reasons, sorted. */
   absentNamespaces: { name: string; reason: string }[];
-  
+
   missingMembers: { namespace: string; members: string[] }[];
-  
+
   engineExtras: { namespace: string; member: string; reason: string }[];
 }
-
 
 export function firefoxGapReport(mounted: Record<string, unknown>): FirefoxGapReport {
   const mountedNamespaces = new Set(

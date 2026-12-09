@@ -1,12 +1,9 @@
-
-
 import { FIREFOX_MEMBER_GAP_REASONS, type FirefoxGapReport } from "./firefox-inventory";
 import type { InventoryNamespace } from "./inventory";
 
 function esc(s: string): string {
   return s.replace(/\|/g, "\\|");
 }
-
 
 export function renderGapsDoc(report: FirefoxGapReport, mounted: InventoryNamespace[]): string {
   const lines: string[] = [];

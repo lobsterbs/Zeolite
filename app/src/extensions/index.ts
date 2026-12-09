@@ -1,5 +1,3 @@
-
-
 export { extensions, ExtensionManager } from "./manager";
 export type { InstallResult, LifecycleListener } from "./manager";
 export { parseManifest } from "./manifest";
@@ -92,4 +90,3 @@ export type {
 export { cookiesGet, cookiesGetAll, cookiesSet, cookiesRemove } from "./cookies";
 export { PERMS, PermissionRegistry } from "./advanced-permissions";
 export type { ApiPermissions, PermListener, PermBackend } from "./advanced-permissions";
-

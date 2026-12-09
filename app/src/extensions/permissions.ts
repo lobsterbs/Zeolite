@@ -1,5 +1,3 @@
-
-
 export const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
   "storage", "tabs", "scripting", "cookies", "webRequest",
   "webRequestBlocking", "webRequestFilterResponse", "activeTab",
@@ -9,7 +7,7 @@ export const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
   "nativeMessaging", "geolocation", "clipboardRead", "clipboardWrite",
   "find", "browserSettings", "browsingData", "identity", "themes",
   "topSites", "webNavigation", "devtools", "dns", "pkcs11", "proxy",
-  
+
   "declarativeNetRequest", "declarativeNetRequestWithHostAccess",
   "declarativeNetRequestFeedback",
   "sessions", "sidebarAction", "tabHide", "userScripts",
@@ -18,7 +16,6 @@ export const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
 export function isKnownPermission(p: string): boolean {
   return KNOWN_PERMISSIONS.has(p);
 }
-
 
 function looksLikeHostPattern(p: string): boolean {
   return p === "<all_urls>" || p.includes("://") || p.startsWith("*.");
@@ -36,10 +33,10 @@ export function parseHostPattern(p: string): HostPattern | null {
   const m = /^(\*|https?|wss?|ftp|file|moz-extension|extension):\/\/([^\/]*)(\/.*)?$/.exec(p);
   if (!m) return null;
   const scheme = m[1] ?? "*";
-  
+
   const host = (m[2] ?? "").toLowerCase();
   const path = m[3] ?? "/*";
-  
+
   if (host === "" && scheme !== "file") return null;
   if (scheme !== "*" && scheme !== "http" && scheme !== "https" &&
       scheme !== "ws" && scheme !== "wss" && scheme !== "ftp" &&
@@ -48,7 +45,6 @@ export function parseHostPattern(p: string): HostPattern | null {
   }
   return { scheme, host, path, all: false };
 }
-
 
 const PATH_SPECIAL = /[^\w\s]/g;
 function pathMatcher(pat: string): (p: string) => boolean {
@@ -61,7 +57,6 @@ function pathMatcher(pat: string): (p: string) => boolean {
   const re = new RegExp(src + "$");
   return (p: string) => re.test(p);
 }
-
 
 const ALL_URLS_SCHEMES: ReadonlySet<string> =
   new Set(["http:", "https:", "ws:", "wss:", "ftp:", "file:"]);
@@ -83,7 +78,7 @@ export function hostPatternMatches(pat: HostPattern, url: string): boolean {
   } else if (pat.scheme + ":" !== u.protocol) {
     return false;
   }
-  
+
   if (pat.scheme !== "file") {
     const hostOk =
       pat.host === "*" ||

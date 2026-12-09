@@ -1,5 +1,3 @@
-
-
 export const PAGE_BRIDGE_SOURCE = `(function () {
   "use strict";
   var cfg = ZL_PAGE_CFG;

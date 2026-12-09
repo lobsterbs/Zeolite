@@ -1,11 +1,8 @@
-
-
 import { extensions } from "./manager";
 import { recordI18n, substituteCss } from "./i18n";
 import { TABS } from "./tabs";
 import { hostPatternsMatch } from "./permissions";
 import type { ExtensionId, ExtensionRecord } from "./types";
-
 
 function assertCloneable(v: unknown, seen: WeakSet<object>): void {
   if (v === null) return;
@@ -34,16 +31,13 @@ function assertCloneable(v: unknown, seen: WeakSet<object>): void {
 export interface ScriptingInjection {
   target: { tabId: number; allFrames?: boolean; frameIds?: number[] };
   files?: string[];
-  
+
   func?: unknown;
-  /** #517: structured-cloneable arguments for func (JSON subset). */
   args?: unknown[];
-  /** Accepted; delivery timing follows the SW->page channel. */
   injectImmediately?: boolean;
-  
+
   world?: string;
 }
-
 
 export interface InjectionResult {
   result?: unknown;
@@ -57,14 +51,12 @@ export interface ScriptingMessage {
   dest: string;
   js: string[];
   css: string[];
-  
+
   removeCss?: string[];
-  /* #517: func injection and the results handshake. */
   func?: string;
   args?: unknown[];
   wantResult: boolean;
 }
-
 
 const REPLY_TIMEOUT_MS = 30000;
 
@@ -101,7 +93,6 @@ export class ScriptingHost {
     return out;
   }
 
-  
   private runWithResults(msg: ScriptingMessage): Promise<InjectionResult[]> {
     if (!this.dispatch) {
       return Promise.reject(new Error("zeolite: scripting dispatch is not wired"));
@@ -112,7 +103,6 @@ export class ScriptingHost {
         try {
           ch.port1.close();
         } catch {
-          /* already closed */
         }
         reject(new Error("zeolite: no scripting listener answered on the target page"));
       }, REPLY_TIMEOUT_MS);
@@ -161,7 +151,7 @@ export class ScriptingHost {
           throw new Error("zeolite: scripting.executeScript: args must be an array");
         }
         for (const x of inj.args) assertCloneable(x, new WeakSet());
-        
+
         argsValue = inj.args;
       }
     }
@@ -186,12 +176,11 @@ export class ScriptingHost {
       throw new Error("zeolite: scripting.insertCSS does not run scripts");
     }
     const css = await this.readFiles(ext.id, inj.files ?? []);
-    
+
     const res = await recordI18n(ext, (p) => extensions.getResource(ext.id, p, { fromWeb: false }));
     this.dispatch?.({ type: "zl:scripting", extId: ext.id, dest, js: [], css: css.map((c) => substituteCss(c, res)), wantResult: false }, null);
   }
 
-  
   async removeCSS(ext: ExtensionRecord, inj: ScriptingInjection): Promise<void> {
     const dest = this.check(ext, inj?.target?.tabId);
     if (inj?.func !== undefined) {
@@ -211,7 +200,6 @@ export class ScriptingHost {
     this.dispatch?.(msg, null);
   }
 
-  
   private checkLegacy(ext: ExtensionRecord, tabId: number): string {
     const tab = TABS.get(tabId);
     if (!tab) throw new Error("Invalid tab ID: " + tabId);
@@ -221,10 +209,9 @@ export class ScriptingHost {
     return tab.url;
   }
 
-  
   async legacyExecute(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<InjectionResult[]> {
     const dest = this.checkLegacy(ext, tabId);
-    
+
     const js: string[] = [];
     if (opts.code !== undefined) js.push(opts.code);
     if (opts.file !== undefined) js.push(...(await this.readFiles(ext.id, [opts.file])));
@@ -232,7 +219,6 @@ export class ScriptingHost {
     return this.runWithResults(msg);
   }
 
-  
   async legacyInsertCss(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<void> {
     const dest = this.checkLegacy(ext, tabId);
     const css: string[] = [];
@@ -252,7 +238,6 @@ export class ScriptingHost {
     );
   }
 
-  
   async legacyRemoveCss(ext: ExtensionRecord, tabId: number, opts: { code?: string; file?: string }): Promise<void> {
     const dest = this.checkLegacy(ext, tabId);
     const css: string[] = [];
@@ -273,7 +258,6 @@ export class ScriptingHost {
     );
   }
 
-  
   async evalExpression(ext: ExtensionRecord, tabId: number, expr: string, evalInFunction: boolean): Promise<unknown> {
     if (typeof expr !== "string" || expr.trim() === "") {
       throw new Error("zeolite: inspectedWindow.eval requires an expression string");
@@ -291,7 +275,6 @@ export class ScriptingHost {
 }
 
 export const SCRIPTING = new ScriptingHost();
-
 
 export const LISTENER_SOURCE = [
   "(function (auth) {",

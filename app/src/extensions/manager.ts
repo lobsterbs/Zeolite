@@ -1,5 +1,3 @@
-
-
 import {
   idbDelete,
   idbGet,
@@ -58,7 +56,6 @@ export class ExtensionManager {
     if (rec) for (const l of this.lifecycle) l(rec);
   }
 
-  /* Load persisted extensions. Safe to call repeatedly. */
   async startup(): Promise<void> {
     if (this.started) return;
     this.started = true;
@@ -70,13 +67,12 @@ export class ExtensionManager {
         if (rec) this.exts.set(rec.id, rec);
       }
     } catch (e) {
-      
+
       this.exts.clear();
       void e;
     }
   }
 
-  
   private async deriveId(
     files: Map<string, Uint8Array>,
     rel: (p: string) => string,
@@ -110,7 +106,6 @@ export class ExtensionManager {
     return this.installFiles(files);
   }
 
-  
   async installFiles(files: Map<string, Uint8Array>): Promise<InstallResult> {
     const loc = locateManifest(files);
     if (!loc) throw new Error("zeolite: no manifest.json found in package");
@@ -126,7 +121,7 @@ export class ExtensionManager {
     if (!ok || parsed === null) {
       throw new Error("zeolite: manifest invalid: " + diags.errors.join("; "));
     }
-    
+
     const readPkg = (p: string): Uint8Array | undefined => {
       const cands = loc.root !== "" ? [p, "/" + p, loc.root + p, loc.root + "/" + p] : [p, "/" + p];
       for (const c of cands) {
@@ -136,7 +131,7 @@ export class ExtensionManager {
       return undefined;
     };
     resolveManifestI18n(raw as Record<string, unknown>, parsed, readPkg, diags);
-    
+
     if (diags.errors.length > 0) {
       throw new Error("zeolite: manifest invalid: " + diags.errors.join("; "));
     }
@@ -187,7 +182,7 @@ export class ExtensionManager {
   async uninstall(id: ExtensionId): Promise<void> {
     const rec = this.exts.get(id);
     if (!rec) throw new Error("zeolite: no such extension: " + id);
-    
+
     const bye = uninstallUrlOf(id);
     if (bye) void TABS.create({ url: bye }).catch(() => undefined);
     dropUninstallUrl(id);
@@ -199,17 +194,15 @@ export class ExtensionManager {
     }
     rec.state = "uninstalled";
     rec.enabled = false;
-    
+
     this.changed(id);
     this.exts.delete(id);
     ALARMS.drop(id);
-    /* #520: the extension's bookmark tree is per-extension state. */
     BOOKMARKS.drop(id);
-    /* #519: the toolbar action registry is per-extension state. */
     ACTION.drop(id);
-    
+
     dropSessionAccess(id);
-    
+
     await DNR.drop(id);
   }
 
@@ -224,7 +217,6 @@ export class ExtensionManager {
     this.changed(id);
   }
 
-  /* Re-parse the stored package: fresh manifest, same identity. */
   async reload(id: ExtensionId): Promise<void> {
     const rec = this.exts.get(id);
     if (!rec) throw new Error("zeolite: no such extension: " + id);
@@ -239,7 +231,7 @@ export class ExtensionManager {
       this.changed(id);
       throw new Error("zeolite: reload failed: manifest no longer valid");
     }
-    
+
     resolveManifestI18n(mraw, parsed, (p) => files.get(p) ?? files.get(p.slice(1)), diags);
     if (diags.errors.length > 0) {
       rec.state = "error";
@@ -255,7 +247,6 @@ export class ExtensionManager {
     this.changed(id);
   }
 
-  
   setState(
     id: ExtensionId,
     state: ExtensionRecord["state"],
@@ -271,7 +262,6 @@ export class ExtensionManager {
       .catch(() => undefined);
   }
 
-  
   async grantOptional(
     id: ExtensionId,
     perms: { permissions?: string[]; origins?: string[] },
@@ -313,7 +303,6 @@ export class ExtensionManager {
     return { ...rec };
   }
 
-  /* Shallow clones: callers cannot mutate manager state. */
   list(): ExtensionRecord[] {
     return Array.from(this.exts.values()).map((r) => ({ ...r }));
   }
@@ -323,14 +312,13 @@ export class ExtensionManager {
     return rec ? { ...rec } : null;
   }
 
-  
   async getResource(
     id: ExtensionId,
     path: string,
     opts: {
       fromWeb: boolean;
       pageUrl?: string | null;
-      
+
       fromExtensionId?: string | null;
     }
   ): Promise<Uint8Array | null> {
@@ -339,14 +327,14 @@ export class ExtensionManager {
     const norm = normalizeExtensionPath(path.startsWith("/") ? path : "/" + path);
     if (norm === null) return null;
     if (opts.fromWeb) {
-      
+
       const warGlobHit = (g: string): boolean => {
         const re = globToRegExp(g);
         return re.test(norm) || re.test(norm.slice(1));
       };
       const okWar = rec.webAccessibleResources.some(warGlobHit);
       if (!okWar) {
-        
+
         const pageUrl = opts.pageUrl;
         const reqExt = opts.fromExtensionId ?? null;
         let okScoped = false;
@@ -365,7 +353,7 @@ export class ExtensionManager {
       }
     }
     const db = await openDb();
-    
+
     let val = await idbGet(db, STORE_FILES, id + ":" + norm);
     if (val === undefined) val = await idbGet(db, STORE_FILES, id + ":" + norm.slice(1));
     return val instanceof Uint8Array ? val : null;

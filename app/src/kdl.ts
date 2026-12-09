@@ -1,5 +1,3 @@
-
-
 export type KdlValue = string | number | boolean | null;
 
 export interface KdlNode {
@@ -38,12 +36,10 @@ function isIdentChar(ch: string | undefined): boolean {
   return isIdentStart(ch) || isDigit(ch);
 }
 
-/** Spaces, tabs and carriage returns (newlines terminate nodes). */
 function skipInline(c: Cursor): void {
   while (peek(c) === " " || peek(c) === "\t" || peek(c) === "\r") c.pos++;
 }
 
-/** A block comment; KDL nests them. */
 function skipBlockComment(c: Cursor): void {
   c.pos += 2;
   let depth = 1;
@@ -63,7 +59,6 @@ function skipBlockComment(c: Cursor): void {
   }
 }
 
-
 function skipGap(c: Cursor): void {
   for (;;) {
     skipInline(c);
@@ -72,7 +67,6 @@ function skipGap(c: Cursor): void {
   }
 }
 
-/** All whitespace and comments, newlines included. */
 function skipSpace(c: Cursor): void {
   for (;;) {
     skipGap(c);
@@ -166,7 +160,7 @@ function parseValue(c: Cursor): KdlValue {
   const ch = peek(c);
   if (ch === '"') return parseString(c);
   if (ch === "#") {
-    
+
     const keyword = (word: string): boolean => {
       if (!c.src.startsWith(word, c.pos)) return false;
       const after = c.src[c.pos + word.length];
@@ -255,7 +249,6 @@ function parseChildren(c: Cursor): KdlNode[] {
     nodes.push(parseNode(c));
   }
 }
-
 
 export function parseKdl(source: string): KdlNode[] {
   const c: Cursor = { src: source, pos: 0, line: 1 };

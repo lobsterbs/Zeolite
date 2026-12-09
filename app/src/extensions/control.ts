@@ -1,5 +1,3 @@
-
-
 import { decodeClientUrl } from "../codec";
 import type { ControlMessage } from "../control";
 import { ACTION } from "./action";
@@ -26,7 +24,6 @@ export interface ExtCtx {
   reply: (data: any) => void;
 }
 
-
 function iconUrlFor(rec: ExtensionRecord): string | null {
   const sizes = Object.keys(rec.icons);
   if (sizes.length === 0) return null;
@@ -41,7 +38,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
   const { e, reply } = ctx;
   switch (msg?.type) {
     case "zl:downloadState": {
-      
+
       const ds = msg as { id?: unknown; status?: unknown; received?: unknown; size?: unknown; error?: unknown };
       const applied =
         typeof ds.id === "number" && typeof ds.status === "string"
@@ -58,10 +55,10 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:ext": {
-      
+
       const em = msg as { extId?: string; auth?: unknown; msg?: unknown };
       const extId = em.extId;
-      
+
       const src = e.source as Client | null;
       const srcId = src ? src.id : "";
       if (!extId || !csAuthOk(srcId || undefined, extId, em.auth)) {
@@ -77,7 +74,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:tabs": {
-      
+
       if (!Array.isArray(msg.tabs)) {
         reply({ ok: false, error: "missing tabs" });
         break;
@@ -87,7 +84,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:listExt": {
-      
+
       reply({
         ok: true,
         extensions: extensions.list().map((r) => ({
@@ -103,7 +100,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:installExt": {
-      
+
       const em = msg as { bytes?: Uint8Array };
       if (!(em.bytes instanceof Uint8Array)) {
         reply({ ok: false, error: "missing package bytes" });
@@ -112,7 +109,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       e.waitUntil(
         extensions.installFromZip(em.bytes).then(
           async (r) => {
-            
+
             await bootInstalled(r.id);
             reply({
               ok: true,
@@ -127,7 +124,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:installExtFiles": {
-      
+
       const em = msg as { files?: Array<[string, Uint8Array]> };
       const map = new Map<string, Uint8Array>();
       if (Array.isArray(em.files)) {
@@ -144,7 +141,6 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       e.waitUntil(
         extensions.installFiles(map).then(
           async (r) => {
-            /* Same as zl:installExt: boot the fresh background now. */
             await bootInstalled(r.id);
             reply({
               ok: true,
@@ -159,7 +155,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:extEnable": {
-      
+
       if (!msg.extId || typeof msg.enabled !== "boolean") {
         reply({ ok: false, error: "bad zl:extEnable" });
         break;
@@ -173,7 +169,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:extUninstall": {
-      
+
       if (typeof msg.extId !== "string" || !msg.extId) {
         reply({ ok: false, error: "bad zl:extUninstall" });
         break;
@@ -187,7 +183,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:extInfo": {
-      
+
       const rec = msg.extId ? extensions.get(msg.extId) : null;
       if (!rec) {
         reply({ ok: false, error: "no such extension" });
@@ -214,7 +210,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:menuClick": {
-      
+
       const em = msg as { extId?: string; msg?: unknown };
       const info = em.msg as { menuItemId?: unknown; pageUrl?: unknown } | undefined;
       if (
@@ -232,7 +228,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
         break;
       }
       const tab = TABS.list().find((t) => t.url === info.pageUrl) ?? null;
-      
+
       e.waitUntil(
         wakeExtension(rec.id).then(() => {
           MENUS.click(
@@ -246,7 +242,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:listMenus": {
-      
+
       const rec = msg.extId ? extensions.get(msg.extId) : null;
       if (msg.extId && (!rec || !rec.enabled)) {
         reply({ ok: false, error: "no such enabled extension" });
@@ -257,7 +253,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:notifyEvent": {
-      
+
       const ne = msg as { extId?: string; msg?: unknown };
       const info = ne.msg as { id?: unknown; event?: unknown; buttonIndex?: unknown } | undefined;
       const extId = typeof ne.extId === "string" ? ne.extId : "";
@@ -281,7 +277,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:actionEvent": {
-      
+
       const ae = msg as { extId?: string; msg?: unknown };
       const info = ae.msg as {
         tabId?: unknown;
@@ -319,14 +315,14 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:extPage": {
-      
+
       const ep = msg as { extId?: unknown; msg?: unknown };
       const src = e.source as Client | null;
       const extId = typeof ep.extId === "string" ? ep.extId : "";
       const srcId = src && src.url ? src.id : "";
       const srcUrl = src && src.url ? src.url : null;
       const safeRpcReply = (payload: unknown) => {
-        try { reply(payload); } catch { /* caller closed its RPC endpoint */ }
+        try { reply(payload); } catch {  }
       };
       if (!extId || !srcId || pageClientOf(srcId) !== extId) {
         safeRpcReply({ ok: false, error: "not an extension page" });
@@ -339,7 +335,7 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       }
       const call = (ep.msg ?? {}) as { path?: unknown; args?: unknown; port?: unknown; name?: unknown };
       const path = Array.isArray(call.path) ? call.path : [];
-      
+
       if (call.port === "connect") {
         const chan = (e.ports && e.ports[0]) || null;
         const pname = typeof call.name === "string" ? call.name : "";
@@ -354,21 +350,19 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
                 extensionId: extId,
                 id: extId,
                 context: "extension-page",
-                
+
                 url: null,
               });
               inner.onMessage((m) => {
                 try {
                   chan.postMessage({ t: "m", msg: m });
                 } catch {
-                  /* page end already closed */
                 }
               });
               inner.onDisconnect(() => {
                 try {
                   chan.postMessage({ t: "d" });
                 } catch {
-                  /* page end already closed */
                 }
                 chan.close();
               });
@@ -378,13 +372,11 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
                   try {
                     inner.postMessage(d.msg);
                   } catch {
-                    /* background port already disconnected */
                   }
                 } else if (d.t === "d") {
                   try {
                     inner.disconnect();
                   } catch {
-                    /* already disconnected */
                   }
                   chan.close();
                 }
@@ -396,7 +388,6 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
               try {
                 chan.postMessage({ t: "err", msg: String(err) });
               } catch {
-                /* already closed */
               }
               chan.close();
             }),
@@ -404,7 +395,6 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
         break;
       }
 
-      
       const wake =
         path[0] === "runtime" && path[1] === "sendMessage"
           ? wakeExtension(extId)
@@ -418,12 +408,12 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       break;
     }
     case "zl:openExtPage": {
-      
+
       const op = msg as { extId?: unknown; which?: unknown; tabId?: unknown };
       const which = op.which === "popup" ? "popup" : op.which === "devtools" ? "devtools" : "options";
       const extId = typeof op.extId === "string" ? op.extId : "";
       const orec = extId ? extensions.get(extId) : null;
-      
+
       const url = orec
         ? extPageOpenUrl(
             orec,
@@ -442,7 +432,6 @@ export async function dispatchExtControl(msg: ControlMessage, ctx: ExtCtx): Prom
       reply({ ok: false, error: "unknown message" });
   }
 }
-
 
 async function handleExtMessage(
   ev: ExtendableMessageEvent,
@@ -463,7 +452,7 @@ async function handleExtMessage(
   }
   const msg = m.msg as Record<string, unknown> | null;
   if (msg && typeof msg === "object" && typeof msg.__zlTabReply === "string") {
-    
+
     TABS.resolveTabMessage(String(msg.__zlTabReply), rec.id, msg.response);
     return { ok: true };
   }
@@ -476,8 +465,7 @@ async function handleExtMessage(
     return { ok: true };
   }
   if (msg && typeof msg === "object" && typeof msg.__zlDomLoaded === "string") {
-    
-    
+
     WEBNAV.domContentLoaded(dest);
     return { ok: true };
   }
@@ -485,7 +473,7 @@ async function handleExtMessage(
     if (!rec.permissions.includes("storage")) {
       return { ok: false, error: "storage permission not granted" };
     }
-    
+
     if (String(msg.__zlStorage) === "session" && !contentScriptMayUseSession(rec.id)) {
       return { ok: false, error: "zeolite: storage.session is not available to content scripts" };
     }
@@ -503,7 +491,7 @@ async function handleExtMessage(
     else return { ok: false, error: "bad storage op" };
     return { ok: true, response: await r };
   }
-  
+
   await wakeExtension(rec.id);
   const response = await MESSENGER.sendMessage(rec.id, {
     extensionId: rec.id,
@@ -515,12 +503,6 @@ async function handleExtMessage(
   return { ok: true, response };
 }
 
-
-
-// Registry of extension-facing zl: message types (#90): exactly the
-// labels the switch in dispatchExtControl below handles. control.test.ts
-// pins it against that switch.
 export const EXT_CONTROL_TYPES: ReadonlySet<string> = new Set([
   "zl:ext", "zl:tabs", "zl:listExt", "zl:installExt", "zl:installExtFiles", "zl:extEnable", "zl:extInfo", "zl:extUninstall", "zl:menuClick", "zl:listMenus", "zl:notifyEvent", "zl:actionEvent", "zl:extPage", "zl:openExtPage", "zl:downloadState",
 ]);
-

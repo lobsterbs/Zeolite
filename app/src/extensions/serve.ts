@@ -1,5 +1,3 @@
-
-
 import { extensions } from "./manager";
 import { normalizeExtensionPath } from "./origin";
 import { contentScriptMatches } from "./content-scripts";
@@ -69,7 +67,6 @@ const MIME: Record<string, string> = {
   txt: "text/plain; charset=utf-8",
 };
 
-
 async function cssAssetResponse(rec: ExtensionRecord, bytes: Uint8Array, path: string): Promise<Response> {
   if (path.slice(-4) !== ".css") return assetResponse(bytes, path);
   const res = await recordI18n(rec, (p) => extensions.getResource(rec.id, p, { fromWeb: false }));
@@ -92,18 +89,17 @@ function notFound(): Response {
   });
 }
 
-
 function isHtmlPath(path: string): boolean {
   return /\.html?$/i.test(path);
 }
 
 function htmlWithPageScript(bytes: Uint8Array, id: string): Response {
   const html = new TextDecoder().decode(bytes);
-  
+
   const tag =
     '<base href="' + EXT_ROUTE + id + '/">' +
     '<script src="' + EXT_ROUTE + id + '/__page.js"></script>';
-  
+
   const start = html.search(/<head(?=[\s/>])/i);
   const close = start < 0 ? -1 : html.indexOf(">", start);
   const body =
@@ -112,7 +108,6 @@ function htmlWithPageScript(bytes: Uint8Array, id: string): Response {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
   });
 }
-
 
 function csFilesForPage(rec: ExtensionRecord, pageUrl: string | null | undefined): Set<string> {
   const s = new Set<string>();
@@ -146,7 +141,6 @@ function isCfg(v: unknown): v is CsCfg {
   );
 }
 
-
 const PAGE_TOKEN_TTL = 5 * 60 * 1000;
 const pageTokens = new Map<string, { extId: string; path: string; minted: number; devtoolsTabId?: number }>();
 
@@ -155,7 +149,6 @@ export function mintPageToken(extId: string, path: string, devtoolsTabId?: numbe
   pageTokens.set(tok, { extId, path, minted: Date.now(), ...(devtoolsTabId !== undefined ? { devtoolsTabId } : {}) });
   return tok;
 }
-
 
 export function pageTokenDevtoolsTab(extId: string, path: string, token: string): number | null {
   const e = pageTokens.get(token);
@@ -173,7 +166,6 @@ export function checkPageToken(extId: string, path: string, token: string): bool
   return true;
 }
 
-
 export function extPageOpenUrl(
   rec: ExtensionRecord,
   which: "options" | "popup" | "devtools",
@@ -185,7 +177,7 @@ export function extPageOpenUrl(
   if (which === "options") {
     raw = rec.options?.page;
   } else if (which === "devtools") {
-    
+
     raw = rec.devtoolsPage ?? null;
   } else {
     const kind = rec.action?.kind;
@@ -196,7 +188,6 @@ export function extPageOpenUrl(
   if (!norm) return null;
   return norm + "?zlExt=" + rec.id + "&zlPageTok=" + mintPageToken(rec.id, norm, which === "devtools" ? (tabId as number) : undefined);
 }
-
 
 function bareRootNavRedirect(rec: ExtensionRecord, path: string): Response | null {
   if (path !== "/") return null;
@@ -213,7 +204,6 @@ function bareRootNavRedirect(rec: ExtensionRecord, path: string): Response | nul
   });
 }
 
-
 const pageClients = new Map<string, string>();
 
 export function registerPageClient(clientId: string | undefined, extId: string): void {
@@ -224,7 +214,6 @@ export function pageClientOf(clientId: string | undefined): string | null {
   return clientId ? (pageClients.get(clientId) ?? null) : null;
 }
 
-
 export function pageClientsOf(extId: string): string[] {
   const out: string[] = [];
   for (const [clientId, id] of pageClients) {
@@ -232,8 +221,6 @@ export function pageClientsOf(extId: string): string[] {
   }
   return out;
 }
-
-
 
 export interface RootedPageGrant {
   extId: string;
@@ -263,13 +250,12 @@ export async function serveRootedExtPage(
   grant: RootedPageGrant,
   resultingClientId: string | undefined,
 ): Promise<Response> {
-  
+
   registerPageClient(resultingClientId, grant.extId);
   const own = await extensions.getResource(grant.extId, grant.path, { fromWeb: false });
   if (!own) return notFound();
   return htmlWithPageScript(own, grant.extId);
 }
-
 
 const CS_AUTH_CAP = 512;
 const CS_SERVED_CAP = 1024;
@@ -294,7 +280,7 @@ export function csAuthOk(
   if (typeof auth !== "string" || auth === "" || !clientId) return false;
   const b = csAuths.get(auth);
   if (!b || b.clientId !== clientId) return false;
-  
+
   if (b.extId !== null && b.extId !== extId) return false;
   csAuths.delete(auth);
   csAuths.set(auth, b);
@@ -313,9 +299,9 @@ export interface ServeCtx {
   nav: boolean;
   clientId?: string;
   resultingClientId?: string;
-  
+
   dest?: string;
-  
+
   pageUrl?: string | null;
 }
 
@@ -326,7 +312,7 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
   const sr = parseServePath(url.pathname);
   if (!sr) return notFound();
   if (sr.kind === "listener") {
-    
+
     if (req.method !== "GET" || !ctx?.clientId) return notFound();
     const lkey = ctx.clientId + "|__scripting";
     if (csServed.has(lkey)) return notFound();
@@ -350,7 +336,6 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
     try {
       cfg = JSON.parse(url.searchParams.get("cfg") ?? "null");
     } catch {
-      /* malformed cfg: refused below */
     }
     if (!isCfg(cfg)) {
       return new Response("zeolite: bad bridge cfg", {
@@ -358,7 +343,7 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
         headers: { "content-type": "text/plain" },
       });
     }
-    
+
     const allowed = csFilesForPage(rec, ctx?.pageUrl);
     const norm = (p: unknown): string | null =>
       typeof p === "string" ? (p.startsWith("/") ? p : "/" + p) : null;
@@ -374,7 +359,7 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
       cfg.runAt === "document_start" || cfg.runAt === "document_end"
         ? cfg.runAt
         : "document_idle";
-    
+
     if (req.method !== "GET" || !ctx?.clientId) return notFound();
     const serveKey =
       ctx.clientId + "|" + sr.id + "|" + JSON.stringify({ js, css, runAt });
@@ -397,9 +382,9 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
   }
 
   if (sr.kind === "cs") {
-    
+
     if (!csFilesForPage(rec, ctx?.pageUrl).has(sr.path)) {
-      
+
       return notFound();
     }
     const bytes = await extensions.getResource(sr.id, sr.path, { fromWeb: false });
@@ -407,8 +392,7 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
   }
 
   if (sr.kind === "pagejs") {
-    
-    
+
     const i18n = await resolvePackageI18n(
       typeof rec.manifest.default_locale === "string" ? rec.manifest.default_locale : "",
       (p) => extensions.getResource(sr.id, p, { fromWeb: false }),
@@ -418,12 +402,12 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
       JSON.stringify({
         ext: sr.id,
         base: EXT_ROUTE + sr.id,
-        
+
         manifest: substituteManifestStrings(rec.manifest, i18n),
         calls: pageCallList(rec, devtoolsBindingOf(ctx?.clientId) !== null),
         ns: pageNamespaceList(rec),
         i18n: { locale: i18n.locale, messages: i18n.messages },
-        
+
         ...(devtoolsBindingOf(ctx?.clientId)
           ? { devtoolsTabId: devtoolsBindingOf(ctx?.clientId)!.tabId }
           : {}),
@@ -438,29 +422,28 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
     });
   }
 
-  
   const nav = ctx?.nav === true;
   const pageExt = pageClientOf(ctx?.clientId);
   if (nav && (checkPageToken(sr.id, sr.path, url.searchParams.get("zlPageTok") ?? "") || pageExt === sr.id)) {
     registerPageClient(ctx?.resultingClientId, sr.id);
-    
+
     const dtok = url.searchParams.get("zlPageTok") ?? "";
     const dtab = dtok ? pageTokenDevtoolsTab(sr.id, sr.path, dtok) : null;
     if (dtab !== null) registerDevtoolsClient(ctx?.resultingClientId, sr.id, dtab);
     const own = await extensions.getResource(sr.id, sr.path, { fromWeb: false });
-    
+
     if (!own) return bareRootNavRedirect(rec, sr.path) ?? notFound();
     return isHtmlPath(sr.path) ? htmlWithPageScript(own, sr.id) : await cssAssetResponse(rec, own, sr.path);
   }
   if (!nav && pageExt === sr.id) {
-    
+
     if (ctx?.dest === "worker" && ctx?.resultingClientId) {
       registerPageClient(ctx.resultingClientId, sr.id);
     }
     const own = await extensions.getResource(sr.id, sr.path, { fromWeb: false });
     return own ? await cssAssetResponse(rec, own, sr.path) : notFound();
   }
-  
+
   if (!nav) {
     const tok = url.searchParams.get("zlPageTok") ?? "";
     if (tok && checkPageToken(sr.id, sr.path, tok)) {
@@ -469,13 +452,12 @@ export async function serveExtensionAsset(req: Request, url: URL, ctx?: ServeCtx
     }
   }
 
-  
   const bytes = await extensions.getResource(sr.id, sr.path, {
     fromWeb: true,
     pageUrl: ctx?.pageUrl ?? null,
     fromExtensionId: pageClientOf(ctx?.clientId),
   });
-  
+
   if (bytes) return await cssAssetResponse(rec, bytes, sr.path);
   return ctx?.nav === true ? (bareRootNavRedirect(rec, sr.path) ?? notFound()) : notFound();
 }
