@@ -3,8 +3,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-
-
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,
   bodies: [] as string[],
@@ -28,7 +26,7 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => ({
     set_location_policy(_m: string, _c: number) {}
     set_origin_pinning_skip(_on: boolean) {}
     rewrite_script(source: string) {
-      
+
       return source.replaceAll(
         "https://brightdata.com/",
         "https://engine.example/j/TOKEN",
@@ -63,7 +61,6 @@ import { initTransform } from "../transform";
 
 const ORIGIN = "https://engine.example";
 const CHUNK = "https://creepjs.org/_next/static/chunks/4873-f1bee8e18166a749.js";
-
 
 const FIXTURE =
   'var a={websiteUrl:"https://brightdata.com/",' +

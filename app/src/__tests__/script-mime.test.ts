@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
     process(s: string) { return s; }
@@ -62,11 +60,9 @@ const deps: TransformDeps = {
   lazyImages: () => false,
 };
 
-
 const ORIGIN = "https://w.example.org";
 const A = "https://a.example.com/app.js";
 const JS = 'var u = "https://cdn.other.example/x.js"; location.href;';
-
 
 async function serve(dest: string, ct: string | null): Promise<string> {
   const armed: Promise<Response>[] = [];

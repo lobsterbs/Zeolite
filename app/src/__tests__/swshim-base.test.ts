@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { swShimApply } from "../swshim";
 
-
-
 function mkStore(): { get(): string | null; set(v: string): void; clear(): void } {
   let v: string | null = null;
   return { get: () => v, set: (x: string) => { v = x; }, clear: () => { v = null; } };
@@ -18,14 +16,13 @@ describe("swshim lazy virtual page base (#538)", () => {
     const c = container(posted);
     let base = "http://engine.example/j/base";
     swShimApply(c, mkStore(), () => base);
-    
+
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     expect(posted[0]).toEqual({
       type: "zl:guestRegister",
       scriptURL: "http://engine.example/j/sw.js",
       scope: "http://engine.example/j/",
     });
-    /* The virtual-origin marker landed between the two calls. */
     base = "http://a.example/dir/page.html";
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     expect(posted[1]).toEqual({
@@ -45,7 +42,7 @@ describe("swshim lazy virtual page base (#538)", () => {
     expect(posted).toEqual([]);
     expect(await (c.getRegistration as () => Promise<unknown>)()).toBeUndefined();
     expect(await (c.getRegistrations as () => Promise<unknown>)()).toEqual([]);
-    
+
     let readySettled = false;
     void ((c.ready as unknown) as Promise<unknown>).then(() => {
       readySettled = true;
@@ -62,7 +59,7 @@ describe("swshim lazy virtual page base (#538)", () => {
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     const reg = (await (c.getRegistration as () => Promise<unknown>)()) as { scope: string };
     expect(reg.scope).toBe("http://a.example/dir/");
-    
+
     base = "http://evil.example/dir/page.html";
     expect(await (c.getRegistration as () => Promise<unknown>)()).toBeUndefined();
   });

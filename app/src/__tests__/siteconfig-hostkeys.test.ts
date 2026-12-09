@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-
-
 describe("siteconfig host key normalization (#265)", () => {
   it("lowercases mixed-case site keys so ruleFor matches", () => {
     const rules = rulesFromNodes(parseKdl('site "Coherent.Example" { block "ads.example" }'));
@@ -32,7 +30,6 @@ describe("siteconfig host key normalization (#265)", () => {
     expect(ruleFor(rules, "https://sub.ok.example./x")).toEqual({ block: ["b"] });
   });
 });
-
 
 describe("siteconfig eval-shim key (#726 run 18)", () => {
   it("parses on/off and ignores anything else", () => {

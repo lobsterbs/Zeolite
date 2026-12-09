@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSingleFlight, singleFlightKey } from "../request";
 
-
-
 const tick = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 };
@@ -15,7 +13,7 @@ describe("singleFlightKey", () => {
     const a = singleFlightKey("GET", "https://x.example/a.js", hdrs(), null);
     const b = singleFlightKey("get", "https://x.example/a.js", hdrs(), null);
     expect(a).not.toBeNull();
-    expect(a).toBe(b); /* method case-insensitive */
+    expect(a).toBe(b);
     expect(singleFlightKey("HEAD", "https://x.example/a.js", hdrs(), null)).not.toBe(a);
     expect(singleFlightKey("GET", "https://x.example/b.js", hdrs(), null)).not.toBe(a);
     expect(singleFlightKey("GET", "https://x.example/a.js", hdrs({ cookie: "s=1" }), null)).not.toBe(a);
@@ -143,10 +141,10 @@ describe("makeSingleFlight (#730 single-flight)", () => {
     const p1 = sf("k", c1.signal, run);
     const p2 = sf("k", c2.signal, run);
     await tick();
-    c1.abort(); 
+    c1.abort();
     await tick();
     expect(signals[0].aborted).toBe(false);
-    c2.abort(); /* last waiter gone: now the shared run aborts */
+    c2.abort();
     await tick();
     expect(signals[0].aborted).toBe(true);
     await expect(p1).rejects.toThrow();

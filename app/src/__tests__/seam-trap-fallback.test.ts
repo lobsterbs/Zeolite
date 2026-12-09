@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
 const trap = vi.hoisted(() => ({
   redactSecrets: (): string => {
     throw new Error("RuntimeError: unreachable");

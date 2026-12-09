@@ -7,7 +7,7 @@ vi.mock("../transport", () => ({
   altRegister: () => {},
   altConfig: () => {},
   altConfigured: () => false,
-  
+
   altEndpoint: () => null,
   primaryWispOverrideValue: () => null,
 }));
@@ -19,8 +19,6 @@ vi.mock("../ws-runtime", () => ({
 import { handleControlEvent, type ControlMessage } from "../control";
 import { persistRoute } from "../request";
 import { setQueryRoutes } from "../swstate";
-
-
 
 const mkEvent = (sourceUrl: string, msg: ControlMessage) => {
   const posted: unknown[] = [];

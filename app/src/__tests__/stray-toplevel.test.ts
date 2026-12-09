@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({ calls: 0 }));
 
 vi.mock("../transport", () => ({
@@ -74,7 +72,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   });
 
   beforeEach(async () => {
-    
+
     await new Promise((r) => setTimeout(r, 0));
     setScheme("/j/");
     setRouteKey(KEY);
@@ -100,7 +98,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
         throw new Error("no cache storage");
       },
     });
-    
+
     vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
   });
 
@@ -128,7 +126,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/index.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/guest-host.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/sw.js", "", "/")).toBe(false);
-      
+
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/devtools.html", "", "/")).toBe(false);
       expect(isStrayTopLevelLoad("GET", "navigate", "document", "/zlsw/sw.js", "", "/")).toBe(false);
     });
@@ -181,7 +179,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
     const p = recaptureStrayTopLevel(ev);
     await new Promise((r) => setTimeout(r, 0));
-    
+
     setEmbedderOrigin("https://app.example");
     const resp = await p;
     expect(resp.status).toBe(302);
@@ -203,7 +201,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       strayEmbedderWaitForTests(20);
       strayAskWaitForTests(100);
       strayAskPollForTests(5);
-      
+
       for (const t of [0, 10, 30, 85]) {
         setEmbedderOrigin("");
         embedderRestorePendingForTests(false);
@@ -255,7 +253,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.status).toBe(302);
     expect(resp.headers.get("location")).toBe("https://app.example/");
-    
+
     expect(getEmbedderOrigin()).toBe("https://app.example");
   });
 
@@ -280,7 +278,6 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.headers.get("location")).toBe("/");
   });
-
 
   it("recaptures a clientless ROOT top-level load with a decodable referrer while the gate is fully disarmed, and folds to the boot page's origin (2026-12-03 seventh live escape: the served root rested the user on the content origin)", async () => {
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
@@ -384,20 +381,20 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
       clients: {
-        
+
         get: async () => null,
         matchAll: async () => windowClients.slice(),
       },
     });
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
-    
+
     const ev = mkEvent(ORIGIN + "/", {
       clientId: "new-1",
       resultingClientId: "new-1",
       replacesClientId: "shell-1",
       referrer: ORIGIN + STRAY_PATH + STRAY_QS,
     });
-    
+
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
@@ -411,20 +408,20 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       location: { origin: ORIGIN },
       registration: { scope: ORIGIN + "/" },
       clients: {
-        
+
         get: async () => null,
         matchAll: async () => windowClients.slice(),
       },
     });
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
-    
+
     const ev = mkEvent(ORIGIN + "/", {
       clientId: "new-1",
       resultingClientId: "new-1",
       replacesClientId: "shell-1",
       referrer: "",
     });
-    
+
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
@@ -521,7 +518,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
-    
+
     const ev2 = mkEvent(ORIGIN + "/", {
       clientId: "new-1",
       resultingClientId: "new-1",
@@ -611,27 +608,26 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
     ).toBe(false);
     setEmbedderOrigin("");
-    
+
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
     ).toBe(true);
-    
+
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: "https://elsewhere.example/page" })),
     ).toBe(true);
-    
+
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + "/" })),
     ).toBe(true);
-    
+
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", referrer: ORIGIN + STRAY_PATH })),
     ).toBe(true);
-    /* a subresource request never reaches the oracle */
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent(ORIGIN + "/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1", mode: "no-cors", destination: "script" })),
     ).toBe(false);
-    
+
     expect(
       mayRecaptureStrayTopLevelDeep(mkEvent("https://elsewhere.example/", { clientId: "new-1", resultingClientId: "new-1", replacesClientId: "shell-1" })),
     ).toBe(false);
@@ -639,7 +635,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
 
   it("admits every disarmed top-level document load to the oracle - query-handle paths and form POSTs included (2026-12-04 thirteenth live escape: the ladder is GET-only and excludes tokened, legacy-route and engine-owned paths wholesale, so a pane-initiated handle or POST breakout was served through the ordinary pipeline and the site page walked the tab to the content root)", async () => {
     windowClients = [shellClient(ORIGIN + "/"), bootClient({ ok: true, origin: "https://app.example" })];
-    
+
     const handleQs = "?zlNavh=abc123";
     expect(queryHandleToken(handleQs)).not.toBeNull();
     const evHandle = mkEvent(ORIGIN + STRAY_PATH + handleQs, {
@@ -650,7 +646,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     });
     expect(mayRecaptureStrayTopLevelDeep(evHandle)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(evHandle)).toBe(true);
-    
+
     const evPost = mkEvent(ORIGIN + STRAY_PATH + STRAY_QS, {
       method: "POST",
       clientId: "new-1",
@@ -671,7 +667,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     const resp = await recaptureStrayTopLevel(ev);
     expect(resp.status).toBe(200);
     expect(resp.headers.get("content-type")).toContain("text/html");
-    
+
     const reload = mkEvent(ORIGIN + "/", { clientId: "bc-1", resultingClientId: "bc-2", referrer: "" });
     expect(shouldRecaptureStrayTopLevel(reload)).toBe(true);
     const resp2 = await recaptureStrayTopLevel(reload);
@@ -714,7 +710,6 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     resp = await recaptureStrayTopLevel(ev);
     expect(resp.headers.get("location")).toBe("/");
   });
-
 
   it("reconstructs the destination against the unambiguous live window home", async () => {
     establishContext(VCTX, "pane-1", PAGE, "window", false, false, false);
@@ -790,7 +785,7 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
   it("passes a navstore-attributed pushed clean path to handleFetch (deep-link reload, #236)", () => {
     const clean = new URL(ORIGIN + "/spa/about?q=1");
     navPut("pane-1", clean, { token: "t", exp: Date.now() + 60000, origin: "https://outlook.live.com", at: Date.now() });
-    
+
     const ev = mkEvent(ORIGIN + "/spa/about?q=1", { clientId: "pane-9", resultingClientId: "pane-9" });
     expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
   });
@@ -969,7 +964,7 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
       if (calls === 1) throw new Error("cold origin: first /build outlasts the shallow budget");
       return new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } });
     });
-    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
@@ -988,7 +983,7 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
   it("treats a definitive 404 from the origin server as a standalone answer (#790: a bare zeolite-server deployment - and the standalone e2e harness - has no /build route; the fail-closed oracle held every fresh-tab root load on the bounce page and broke the standalone embed client, CI red from the sixteenth-escape fix, run 47548587857)", async () => {
     splitConfigSeedDeepForTests(300);
     vi.stubGlobal("fetch", async () => new Response("not found", { status: 404 }));
-    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-404", referrer: "" });
     expect(mayRecaptureStrayTopLevelDeep(ev)).toBe(true);
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(false);
@@ -998,14 +993,14 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
   it("keeps a 5xx config answer failing closed (#790: only a definitive no-endpoint answer is standalone; a broken split origin must never fail open)", async () => {
     splitConfigSeedDeepForTests(300);
     vi.stubGlobal("fetch", async () => new Response("boom", { status: 503 }));
-    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-503", referrer: "" });
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
   });
 
   it("fails CLOSED when the config is unreachable even on the deep budget (sixteenth live escape, live pin 277: ambiguous is not standalone - a cold origin server outlasting the budget must never serve a top-level load at the content root)", async () => {
     splitConfigSeedDeepForTests(150);
-    vi.stubGlobal("fetch", async () => new Promise<Response>(() => {})); /* never settles */
+    vi.stubGlobal("fetch", async () => new Promise<Response>(() => {}));
     windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-1", referrer: "" });
     expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
@@ -1016,12 +1011,12 @@ describe("fifteenth live escape (Xylene #299, 2026-12-05, live pin 276): the dis
     let calls = 0;
     vi.stubGlobal("fetch", async () => {
       calls++;
-      if (calls <= 2) return new Promise<Response>(() => {}); 
+      if (calls <= 2) return new Promise<Response>(() => {});
       return new Response('{"splitShellOrigin":"https://app.example"}', { headers: { "content-type": "application/json" } });
     });
-    windowClients = [shellClient(ORIGIN + "/")]; /* no boot page client */
+    windowClients = [shellClient(ORIGIN + "/")];
     const ev = mkEvent(ORIGIN + "/", { clientId: "", resultingClientId: "fresh-2", referrer: "" });
-    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true); /* fail closed while the config is unknown */
+    expect(await strayTopLevelLoadIsBreakout(ev)).toBe(true);
     expect(await learnEmbedderFromBootPage()).toBe("https://app.example");
     expect(getEmbedderOrigin()).toBe("https://app.example");
   });

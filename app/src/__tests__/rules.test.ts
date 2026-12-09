@@ -122,7 +122,7 @@ describe("shipped rules.kdl", () => {
     expect(
       applyRules(r, "https://rr2---sn-q4fl6ndz.googlevideo.com/videoplayback?itag=18", "media"),
     ).toMatchObject({ action: "allow", matched: "googlevideo.com" });
-    
+
     expect(applyRules(r, "https://ad.doubleclick.net/x.js", "script").action).toBe("block");
     globalThis.fetch = orig;
   });
@@ -131,14 +131,14 @@ describe("shipped rules.kdl", () => {
     const orig = globalThis.fetch;
     globalThis.fetch = (async () => new Response(shippedRules, { status: 200 })) as typeof fetch;
     const r = await loadRules();
-    
+
     expect(
       applyRules(r, "https://x.com/i/api/1.1/graphql/viewer_context.json", "fetch"),
     ).toMatchObject({ action: "allow", matched: "x.com" });
     expect(
       applyRules(r, "https://x.com/i/api/1.1/graphql/user_flow.json", "fetch"),
     ).toMatchObject({ action: "allow", matched: "x.com" });
-    
+
     expect(applyRules(r, "https://x.com/i/api/1.1/graphql/viewer_context.json", "script").action).toBe("pass");
     globalThis.fetch = orig;
   });

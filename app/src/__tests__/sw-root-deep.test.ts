@@ -1,13 +1,10 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
-
 const transportSpy = vi.hoisted(() => ({ readyCalls: 0, fetchCalls: 0 }));
 
 vi.mock("../transport", () => ({
-  
+
   currentEngine: () => "libcurl",
   openWebSocket: () => {
     throw new Error("torture: no transport socket");
@@ -37,7 +34,6 @@ vi.mock("../transport", () => ({
   altWispFetch: async () => new Response("up"),
 }));
 
-/* ---- the stubbed worker world ------------------------------------ */
 const ORIGIN = "https://engine.test";
 
 const workerWorld = vi.hoisted(() => {
@@ -100,7 +96,6 @@ vi.stubGlobal("setInterval", (fn: () => void) => {
   return workerWorld.intervals.length;
 });
 
-
 const fetchState = vi.hoisted(() => ({ impl: null as null | ((...a: unknown[]) => unknown) }));
 vi.stubGlobal("fetch", (...a: unknown[]) => {
   const impl =
@@ -126,7 +121,6 @@ const stubRequest = (url: string, opts: { destination?: string; method?: string 
     signal: new AbortController().signal,
   }) as unknown as Request;
 
-
 const sw = await import("../sw");
 
 const listener = (type: string): ((e: unknown) => void) => {
@@ -135,7 +129,6 @@ const listener = (type: string): ((e: unknown) => void) => {
   return arr[0]!;
 };
 
-/* ---- event stubs -------------------------------------------------- */
 interface FiredFetch {
   armed: Promise<Response>[];
   held: Promise<unknown>[];
@@ -203,7 +196,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-
 describe("composition root wiring (real sw.ts import)", () => {
   it("registers exactly one install/activate/fetch/message listener each", () => {
     for (const t of ["install", "activate", "fetch", "message"]) {
@@ -213,11 +205,10 @@ describe("composition root wiring (real sw.ts import)", () => {
 
   it("the update poll ran once at module evaluation; the loop-lag sampler adds the only other live interval (#711 C0)", () => {
     expect(workerWorld.registrationUpdateCalls).toBe(1);
-    
+
     expect(workerWorld.intervals.length).toBe(2);
   });
 });
-
 
 describe("activate composition", () => {
   const mkActivate = (): { held: Promise<unknown>[] } => {
@@ -233,7 +224,7 @@ describe("activate composition", () => {
     workerWorld.windows = [win as never];
     const { held } = mkActivate();
     await drain(held);
-    
+
     expect(messages.length).toBe(1);
     expect((messages[0] as { type?: string }).type).toBe("zl:engineUpdate");
     expect(transportSpy.readyCalls).toBe(1);
@@ -262,7 +253,6 @@ describe("activate composition", () => {
   });
 });
 
-
 describe("install composition", () => {
   it("skipWaiting stays and the real (throwing wasm stub) prewarm settles to undefined", async () => {
     const held: Promise<unknown>[] = [];
@@ -282,10 +272,9 @@ describe("install composition", () => {
   });
 });
 
-
 describe("worker script branches answer honestly instead of rejecting", () => {
   it("/zl-bw/ with a failing prelude asset answers a Response, never a rejection", async () => {
-    
+
     fetchState.impl = async () => {
       throw new Error("asset store unreachable");
     };
@@ -310,7 +299,6 @@ describe("worker script branches answer honestly instead of rejecting", () => {
   });
 });
 
-
 describe("workerPrelude asset hygiene", () => {
   it("a non-2xx asset body is never cached as the prelude; the next call retries", async () => {
     let calls = 0;
@@ -326,10 +314,9 @@ describe("workerPrelude asset hygiene", () => {
     };
     await expect(workerPrelude()).resolves.toBe("PRELUDE-OK");
     await expect(workerPrelude()).resolves.toBe("PRELUDE-OK");
-    expect(calls).toBe(2); /* cached only on success */
+    expect(calls).toBe(2);
   });
 });
-
 
 describe("respondWith funnel (withCorp at the composition root)", () => {
   it("a foreign host-traffic passthrough gains CORP and keeps its body", async () => {
@@ -394,7 +381,6 @@ describe("respondWith funnel (withCorp at the composition root)", () => {
   });
 });
 
-
 describe("control plane through the composition root", () => {
   it("zl:ping from a host page answers the live shape", async () => {
     const { replies, held } = fireMessage({ type: "zl:ping" }, { senderUrl: ORIGIN + "/" });
@@ -418,7 +404,7 @@ describe("control plane through the composition root", () => {
     for (const data of payloads) {
       const { held } = fireMessage(data, { senderUrl: ORIGIN + "/" });
       const settled = await drain(held);
-      
+
       for (const s of settled) expect(s.status).toBe("fulfilled");
     }
   });
@@ -444,7 +430,6 @@ describe("control plane through the composition root", () => {
     for (const s of settled) expect(s.status).toBe("fulfilled");
   });
 });
-
 
 describe("orchestration failure answers honestly (outer catch)", () => {
   it("a rejected boot gate lands as the engine's honest 502, never net::ERR_FAILED", async () => {
@@ -472,7 +457,7 @@ describe("orchestration failure answers honestly (outer catch)", () => {
       .mockImplementation(() => Promise.reject(new Error("torture: boot gate rejected")));
     let f: ReturnType<typeof fireFetch>;
     try {
-      
+
       const nav = new Request("https://target.example/doc", { headers: { "sec-fetch-dest": "document" } });
       Object.defineProperty(nav, "mode", { value: "navigate" });
       f = fireFetch(nav);
@@ -487,10 +472,6 @@ describe("orchestration failure answers honestly (outer catch)", () => {
   });
 });
 
-/* ==================================================================
-   F. Arming guarantee + never-rejecting respondWith
-   ================================================================== */
-
 const UNARMED_CASES: Array<{ name: string; req: Request }> = [
   { name: "data: url", req: stubRequest("data:text/plain,hi") },
   { name: "blob: url (non-worker destination)", req: stubRequest("blob:" + ORIGIN + "/9ab") },
@@ -500,7 +481,6 @@ const UNARMED_CASES: Array<{ name: string; req: Request }> = [
   { name: "wisp transport endpoint (deep)", req: new Request(ORIGIN + "/wisp/deep/path?x=1") },
 ];
 
-/* A valid /zl-bw/ token: the blob-worker prelude route. */
 const zlBwUrl = (site = "site.example", base = "https://site.example/"): string =>
   ORIGIN + "/zl-bw/?c=" + encodeURIComponent(JSON.stringify({ s: site, b: base }));
 
@@ -509,7 +489,6 @@ type Case = { name: string; make: () => Request; opts?: Record<string, unknown> 
 const deterministicCases = (): Case[] => {
   const cases: Case[] = [];
   const req = (url: string, init?: RequestInit): Request => new Request(url, init);
-  /* Same-origin shapes */
   cases.push({ name: "host page path", make: () => req(ORIGIN + "/index.html") });
   cases.push({ name: "host asset", make: () => req(ORIGIN + "/assets/app.js", { headers: { "sec-fetch-dest": "script" } }) });
   cases.push({ name: "engine route garbage token", make: () => req(ORIGIN + "/j/!!!not-base64url!!!") });
@@ -530,12 +509,11 @@ const deterministicCases = (): Case[] => {
   cases.push({ name: "unicode path", make: () => req(ORIGIN + "/日本語/נְתִיב/x") });
   cases.push({ name: "null byte query", make: () => req(ORIGIN + "/x?q=%00&y=%01") });
   cases.push({ name: "huge query", make: () => req(ORIGIN + "/x?q=" + "z".repeat(8000)) });
-  /* Foreign shapes (no client context: host-traffic passthrough) */
   cases.push({ name: "foreign simple", make: () => req("https://target.example/") });
   cases.push({ name: "foreign post", make: () => req("https://target.example/api", { method: "POST", body: "k=v" }) });
   cases.push({ name: "foreign preflight", make: () => req("https://target.example/api", { method: "OPTIONS", headers: { "access-control-request-method": "POST" } }) });
   cases.push({ name: "foreign opaque port", make: () => req("https://target.example:8642/x") });
-  
+
   cases.push({ name: "blob worker script GET (prelude cached)", make: () => stubRequest("blob:" + ORIGIN + "/worker-1", { destination: "worker" }) });
   return cases;
 };
@@ -545,7 +523,6 @@ describe("arming + never-rejecting respondWith (deterministic battery)", () => {
     it("arms exactly once and answers with a Response: " + c.name, async () => {
       const f = fireFetch(c.make(), c.opts);
       f.fire();
-      /* arming is synchronous: no await before this point */
       expect(f.armed.length).toBe(1);
       const resp = await f.armed[0];
       expect(resp).toBeInstanceOf(Response);
@@ -563,7 +540,6 @@ describe("arming + never-rejecting respondWith (deterministic battery)", () => {
     });
   }
 });
-
 
 describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
   const mulberry32 = (seed: number) => () => {
@@ -609,10 +585,10 @@ describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
       try {
         request = new Request(url, { method, headers: { "sec-fetch-dest": dest } });
       } catch {
-        continue; /* Request constructor rejected: not an engine case */
+        continue;
       }
       if (method === "OPTIONS") request.headers.set("access-control-request-method", "POST");
-      
+
       const f = fireFetch(request);
       try {
         f.fire();
@@ -651,13 +627,12 @@ describe("arming + never-rejecting respondWith (seeded fuzz)", () => {
   });
 });
 
-
 describe("startUpdateChecks registration degradation", () => {
   it("a worker world without registration.update() must not throw at module scope", async () => {
     vi.resetModules();
     const brokenWorlds: unknown[] = [
-      { location: { origin: ORIGIN, href: ORIGIN + "/sw.js" } }, /* no registration at all */
-      { location: { origin: ORIGIN, href: ORIGIN + "/sw.js" }, registration: { addEventListener: () => undefined } }, /* no update() */
+      { location: { origin: ORIGIN, href: ORIGIN + "/sw.js" } },
+      { location: { origin: ORIGIN, href: ORIGIN + "/sw.js" }, registration: { addEventListener: () => undefined } },
     ];
     for (const w of brokenWorlds) {
       vi.stubGlobal("self", w);

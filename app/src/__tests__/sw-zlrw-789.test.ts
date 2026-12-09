@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +8,6 @@ vi.mock("../transport", () => ({
     fetch: async () => new Response("mock", { headers: { "content-type": "text/plain" } }),
   },
 }));
-
 
 const mockRwCtl = vi.hoisted(() => ({ mod: null as unknown, err: null as unknown }));
 vi.mock("../transform", async (importOriginal) => {
@@ -47,7 +44,6 @@ const post = (body: string, method = "POST") =>
     body: method === "POST" ? body : undefined,
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
-
 
 const sentinel = (js: string): string => js.split("top.").join("__zlAnc.");
 
@@ -141,7 +137,7 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
   });
 
   it("answers an unreadable body with 400, never a rejected respondWith", async () => {
-    
+
     const broken = {
       url: ORIGIN + "/zl-rw/",
       method: "POST",
@@ -159,7 +155,6 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
     expect(served.status).toBe(400);
   });
 });
-
 
 describe("zl-rw key install prepend (#841)", () => {
   beforeEach(() => {

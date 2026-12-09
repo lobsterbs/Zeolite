@@ -2,12 +2,9 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
 beforeEach(() => {
   navLoopResetForTests();
 });
-
-
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -17,7 +14,6 @@ const transportMock = vi.hoisted(() => ({
   inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,
 }));
 
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: {
@@ -25,7 +21,7 @@ vi.mock("../transport", () => ({
     fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {
       transportMock.calls++;
       transportMock.urls.push(url);
-      
+
       transportMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);
       if (transportMock.gate) await transportMock.gate;
       const queued = transportMock.queue.shift();
@@ -108,7 +104,6 @@ describe("handleFetch synchronous pass-through checks (#82 seam)", () => {
   });
 });
 
-
 describe("classifyRtype document destinations (#103)", () => {
   it("classifies iframe/frame/fencedframe/embed/object/xslt as DOCUMENT", () => {
     for (const d of ["iframe", "frame", "fencedframe", "embed", "object", "xslt"]) {
@@ -146,7 +141,7 @@ describe("withDeadline (#107)", () => {
 });
 
 describe("pageCacheMatch stale-while-revalidate dedup", () => {
-  
+
   const pagesStub = (urls: string[]) => {
     const store = new Map(urls.map((u) => [u, staleEntry()] as const));
     const cache = {
@@ -158,7 +153,6 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
     return { open: async () => cache };
   };
 
-  
   const staleEntry = (): Response =>
     new Response("<html></html>", {
       headers: {
@@ -185,13 +179,13 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
   });
 
   it("serves the stale hit without waiting on the upstream refresh", async () => {
-    transportMock.gate = new Promise(() => {}); /* never settles */
+    transportMock.gate = new Promise(() => {});
     const kept: Promise<unknown>[] = [];
     const hit = await pageCacheMatch(new Request(PAGES[0]), (p) => {
       kept.push(p);
     });
     expect(hit?.status).toBe(200);
-    
+
     expect(kept.length).toBe(1);
     await vi.waitFor(() => expect(transportMock.calls).toBe(1));
   });
@@ -241,11 +235,10 @@ describe("pageCacheMatch stale-while-revalidate dedup", () => {
     });
     expect(hit?.status).toBe(200);
     await Promise.all(kept);
-    
+
     expect(transportMock.urls[base + 1]).toBe("https://tracker.example/x");
   });
 });
-
 
 describe("redirect finalization updates the client virtual context (#110)", () => {
   const ORIGIN = "https://w.example.org";
@@ -281,7 +274,7 @@ describe("redirect finalization updates the client virtual context (#110)", () =
       registration: { scope: ORIGIN + "/" },
       clients: { get: async () => null },
     });
-    
+
     vi.stubGlobal("caches", {
       open: async () => {
         throw new Error("no cache storage");
@@ -347,7 +340,7 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     expect(loc).toBeTruthy();
-    
+
     if (loc.startsWith("/zlsw/navset?")) {
       const u = new URL(loc, ORIGIN).searchParams.get("u")!;
       expect(b64uDecodeText(u)).toBe("/MotionMark1.3.2/");
@@ -399,8 +392,6 @@ describe("redirect finalization updates the client virtual context (#110)", () =
     expect(transportMock.urls).toEqual(["https://site.example/app/lib.js", "https://site.example/lib.js"]);
   });
 });
-
-
 
 describe("redirect body replay (307/308, cap, Authorization)", () => {
   const ORIGIN = "https://w.example.org";
@@ -541,7 +532,6 @@ describe("redirect body replay (307/308, cap, Authorization)", () => {
   });
 });
 
-
 describe("Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)", () => {
   const UA149 =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
@@ -589,7 +579,6 @@ describe("Sec-Fetch-Storage-Access persona synthesis (Chrome 133+)", () => {
     ).toBe(null);
   });
 });
-
 
 describe("redirect hop gates and cross-origin header scoping (#186, #194)", () => {
   const ORIGIN = "https://w.example.org";
@@ -725,8 +714,6 @@ describe("redirect hop gates and cross-origin header scoping (#186, #194)", () =
   });
 });
 
-
-
 describe("route search joins a token-encoded query (Brave Ask / MSAL strands)", () => {
   const ORIGIN = "https://w.example.org";
 
@@ -829,7 +816,6 @@ describe("route search joins a token-encoded query (Brave Ask / MSAL strands)", 
   });
 });
 
-
 describe("jar client prune options (#366)", () => {
   const ORIGIN = "https://pr.example";
 
@@ -846,13 +832,12 @@ describe("jar client prune options (#366)", () => {
         },
       },
     });
-    
+
     for (let i = 0; i < 128; i++) scheduleJarClientPrune();
     await new Promise((r) => setTimeout(r, 0));
     expect(seen).toEqual({ includeUncontrolled: true, type: "all" });
   });
 });
-
 
 describe("escape seam fails closed on route-shaped paths (#389)", () => {
   const ORIGIN = "https://esc.example";
@@ -912,7 +897,6 @@ describe("escape seam fails closed on route-shaped paths (#389)", () => {
   });
 });
 
-
 describe("split-origin legacy routes decode ahead of the context recovery", () => {
   const ORIGIN = "https://esc46.example";
 
@@ -971,7 +955,7 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     const { ev, armed } = mkEvent(ORIGIN + "/dir/img.png", "esc-46b");
     handleFetch(ev);
     const served = await armed[0]!;
-    
+
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
@@ -979,7 +963,6 @@ describe("split-origin legacy routes decode ahead of the context recovery", () =
     expect(decodeNavHandle(h)).toBe("https://prev.example");
   });
 });
-
 
 describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
   const req = (headers: Record<string, string>) =>
@@ -1039,7 +1022,7 @@ describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
   });
 
   it("forwards the page-set Google RPC headers unmodified (x-same-domain, x-goog-ext-*)", () => {
-    
+
     const out = forwardedHeaders(
       req({
         "content-type": "application/x-www-form-urlencoded;charset=utf-8",
@@ -1053,7 +1036,7 @@ describe("forwardedHeaders drops hop-by-hop tokens (#525)", () => {
     expect(out.get("x-same-domain")).toBe("1");
     expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
     expect(out.get("x-goog-ext-391502476-jspb")).toBe('["S255301260:1796329993570435"]');
-    
+
     stripCrossOriginHopHeaders(out, ["x-zl-sri"]);
     expect(out.get("x-same-domain")).toBe("1");
     expect(out.get("x-goog-ext-278367001-jspb")).toBe('["GlifWebSignIn"]');
@@ -1064,7 +1047,7 @@ describe("pageCacheStore keepView strips internal headers (#632)", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("serves the page a copy free of x-zl-vary while the stored entry keeps them", async () => {
-    
+
     const g = globalThis as Record<string, unknown>;
     const hadSelf = "self" in g;
     const prevSelf = g.self;
@@ -1108,7 +1091,6 @@ describe("pageCacheStore keepView strips internal headers (#632)", () => {
     }
   });
 });
-
 
 describe("forwardedHeaders wave-4 wire parity", () => {
   const UA124 =
@@ -1161,8 +1143,6 @@ describe("forwardedHeaders wave-4 wire parity", () => {
   });
 });
 
-
-
 describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () => {
   const ORIGIN = "https://w.example.org";
   const mkNav = (target: string, destination: string, clientId: string) => {
@@ -1214,7 +1194,7 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
       const resp = await armed[0];
       bodies.push(await resp.text());
     }
-    
+
     expect(transportMock.calls).toBe(2);
     expect(bodies[2]).toContain("Reload loop paused");
     expect(bodies[3]).toContain("Reload loop paused");

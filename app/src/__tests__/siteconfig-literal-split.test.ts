@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SiteRules } from "../siteconfig";
 
-
-
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,
   literalSplit: [] as Array<boolean>,
@@ -92,7 +90,6 @@ describe("js-literal-split siteconfig key (#745)", () => {
     expect(state.literalSplit).toEqual([]);
   });
 });
-
 
 describe("shipped siteconfig.kdl", () => {
   it("disarms the literal split for login.live.com (#811)", () => {

@@ -4,8 +4,6 @@ import { mapRefreshHeader, resolveCharset } from "../headers";
 import { redactSecrets } from "../diag";
 import { schemeSourceMatches, sourceMatches } from "../csp-enforce";
 
-
-
 describe("#722 mapRefreshHeader", () => {
   it("unquotes a single-quoted url like a double-quoted one", () => {
     const h = new Headers();

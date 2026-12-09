@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const MiB = 1024 * 1024;
 
 class FakeWorker {
@@ -80,7 +78,6 @@ afterEach(() => {
   resetPoolForTests();
 });
 
-
 const settle = async (ps: Promise<unknown>[]) => {
   for (const wk of FakeWorker.instances) {
     for (const m of wk.posted) wk.answer(m.id, { out: "R" + m.js.length, events: "", globalsFailed: -1 });
@@ -94,9 +91,9 @@ describe("#818 pool sizing and governor", () => {
     const ps: Promise<unknown>[] = [];
     for (let i = 0; i < POOL_MAX_INFLIGHT + 1; i++) ps.push(poolRewrite(job(100)));
     expect(FakeWorker.instances.length).toBe(POOL_MAX_WORKERS);
-    
+
     for (const wk of FakeWorker.instances) expect(wk.posted.length).toBe(POOL_SPAWN_RATIO);
-    
+
     await expect(ps[POOL_MAX_INFLIGHT]).resolves.toBeNull();
     const settled = await settle(ps.slice(0, POOL_MAX_INFLIGHT));
     for (const s of settled) expect(s.status).toBe("fulfilled");
@@ -114,7 +111,7 @@ describe("#818 pool sizing and governor", () => {
   it("the governor refuses a fourth worker when in-flight bodies eat the budget", async () => {
     FakeWorker.autoAnswer = false;
     const ps: Promise<unknown>[] = [];
-    
+
     for (let i = 0; i < POOL_MAX_INFLIGHT; i++) ps.push(poolRewrite(job(5 * MiB)));
     expect(FakeWorker.instances.length).toBe(POOL_MAX_WORKERS - 1);
     await settle(ps);

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-
-
 import {
   SRI_CLIENTS_CAP,
   SRI_ENTRIES_CAP,
@@ -238,7 +236,6 @@ describe("sriBlockedResponse (#531)", () => {
     }
   });
 });
-
 
 describe("sriScanner attribute shadowing (#622)", () => {
   it("binds the integrity hash to the real src, not data-src", async () => {

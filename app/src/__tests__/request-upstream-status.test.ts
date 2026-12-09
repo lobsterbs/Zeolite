@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   urls: [] as string[],
   queue: [] as Response[],
@@ -74,10 +72,10 @@ describe("upstream 4xx/5xx surfaces in the diagnostics ring through handleFetch 
     handleFetch(ev);
     expect(armed.length).toBe(1);
     const served = await armed[0]!;
-    
+
     expect(served.status).toBe(502);
     expect(transportMock.urls).toEqual(["https://site.example/chunk-abc.js"]);
-    
+
     const evs = DIAG.eventsSince(before).filter((e) => e.message.includes("#734"));
     expect(evs).toHaveLength(1);
     expect(evs[0].category).toBe("UPSTREAM");

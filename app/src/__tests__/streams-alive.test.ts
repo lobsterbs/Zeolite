@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { activeStreams, heartbeatArmed, streamAlive, streamDone } from "../streams-alive";
 
-
-
 describe("streams-alive (#99 keepalive)", () => {
   it("closes both heartbeat ports only after the last stream and recreates them next time", () => {
     const channels: Array<{ port1: { onmessage: unknown; close: ReturnType<typeof vi.fn> }; port2: { postMessage: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } }> = [];

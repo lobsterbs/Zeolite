@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { loadRouteHistory, loadRouteKey, saveRouteKey } from "../routekey";
 
-
-
 describe("route key storage (#399)", () => {
   it("answers null, not [], when storage fails", async () => {
     const g = globalThis as { indexedDB?: unknown };

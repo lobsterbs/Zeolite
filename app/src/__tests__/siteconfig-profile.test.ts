@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE } from "../fingerprint";
 import { ruleFor, ruleProfile, type SiteRules } from "../siteconfig";
 
-
 const rules: SiteRules = {
   "coherent.test": { fingerprint: { userAgent: DEFAULT_PROFILE.userAgent } },
   "bad.test": { fingerprint: { userAgent: "curl/8.0" } },

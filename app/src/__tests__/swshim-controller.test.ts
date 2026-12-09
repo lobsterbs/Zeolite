@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { swShimApply } from "../swshim";
 import { swc } from "../bootstrap/siteid";
 
-
-
 const ENGINE = "https://engine.example";
 
 function mkStore(): { get(): string | null; set(v: string): void; clear(): void } {
@@ -35,7 +33,7 @@ describe("swshim controller virtualization (#708)", () => {
     const g = globalThis as unknown as Record<string, unknown>;
     expect(g.__zlSwCtl).toBe(real);
     expect(Object.prototype.propertyIsEnumerable.call(globalThis, "__zlSwCtl")).toBe(false);
-    
+
     expect(c.controller).toBeNull();
     expect(swc()).toBe(real);
   });
@@ -83,12 +81,12 @@ describe("#833: controllerchange recapture", () => {
     expect((g.__zlSwCtl as { tag: string }).tag).toBe("v1");
     expect(swc()).toBe(live);
     expect(listeners.length).toBe(1);
-    
+
     live = { postMessage: () => undefined, tag: "v2" };
     for (const l of listeners) l();
     expect((g.__zlSwCtl as { tag: string }).tag).toBe("v2");
     expect(swc()).toBe(live);
-    
+
     expect(c.controller).toBeNull();
     expect(swc()).toBe(live);
   });

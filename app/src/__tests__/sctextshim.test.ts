@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { applySCTextShim } from "../bootstrap/sctextshim";
 
-
 type AnyRecord = Record<string, unknown>;
 
 function descriptor(): PropertyDescriptor {
@@ -163,7 +162,7 @@ describe("applySCTextShim (the #708 script-text lane)", () => {
   });
 
   it("falls back to the Node.prototype trap when the script prototype lacks the own accessor", () => {
-    
+
     class FakeNode {
       stored = "";
       type = "";

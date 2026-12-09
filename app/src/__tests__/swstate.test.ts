@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
 }));
@@ -31,7 +30,6 @@ import {
   siteProfileFor,
   ZEOLITE_VERSION,
 } from "../swstate";
-
 
 beforeEach(() => {
   setHttpsUpgrade(false);
@@ -142,9 +140,8 @@ describe("fingerprint profile state (1.8 Telluride, #71, #80)", () => {
   });
 
   it("per-site profiles degrade to null, never throw (#80)", async () => {
-    /* Unparseable target: null without touching the network. */
     expect(await siteProfileFor("::bad::")).toBeNull();
-    
+
     expect(await siteProfileFor("https://fresh.example/")).toBeNull();
   });
 });
@@ -184,13 +181,12 @@ describe("docCookie port registry (#35)", () => {
   it("caps the registry: past the limit the oldest entry stops receiving", () => {
     const oldest = fakePort();
     registerDocCookiePort("oldest", oldest.port, "https://example.com/");
-    
+
     for (let i = 0; i < 128; i++) {
       registerDocCookiePort("filler" + i, fakePort().port, "https://example.com/");
     }
     pushDocCookieView("oldest");
     expect(oldest.messages.length).toBe(0);
-    /* The newest registrant still receives pushes. */
     const newest = fakePort();
     registerDocCookiePort("newest", newest.port, "https://example.com/");
     pushDocCookieView("newest");

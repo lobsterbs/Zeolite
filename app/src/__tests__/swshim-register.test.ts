@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { swShimApply, type SwShimDeps } from "../swshim";
 import type { VirtualRegistration, VirtualWorker } from "../swshim";
 
-
-
 function mkStore(): { get(): string | null; set(v: string): void; clear(): void } {
   let v: string | null = null;
   return { get: () => v, set: (x: string) => { v = x; }, clear: () => { v = null; } };
@@ -11,7 +9,6 @@ function mkStore(): { get(): string | null; set(v: string): void; clear(): void 
 
 const ENG = "http://127.0.0.1:6002";
 const PAGE = "https://web.example/dir/page.html";
-
 
 function decodeStub(): (routes: string[]) => Promise<(string | null)[] | null> {
   return (routes) =>
@@ -83,7 +80,7 @@ describe("swshim truthful registration (#576)", () => {
         return { ok: true };
       },
     };
-    
+
     swShimApply(c, store, () => {
       reads += 1;
       return reads < 2 ? ENG + "/dir/page.html" : PAGE;
@@ -136,7 +133,6 @@ describe("swshim truthful registration (#576)", () => {
       (c.register as (u: string) => Promise<unknown>)("sw2.js"),
     ).rejects.toThrowError("no guest host page connected");
     expect(store.get()).toBe(before);
-    /* The prior registration is still readable. */
     const reg = (await (c.getRegistration as () => Promise<{ scope: string }>)()) as { scope: string };
     expect(reg.scope).toBe("https://web.example/dir/");
   });
@@ -153,7 +149,7 @@ describe("swshim truthful registration (#576)", () => {
     await (c.register as (u: string, o?: { scope?: string }) => Promise<unknown>)("sw.js", { scope: ENG + "/j/sc" });
     const reg = (await (c.getRegistration as (s?: string) => Promise<{ scope: string } | undefined>)(ENG + "/j/sc")) as { scope: string } | undefined;
     expect(reg && reg.scope).toBe("https://web.example/dir/scope/");
-    
+
     expect(await (c.getRegistration as (s?: string) => Promise<unknown>)("/")).toBeUndefined();
   });
 
@@ -171,7 +167,7 @@ describe("swshim truthful registration (#576)", () => {
         return { ok: true };
       },
     };
-    
+
     swShimApply(c, store, () => ENG + "/dir/page.html", deps);
     const reg = await (c.register as (u: string) => Promise<{ scope: string }>)("sw.js");
     expect(payloads[0]).toEqual({
@@ -199,7 +195,7 @@ describe("swshim truthful registration (#576)", () => {
       done = true;
     });
     await new Promise((r) => setTimeout(r, 50));
-    
+
     expect(done).toBe(false);
     await (c.register as (u: string) => Promise<unknown>)("sw.js");
     await new Promise((r) => setTimeout(r, 50));
@@ -207,8 +203,6 @@ describe("swshim truthful registration (#576)", () => {
     expect(settled && settled.scope).toBe("https://web.example/dir/");
   });
 });
-
-
 
 describe("swshim registration surface (#745)", () => {
   it("registration and worker are EventTargets, waiting is null, statechange fires", async () => {

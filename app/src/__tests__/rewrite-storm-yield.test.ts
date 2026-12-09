@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   gate: undefined as undefined | Promise<void>,
@@ -24,7 +22,6 @@ vi.mock("../transport", () => ({
     },
   },
 }));
-
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
@@ -129,7 +126,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
   });
 
   it("rewriteStream hands the event loop back between chunks of a buffered body", async () => {
-    
+
     const chunks: string[] = ["<!DOCTYPE html><html><head></head><body>"];
     for (let i = 0; i < 600; i++) chunks.push("<div>" + "x".repeat(512) + "</div>");
     let turns = 0;
@@ -143,12 +140,12 @@ describe("rewrite pump event-loop yields (#682)", () => {
     turnsWhenDrained = turns;
     await sleep(20);
     expect(out.length).toBeGreaterThan(0);
-    
+
     expect(turnsWhenDrained).toBeGreaterThan(0);
   });
 
   it("a same-origin passthrough fetch dispatched mid-storm is answered before the storm drains", async () => {
-    
+
     const fetchCalls: string[] = [];
     let buildIssuedBeforeStormDrained = false;
     let stormDone = false;
@@ -162,7 +159,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
               ? String((input as { url: unknown }).url)
               : String(input);
       fetchCalls.push(u);
-      
+
       if (u.includes("/build") && !stormDone) buildIssuedBeforeStormDrained = true;
       return new Response("build-ok", { headers: { "content-type": "text/plain" } });
     });
@@ -194,12 +191,10 @@ describe("rewrite pump event-loop yields (#682)", () => {
       return { ev, armed };
     };
 
-    /* The proxied document navigation: the rewrite storm. */
     const nav = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "nav-storm", "navigate", "document");
     handleFetch(nav.ev);
     expect(nav.armed.length).toBe(1);
 
-    
     const buildArmed: Promise<Response>[] = [];
     setTimeout(() => {
       const build = mkEvent(ORIGIN + "/build", "shell-1", "cors", "fetch");
@@ -216,7 +211,7 @@ describe("rewrite pump event-loop yields (#682)", () => {
     const buildResp = await buildArmed[0]!;
     expect(buildResp.status).toBe(200);
     expect(fetchCalls.some((u) => u.includes("/build"))).toBe(true);
-    
+
     expect(buildIssuedBeforeStormDrained).toBe(true);
   });
 });

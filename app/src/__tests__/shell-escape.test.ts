@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   gate: undefined as undefined | Promise<void>,
@@ -35,7 +33,7 @@ import { b64uEncode, buildQueryHandleUrl, setRouteKey, setScheme } from "../code
 describe("shell escape recapture (#416 slice 1)", () => {
   const ORIGIN = "https://shell.example";
   const KEY = b64uEncode(Uint8Array.from({ length: 16 }, (_, i) => i));
-  
+
   const PAGE =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=cid&redirect_uri=" +
     encodeURIComponent(ORIGIN + "/mail/") +
@@ -73,7 +71,6 @@ describe("shell escape recapture (#416 slice 1)", () => {
     return { ev, armed };
   };
 
-  
   beforeAll(async () => {
     await routeReady;
   });
@@ -184,7 +181,7 @@ describe("shell escape recapture (#416 slice 1)", () => {
   });
 
   it("serves when the replaced top document is on another origin", async () => {
-    
+
     const fetchStub = vi.fn(async () => new Response("origin", { status: 200 }));
     vi.stubGlobal("fetch", fetchStub);
     clients["shell-1"] = shellClient("top-level", "https://other.example/");
@@ -208,7 +205,6 @@ describe("shell escape recapture (#416 slice 1)", () => {
     expect(transportMock.urls).toEqual([PAGE]);
   });
 
-  
   const gateRows = () =>
     netLog.filter((r) => typeof r.verdict === "string" && r.verdict.startsWith("escape-gate "));
   const lastGate = () => gateRows()[gateRows().length - 1]?.verdict;

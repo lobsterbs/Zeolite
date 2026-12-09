@@ -1,5 +1,3 @@
-
-
 import { afterEach, describe, expect, it } from "vitest";
 import {
   b64uEncode,
@@ -24,7 +22,7 @@ describe("route key rotation lifecycle (#508 audit)", () => {
   it("keeps routes minted before a rotation decodable via the decode history", () => {
     setRouteKeys([OLD_B64]);
     const route = encodeDest("https://old.example/img.png");
-    
+
     setRouteKeys([NEW_B64, OLD_B64]);
     expect(decodePath(route)).toBe("https://old.example/img.png");
     const fresh = encodeDest("https://new.example/x");
@@ -36,7 +34,7 @@ describe("route key rotation lifecycle (#508 audit)", () => {
     const route = encodeDest("https://old.example/img.png");
     setRouteKeys([NEW_B64]);
     expect(decodePath(route)).toBeNull();
-    
+
     expect(looksKeyedToken(route)).toBe(true);
   });
 

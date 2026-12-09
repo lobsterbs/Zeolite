@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const state = vi.hoisted(() => ({ rewriters: [] as any[], css: [] as any[] }));
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => ({
   default: async () => {},
@@ -53,7 +51,6 @@ async function readAll(rs: ReadableStream<Uint8Array>): Promise<string> {
   }
   return out + dec.decode();
 }
-
 
 async function readInterleaved(a: ReadableStream<Uint8Array>, b: ReadableStream<Uint8Array>): Promise<[string, string]> {
   const ra = a.getReader();

@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forwardedHeaders } from "../request";
 import { PROXY_INJECTED_HEADERS, acceptChHintsFor, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders } from "../origin";
 
-
-
 describe("secFetchHeaders", () => {
   it("first navigation without initiator: none/navigate/document/?1 + UIR", () => {
     const sf = secFetchHeaders(undefined, "https://target.example/", "GET", "navigate", "document");
@@ -129,7 +127,7 @@ describe("applyChUa", () => {
     applyChUa(h, CHROME_WIN);
     expect(h.get("sec-ch-ua")).toContain('"Chromium";v="124"');
     expect(h.get("sec-ch-ua")).toContain('"Google Chrome";v="124"');
-    
+
     // sends (derived from the Chromium major, not hardcoded).
     expect(h.get("sec-ch-ua")).toBe(
       '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
@@ -182,9 +180,8 @@ describe("applyChUa", () => {
   });
 });
 
-
 describe("forwardedHeaders strips proxy-injected hop headers (#160)", () => {
-  
+
   const prevSelf = (globalThis as Record<string, unknown>).self;
   beforeAll(() => {
     (globalThis as Record<string, unknown>).self = {
@@ -215,13 +212,11 @@ describe("forwardedHeaders strips proxy-injected hop headers (#160)", () => {
     for (const h of PROXY_INJECTED_HEADERS) {
       expect(out.get(h)).toBeNull();
     }
-    
+
     expect(out.get("sec-fetch-site")).toBeNull();
-    /* The rest of the client surface passes through. */
     expect(out.get("user-agent")).toContain("Chrome/");
   });
 });
-
 
 describe("navigationAccept", () => {
   it("Chrome 124 claim: the pre-JXL navigation Accept", () => {
@@ -248,7 +243,6 @@ describe("acceptLanguageValue", () => {
     expect(acceptLanguageValue(["de"])).toBe("de");
   });
 });
-
 
 describe("Accept-CH opt-in registry (#714)", () => {
   it("records only sec-ch-ua* hints, matched by host with dot-suffix", () => {
@@ -310,7 +304,7 @@ describe("applyAcceptedChUa (#714)", () => {
     expect(h.get("sec-ch-ua-model")).toBe('""');
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
     expect(h.get("sec-ch-ua-wow64")).toBe("?0");
-    
+
     expect(h.get("sec-ch-ua-form-factors")).toBe('"Desktop"');
     // the low-entropy trio the browser already sent is untouched
     expect(h.get("sec-ch-ua-mobile")).toBe("?0");
@@ -326,7 +320,7 @@ describe("applyAcceptedChUa (#714)", () => {
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
     expect(h.get("sec-ch-ua-model")).toBe('""');
     expect(h.get("sec-ch-ua-wow64")).toBe("?0");
-    
+
     expect(h.get("sec-ch-ua-full-version-list")).toBe(
       '"Chromium";v="124.0.0.0", "Google Chrome";v="124.0.0.0", "Not-A.Brand";v="99.0.0.0"',
     );
@@ -335,7 +329,7 @@ describe("applyAcceptedChUa (#714)", () => {
   it("native identity without a physical reader falls back to the derived path", async () => {
     noteUpstreamAcceptCh("https://ch714-fallback.example/", GOOGLE_ACCEPT_CH);
     const h = new Headers({ "sec-ch-ua-platform": '"Windows"' });
-    
+
     await applyAcceptedChUa(h, "https://ch714-fallback.example/x", CHROME_WIN, true, async () => { throw new Error("no uad"); });
     expect(h.get("sec-ch-ua-arch")).toBe('"x86"');
     expect(h.get("sec-ch-ua-platform-version")).toBe('"10.0.0"');
@@ -350,7 +344,6 @@ describe("applyAcceptedChUa (#714)", () => {
     expect(h.get("sec-ch-ua-model")).toBeNull();
   });
 });
-
 
 describe("applyGlifFlowHeader (#714)", () => {
   it("sets the Glif flow header on an accounts.google.com batchexecute when absent", () => {

@@ -12,7 +12,7 @@ describe("b64", () => {
   });
   it("rejects non-base64 input", () => {
     expect(() => b64decode("!!!")).toThrow("bad base64");
-    
+
     // truncated to wrong-length bytes.
     expect(() => b64decode("AAAAA")).toThrow("bad base64");
   });
@@ -25,9 +25,8 @@ describe("session export/import", () => {
     expect(blob.zlSession).toBe(1);
     expect(blob.alg).toBe("AES-256-GCM/PBKDF2-SHA256");
     expect(blob.iter).toBe(SESSION_ITERATIONS);
-    /* no plaintext secrets in the envelope */
     expect(JSON.stringify(blob)).not.toContain("secret-value");
-    
+
     // Check the serialized plaintext value, which ciphertext cannot contain.
     expect(JSON.stringify(blob)).not.toContain(JSON.stringify("sid"));
     const back = (await decryptSession("correct horse battery", blob)) as {

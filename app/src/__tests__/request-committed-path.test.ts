@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { encodeDest, setRouteKey } from "../codec";
 import { virtualizeCommittedPathInSearch } from "../request";
 
-
 describe("virtualizeCommittedPathInSearch (#714)", () => {
   setRouteKey(null);
 

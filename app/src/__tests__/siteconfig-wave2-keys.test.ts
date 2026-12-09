@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-
-
 function rules(kdl: string) {
   return rulesFromNodes(parseKdl(kdl));
 }
@@ -50,13 +48,12 @@ describe("siteconfig wave2 keys", () => {
     expect(rule.perfStack).toBe("off");
   });
 
-  
   it("merges the new keys from the TS parse when the seam wasm omits them", async () => {
     vi.resetModules();
     vi.doMock("../seam", () => ({
       activeSeam: () => ({
         parseSiteconfigKdl: (body: string) => {
-          
+
           const ts = rulesFromNodes(parseKdl(body));
           const out: Record<string, Record<string, unknown>> = {};
           for (const k of Object.keys(ts)) {
@@ -79,13 +76,12 @@ describe("siteconfig wave2 keys", () => {
     vi.unstubAllGlobals();
   });
 
-  
   it("merges antiframe-computed from the TS parse when the seam wasm omits it", async () => {
     vi.resetModules();
     vi.doMock("../seam", () => ({
       activeSeam: () => ({
         parseSiteconfigKdl: (body: string) => {
-          
+
           const ts = rulesFromNodes(parseKdl(body));
           const out: Record<string, Record<string, unknown>> = {};
           for (const k of Object.keys(ts)) {

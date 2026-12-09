@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const poolState = vi.hoisted(() => ({ calls: [] as any[], result: null as any }));
 vi.mock("../rewrite-pool", () => ({
   POOL_MIN_BYTES: 128 * 1024,

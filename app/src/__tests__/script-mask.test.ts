@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { maskedScriptCount, maskedScriptResponse, needsScriptBodyMask, recordMaskedScript } from "../request";
 
-
-
 describe("script-body mask (wrong-URL visibility)", () => {
   it("masks HTML and CSS on script and worker destinations (#158/#159 shapes)", () => {
     expect(needsScriptBodyMask("script", "", "text/html; charset=utf-8")).toBe(true);

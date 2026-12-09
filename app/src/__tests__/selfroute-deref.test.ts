@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, encodeDest, encodeNavHandle, setRouteKey, setScheme } from "../codec";
 import { derefSelfRoute } from "../request";
 
-
 const ENGINE = "https://proxy.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 
@@ -23,7 +22,7 @@ describe("derefSelfRoute (#112 follow-up)", () => {
     setRouteKey(KEY);
     const tok = encodeNavHandle("https://www.google.com/sorry/index");
     if (tok === null) throw new Error("nav handle mint failed");
-    
+
     expect(derefSelfRoute("https://www.google.com/__zl_navh__/" + tok + "/sorry/index?x=1", ENGINE))
       .toBe("https://www.google.com/sorry/index?x=1");
   });
@@ -41,7 +40,6 @@ describe("derefSelfRoute (#112 follow-up)", () => {
     expect(derefSelfRoute(t, ENGINE)).toBe(t);
   });
 
-  
   it("dereferences across origins when the token decodes", () => {
     setRouteKey(KEY);
     const route = encodeDest("https://www.gstatic.com/asset.css");
@@ -55,7 +53,6 @@ describe("derefSelfRoute (#112 follow-up)", () => {
     expect(derefSelfRoute("not a url", ENGINE)).toBe("not a url");
   });
 
-  
   it("unwraps a scheme-glued join and dereferences the embedded route", () => {
     setRouteKey(KEY);
     const route = encodeDest("https://discord.com");
