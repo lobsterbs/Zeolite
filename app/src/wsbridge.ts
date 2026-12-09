@@ -1,15 +1,13 @@
-
-
 import { DIAG } from "./diag";
 
 export interface WsHandle {
   send(data: unknown): void;
   close(code: number, reason?: string): void;
-  
+
   ping?(): boolean;
-  
+
   lastPongAt?(): number;
-  
+
   drainAt?(): number | null;
 }
 
@@ -20,25 +18,20 @@ export interface WsFactory {
     h: {
       onopen(protocol: string): void;
       onmessage(data: unknown): void;
-      
+
       onclose(code: number, reason: string, clean?: boolean): void;
       onerror(error: string): void;
     },
-    
+
     headers?: Array<[string, string]>,
   ): WsHandle;
 }
 
 export interface WsHooks {
-  /** Connection attempt started (factory accepted). Returns a token. */
   attempt(url: string, upgraded: boolean): unknown;
-  /** Handshake done, connection usable. */
   onReady(token: unknown, protocol: string, ms: number): void;
-  /** rx/tx byte accounting (one direction per call). */
   onBytes(token: unknown, rx: number, tx: number): void;
-  /** Connection ended; clean marks a normal close handshake. */
   onClose(token: unknown, code: number, clean: boolean, ms: number): void;
-  /** Tracing seam (no-op unless tracing is on). */
   trace(d: {
     subsystem: string;
     rule?: string;
@@ -47,7 +40,6 @@ export interface WsHooks {
     resource?: string;
   }): void;
 }
-
 
 export interface PortLike {
   postMessage(data: unknown): void;
@@ -71,27 +63,26 @@ interface Conn {
   url: string;
   ready: boolean;
   t0: number;
-  
+
   pending: unknown[];
-  
+
   ka?: ReturnType<typeof setInterval>;
-  
+
   openDeadline?: ReturnType<typeof setTimeout>;
   missed: number;
   lastPong: number;
-  
+
   drainAcked: number;
-  
+
   traceId: string;
   errored: boolean;
 }
 
 export interface WsBridgeOptions {
-  
+
   keepaliveIntervalMs?: number;
-  /** Consecutive unanswered pings before an abnormal close. */
   keepaliveMisses?: number;
-  
+
   openTimeoutMs?: number;
 }
 
@@ -117,7 +108,6 @@ export class WsBridge {
 
   open(port: PortLike, url: string, protocols: string[], headers?: Array<[string, string]>): void {
     const plaintext = url.startsWith("ws://");
-    /* #525: no scheme upgrade (see the header). */
     const target = url;
     if (plaintext) {
       this.hooks.trace({
@@ -171,7 +161,7 @@ export class WsBridge {
           }
           conn.ready = true;
           this.hooks.onReady(conn.token, protocol, Date.now() - conn.t0);
-          
+
           DIAG.stage(conn.traceId, "WS_OPEN", {
             url: target,
             category: "WEBSOCKET",
@@ -179,7 +169,7 @@ export class WsBridge {
           });
           this.hooks.trace({ subsystem: "websocket", original: target, result: "open", resource: "websocket" });
           port.postMessage({ ev: "open", protocol });
-          
+
           if (
             this.kaInterval > 0 &&
             typeof conn.handle.ping === "function" &&
@@ -199,14 +189,14 @@ export class WsBridge {
               if (!conn.handle.ping!()) this.end(port, 1006, false, "keepalive send failed");
             }, this.kaInterval);
           }
-          
+
           for (const d of conn.pending.splice(0)) {
             if (!this.send(port, conn, d)) break;
           }
         },
         onmessage: (data) => {
           if (this.conns.get(port) !== conn) return;
-          conn.missed = 0; /* any rx proves liveness (#61) */
+          conn.missed = 0;
           this.hooks.onBytes(conn.token, byteSize(data), 0);
           this.hooks.trace({ subsystem: "websocket", original: "rx", result: conn.url, resource: "websocket" });
           port.postMessage({ ev: "message", data });
@@ -214,7 +204,7 @@ export class WsBridge {
         onclose: (code, reason, clean) => this.end(port, code, clean !== false, reason),
         onerror: (err) => {
           if (this.conns.get(port) !== conn) return;
-          
+
           if (!conn.errored) {
             conn.errored = true;
             DIAG.failure({
@@ -230,7 +220,7 @@ export class WsBridge {
           }
           port.postMessage({ ev: "error", error: String(err) });
           this.hooks.trace({ subsystem: "websocket", original: target, result: "error", resource: "websocket" });
-          
+
           if (!conn.ready) this.end(port, 1006, false, String(err));
         },
       }, headers ?? []);
@@ -238,7 +228,7 @@ export class WsBridge {
       this.conns.delete(port);
       port.onmessage = null;
       this.hooks.onClose(token, 1006, false, 0);
-      
+
       DIAG.failure({
         traceId: conn.traceId,
         category: "WEBSOCKET",
@@ -254,7 +244,7 @@ export class WsBridge {
       port.close();
     }
     if (this.openMs > 0 && this.conns.get(port) === conn) {
-      
+
       conn.openDeadline = setTimeout(() => {
         if (this.conns.get(port) !== conn || conn.ready) return;
         port.postMessage({ ev: "error", error: "open timeout" });
@@ -263,19 +253,16 @@ export class WsBridge {
     }
   }
 
-  /** Teardown: close and forget every live connection. */
   closeAll(): void {
     for (const [port, conn] of [...this.conns]) {
       try {
         conn.handle.close(1000, "teardown");
       } catch {
-        /* already gone */
       }
       this.end(port, 1000, true, "teardown");
     }
   }
 
-  
   private send(port: PortLike, conn: Conn, data: unknown): boolean {
     try {
       conn.handle.send(data);
@@ -286,7 +273,7 @@ export class WsBridge {
     }
     const sentBytes = byteSize(data);
     this.hooks.onBytes(conn.token, 0, sentBytes);
-    
+
     let acked = sentBytes;
     if (typeof conn.handle.drainAt === "function") {
       const accepted = conn.handle.drainAt();
@@ -308,12 +295,12 @@ export class WsBridge {
     this.conns.delete(port);
     port.onmessage = null;
     // Detach first: close() may synchronously report onclose/onerror.
-    
+
     if (!clean) {
-      try { conn.handle.close(1000, "bridge terminated"); } catch { /* already gone */ }
+      try { conn.handle.close(1000, "bridge terminated"); } catch {  }
     }
     this.hooks.onClose(conn.token, code, clean, Date.now() - conn.t0);
-    
+
     if (clean) {
       DIAG.stage(conn.traceId, "WS_CLOSE", {
         url: conn.url,

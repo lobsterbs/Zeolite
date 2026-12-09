@@ -1,15 +1,13 @@
-
-
 export const UPLOAD_CHUNK_BYTES = 65536;
 export const UPLOAD_QUEUE_CHUNKS = 2;
 
 export interface UploadController {
   chunkSize: number;
-  
+
   contentLength: number;
-  
+
   resume: (() => void) | null;
-  
+
   read(view: Uint8Array, max: number): number;
 }
 
@@ -28,7 +26,7 @@ export function blobUploadController(blob: Blob, chunkSize = UPLOAD_CHUNK_BYTES)
       if (failed) return -2;
       if (queue.length === 0) {
         if (eof) return 0;
-        
+
         paused = true;
         void fill();
         return -1;
@@ -48,7 +46,7 @@ export function blobUploadController(blob: Blob, chunkSize = UPLOAD_CHUNK_BYTES)
     try {
       ctrl.resume?.();
     } catch {
-      
+
     }
   };
   const fill = async (): Promise<void> => {

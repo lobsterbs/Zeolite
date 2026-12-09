@@ -1,4 +1,3 @@
-/** Apply Web IDL unsigned-short/USVString conversions before close validation. */
 export function validateWsClose(code?: unknown, reason?: unknown): { code?: number; reason?: string } {
   let normalizedCode: number | undefined;
   if (code !== undefined) {

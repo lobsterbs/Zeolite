@@ -1,5 +1,3 @@
-
-
 export type TransportMode = "NativeTransit" | "RewriteFallback" | "Blocked";
 
 export type FallbackReason =
@@ -9,8 +7,6 @@ export type FallbackReason =
   | "XML_DOCUMENT_REWRITE_REQUIRED"
   | "UNSUPPORTED_PROTOCOL"
   | "POLICY_REWRITE";
-
-
 
 export type NativeReason = "NON_DOCUMENT_RESOURCE" | "POLICY_NATIVE" | "CDN_CGI_NATIVE" | "CF_CHALLENGE_VERBATIM";
 export type BlockReason = "BLOCKED_RULES" | "BLOCKED_INTERCEPT" | "BLOCKED_WEBREQUEST" | "BLOCKED_CSP"
@@ -36,18 +32,15 @@ export function originOf(url: string): OriginContext | null {
   }
 }
 
-
 export type TransitDecision =
   | { mode: "NativeTransit"; reason: NativeReason; ruleId?: string }
   | { mode: "RewriteFallback"; reason: FallbackReason; ruleId?: string }
   | { mode: "Blocked"; reason: BlockReason };
 
-
 export function reasonOf(dec: TransitDecision): string | undefined {
-  
+
   return dec.mode === "NativeTransit" && dec.reason === "NON_DOCUMENT_RESOURCE" ? undefined : dec.reason;
 }
-
 
 export const DOC_DESTS: ReadonlySet<string> = new Set([
   "document",
@@ -59,7 +52,6 @@ export const DOC_DESTS: ReadonlySet<string> = new Set([
   "xslt",
 ]);
 
-
 export function docKind(contentType: string): "html" | "css" | "none" {
   const ct = contentType.toLowerCase();
   if (ct.includes("text/html") || ct.includes("application/xhtml+xml")) return "html";
@@ -67,12 +59,10 @@ export function docKind(contentType: string): "html" | "css" | "none" {
   return "none";
 }
 
-
 export function jsBody(contentType: string): boolean {
   const ct = contentType.toLowerCase();
   return ct.includes("javascript") || ct.includes("ecmascript");
 }
-
 
 export function scriptBody(contentType: string, dest: string): boolean {
   if (jsBody(contentType)) return true;
@@ -81,7 +71,6 @@ export function scriptBody(contentType: string, dest: string): boolean {
   return essence === "" || essence === "text/plain" || essence === "application/octet-stream" || essence === "binary/octet-stream" || essence === "application/unknown";
 }
 
-
 export const JS_TRANSFORM_DESTS: ReadonlySet<string> = new Set([
   "script",
   "",
@@ -89,19 +78,16 @@ export const JS_TRANSFORM_DESTS: ReadonlySet<string> = new Set([
   "sharedworker",
 ]);
 
-
 export function rewriteRequiredDest(dest: string): boolean {
   const d = dest.toLowerCase();
   return DOC_DESTS.has(d) || d === "style" || d === "script" || d === "worker" || d === "sharedworker";
 }
-
 
 export function sniffsAsHtml(head: Uint8Array): boolean {
   let s = "";
   for (let i = 0; i < head.length && i < 512; i++) s += String.fromCharCode(head[i]);
   return /<!doctype\s+html|<!--|<\/?(?:html|head|body|script|iframe|table|h[1-6]|title|meta)\b/i.test(s);
 }
-
 
 export function isCdnCgiUrl(target: string): boolean {
   try {
@@ -113,15 +99,13 @@ export function isCdnCgiUrl(target: string): boolean {
   }
 }
 
-
 export function isChallengeMitigated(h: { get(name: string): string | null }): boolean {
-  
+
   return (
     (h.get("cf-mitigated") ?? "").trim().toLowerCase() === "challenge" &&
     (h.get("cf-ray") ?? "").trim() !== ""
   );
 }
-
 
 export const CHALLENGE_ZONE_PATCH_CAP = 1024 * 1024;
 
@@ -130,7 +114,6 @@ export function relabelChallengeZone(html: string): string {
     .replace(/\b(cZone\s*:\s*)'[^']*'/g, "$1location.hostname")
     .replace(/\b(cZone\s*:\s*)"[^"]*"/g, "$1location.hostname");
 }
-
 
 export function challengeZoneLabelScript(zoneHost: string): string {
   return [
@@ -163,7 +146,6 @@ export function challengeZoneLabelScript(zoneHost: string): string {
     "})();",
   ].join("");
 }
-
 
 export const CHALLENGE_FIREWALL_SCRIPT = [
   "(function(){",
@@ -198,14 +180,12 @@ export const CHALLENGE_FIREWALL_SCRIPT = [
   "})();",
 ].join("");
 
-
 function openTagEnd(html: string, name: string): number {
   const m = new RegExp("<" + name + "(?=[\\s/>])", "i").exec(html);
   if (!m) return -1;
   const gt = html.indexOf(">", m.index);
   return gt < 0 ? -1 : gt + 1;
 }
-
 
 export function spliceChallengeFirewall(html: string, zoneHost?: string): string {
   const tag =
@@ -219,7 +199,6 @@ export function spliceChallengeFirewall(html: string, zoneHost?: string): string
   return dt ? dt[0] + tag + html.slice(dt[0].length) : tag + html;
 }
 
-
 export function decideTransport(target: string, dest: string): TransitDecision {
   const o = originOf(target);
   if (!o || (o.scheme !== "http" && o.scheme !== "https")) {
@@ -231,13 +210,12 @@ export function decideTransport(target: string, dest: string): TransitDecision {
   return { mode: "NativeTransit", reason: "NON_DOCUMENT_RESOURCE" };
 }
 
-
 export function refineWithContent(
   dec: TransitDecision,
   contentType: string,
   dest = "",
 ): TransitDecision {
-  
+
   if (dec.mode !== "NativeTransit") return dec;
   const kind = docKind(contentType);
   if (kind === "html" && DOC_DESTS.has(dest.toLowerCase())) {
@@ -246,7 +224,7 @@ export function refineWithContent(
   if (kind === "css") {
     return { mode: "RewriteFallback", reason: "CSS_URL_REWRITE_REQUIRED" };
   }
-  
+
   const d = dest.toLowerCase();
   if (scriptBody(contentType, d) && JS_TRANSFORM_DESTS.has(d)) {
     return { mode: "RewriteFallback", reason: "JS_LITERAL_REWRITE_REQUIRED" };
@@ -256,13 +234,12 @@ export function refineWithContent(
   if (docDest && ct.includes("xml")) {
     return { mode: "RewriteFallback", reason: "XML_DOCUMENT_REWRITE_REQUIRED" };
   }
-  
+
   if (docDest && ct === "") {
     return { mode: "RewriteFallback", reason: "DOCUMENT_REWRITE_REQUIRED" };
   }
   return dec;
 }
-
 
 export type RewriteStrategy = "native" | "light" | "full" | "required" | "blocked";
 export type AdaptiveEvidence =
@@ -278,12 +255,10 @@ export interface AdaptiveTransitPlan {
   evidence: AdaptiveEvidence;
 }
 
-
 export interface BehaviorOverride {
   id: string;
   route: string;
 }
-
 
 export function planResponseTransit(
   initial: TransitDecision,
@@ -293,7 +268,7 @@ export function planResponseTransit(
   override: BehaviorOverride | null = null,
   respHeaders?: { get(name: string): string | null },
 ): AdaptiveTransitPlan {
-  
+
   const destKey = dest.toLowerCase() === "empty" ? "" : dest;
   let decision = refineWithContent(initial, contentType, destKey);
   let evidence: AdaptiveEvidence = initial.mode === "RewriteFallback" && initial.reason === "POLICY_REWRITE"
@@ -302,7 +277,6 @@ export function planResponseTransit(
     : decision.mode === "RewriteFallback" ? "response-content-type"
     : "default";
 
-  
   if (
     decision.mode === "RewriteFallback" &&
     decision.reason === "JS_LITERAL_REWRITE_REQUIRED" &&
@@ -313,13 +287,11 @@ export function planResponseTransit(
     evidence = "manual-policy";
   }
 
-  
   if (decision.mode === "RewriteFallback" && isCdnCgiUrl(target)) {
     decision = { mode: "NativeTransit", reason: "CDN_CGI_NATIVE" };
     evidence = "challenge-namespace";
   }
 
-  
   if (decision.mode === "RewriteFallback" && respHeaders && isChallengeMitigated(respHeaders)) {
     decision = { mode: "NativeTransit", reason: "CF_CHALLENGE_VERBATIM" };
     evidence = "challenge-namespace";
@@ -343,9 +315,6 @@ export interface FallbackEvent {
   traceId?: string;
 }
 
-
-
-
 const epoch = Date.now();
 
 const FALLBACK_LIMIT = 64;
@@ -355,30 +324,26 @@ let relayCount = 0;
 let wispCount = 0;
 const fallbacks: FallbackEvent[] = [];
 
-
 export function transitRecord(traceId: string, url: string, dec: TransitDecision): void {
   if (dec.mode === "NativeTransit") {
     nativeCount++;
     return;
   }
-  
+
   if (dec.mode === "Blocked") return;
   fallbackCount++;
   fallbacks.push({ ts: Date.now(), url, reason: dec.reason, traceId, ruleId: dec.ruleId });
   if (fallbacks.length > FALLBACK_LIMIT) fallbacks.shift();
 }
 
-
 export function relayRecord(): void {
   relayCount++;
 }
-
 
 export function wispRecord(): void {
   wispCount++;
 }
 
-/** Counters + recent fallbacks for zl:getNetLog consumers. */
 export function transitStats(): {
   native: number;
   fallback: number;
@@ -390,7 +355,6 @@ export function transitStats(): {
   return { native: nativeCount, fallback: fallbackCount, relay: relayCount, wisp: wispCount, fallbacks: [...fallbacks], epoch };
 }
 
-/** Tests only: reset counters and ring. */
 export function transitResetForTests(): void {
   nativeCount = 0;
   fallbackCount = 0;
@@ -398,7 +362,6 @@ export function transitResetForTests(): void {
   wispCount = 0;
   fallbacks.length = 0;
 }
-
 
 export interface JsServeOutcome {
   specifierChanged: boolean;

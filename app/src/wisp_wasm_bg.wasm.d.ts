@@ -1,5 +1,3 @@
-/* tslint:disable */
-/* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_get_jsframe_packetType: (a: number) => number;
 export const __wbg_get_jsframe_streamId: (a: number) => number;

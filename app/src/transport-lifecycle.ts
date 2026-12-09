@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "./diag";
 
 export type TransportState = "idle" | "connecting" | "connected" | "dead";
@@ -9,19 +7,16 @@ type Listener = (state: TransportState) => void;
 const listeners = new Set<Listener>();
 let state: TransportState = "idle";
 
-
 export function transportState(): TransportState {
   return state;
 }
 
-/** Subscribe to state transitions. Returns an unsubscribe function. */
 export function onTransportState(cb: Listener): () => void {
   listeners.add(cb);
   return () => {
     listeners.delete(cb);
   };
 }
-
 
 export function setTransportState(next: TransportState, reason: string): void {
   if (next === state) return;
@@ -36,11 +31,9 @@ export function setTransportState(next: TransportState, reason: string): void {
     try {
       cb(next);
     } catch {
-      /* listener errors are the listener's problem */
     }
   }
 }
-
 
 export function waitForTransportState(target: TransportState, timeoutMs: number): Promise<boolean> {
   if (state === target) return Promise.resolve(true);

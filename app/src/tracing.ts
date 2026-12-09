@@ -1,21 +1,14 @@
-
-
 import { redactSecrets } from "./diag";
 
 export interface TraceEntry {
   seq: number;
   ts: number;
-  
+
   subsystem: string;
-  /** Matched rule, mode or label within the subsystem. */
   rule?: string;
-  /** Value before the decision (URL or mode). */
   original: string;
-  /** Value or outcome after. */
   result: string;
-  /** Resource type at decision time, when known. */
   resource?: string;
-  /** Diagnostics trace id, joinable with zl:getDiag events. */
   traceId?: string;
 }
 
@@ -32,11 +25,9 @@ export function setTracing(on: boolean): void {
   enabled = on;
 }
 
-
-
 export function traceDecision(d: Omit<TraceEntry, "seq" | "ts">, shadow = false): void {
   if (!enabled && !shadow) return;
-  
+
   if (shadow) {
     if (d.subsystem !== "transport" || d.rule !== "adaptive-shadow" ||
         !/^(NativeTransit|RewriteFallback|Blocked)$/.test(d.original) ||
@@ -50,7 +41,6 @@ export function traceDecision(d: Omit<TraceEntry, "seq" | "ts">, shadow = false)
   if (ring.length > LIMIT) ring.shift();
 }
 
-/* #822: the ring stores raw; the pull path redacts. */
 export function redactTraceEntry(e: TraceEntry): TraceEntry {
   return {
     ...e,
@@ -60,7 +50,6 @@ export function redactTraceEntry(e: TraceEntry): TraceEntry {
   };
 }
 
-/** Snapshot for the zl:getTracing delta poll. */
 export function tracingSnapshot(since: number): {
   entries: TraceEntry[];
   lastSeq: number;
@@ -68,7 +57,6 @@ export function tracingSnapshot(since: number): {
 } {
   return { entries: ring.filter((x) => x.seq > since).map(redactTraceEntry), lastSeq: seq, enabled };
 }
-
 
 export function tracingResetForTests(): void {
   ring.length = 0;

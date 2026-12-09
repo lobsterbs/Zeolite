@@ -15,36 +15,28 @@ import { sriScanner } from "./sri";
 import { importmapScanner } from "./importmaps";
 import { poolRewrite, POOL_MIN_BYTES } from "./rewrite-pool";
 
-
 const BASE_HANDLE_TTL_MS = 15 * NAVH_TTL_MS;
 
-/** SW-side state seam (issue #86). */
 export interface TransformDeps {
-  
+
   routeReady: () => Promise<void>;
-  
+
   routeKey: () => string | null;
-  /** Active fingerprint profile script, null when none. */
   fpScript: () => string | null;
-  
+
   siteScript: (base: string) => Promise<string | null>;
-  /** Records a transport-level degradation reason (engineDegraded). */
   setDegraded: (reason: string) => void;
-  /** Lazy-images host toggle: inject loading=lazy on <img> tags. */
   lazyImages: () => boolean;
 }
 
 let deps: TransformDeps | null = null;
 
-
 export function initTransform(d: TransformDeps): void {
   deps = d;
 }
 
-
 export const PUMP_YIELD_CHUNKS = 256;
 export const PUMP_YIELD_MS = 8;
-
 
 export function yieldToEventLoop(): Promise<void> {
   const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
@@ -52,7 +44,6 @@ export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** Per-pump yield tracker: call once per pumped chunk. */
 export function makePumpYield(): () => Promise<void> {
   let chunks = 0;
   let last = performance.now();
@@ -67,8 +58,6 @@ export function makePumpYield(): () => Promise<void> {
   };
 }
 
-/* ---- Streaming rewriter wiring ------------------------------------- */
-
 interface JsRewriter {
   set_location_policy?(mode: string, maxBytes: number): void;
   rewrite_script?(source: string): string;
@@ -79,24 +68,23 @@ interface JsRewriter {
   add_injection(path: string): void;
   set_blocked_hosts(hosts: string[]): void;
   set_lazy_images(): void;
-  /* #529: opt-in token-level decision tracing (see tracing.ts). */
   set_trace?(on: boolean): void;
   take_trace?(): string;
-  
+
   set_origin_pinning_skip?(on: boolean): void;
-  
+
   set_literal_unescape?(on: boolean): void;
-  
+
   set_eval_rewrite?(on: boolean): void;
-  
+
   set_frame_globals?(on: boolean): void;
-  
+
   set_literal_split?(on: boolean): void;
-  
+
   set_antiframe_computed?(on: boolean): void;
-  
+
   set_prefetch_collect?(on: boolean): void;
-  
+
   take_prefetch_urls?(): string;
 }
 interface JsCssRewriter {
@@ -107,17 +95,17 @@ interface RewriterMod {
   JsRewriter: new (origin: string, base: string, prefix: string, scheme: string, key?: string) => JsRewriter;
   JsCssRewriter: new (origin: string, base: string, prefix: string, scheme: string, key?: string) => JsCssRewriter;
   rewriteCss(css: string, origin: string, base: string, prefix: string, scheme: string, key?: string): string;
-  
+
   rewriteJsBody(js: string, origin: string, base: string, prefix: string, scheme: string, key?: string): string;
-  
+
   hasOriginPinningRegex?(js: string): boolean;
-  
+
   setImportMetaDest?(dest: string | null): void;
-  
+
   rewriteGlobalsSentinel?(js: string): string;
-  
+
   globalsStats?(): string;
-  
+
   default(path?: unknown): Promise<unknown>;
 }
 
@@ -129,7 +117,6 @@ function destOriginOf(u: string): string | null {
     return null;
   }
 }
-
 
 function callSetImportMetaDest(mod: RewriterMod, dest: string | null): boolean {
   try {
@@ -146,15 +133,13 @@ export function rewriter(): Promise<RewriterMod> {
   if (!rewriterMod) {
     const p = (async () => {
       const mod = rewriterWasm as unknown as RewriterMod;
-      
-      
-      
+
       if (typeof mod.default === "function") {
         await mod.default(new URL("rewriter_wasm_bg.wasm", self.location.href));
       }
       return mod;
     })().catch((err) => {
-      
+
       deps?.setDegraded("rewriter wasm: " + String(err));
       rewriterMod = null; // allow retry on next response
       DIAG.emit({
@@ -165,19 +150,18 @@ export function rewriter(): Promise<RewriterMod> {
       });
       throw err;
     });
-    
+
     p.catch(() => {});
     rewriterMod = p;
   }
   return rewriterMod;
 }
 
-
 let preludeCache: string | null = null;
 export async function workerPrelude(): Promise<string> {
   if (preludeCache === null) {
     const r = await fetch(new URL("worker-prelude.js", self.location.href).href);
-    
+
     if (!r.ok) throw new Error("worker prelude asset unavailable: HTTP " + r.status);
     preludeCache = await r.text();
   }
@@ -185,7 +169,7 @@ export async function workerPrelude(): Promise<string> {
 }
 
 export function isHtml(resp: Response): boolean {
-  
+
   return docKind(resp.headers.get("content-type") ?? "") === "html";
 }
 export function isCss(resp: Response): boolean {
@@ -195,7 +179,6 @@ export function isJs(resp: Response, dest = ""): boolean {
   return scriptBody(resp.headers.get("content-type") ?? "", dest);
 }
 
-/** Concatenate held byte chunks (stream-head sniffing). */
 function cat(chunks: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
   let o = 0;
@@ -206,17 +189,16 @@ function cat(chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-
 export function rawFrom(
   head: Uint8Array | undefined,
   reader: ReadableStreamDefaultReader<Uint8Array>,
   base = "",
 ): ReadableStream<Uint8Array> {
-  
+
   let cancelled = false;
   return new ReadableStream<Uint8Array>({
     async start(c) {
-      streamAlive(base); 
+      streamAlive(base);
       try {
         if (head) c.enqueue(head);
         for (;;) {
@@ -226,7 +208,7 @@ export function rawFrom(
         }
         c.close();
       } catch (e) {
-        
+
         if (!cancelled) throw e;
       } finally {
         streamDone(base);
@@ -237,12 +219,10 @@ export function rawFrom(
       try {
         await reader.cancel();
       } catch {
-        /* already gone */
       }
     },
   });
 }
-
 
 export function rewriteStream(
   body: ReadableStream<Uint8Array> | ReadableStreamDefaultReader<Uint8Array>,
@@ -251,60 +231,54 @@ export function rewriteStream(
   csInject: string[],
   contentType: string,
   onDone?: () => void,
-  
+
   injectInit = true,
-  
+
   onSri?: (abs: string, integrity: string) => void,
-  
+
   onImportmap?: (body: string) => void,
-  
+
   onVbase?: (vbase: string) => void,
-  
+
   traceId?: string,
-  
+
   cosmeticStyle = "",
-  
+
   ancPath?: string,
-  
+
   onPrefetch?: (items: Array<[string, string]>) => void,
-  
+
   frame = false,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
-  
-  
+
   let upstream: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let cancelled = false;
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      streamAlive(base); 
+      streamAlive(base);
       try {
-        
+
         await deps!.routeReady();
-        
-        
-        
-        
+
         const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath, rule.rawFrame) + cosmeticStyle : "";
-        
+
         const sriScan = onSri && injectInit && /html/i.test(contentType) ? sriScanner(base, onSri) : null;
-        
+
         const mapScan = onImportmap && injectInit && /html/i.test(contentType) ? importmapScanner(onImportmap) : null;
         const emit = (out: string) => {
           if (out) controller.enqueue(encoder.encode(out));
         };
         const reader = body instanceof ReadableStream ? body.getReader() : body;
         upstream = reader;
-        
-        
-        
+
         const mod = await modP;
         const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
         configureLocation(rw, resolveLocationPolicy(base, rule), frame);
-        
+
         const metaDest = rule.importMetaOrigin === "virtual" ? destOriginOf(base) : null;
-        
+
         const drainPrefetch = (): void => {
           if (!onPrefetch) return;
           const raw = rw.take_prefetch_urls?.();
@@ -312,7 +286,7 @@ export function rewriteStream(
           try {
             const items = JSON.parse(raw) as unknown;
             if (Array.isArray(items) && items.length) onPrefetch(items as Array<[string, string]>);
-          } catch { /* a prefetch drain never breaks the stream */ }
+          } catch {  }
         };
         if (onPrefetch) rw.set_prefetch_collect?.(true);
         const proc = (s: string): string => {
@@ -323,20 +297,20 @@ export function rewriteStream(
           const armed = callSetImportMetaDest(mod, metaDest);
           try { const out = rw.finish(); drainPrefetch(); return out; } finally { if (armed) callSetImportMetaDest(mod, null); }
         };
-        
+
         if (originPinningRelaxed(base)) rw.set_origin_pinning_skip?.(false);
-        
+
         if (rule.literalUnescape === "on") rw.set_literal_unescape?.(true);
-        
+
         if (rule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
-        
+
         if (rule.literalSplit === "off") rw.set_literal_split?.(false);
-        
+
         if (rule.antiframeComputed === "on") rw.set_antiframe_computed?.(true);
-        
+
         if (tracingEnabled()) rw.set_trace?.(true);
         for (const path of rule.inject ?? []) rw.add_injection(path);
-        
+
         let lastVbase: string | null = null;
         const drainBase = (): string | null => {
           const b = (rw as unknown as { take_base?: () => string | undefined }).take_base?.();
@@ -346,12 +320,12 @@ export function rewriteStream(
           if (vb && onVbase) onVbase(vb);
           return b;
         };
-        
+
         let pendingBaseHandle: string | null = null;
         const emitOut = (out: string): string => {
           const fresh = drainBase();
           if (fresh !== null) {
-            
+
             const clean = queryRoutesEnabled() ? cleanCommitTail(fresh) : null;
             const handle = clean ?? buildQueryHandleUrl(fresh, BASE_HANDLE_TTL_MS);
             if (handle !== null) pendingBaseHandle = handle;
@@ -376,14 +350,14 @@ export function rewriteStream(
         if (rule.block?.length) rw.set_blocked_hosts(rule.block);
         if (deps!.lazyImages()) rw.set_lazy_images();
         for (const u of csInject) rw.add_injection(u);
-        
+
         const headerLabel = charsetFromHeader(contentType);
         let decoder: TextDecoder | null = null;
         let held: Uint8Array[] = [];
         let heldLen = 0;
         let head = "";
         let injected = false;
-        
+
         const pumpYield = makePumpYield();
         const splice = (at: number) => {
           emit(emitOut(proc(head.slice(0, at))));
@@ -395,14 +369,14 @@ export function rewriteStream(
         for (;;) {
           const { done, value } = await reader.read();
           if (done) {
-            
+
             let rest = decoder === null ? "" : decoder.decode();
             if (rest) sriScan?.feed(rest); mapScan?.feed(rest);
             if (!injected) {
               if (decoder === null) {
                 decoder = makeDecoder(resolveCharset(contentType, cat(held), true));
                 head = decoder.decode(cat(held), { stream: true });
-                
+
                 sriScan?.feed(head); mapScan?.feed(head);
                 held = [];
                 rest = decoder.decode();
@@ -416,7 +390,7 @@ export function rewriteStream(
             const tail = emitOut(fin());
             reportLocation(rw, base);
             drainBase();
-            
+
             if (tracingEnabled()) {
               const decisions = rw.take_trace?.();
               if (decisions && decisions !== "[]") {
@@ -424,7 +398,7 @@ export function rewriteStream(
                   for (const d of JSON.parse(decisions) as Array<{ pass: string; decision: string; n: number }>) {
                     traceDecision({ subsystem: "rewriter", rule: d.pass, original: d.decision, result: "count=" + d.n, traceId });
                   }
-                } catch { /* never break the stream over a trace */ }
+                } catch {  }
               }
             }
             if (tail) controller.enqueue(encoder.encode(tail));
@@ -432,7 +406,7 @@ export function rewriteStream(
             onDone?.();
             return;
           }
-          
+
           await pumpYield();
           if (injected) {
             const t = decoder!.decode(value, { stream: true });
@@ -447,7 +421,7 @@ export function rewriteStream(
           } else {
             held.push(value);
             heldLen += value.length;
-            
+
             if (heldLen < (headerLabel ? 3 : 1024)) continue;
             decoder = makeDecoder(resolveCharset(contentType, cat(held), true));
             { const t = decoder.decode(cat(held), { stream: true }); sriScan?.feed(t); mapScan?.feed(t); head += t; }
@@ -458,7 +432,7 @@ export function rewriteStream(
           else if (head.length > 2048) splice(0);
         }
       } catch (e) {
-        
+
         if (!cancelled) {
           DIAG.emit({
             category: "REWRITE",
@@ -474,17 +448,15 @@ export function rewriteStream(
       }
     },
     async cancel() {
-      
+
       cancelled = true;
       try {
         await (upstream ?? body).cancel();
       } catch {
-        /* already gone */
       }
     },
   });
 }
-
 
 export function cssRewriteStream(
   body: ReadableStream<Uint8Array>,
@@ -494,12 +466,12 @@ export function cssRewriteStream(
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const modP = rewriter();
-  
+
   let upstream: ReadableStreamDefaultReader<Uint8Array> | null = null;
   let cancelled = false;
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      streamAlive(base); 
+      streamAlive(base);
       try {
         const mod = await modP;
         const rw = new mod.JsCssRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
@@ -509,11 +481,10 @@ export function cssRewriteStream(
           if (out) controller.enqueue(encoder.encode(out));
         };
         const headerLabel = charsetFromHeader(contentType);
-        
+
         let decoder: TextDecoder | null = null;
         let held: Uint8Array[] = [];
         let heldLen = 0;
-        /* #682: event-loop yield tracker for the pump below. */
         const pumpYield = makePumpYield();
         for (;;) {
           const { done, value } = await reader.read();
@@ -524,7 +495,7 @@ export function cssRewriteStream(
               text = decoder.decode(cat(held), { stream: true });
               held = [];
             }
-            
+
             text += decoder.decode();
             if (text) emit(rw.process(text));
             const tail = rw.finish();
@@ -533,7 +504,6 @@ export function cssRewriteStream(
             onDone?.();
             return;
           }
-          /* #682: yield between chunks (see rewriteStream). */
           await pumpYield();
           if (decoder !== null) {
             emit(rw.process(decoder.decode(value, { stream: true })));
@@ -541,13 +511,12 @@ export function cssRewriteStream(
           }
           held.push(value);
           heldLen += value.length;
-          if (heldLen < (headerLabel ? 3 : 64)) continue; 
+          if (heldLen < (headerLabel ? 3 : 64)) continue;
           decoder = makeDecoder(resolveCharset(contentType, cat(held), false));
           emit(rw.process(decoder.decode(cat(held), { stream: true })));
           held = [];
         }
       } catch (e) {
-        /* #201: a cancel race is teardown, not failure. */
         if (!cancelled) {
           DIAG.emit({
             category: "REWRITE",
@@ -563,24 +532,20 @@ export function cssRewriteStream(
       }
     },
     async cancel() {
-      
+
       cancelled = true;
       try {
         await (upstream ?? body).cancel();
       } catch {
-        /* already gone */
       }
     },
   });
 }
 
-
 export function prewarmRewriter(): Promise<void> {
-  
+
   return rewriter().then(() => undefined, () => undefined);
 }
-
-
 
 let lastGlobalsFailed = 0;
 
@@ -602,7 +567,6 @@ function reportGlobals(mod: RewriterMod): void {
   }
 }
 
-
 function configureLocation(rw: JsRewriter, policy: LocationPolicy, frame = false): boolean {
   if (!rw.set_location_policy) {
     if (policy.mode !== "legacy") DIAG.emit({ category: "REWRITE", severity: "warning", message: "location policy unsupported by loaded rewriter" });
@@ -615,21 +579,20 @@ function configureLocation(rw: JsRewriter, policy: LocationPolicy, frame = false
 
 function reportLocationEvents(events: string | undefined, owner?: string): void {
   if (!events) return;
-  
+
   const counts = new Map<string, number>();
   for (const reason of events.split(",").slice(0, 32)) {
     if (["disabled", "size-cap", "no-candidate", "no-reads", "parse-failure", "rewritten"].includes(reason))
       counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
   if (counts.size) DIAG.emit({ category: "REWRITE", severity: "info", message: "location pass: " + [...counts].map(([k, n]) => k + "=" + n).join(", ") });
-  
+
   if (owner && (counts.get("rewritten") ?? 0) > 0) recordDocumentLocationReads(owner);
 }
 
 function reportLocation(rw: JsRewriter, owner?: string): void {
   reportLocationEvents(rw.take_location_events?.(), owner);
 }
-
 
 const ORIGIN_PINNING_RELAX_HOSTS = new Set(["accounts.google.com"]);
 export function originPinningRelaxed(pageBase: string | undefined | null): boolean {
@@ -640,7 +603,6 @@ export function originPinningRelaxed(pageBase: string | undefined | null): boole
     return false;
   }
 }
-
 
 const RECAPTCHA_RELEASE_SCRIPT_RE =
   /^https:\/\/www\.(?:gstatic\.com|google\.com|recaptcha\.net)\/recaptcha\/releases\/[\w-]+\/recaptcha__[\w-]+\.js$/;
@@ -655,19 +617,18 @@ export function recaptchaReleaseScript(url: string | undefined | null): boolean 
 
 export async function rewriteJsBody(js: string, base: string, pageBase?: string, relaxPinnedLiteral = false, frame = false): Promise<string> {
   const mod = await rewriter();
-  
-  
+
   const ownerRule = pageBase ? ruleFor(await siteRules(), pageBase) : {};
   const policy = resolveLocationPolicy(pageBase, ownerRule);
-  
+
   const sentinel = ownerRule.evalRewrite === "on" && !!pageBase && bscframeDoc(pageBase);
-  
+
   const metaDest = ownerRule.importMetaOrigin === "virtual" ? destOriginOf(pageBase ?? base) : null;
   const withMetaDest = <T>(fn: () => T): T => {
     const armed = callSetImportMetaDest(mod, metaDest);
     try { return fn(); } finally { if (armed) callSetImportMetaDest(mod, null); }
   };
-  
+
   if (js.length >= POOL_MIN_BYTES) {
     const pooled = await poolRewrite({
       js,
@@ -695,23 +656,23 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
       reportLocationEvents(pooled.events, pageBase);
       if (pooled.globalsFailed >= 0) reportGlobalsFailed(pooled.globalsFailed);
       let out = pooled.out;
-      
+
       if (sentinel && typeof mod.rewriteGlobalsSentinel === "function") {
-        try { out = mod.rewriteGlobalsSentinel(out); } catch { /* frame-mode body serves */ }
+        try { out = mod.rewriteGlobalsSentinel(out); } catch {  }
       }
       return out;
     }
   }
   const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined);
-  
+
   if (originPinningRelaxed(pageBase) || relaxPinnedLiteral) rw.set_origin_pinning_skip?.(false);
-  
+
   if (ownerRule.literalUnescape === "on") rw.set_literal_unescape?.(true);
-  
+
   if (ownerRule.evalRewrite === "on") rw.set_eval_rewrite?.(true);
-  
+
   if (ownerRule.literalSplit === "off") rw.set_literal_split?.(false);
-  
+
   if (ownerRule.antiframeComputed === "on") rw.set_antiframe_computed?.(true);
   try {
     const rs = rw.rewrite_script;
@@ -720,21 +681,19 @@ export async function rewriteJsBody(js: string, base: string, pageBase?: string,
       out = withMetaDest(() => rs.call(rw, js));
       reportLocation(rw, pageBase);
     } else if (policy.mode !== "legacy") {
-      
-      
+
       out = js;
     } else {
       out = withMetaDest(() => mod.rewriteJsBody(js, self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined));
       reportGlobals(mod);
     }
-    
+
     if (sentinel && typeof mod.rewriteGlobalsSentinel === "function") {
-      try { out = mod.rewriteGlobalsSentinel(out); } catch { /* frame-mode body serves */ }
+      try { out = mod.rewriteGlobalsSentinel(out); } catch {  }
     }
     return out;
   } finally { rw.free?.(); }
 }
-
 
 export const JS_BODY_CAP = 8 * 1024 * 1024;
 
@@ -742,13 +701,12 @@ export type BoundedBody =
   | { over: false; bytes: Uint8Array }
   | { over: true; head: Uint8Array[]; rest: ReadableStream<Uint8Array> };
 
-
 export async function boundedBody(body: ReadableStream<Uint8Array> | null): Promise<BoundedBody> {
   if (!body) return { over: false, bytes: new Uint8Array(0) };
   const reader = body.getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
-  
+
   const pumpYield = makePumpYield();
   for (;;) {
     const { done, value } = await reader.read();
@@ -782,7 +740,6 @@ export async function boundedBody(body: ReadableStream<Uint8Array> | null): Prom
   }
 }
 
-
 export function passthroughStream(
   first: Uint8Array | null,
   head: Uint8Array[],
@@ -790,7 +747,7 @@ export function passthroughStream(
 ): ReadableStream<Uint8Array> {
   const rd = rest.getReader();
   const queue = first ? [first, ...head] : head.slice();
-  
+
   streamAlive();
   return new ReadableStream<Uint8Array>({
     async pull(c) {
@@ -816,7 +773,6 @@ export function passthroughStream(
   });
 }
 
-
 export async function scriptPinsOrigins(js: string): Promise<boolean> {
   const mod = await rewriter();
   if (typeof mod.hasOriginPinningRegex !== "function") return false;
@@ -826,4 +782,3 @@ export async function scriptPinsOrigins(js: string): Promise<boolean> {
     return false;
   }
 }
-

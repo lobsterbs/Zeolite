@@ -1,5 +1,3 @@
-
-
 /// <reference lib="webworker" />
 import { initCookiesWasm, jarLoad } from "./cookies";
 
@@ -37,17 +35,12 @@ declare const self: ServiceWorkerGlobalScope;
 
 startLoopLag();
 
-/* ---- HTTP over wisp ----------------------------------------------- */
-
-
-
 initTransport({ setDegraded: setEngineDegraded });
 
 configureGhostery((input, init) => {
   const dest = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   return ghosteryListFetch(dest, init);
 });
-
 
 initTransform({
   routeReady: () => routeReady,
@@ -58,7 +51,6 @@ initTransform({
   lazyImages: isImageLazy,
 });
 
-
 initSeamWasm().catch((err) => {
   DIAG.emit({
     category: "SERVICE_WORKER",
@@ -68,7 +60,6 @@ initSeamWasm().catch((err) => {
   });
 });
 
-
 initCookiesWasm().catch((err) => {
   DIAG.emit({
     category: "SERVICE_WORKER",
@@ -77,7 +68,6 @@ initCookiesWasm().catch((err) => {
     technicalReason: String(err),
   });
 });
-
 
 export { ZEOLITE_VERSION };
 
@@ -94,47 +84,43 @@ DIAG.emit({ category: "SERVICE_WORKER", severity: "info", message: "engine worke
 installWorkerErrorTrap(self);
 
 self.addEventListener("install", (e) => {
-  
+
   installLifecycle(e, prewarmRewriter);
 });
 
-
 const initReady = (async () => {
-  
+
   stampNetGeneration();
-  
+
   try {
     await jarLoad();
   } catch {
-    /* in-memory jar only */
   }
-  
+
   try {
     await DL.load();
   } catch {
-    /* in-memory registry only */
   }
-  
+
   try {
     await DOWNLOADS.load();
   } catch {
-    /* in-memory registry only */
   }
-  
+
   DL.setResumeFetch((url, init) => wispTransport.fetch(url, { method: "GET", headers: init.headers }));
-  
+
   await bootExtensionSubsystem({
     startup: () => extensions.startup(),
     boot: () => bootEnabled(),
-    
+
     wireAlarm: () => ALARMS.setWake(wakeExtension),
     wireMgmt: () => MGMT.wire(extensions),
   });
-  
+
   try { await bindInstalledModules(); } catch {}
-  
+
   wireDispatchers({ tabs: TABS, scripting: SCRIPTING, downloads: DOWNLOADS, notify: NOTIFY, action: ACTION, devtools: DEVTOOLS });
-  
+
   PERMS.setBackend(async (id, op, perms) => {
     const rec =
       op === "grant"
@@ -144,47 +130,40 @@ const initReady = (async () => {
   });
 })();
 
-
-
 initEngine(initReady);
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     (async () => {
-      
+
       try {
         await self.clients.claim();
       } catch {
-        /* the next activation cycle retries the claim */
       }
-      
+
       try {
         await broadcastEngineUpdate();
       } catch {
-        
+
       }
-      
+
       try {
         await wispTransport.ready();
       } catch {
-        /* transport-missing: the suite records it, as before */
       }
-      
+
       try {
         await navHydrate();
       } catch {
-        /* navstore-missing: the next mint re-populates the map */
       }
-      
+
       try {
         await syncCacheGeneration();
       } catch {
-        /* caches-missing: the next activation retries the wipe */
       }
-      
+
       try {
         await ensureSplitConfigSeeded();
       } catch {
-        /* config-missing: the next stray load retries the seed */
       }
     })(),
   );
@@ -192,25 +171,20 @@ self.addEventListener("activate", (e) => {
 
 startUpdateChecks();
 
-
 self.addEventListener("fetch", (e) => {
-  /* #843: the COI stamp skips proxied routes; capture the path once. */
   let corpPath = "";
   try {
     corpPath = new URL(e.request.url).pathname;
   } catch {
-    /* unparsable request URL: no path, stamp keeps old behavior */
   }
 
-  
   if (zlRwArm(e, initReady)) return;
-  
+
   if (shouldRecaptureStrayTopLevel(e)) {
     e.respondWith(recaptureStrayTopLevel(e));
     return;
   }
 
-  
   if (mayRecaptureStrayTopLevelDeep(e)) {
     e.respondWith(
       new Promise<Response>((resolve) => {
@@ -226,7 +200,7 @@ self.addEventListener("fetch", (e) => {
                   return (r: Response | Promise<Response>) => {
                     resolve(
                       Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
-                        
+
                         DIAG.emit({
                           category: "RUNTIME",
                           severity: "error",
@@ -258,7 +232,7 @@ self.addEventListener("fetch", (e) => {
           return (r: Response | Promise<Response>) => {
             void target.respondWith(
               Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
-                
+
                 DIAG.emit({
                   category: "RUNTIME",
                   severity: "error",
@@ -280,16 +254,14 @@ self.addEventListener("fetch", (e) => {
   );
 });
 
-/* ---- Control plane ----------------------------------------------- */
-
 // in ./extensions/control.ts. This listener only wires them up.
 self.addEventListener(
   "message",
-  
+
   messageListener({
     ready: (async () => {
       await routeReady;
-      
+
       await raceBoot(initReady, "control-plane boot");
     })(),
     persistRoute,

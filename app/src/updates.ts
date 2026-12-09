@@ -1,15 +1,11 @@
 /// <reference lib="webworker" />
 
-
-
 declare const self: ServiceWorkerGlobalScope;
 
 import { DIAG } from "./diag";
 import { ZEOLITE_VERSION } from "./swstate";
 
-
 const CHECK_MS = 5 * 60 * 1000;
-
 
 export async function engineSha(): Promise<string | null> {
   const active = self.registration.active;
@@ -25,13 +21,11 @@ export async function engineSha(): Promise<string | null> {
     .slice(0, 16);
 }
 
-
 export async function broadcastEngineUpdate(): Promise<void> {
   let sha: string | null = null;
   try {
     sha = await engineSha();
   } catch {
-    /* honest: the broadcast still identifies the version */
   }
   const cs = await self.clients.matchAll({ type: "window" });
   for (const c of cs) {
@@ -40,7 +34,6 @@ export async function broadcastEngineUpdate(): Promise<void> {
 }
 
 let started = false;
-
 
 export function startUpdateChecks(): void {
   if (started) return;
@@ -54,16 +47,14 @@ export function startUpdateChecks(): void {
       });
     });
   } catch {
-    /* no registration object: nothing to poll */
   }
-  
+
   const reg = self.registration;
   if (!reg || typeof reg.update !== "function") return;
   const check = (): void => {
     try {
       void reg.update().catch(() => {});
     } catch {
-      /* registration vanished mid-life: nothing to poll */
     }
   };
   check();

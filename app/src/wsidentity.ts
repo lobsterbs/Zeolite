@@ -1,13 +1,9 @@
-
-
 import { acceptLanguageValue } from "./origin";
 import { siteUaFor } from "./rules";
 import { cookieHeaderFor } from "./cookies";
 
-
 export type WsHeaderPair = [string, string];
 
-/** Fingerprint profile surface the handshake mirrors (Telluride). */
 export interface WsIdentityProfile {
   matchUserAgent?: boolean;
   userAgent: string;
@@ -15,16 +11,14 @@ export interface WsIdentityProfile {
 }
 
 export interface WsIdentityOpts {
-  
+
   profile?: WsIdentityProfile | null;
-  
+
   uaFor?: (url: string) => string | null;
-  /** SW-observed requester id for the matching per-window jar. */
   clientId?: string;
-  
+
   cookieFor?: (url: string) => string | null;
 }
-
 
 export function wsTargetForLookups(targetUrl: string): string {
   try {
@@ -32,11 +26,9 @@ export function wsTargetForLookups(targetUrl: string): string {
     if (u.protocol === "ws:") return "http:" + targetUrl.slice("ws:".length);
     if (u.protocol === "wss:") return "https:" + targetUrl.slice("wss:".length);
   } catch {
-    /* unparseable: callers validated the URL already; pass through */
   }
   return targetUrl;
 }
-
 
 export function wsIdentityHeaders(
   origin: string | null | undefined,
@@ -44,7 +36,7 @@ export function wsIdentityHeaders(
   opts?: WsIdentityOpts,
 ): WsHeaderPair[] {
   const out: WsHeaderPair[] = [];
-  
+
   if (origin) {
     try {
       const o = new URL(origin);
@@ -52,11 +44,10 @@ export function wsIdentityHeaders(
         out.push(["origin", o.origin]);
       }
     } catch {
-      /* malformed initiator origin: no Origin header */
     }
   }
   const lookupUrl = wsTargetForLookups(targetUrl);
-  
+
   const profile = opts?.profile ?? null;
   if (profile) {
     const ua = profile.matchUserAgent === false ? globalThis.navigator?.userAgent : profile.userAgent;
@@ -67,7 +58,7 @@ export function wsIdentityHeaders(
     const ua = uaFor(lookupUrl);
     if (ua) out.push(["user-agent", ua]);
   }
-  
+
   const cookie = opts?.cookieFor
     ? opts.cookieFor(lookupUrl)
     : cookieHeaderFor(lookupUrl, { clientId: opts?.clientId });

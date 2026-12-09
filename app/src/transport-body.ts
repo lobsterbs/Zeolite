@@ -1,6 +1,3 @@
-
-
-
 function prefixStream(prefix: Uint8Array[], reader: ReadableStreamDefaultReader<Uint8Array>): ReadableStream<Uint8Array> {
   let i = 0;
   return new ReadableStream<Uint8Array>({
@@ -17,19 +14,17 @@ function prefixStream(prefix: Uint8Array[], reader: ReadableStreamDefaultReader<
       try {
         await reader.cancel(reason);
       } catch {
-        /* the stream is already gone */
       }
     },
   });
 }
-
 
 export async function frameStreamBody(init: { headers?: HeadersInit | null; body?: BodyInit | null }): Promise<void> {
   const b = init.body;
   if (!(b instanceof ReadableStream)) return;
   const headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers ?? undefined);
   init.headers = headers;
-  if (headers.get("content-length") != null) return; /* announced bodies keep their shape */
+  if (headers.get("content-length") != null) return;
   const reader = b.getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -56,7 +51,6 @@ export async function frameStreamBody(init: { headers?: HeadersInit | null; body
     try {
       await reader.cancel();
     } catch {
-      /* the stream is already gone */
     }
     throw err;
   }
@@ -75,13 +69,9 @@ export async function frameStreamBody(init: { headers?: HeadersInit | null; body
   });
 }
 
-
-
 import { DIAG } from "./diag";
 
-
 export const TRANSPORT_BODY_BOUND = 8 * 1024 * 1024;
-
 
 export async function materializeBlobBody(init: { headers?: HeadersInit | null; body?: BodyInit | null }): Promise<void> {
   const b = init.body;
@@ -102,12 +92,6 @@ export async function materializeBlobBody(init: { headers?: HeadersInit | null; 
   await frameStreamBody(init);
 }
 
-/* #843: the wisp path synthesizes accept-encoding (real Chrome never
-   sends identity), so origin responses can arrive gzip/deflate
-   encoded. The SW runtime DecompressionStream covers exactly those
-   (br/zstd are unavailable engine-side and stay pass-through for the
-   page to decode). Decode once at the transport seam so the rewriter,
-   cache and cosmetics all see plain bytes. */
 export function decodeTransportResponse(resp: Response): Response {
   try {
     const enc = (resp.headers.get("content-encoding") ?? "").trim().toLowerCase();

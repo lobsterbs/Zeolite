@@ -1,10 +1,7 @@
-
-
 import { decodePath, encodeDest, setScheme } from "./codec";
 import { siteToken } from "./pageload";
 import { validateWsClose } from "./ws-close";
 import { wsPayload } from "./ws-payload";
-
 
 export function routeWorkerUrl(
   prefix: string,
@@ -20,19 +17,16 @@ export function routeWorkerUrl(
   }
   if (abs.origin === engineOrigin) return arg;
   if (abs.protocol !== "http:" && abs.protocol !== "https:") return arg;
-  
+
   setScheme(prefix);
   const r = encodeDest(abs.href);
-  
+
   return engineOrigin && r.startsWith("/") ? engineOrigin + r : r;
 }
-
-
 
 const mintMemo = new Map<string, Promise<string | null>>();
 
 const MINT_MEMO_CAP = 256;
-
 
 export function mintUrlViaRelay(
   post: ((m: unknown, t?: Transferable[]) => boolean | void) | null,
@@ -78,13 +72,11 @@ export function mintUrlViaRelay(
   }
   mintMemo.set(dest, p);
   p.then((route) => {
-    
+
     if (!route && mintMemo.get(dest) === p) mintMemo.delete(dest);
   });
   return p;
 }
-
-
 
 const G = globalThis as unknown as {
   importScripts?: (...args: string[]) => void;
@@ -106,18 +98,16 @@ const G = globalThis as unknown as {
 
 let installed = false;
 
-
 export function installWorkerPrelude(route: string): void {
   const prefix = G.__ZL_PREFIX__;
-  if (!prefix || installed) return; /* not a prelude context, or already wired */
+  if (!prefix || installed) return;
   installed = true;
   setScheme(prefix);
-  
+
   const base = typeof G.__ZL_WORKER_BASE__ === "string" ? G.__ZL_WORKER_BASE__ : "";
   const workerUrl = base || (decodePath(route) ?? G.location?.href ?? "");
   const engineOrigin = G.location?.origin ?? "";
 
-  
   const site = G.__ZL_SITE__ ?? siteToken(workerUrl);
   applyWorkerStorage(globalThis, "zl:" + site + ":");
 
@@ -126,7 +116,7 @@ export function installWorkerPrelude(route: string): void {
     (globalThis as { importScripts?: unknown }).importScripts = (...args: string[]) =>
       IS(...args.map((a) => routeWorkerUrl(prefix, workerUrl, engineOrigin, a)));
   }
-  
+
   if (typeof G.Worker === "function" && typeof G.XMLHttpRequest === "function") {
     const OW = G.Worker;
     const XHR = G.XMLHttpRequest;
@@ -147,8 +137,7 @@ export function installWorkerPrelude(route: string): void {
           try {
             const mod = !!(o && o.type === "module");
             const bw = engineOrigin + "/zl-bw/?c=" + encodeURIComponent(JSON.stringify({ s: site, b: workerUrl }));
-            
-            
+
             const pt = readBlob(bw);
             const src =
               pt !== null && pt.indexOf("__zlPreludeInit") >= 0
@@ -161,28 +150,26 @@ export function installWorkerPrelude(route: string): void {
                   : "importScripts(" + JSON.stringify(bw) + ");\n" + text;
             const wu = G.URL!.createObjectURL(new G.Blob!([src], { type: "text/javascript" }));
             const wk = new OW(wu, o);
-            if (!mod) try { G.URL!.revokeObjectURL(wu); } catch { /* best effort */ }
+            if (!mod) try { G.URL!.revokeObjectURL(wu); } catch {  }
             return wk;
-          } catch { /* fall through to native */ }
+          } catch {  }
         }
       }
       return new OW(u, o);
     } as unknown as new (u: string, o?: WorkerOptions) => Worker;
     Object.defineProperty(NW, "name", { value: "Worker", configurable: true });
-    try { G.Worker = NW; } catch { /* read-only: nested workers stay native */ }
+    try { G.Worker = NW; } catch {  }
   }
 
-  
   if (typeof G.addEventListener === "function" && typeof G.postMessage === "function") {
     G.addEventListener("message", (ev: MessageEvent) => {
       const d = ev.data as { zl?: unknown } | null;
       if (d && typeof d === "object" && (d.zl === "ws" || d.zl === "mint")) {
-        try { G.postMessage!(d, (ev.ports ?? []) as MessagePort[]); } catch { /* dropped */ }
+        try { G.postMessage!(d, (ev.ports ?? []) as MessagePort[]); } catch {  }
       }
     });
   }
 
-  
   const sharedPorts: unknown[] = [];
   const SHARED =
     typeof G.postMessage !== "function" &&
@@ -194,10 +181,9 @@ export function installWorkerPrelude(route: string): void {
     });
   }
 
-  
   if (typeof G.fetch === "function") {
     const OF = G.fetch.bind(globalThis);
-    
+
     const post: ((m: unknown, t?: Transferable[]) => boolean | void) | null =
       typeof G.postMessage === "function"
         ? (m, t) => {
@@ -221,7 +207,7 @@ export function installWorkerPrelude(route: string): void {
       }
       if (abs.origin === engineOrigin) return OF(input, init);
       if (abs.protocol !== "http:" && abs.protocol !== "https:") return OF(input, init);
-      
+
       const absRoute = (r: string | null): string | null =>
         r && r.startsWith("/") ? engineOrigin + r : r;
       return mintUrlViaRelay(post, abs.href).then((route) => {
@@ -235,7 +221,6 @@ export function installWorkerPrelude(route: string): void {
     };
   }
 
-  
   if ((typeof G.postMessage === "function" || SHARED) && typeof G.WebSocket === "function") {
     const OWS = G.WebSocket;
     const LJWS = function (url: string, protocols?: string | string[]) {
@@ -249,7 +234,7 @@ export function installWorkerPrelude(route: string): void {
         return protocols === undefined ? new OWS(url) : new OWS(url, protocols);
       }
       const es = new EventTarget() as unknown as WebSocket;
-      
+
       Object.setPrototypeOf(es, OWS.prototype);
       for (const h of ["onopen", "onmessage", "onerror", "onclose"])
         Object.defineProperty(es, h, {
@@ -264,7 +249,7 @@ export function installWorkerPrelude(route: string): void {
       let bufferedBytes = 0;
       const ch = new MessageChannel();
       let q = Promise.resolve();
-      
+
       const fire = (e: Event) => {
         es.dispatchEvent(e);
         fireHandler(es, e);
@@ -286,7 +271,7 @@ export function installWorkerPrelude(route: string): void {
           protocol?: string;
           bytes?: number;
         };
-        
+
         if (m?.ev === "open") {
           if (wsState >= 2) return;
           wsState = 1;
@@ -306,7 +291,7 @@ export function installWorkerPrelude(route: string): void {
             bufferedBytes = Math.max(0, bufferedBytes - Math.floor(m.bytes));
         } else if (m?.ev === "error") {
           disp(new Event("error"));
-          
+
           if (m.code) {
             wsState = 3;
             disp(new CloseEvent("close", { code: m.code, wasClean: m.clean !== false }));
@@ -345,7 +330,7 @@ export function installWorkerPrelude(route: string): void {
             if (v === "blob" || v === "arraybuffer") binType = v;
           },
         },
-        
+
         bufferedAmount: { get: () => bufferedBytes },
         extensions: { value: "" },
         close: {
@@ -377,11 +362,9 @@ export function installWorkerPrelude(route: string): void {
   }
 }
 
-
 export function pickRelayPort<T>(ports: T[]): T | null {
   return ports.length ? ports[ports.length - 1] : null;
 }
-
 
 export function fireHandler(t: object, e: Event): void {
   const h = (t as Record<string, unknown>)["on" + e.type] as
@@ -389,9 +372,8 @@ export function fireHandler(t: object, e: Event): void {
     | undefined;
   try {
     if (h) h.call(t, e);
-  } catch { /* contained, like a native listener */ }
+  } catch {  }
 }
-
 
 export function applyWorkerStorage(t: Record<string, unknown>, P: string): void {
   const pre = (n: string) => P + n;
@@ -420,7 +402,7 @@ export function applyWorkerStorage(t: Record<string, unknown>, P: string): void 
       }
       try {
         Object.defineProperty(t, "indexedDB", { value: shim, configurable: true });
-      } catch { /* read-only: stays unscoped */ }
+      } catch {  }
     }
   }
   {
@@ -447,7 +429,7 @@ export function applyWorkerStorage(t: Record<string, unknown>, P: string): void 
       };
       try {
         Object.defineProperty(t, "caches", { value: shim, configurable: true });
-      } catch { /* read-only: stays unscoped */ }
+      } catch {  }
     }
   }
   {
@@ -481,10 +463,9 @@ export function applyWorkerStorage(t: Record<string, unknown>, P: string): void 
       };
       try {
         Object.defineProperty(t, "BroadcastChannel", { value: ScopedChannel, configurable: true });
-      } catch { /* read-only: stays unscoped */ }
+      } catch {  }
     }
   }
 }
-
 
 G.__zlPreludeInit = installWorkerPrelude;

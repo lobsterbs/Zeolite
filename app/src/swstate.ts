@@ -1,5 +1,3 @@
-
-
 import { VCTX_CAP, type VirtualContext } from "./vctx";
 import { documentCookieRead } from "./cookies";
 import {
@@ -16,7 +14,6 @@ import { loadEmbedderOrigin, saveEmbedderOrigin } from "./embedderstore";
 
 declare const self: ServiceWorkerGlobalScope;
 
-
 export function withBuildId(base: string, buildId: string | null | undefined): string {
   const b = (buildId ?? "").trim();
   return b ? base + " (build " + b + ")" : base;
@@ -26,11 +23,7 @@ export const ZEOLITE_BUILD_ID =
 export const ZEOLITE_BASE_VERSION = "3.4.33 Thomsonite";
 export const ZEOLITE_VERSION = withBuildId(ZEOLITE_BASE_VERSION, ZEOLITE_BUILD_ID);
 
-/* ---- Per-client virtual contexts (issue #33) ------------------------ */
-
-
 export const VCTX = new Map<string, VirtualContext>();
-
 
 export const VCTX_PENDING = new Map<string, Promise<VirtualContext | undefined>>();
 const vctxPendingResolvers = new Map<string, (ctx: VirtualContext | undefined) => void>();
@@ -53,7 +46,6 @@ export function armVctxPending(clientId: string | undefined): void {
   vctxPendingResolvers.set(clientId, resolve);
 }
 
-
 export function settleVctxPending(clientId: string | undefined, ctx: VirtualContext | null): void {
   if (!clientId) return;
   const resolve = vctxPendingResolvers.get(clientId);
@@ -62,7 +54,6 @@ export function settleVctxPending(clientId: string | undefined, ctx: VirtualCont
   VCTX_PENDING.delete(clientId);
   resolve(ctx ?? undefined);
 }
-
 
 export async function awaitVctxPending(
   clientId: string | undefined,
@@ -76,18 +67,13 @@ export async function awaitVctxPending(
       new Promise<void>((r) => setTimeout(r, budgetMs)),
     ]);
   } catch {
-    /* never reject: the caller keeps the ordinary ladder */
   }
 }
 
-/** Tests and the kill switch reset. */
 export function vctxPendingReset(): void {
   VCTX_PENDING.clear();
   vctxPendingResolvers.clear();
 }
-
-/* ---- Degraded flag (finding 5, SW half) ----------------------------- */
-
 
 let engineDegraded: string | null = null;
 
@@ -98,9 +84,6 @@ export function getEngineDegraded(): string | null {
 export function setEngineDegraded(reason: string): void {
   engineDegraded = reason;
 }
-
-/* ---- Route-shape toggles (#53, #63) ---------------------------------- */
-
 
 let routeKeyB64: string | null = null;
 
@@ -116,7 +99,6 @@ export function setRouteKey(key: string | null): void {
   routeKeyB64 = key;
 }
 
-
 let embedderOriginState = "";
 let embedderRestorePending = true;
 
@@ -126,7 +108,6 @@ const settleEmbedderWaiters = (): void => {
   embedderWaiters = new Set();
   for (const resolve of w) resolve();
 };
-
 
 export function embedderRegistered(): Promise<void> {
   if (embedderOriginState !== "") return Promise.resolve();
@@ -143,13 +124,11 @@ const embedderRestore = loadEmbedderOrigin()
     }
   })
   .catch(() => {
-    /* storage unavailable: memory-only, the previous behavior */
   })
   .finally(() => {
     embedderRestorePending = false;
   });
 void embedderRestore;
-
 
 export function embedderRestoreDone(): Promise<void> {
   return embedderRestore;
@@ -158,7 +137,6 @@ export function embedderRestoreDone(): Promise<void> {
 export function getEmbedderOrigin(): string {
   return embedderOriginState;
 }
-
 
 export function embedderGateActive(): boolean {
   return embedderOriginState !== "" || embedderRestorePending;
@@ -170,7 +148,6 @@ export function setEmbedderOrigin(o: string): void {
   void saveEmbedderOrigin(o);
 }
 
-
 let splitConfigSeed: Promise<void> | null = null;
 const SPLIT_CONFIG_BUDGET_MS = 3_000;
 
@@ -180,13 +157,11 @@ export function splitConfigSeedDeepForTests(ms: number): void {
   splitConfigSeedDeepMs = ms;
 }
 
-
 export type SplitConfigSeedOutcome = "seeded" | "standalone" | "unknown";
 let splitConfigOutcome: SplitConfigSeedOutcome = "unknown";
 export function lastSplitConfigSeedOutcome(): SplitConfigSeedOutcome {
   return embedderOriginState !== "" ? "seeded" : splitConfigOutcome;
 }
-
 
 export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_MS): Promise<void> {
   if (embedderOriginState !== "") return Promise.resolve();
@@ -202,23 +177,23 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
         new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetMs)),
       ]);
       if (!resp) {
-        
+
         splitConfigOutcome = "unknown";
         return;
       }
-      
+
       if (resp.status === 404 || resp.status === 405) {
         splitConfigOutcome = "standalone";
         return;
       }
       if (!resp.ok) {
-        
+
         splitConfigOutcome = "unknown";
         return;
       }
       const cfg = (await resp.json()) as { splitShellOrigin?: unknown };
       const o = typeof cfg?.splitShellOrigin === "string" ? cfg.splitShellOrigin : "";
-      
+
       if (!/^https:\/\/[^/]+$/.test(o) || o === self.location.origin) {
         splitConfigOutcome = "standalone";
         return;
@@ -226,7 +201,7 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
       splitConfigOutcome = "seeded";
       setEmbedderOrigin(o);
     } catch {
-      
+
       splitConfigOutcome = "unknown";
     } finally {
       splitConfigSeed = null;
@@ -235,14 +210,12 @@ export function ensureSplitConfigSeeded(budgetMs: number = SPLIT_CONFIG_BUDGET_M
   return splitConfigSeed;
 }
 
-
 export async function ensureSplitConfigSeededDeep(): Promise<SplitConfigSeedOutcome> {
   await ensureSplitConfigSeeded(SPLIT_CONFIG_BUDGET_MS);
   if (embedderOriginState !== "") return "seeded";
   await ensureSplitConfigSeeded(splitConfigSeedDeepMs);
   return lastSplitConfigSeedOutcome();
 }
-
 
 export function embedderRestorePendingForTests(pending: boolean): void {
   embedderRestorePending = pending;
@@ -256,7 +229,6 @@ export function setHttpsUpgrade(on: boolean): void {
   httpsUpgrade = on;
 }
 
-
 let spoolUploads = true;
 
 export function spoolUploadsEnabled(): boolean {
@@ -266,7 +238,6 @@ export function spoolUploadsEnabled(): boolean {
 export function setSpoolUploads(on: boolean): void {
   spoolUploads = on;
 }
-
 
 let replayCapMb = 32;
 
@@ -282,9 +253,6 @@ export function setReplayCapMb(mb: number): void {
   if (!Number.isFinite(mb)) return;
   replayCapMb = Math.min(32, Math.max(1, Math.round(mb)));
 }
-
-/* ---- HTTPS-only proceed-anyway (LB #76) ---------------------------- */
-
 
 const httpExempt = new Set<string>();
 
@@ -310,13 +278,11 @@ export function httpExemptHas(dest: string): boolean {
   return false;
 }
 
-
 export function destUpgraded(dest: string): string {
   const h = hostOf(dest);
   if (h && isLoopbackHost(h)) return dest;
   return httpsUpgraded(dest, isHttpsUpgrade() && !httpExemptHas(dest));
 }
-
 
 function isLoopbackHost(h: string): boolean {
   return (
@@ -336,7 +302,6 @@ export function setNavHandles(on: boolean): void {
   navHandles = on;
 }
 
-
 let queryRoutes = true;
 
 export function queryRoutesEnabled(): boolean {
@@ -346,7 +311,6 @@ export function queryRoutesEnabled(): boolean {
 export function setQueryRoutes(on: boolean): void {
   queryRoutes = on;
 }
-
 
 let coiArmed = false;
 
@@ -358,7 +322,6 @@ export function setCoi(on: boolean): void {
   coiArmed = on;
 }
 
-
 let bodyCaptureArmed = false;
 
 export function bodyCaptureEnabled(): boolean {
@@ -368,7 +331,6 @@ export function bodyCaptureEnabled(): boolean {
 export function setBodyCapture(on: boolean): void {
   bodyCaptureArmed = on;
 }
-
 
 let strictOpacity = false;
 
@@ -380,7 +342,6 @@ export function setStrictOpacity(on: boolean): void {
   strictOpacity = on;
 }
 
-
 let reloadBypass = false;
 
 export function reloadBypassArmed(): boolean {
@@ -390,7 +351,6 @@ export function reloadBypassArmed(): boolean {
 export function setReloadBypass(on: boolean): void {
   reloadBypass = on;
 }
-
 
 let imageLazy = true;
 
@@ -402,7 +362,6 @@ export function setImageLazy(on: boolean): void {
   imageLazy = on;
 }
 
-
 let adaptiveTransit = false;
 
 export function adaptiveTransitEnabled(): boolean {
@@ -413,7 +372,6 @@ export function setAdaptiveTransit(on: boolean): void {
   adaptiveTransit = on;
 }
 
-
 let locationTargeting = true;
 
 export function locationTargetingEnabled(): boolean {
@@ -423,9 +381,6 @@ export function locationTargetingEnabled(): boolean {
 export function setLocationTargeting(on: boolean): void {
   locationTargeting = on;
 }
-
-/* ---- Per-site route table ------------------------------------------ */
-
 
 const disabledSites = new Set<string>();
 
@@ -442,18 +397,10 @@ export function siteDisabled(target: string): boolean {
   return false;
 }
 
-/** zl:siteRoute: enable or disable interception for one site. */
 export function setSiteEnabled(site: string, enabled: boolean): void {
   if (!enabled) disabledSites.add(site);
   else disabledSites.delete(site);
 }
-
-/* ---- Download registry ----------------------------------------------- */
-
-
-
-/* ---- Fingerprinting resistance (1.8 Telluride) ----------------------- */
-
 
 let fpProfile: FingerprintProfile | null = null;
 let fpScript: string | null = null;
@@ -481,7 +428,7 @@ export function setFingerprint(profile: unknown): { ok: true; profile?: Fingerpr
   }
   try {
     const p = resolveProfile(profile);
-    
+
     const bindErr = engineBindingError(p, currentEngine());
     if (bindErr) return { ok: false, error: bindErr };
     fpProfile = p;
@@ -492,7 +439,6 @@ export function setFingerprint(profile: unknown): { ok: true; profile?: Fingerpr
     return { ok: false, error: (e as Error).message };
   }
 }
-
 
 type SiteFp = { p: FingerprintProfile; script: string; workerScript: string } | null;
 const siteFpCache = new Map<string, { p: FingerprintProfile; script: string; workerScript: string } | null>();
@@ -506,18 +452,14 @@ export async function siteProfileFor(target: string): Promise<SiteFp> {
   if (siteFpCache.has(host)) return siteFpCache.get(host) ?? null;
   const p = ruleProfile(ruleFor(await siteRules(), target), currentEngine());
   const entry = p ? { p, script: fingerprintScript(p), workerScript: workerFingerprintScript(p) } : null;
-  
+
   if (siteFpCache.size >= 512) siteFpCache.clear();
   siteFpCache.set(host, entry);
   return entry;
 }
 
-/* ---- docCookie port registry (#35) ----------------------------------- */
-
-
 const docCookiePorts = new Map<string, Array<{ port: MessagePort; page: string }>>();
 const DOC_COOKIE_PORTS_CAP = 128;
-
 
 const DOC_COOKIE_PORTS_PER_CLIENT = 16;
 
@@ -528,13 +470,12 @@ export function pushDocCookieView(clientId: string): void {
     try {
       list[i].port.postMessage({ ok: true, cookie: documentCookieRead(list[i].page, clientId) });
     } catch {
-      
+
       list.splice(i, 1);
     }
   }
   if (!list.length) docCookiePorts.delete(clientId);
 }
-
 
 export function registerDocCookiePort(clientId: string, port: MessagePort, page: string): void {
   let list = docCookiePorts.get(clientId);
@@ -546,20 +487,18 @@ export function registerDocCookiePort(clientId: string, port: MessagePort, page:
     list = [];
     docCookiePorts.set(clientId, list);
   }
-  
+
   if (list.length >= DOC_COOKIE_PORTS_PER_CLIENT) {
     const evicted = list.shift();
     if (evicted) {
       try {
         evicted.port.close();
       } catch {
-        /* already closed */
       }
     }
   }
   list.push({ port, page });
 }
-
 
 const REALM_ORIGIN_CAP = 256;
 const realmOrigin = new Map<string, string>();
@@ -581,7 +520,6 @@ export function recordRealmOrigin(clientId: string, dest: string): void {
   }
 }
 
-
 export function realmOriginFor(clientId: string | null | undefined): string | null {
   if (!clientId) return null;
   const v = realmOrigin.get(clientId);
@@ -591,7 +529,6 @@ export function realmOriginFor(clientId: string | null | undefined): string | nu
   return v;
 }
 
-/** Tests and the kill switch reset. */
 export function realmOriginReset(): void {
   realmOrigin.clear();
 }

@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "./diag";
 import { relayOnReRegister, relaySendWs, relaySubscribe } from "./relayfetch";
 import type { WsFactory } from "./wsbridge";
@@ -12,10 +10,9 @@ interface Conn {
   opened: boolean;
   closing: boolean;
   closeTimer: ReturnType<typeof setTimeout> | null;
-  
+
   url: string;
 }
-
 
 function relayFailure(c: Conn, stage: "WS_CLOSE" | "WS_ERROR", message: string, technicalReason: string): void {
   DIAG.failure({
@@ -39,10 +36,9 @@ relayOnReRegister(() => {
     drop(rid, c);
     relayFailure(c, "WS_CLOSE", "relay re-registered; websocket torn down", "relay re-registered");
     c.onerror("relay re-registered");
-    if (c.opened) c.onclose(1006, "", false); /* #626: abnormal */
+    if (c.opened) c.onclose(1006, "", false);
   }
 });
-
 
 function drop(rid: number, c: Conn): void {
   if (c.closeTimer !== null) clearTimeout(c.closeTimer);
@@ -67,7 +63,7 @@ relaySubscribe((m) => {
     c.opened = true;
     c.onopen(msg.protocol ?? "");
   } else if (msg.type === "zl:wsData") {
-    
+
     c.onmessage(
       msg.bin === true
         ? new Blob([(msg.data as Uint8Array).slice().buffer as ArrayBuffer])
@@ -77,11 +73,11 @@ relaySubscribe((m) => {
     drop(msg.rid, c);
     c.onclose(msg.code ?? 1006, msg.reason ?? "");
   } else if (msg.type === "zl:wsError") {
-    
+
     drop(msg.rid, c);
     relayFailure(c, "WS_ERROR", "relay websocket error", msg.error ?? "relay ws failed");
     c.onerror(msg.error ?? "relay ws failed");
-    if (c.opened) c.onclose(1006, "", false); /* #626: abnormal */
+    if (c.opened) c.onclose(1006, "", false);
   }
 });
 
@@ -116,7 +112,7 @@ export const relayWsFactory: WsFactory = {
     return {
       send: (data) => {
         const c = conns.get(rid);
-        
+
         if (!c || c.closing) return;
         if (typeof data === "string") {
           relaySendWs({ type: "zl:wsSend", rid, data, bin: false });
@@ -128,7 +124,7 @@ export const relayWsFactory: WsFactory = {
           return;
         }
         if (data instanceof Blob) {
-          
+
           void data
             .arrayBuffer()
             .then((ab) => {
@@ -150,7 +146,7 @@ export const relayWsFactory: WsFactory = {
           c.onclose(1006, "relay channel died");
           return;
         }
-        
+
         c.closeTimer = setTimeout(() => {
           if (conns.get(rid) !== c) return;
           conns.delete(rid);

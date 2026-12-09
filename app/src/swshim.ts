@@ -1,4 +1,3 @@
-
 import { NativeURL } from "./bootstrap/anchorshim";
 
 export interface VirtualWorker extends EventTarget {
@@ -14,14 +13,12 @@ export interface VirtualRegistration extends EventTarget {
   unregister(): Promise<boolean>;
 }
 
-
 let guestCtl: { postMessage(m: unknown): void } | null = null;
 
 function guestForward(m: Record<string, unknown>): void {
   try {
     if (guestCtl) guestCtl.postMessage(m);
   } catch {
-    /* best-effort: the virtual registration stands either way */
   }
 }
 
@@ -31,7 +28,6 @@ export interface SwShimStore {
   clear(): void;
 }
 
-
 export interface SwShimDeps {
   engineOrigin?: string;
   baseWaitMs?: number;
@@ -39,7 +35,6 @@ export interface SwShimDeps {
   forwardRegister?: (payload: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string } | null>;
   forwardUnregister?: (payload: Record<string, unknown>) => Promise<{ ok?: boolean; error?: string } | null>;
 }
-
 
 function scopeFor(pageUrl: string, scope: string | undefined, scriptHref: string): string {
   const pageOrigin = new NativeURL(pageUrl).origin;
@@ -54,7 +49,6 @@ function scopeFor(pageUrl: string, scope: string | undefined, scriptHref: string
   try {
     s = new NativeURL(scope, pageUrl);
   } catch {
-    /* malformed below */
   }
   if (!s || s.origin !== pageOrigin) {
     throw new TypeError("Origin");
@@ -83,7 +77,6 @@ function writeStoredRecords(store: SwShimStore, records: StoredRegistration[]): 
   if (records.length) store.set(JSON.stringify(records));
   else store.clear();
 }
-
 
 const readyWaiters = new Set<{
   store: SwShimStore;
@@ -142,7 +135,7 @@ function registration(
   settled: boolean,
   deps?: SwShimDeps,
 ): VirtualRegistration {
-  
+
   const worker = Object.assign(new EventTarget(), {
     scriptURL,
     state: settled ? "activated" : "installing",
@@ -180,25 +173,22 @@ function registration(
   return reg;
 }
 
-
 export function swShimRecord(
   pageUrl: string,
   scriptURL: string | URL,
   options?: { scope?: string },
 ): { scriptURL: string; scope: string } {
-  
+
   let script: URL | null = null;
   try {
     script = new NativeURL(scriptURL + "", pageUrl);
   } catch {
-    /* malformed below */
   }
   if (!script || script.origin !== new NativeURL(pageUrl).origin) {
     throw new TypeError("Origin");
   }
   return { scriptURL: script.href, scope: scopeFor(pageUrl, options?.scope, script.href) };
 }
-
 
 export function swShimRegister(
   store: SwShimStore,
@@ -210,7 +200,6 @@ export function swShimRegister(
   putStoredRecord(store, rec);
   return registration(rec.scriptURL, rec.scope, store, false);
 }
-
 
 export function swShimGet(
   store: SwShimStore,
@@ -249,7 +238,6 @@ function swShimGetAll(
     .map((r) => registration(r.scriptURL, r.scope, store, true, deps));
 }
 
-
 export type SwShimPageBase = string | (() => string);
 
 function shimPageBase(pageUrl: SwShimPageBase): string {
@@ -270,7 +258,6 @@ function originOf(u: string): string | null {
   }
 }
 
-
 async function decodeEngineArg(deps: SwShimDeps | undefined, value: string): Promise<string> {
   if (!deps || !deps.engineOrigin || !deps.decodeRoutes) return value;
   if (originOf(value) !== deps.engineOrigin) return value;
@@ -279,7 +266,6 @@ async function decodeEngineArg(deps: SwShimDeps | undefined, value: string): Pro
   if (typeof d !== "string" || !d) throw new TypeError("Origin");
   return d;
 }
-
 
 async function readyVirtualBase(pageUrl: SwShimPageBase, deps: SwShimDeps | undefined): Promise<string> {
   let b = shimPageBase(pageUrl);
@@ -295,7 +281,7 @@ async function readyVirtualBase(pageUrl: SwShimPageBase, deps: SwShimDeps | unde
     const dests = await deps.decodeRoutes([b]).catch(() => null);
     const d = dests && dests[0];
     if (typeof d === "string" && d && originOf(d) !== deps.engineOrigin) return d;
-    
+
     b = shimPageBase(pageUrl);
     if (originOf(b) !== deps.engineOrigin) return b;
   }
@@ -317,8 +303,7 @@ export function swShimApply(
   } catch {
     guestCtl = null;
   }
-  
-  
+
   const pd = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(c) ?? {}, "controller");
   const nativeCtlGet: (() => unknown) | undefined = pd && typeof pd.get === "function" ? () => pd.get!.call(c) : undefined;
   const recapture = (): void => {
@@ -336,20 +321,16 @@ export function swShimApply(
             value: guestCtl,
           });
         } catch {
-          /* keep the old handle */
         }
       }
     } catch {
-      /* container unreadable: keep the old handle */
     }
   };
   try {
     (c as { addEventListener?: (t: string, l: () => void) => void }).addEventListener?.("controllerchange", recapture);
   } catch {
-    /* no event target: the one-shot capture stands */
   }
-  
-  
+
   if (guestCtl) {
     try {
       Object.defineProperty(globalThis, "__zlSwCtl", {
@@ -359,14 +340,13 @@ export function swShimApply(
         value: guestCtl,
       });
     } catch {
-      /* the held handle stays module-local */
     }
     try {
       Object.defineProperty(c, "controller", {
         configurable: true,
         get: () => {
           const eo = deps && deps.engineOrigin;
-          
+
           const live = nativeCtlGet ? nativeCtlGet() : guestCtl;
           if (!eo) return live;
           const b = shimPageBase(pageUrl);
@@ -376,18 +356,17 @@ export function swShimApply(
         },
       });
     } catch {
-      /* controller stays native */
     }
   }
   c.register = ((u: string | URL, o?: { scope?: string }) => {
-    
+
     return (async () => {
       const script = await decodeEngineArg(deps, u + "");
       const scope = o && o.scope != null ? await decodeEngineArg(deps, o.scope + "") : undefined;
       const base = await readyVirtualBase(pageUrl, deps);
       const rec = swShimRecord(base, script, scope === undefined ? undefined : { scope });
       if (deps?.forwardRegister) {
-        
+
         const fwd = await deps.forwardRegister({
           type: "zl:guestRegister",
           scriptURL: rec.scriptURL,
@@ -401,7 +380,6 @@ export function swShimApply(
         }
         putStoredRecord(store, rec);
       } else {
-        /* Wave-3 best-effort forward for callers without deps. */
         putStoredRecord(store, rec);
         guestForward({ type: "zl:guestRegister", scriptURL: rec.scriptURL, scope: rec.scope });
       }
@@ -424,7 +402,7 @@ export function swShimApply(
   try {
     Object.defineProperty(c, "ready", {
       configurable: true,
-      
+
       get: () =>
         readyVirtualBase(pageUrl, deps).then((b) => {
           const reg = b ? swShimGet(store, b) : undefined;
@@ -435,6 +413,5 @@ export function swShimApply(
         }),
     });
   } catch {
-    /* ready stays native: some engines make it read-only */
   }
 }

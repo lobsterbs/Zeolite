@@ -1,5 +1,3 @@
-
-
 import { normalizeWispUrl } from "./config";
 import { DIAG } from "./diag";
 
@@ -7,11 +5,10 @@ export type WispAuthOutcome = "auth-required" | "invalid-credential" | "auth-uns
 
 export interface WispAuthStatus {
   mode: "none" | "password";
-  /** Matching endpoint (origin + pathname), never the secret. */
   endpoint: string | null;
-  
+
   secure: boolean;
-  
+
   lastOutcome: WispAuthOutcome | null;
 }
 
@@ -24,9 +21,7 @@ const PKT_CLOSE = 0x04;
 const CLOSE_AUTH_BAD_CREDENTIALS = 0xc0;
 const CLOSE_AUTH_BAD_SIGNATURE = 0xc1;
 const CLOSE_AUTH_REQUIRED = 0xc2;
-/** No v2 INFO/CONTINUE within this window: fail closed. */
 const HANDSHAKE_TIMEOUT_MS = 10000;
-
 
 export const WISP_GRANT_PACKETS = 0x10000;
 
@@ -45,7 +40,6 @@ function outcome(o: WispAuthOutcome): void {
   });
 }
 
-
 function endpointKey(url: string): string | null {
   try {
     const u = new URL(url);
@@ -63,7 +57,6 @@ function isLoopback(url: string): boolean {
     return false;
   }
 }
-
 
 export function configureWispAuth(
   endpoint: string,
@@ -89,11 +82,9 @@ export function configureWispAuth(
   return { ok: true };
 }
 
-
 export function clearWispAuth(): void {
   cred = null;
 }
-
 
 export function wispAuthStatus(): WispAuthStatus {
   return {
@@ -103,7 +94,6 @@ export function wispAuthStatus(): WispAuthStatus {
     lastOutcome,
   };
 }
-
 
 export function passwordAuthPayload(user: string, password: string): Uint8Array | null {
   const u = enc.encode(user);
@@ -115,7 +105,6 @@ export function passwordAuthPayload(user: string, password: string): Uint8Array 
   out.set(p, 1 + u.length);
   return out;
 }
-
 
 export function clientInfoWithAuth(user: string, password: string): Uint8Array | null {
   const auth = passwordAuthPayload(user, password);
@@ -137,7 +126,6 @@ const MAX_EXT_META = 4096;
 function u32le(b: Uint8Array, p: number): number {
   return b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24);
 }
-
 
 export function appendPasswordAuth(
   frame: Uint8Array,
@@ -175,7 +163,6 @@ export function appendPasswordAuth(
   return out;
 }
 
-
 export function upgradeConnectFrame(frame: Uint8Array): Uint8Array | null {
   if (frame.length < 8 || frame[0] !== PKT_CONNECT) return null;
   const hostLen = frame.length - 8;
@@ -186,7 +173,6 @@ export function upgradeConnectFrame(frame: Uint8Array): Uint8Array | null {
   out.set(frame.slice(8), 9);
   return out;
 }
-
 
 export function closeAuthOutcome(frame: Uint8Array): WispAuthOutcome | null {
   if (frame.length < 6 || frame[0] !== PKT_CLOSE) return null;
@@ -221,7 +207,6 @@ function toBytes(d: unknown): Uint8Array | null {
 
 type HsState = "wait-info" | "wait-continue" | "done";
 
-
 export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal): void {
   const Orig = g.WebSocket;
   if (!Orig || (Orig as unknown as Record<string, unknown>)[AUTH_FLAG]) return;
@@ -232,8 +217,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
     private hs: HsState = "wait-info";
     private rewrote = false;
     private held: Uint8Array[] = [];
-    
-    /* #829: single guard: only the synchronous message handler mutates this map. */
+
     private credits = new Map<number, number>();
     private timer: ReturnType<typeof setTimeout> | null = null;
     constructor(url: string | URL, protocols?: string | string[]) {
@@ -255,7 +239,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       this.timer = setTimeout(() => {
         if (this.hs !== "done") this.failClosed("auth-unsupported");
       }, HANDSHAKE_TIMEOUT_MS);
-      
+
       this.addEventListener("message", (ev: MessageEvent) => this.onAuthMessage(ev));
     }
     private onAuthMessage(ev: MessageEvent): void {
@@ -263,7 +247,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       if (!bytes) return;
       const o = closeAuthOutcome(bytes);
       if (o) {
-        
+
         outcome(o);
         if (this.hs !== "done") this.failClosed();
         return;
@@ -274,7 +258,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       }
       if (this.hs === "wait-info") {
         if (bytes[0] !== PKT_INFO || u32le(bytes, 1) !== 0) return;
-        
+
         this.hs = "wait-continue";
         const c = cred;
         const info = c ? clientInfoWithAuth(c.user, c.password) : null;
@@ -285,18 +269,17 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         super.send(info);
         return;
       }
-      
+
       if (bytes[0] === PKT_CONTINUE && u32le(bytes, 1) === 0) {
         const c = cred;
         this.hs = "done";
         if (this.timer !== null) clearTimeout(this.timer);
         this.timer = null;
         if (!c) {
-          /* Credentials were cleared mid-flight: do not connect. */
           this.failClosed();
           return;
         }
-        
+
         for (const f of this.held) {
           const up = f[0] === PKT_CONNECT ? upgradeConnectFrame(f) : f;
           if (!up) {
@@ -314,7 +297,6 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         return;
       }
       if (this.nativeV2) {
-        /* v2-native vendor: rewrite only its first outgoing frame. */
         if (this.rewrote) {
           super.send(data);
           return;
@@ -324,14 +306,14 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         const bytes = toBytes(data);
         const rewritten = c && bytes ? appendPasswordAuth(bytes, c.user, c.password) : null;
         if (!rewritten) {
-          
+
           this.failClosed("auth-unsupported");
           return;
         }
         super.send(rewritten);
         return;
       }
-      
+
       const bytes = toBytes(data);
       if (!bytes) {
         this.failClosed("auth-unsupported");
@@ -352,7 +334,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       }
       super.send(data);
     }
-    
+
     private maybeGrant(bytes: Uint8Array): void {
       if (!this.armed || this.nativeV2 || bytes.length < 5) return;
       const t = bytes[0];
@@ -394,7 +376,6 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
       try {
         this.close();
       } catch {
-        /* already closing */
       }
     }
   }

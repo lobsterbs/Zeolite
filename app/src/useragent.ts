@@ -1,4 +1,3 @@
-
 export interface UaBrand { brand: string; version: string }
 export interface UaIdentity {
   brands: UaBrand[]; mobile: boolean; platform: string;
@@ -11,14 +10,12 @@ function chPlatform(ua: string): string {
   if (/Windows NT/.test(ua)) return "Windows";
   if (/Android/.test(ua)) return "Android";
   if (/CrOS/.test(ua)) return "Chrome OS";
-  
-  
+
   if (/iPhone|iPad/.test(ua)) return "iOS";
   if (/Macintosh|Mac OS X/.test(ua)) return "macOS";
   if (/Linux|X11/.test(ua)) return "Linux";
   return "";
 }
-
 
 function platformVersionForUa(ua: string): string | undefined {
   let m = /Windows NT (\d+)\.(\d+)/.exec(ua);
@@ -29,7 +26,6 @@ function platformVersionForUa(ua: string): string | undefined {
   if (m) return m[1] + "." + m[2] + "." + (m[3] ?? "0");
   return undefined;
 }
-
 
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
@@ -43,7 +39,6 @@ function greasedBrand(major: number): string {
     "Brand"
   );
 }
-
 
 function shuffledBrands<T>(list: T[], major: number): T[] {
   const orders3 = [
@@ -60,7 +55,6 @@ function shuffledBrands<T>(list: T[], major: number): T[] {
   for (let i = 0; i < order.length; i++) out[order[i]] = list[i];
   return out;
 }
-
 
 export function clientHintsForUa(userAgent: string, fullVersionHint?: string | null): UaIdentity | null {
   const m = /(?:Chrome|Chromium)\/(\d+(?:\.\d+){0,3})(?=[^\d.]|$)/.exec(userAgent);
@@ -88,11 +82,11 @@ export function clientHintsForUa(userAgent: string, fullVersionHint?: string | n
     data.uaFullVersion = full;
     data.fullVersionList = brands.map((b) => ({ brand: b.brand, version: b.brand === "Chromium" || b.brand === "Google Chrome" ? full : b.version + ".0.0.0" }));
   }
-  
+
   if (/aarch64|arm64/i.test(userAgent)) { data.architecture = "arm"; data.bitness = "64"; }
   else if (/x64|x86_64|amd64/i.test(userAgent)) { data.architecture = "x86"; data.bitness = "64"; }
   else if (/i[3-6]86/.test(userAgent)) { data.architecture = "x86"; data.bitness = "32"; }
-  
+
   const platformVersion = platformVersionForUa(userAgent);
   if (platformVersion !== undefined) data.platformVersion = platformVersion;
   if (platform === "Windows" || platform === "macOS" || platform === "Linux" || platform === "Chrome OS") data.model = "";
@@ -108,7 +102,6 @@ export function chromeFullVersionOf(userAgent: string): string | null {
 export function formatUaBrands(brands: UaBrand[]): string {
   return brands.map((b) => JSON.stringify(b.brand) + ";v=" + JSON.stringify(b.version)).join(", ");
 }
-
 
 export function userAgentDataScript(userAgent: string, navigatorPrototype: string, fullVersionHint?: string | null): string {
   const data = clientHintsForUa(userAgent, fullVersionHint);
