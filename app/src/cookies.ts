@@ -926,6 +926,7 @@ function admitCookieTs(
   }
 
   if (!domain) domain = u.host;
+  const pathAttr = path;
   path = path || defaultPath(u.path);
 
   
@@ -956,7 +957,7 @@ function admitCookieTs(
     DIAG.emit({ category: "COOKIE", cause: "blocked", severity: "warning", message: "set-cookie rejected: __Secure- or __Host- prefix without secure" });
     return { name, stored: false, deleted: false, rejected: "prefix requires secure" };
   }
-  if (lname.startsWith("__host-") && (!hostOnly || path !== "/")) {
+  if (lname.startsWith("__host-") && (!hostOnly || pathAttr !== "/")) {
     DIAG.emit({ category: "COOKIE", cause: "blocked", severity: "warning", message: "set-cookie rejected: __Host- prefix needs host-only and path /" });
     return { name, stored: false, deleted: false, rejected: "__Host- requires host-only and path /" };
   }

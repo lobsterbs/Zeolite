@@ -1,11 +1,15 @@
 /* @ts-self-types="./cookies_wasm.d.ts" */
 
-
 export function clearAll() {
     wasm.clearAll();
 }
 
-
+/**
+ * Clear one origin bucket; returns how many cookies died.
+ * @param {string} ns
+ * @param {string} bucket
+ * @returns {number}
+ */
 export function clearBucket(ns, bucket) {
     let ptr0, len0, ptr1, len1;
     try {
@@ -22,7 +26,11 @@ export function clearBucket(ns, bucket) {
     return ret >>> 0;
 }
 
-
+/**
+ * Clear one namespace; returns { jars, cookies } counts.
+ * @param {string} ns
+ * @returns {string}
+ */
 export function clearNs(ns) {
     let deferred2_0;
     let deferred2_1;
@@ -38,7 +46,12 @@ export function clearNs(ns) {
     }
 }
 
-
+/**
+ * namespace's buckets (#337/#49); { jars, cookies } JSON.
+ * @param {string} ns
+ * @param {string} host
+ * @returns {string}
+ */
 export function clearScoped(ns, host) {
     let deferred3_0;
     let deferred3_1;
@@ -63,7 +76,10 @@ export function clearScoped(ns, host) {
     }
 }
 
-
+/**
+ * Every namespace: { ns: [[bucketId, [cookie, ...]], ...] }.
+ * @returns {string}
+ */
 export function exportAll() {
     let deferred1_0;
     let deferred1_1;
@@ -77,7 +93,11 @@ export function exportAll() {
     }
 }
 
-
+/**
+ * One namespace exported as [[bucketId, [cookie, ...]], ...].
+ * @param {string} ns
+ * @returns {string}
+ */
 export function exportNs(ns) {
     let deferred2_0;
     let deferred2_1;
@@ -93,7 +113,14 @@ export function exportNs(ns) {
     }
 }
 
-
+/**
+ * The document.cookie oracle: matched cookies in 5.4 order, no
+ * HttpOnly, no expired.
+ * @param {string} ns
+ * @param {string} page_url
+ * @param {number} now
+ * @returns {string}
+ */
 export function matchDocument(ns, page_url, now) {
     let deferred4_0;
     let deferred4_1;
@@ -119,7 +146,13 @@ export function matchDocument(ns, page_url, now) {
     }
 }
 
-
+/**
+ * reschedules persistence when purged is non-empty).
+ * @param {string} ns
+ * @param {string} request_url
+ * @param {number} now
+ * @returns {string}
+ */
 export function matchRequest(ns, request_url, now) {
     let deferred4_0;
     let deferred4_1;
@@ -145,7 +178,14 @@ export function matchRequest(ns, request_url, now) {
     }
 }
 
-
+/**
+ * Session-import merge (jarMerge): bucket-local conflicts resolve
+ * by the rule ("import-wins" default, "keep-newest" the other).
+ * @param {string} ns
+ * @param {string} entries_json
+ * @param {string} rule
+ * @returns {string}
+ */
 export function mergeNs(ns, entries_json, rule) {
     let deferred4_0;
     let deferred4_1;
@@ -173,7 +213,13 @@ export function mergeNs(ns, entries_json, rule) {
     }
 }
 
-
+/**
+ * Retire identities wherever they live in the namespace; every
+ * matching cookie dies. Returns how many were removed.
+ * @param {string} ns
+ * @param {string} ids_json
+ * @returns {number}
+ */
 export function removeIdentities(ns, ids_json) {
     let ptr0, len0, ptr1, len1;
     try {
@@ -190,7 +236,14 @@ export function removeIdentities(ns, ids_json) {
     return ret >>> 0;
 }
 
-
+/**
+ * Replace a whole namespace from the export shape. Malformed
+ * records are dropped, never admitted; empty buckets drop, like
+ * cookies the namespace now holds.
+ * @param {string} ns
+ * @param {string} entries_json
+ * @returns {number}
+ */
 export function replaceNs(ns, entries_json) {
     let ptr0, len0, ptr1, len1;
     try {
@@ -207,12 +260,23 @@ export function replaceNs(ns, entries_json) {
     return ret >>> 0;
 }
 
-
+/**
+ * @param {Function} f
+ */
 export function setPsl(f) {
     wasm.setPsl(f);
 }
 
-
+/**
+ * order. Malformed arguments fail safe: no admissions, [].
+ * @param {string} ns
+ * @param {string} bucket
+ * @param {string} origin_url
+ * @param {string} headers_json
+ * @param {boolean} from_script
+ * @param {number} now
+ * @returns {string}
+ */
 export function storeBatch(ns, bucket, origin_url, headers_json, from_script, now) {
     let deferred7_0;
     let deferred7_1;
@@ -245,7 +309,13 @@ export function storeBatch(ns, bucket, origin_url, headers_json, from_script, no
     }
 }
 
-
+/**
+ * The 6.1 capacity sweep without protection (the persist seam's
+ * contract). Returns the removed cookies.
+ * @param {string} ns
+ * @param {number} now
+ * @returns {string}
+ */
 export function sweep(ns, now) {
     let deferred3_0;
     let deferred3_1;

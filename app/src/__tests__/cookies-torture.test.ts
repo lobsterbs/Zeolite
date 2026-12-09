@@ -424,7 +424,7 @@ describe("capacity and boundary pins", () => {
   });
 
   it("__Host- deletion attempts that break the prefix rules are refused", () => {
-    admit("https://a.example/", "__Host-k=1; Secure");
+    admit("https://a.example/", "__Host-k=1; Secure; Path=/");
     const r = admit("https://sub.a.example/", "__Host-k=; Domain=a.example; Secure; Max-Age=0");
     expect(r[0].stored).toBe(false);
     expect(ours("https://a.example/")).toBe("__Host-k=1");

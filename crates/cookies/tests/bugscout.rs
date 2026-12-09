@@ -106,12 +106,12 @@ fn secure_and_host_prefixes_match_case_insensitively() {
     );
 
     assert!(matches!(
-        store(&mut jar, "https://a.example/", "__HOST-k=1; Secure"),
+        store(&mut jar, "https://a.example/", "__HOST-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
     ));
     /* Lowercase spellings that DO satisfy the invariants store. */
     assert!(matches!(
-        store(&mut jar, "https://a.example/", "__host-k=1; Secure"),
+        store(&mut jar, "https://a.example/", "__host-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
     ));
     assert!(matches!(

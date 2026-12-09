@@ -410,7 +410,7 @@ fn creation_order_breaks_path_ties() {
 #[test]
 fn host_prefix_deletion_cannot_break_the_rules() {
     let mut jar = Jar::new();
-    store(&mut jar, "https://a.example/", "__Host-k=1; Secure");
+    store(&mut jar, "https://a.example/", "__Host-k=1; Secure; Path=/");
 
     assert_eq!(
         rejected(store(
@@ -442,7 +442,7 @@ fn prefixes_require_secure() {
         StoreOutcome::Stored { .. }
     ));
     assert!(matches!(
-        store(&mut jar, "https://a.example/", "__Host-k=1; Secure"),
+        store(&mut jar, "https://a.example/", "__Host-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
     ));
     /* __Host- also demands host-only at root */

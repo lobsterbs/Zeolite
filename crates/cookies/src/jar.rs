@@ -176,7 +176,7 @@ where
     if (lname.starts_with("__secure-") || lname.starts_with("__host-")) && !sc.secure {
         return Err(Reject::PrefixRequiresSecure);
     }
-    if lname.starts_with("__host-") && (!host_only || path != "/") {
+    if lname.starts_with("__host-") && (!host_only || sc.path.as_deref() != Some("/")) {
         return Err(Reject::HostPrefixRequiresRoot);
     }
     let is_deletion = match sc.max_age {

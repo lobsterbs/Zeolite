@@ -56,7 +56,7 @@ describe("cookie jar bug-scout (#614)", () => {
     expect(r1[0].stored).toBe(false);
     expect(r1[0].rejected).toBe("prefix requires secure");
     /* A case-variant spelling that satisfies every invariant stores. */
-    const r2 = applySetCookie("https://a.example/", resp(["__HOST-k=1; Secure"]));
+    const r2 = applySetCookie("https://a.example/", resp(["__HOST-k=1; Secure; Path=/"]));
     expect(r2[0].stored).toBe(true);
     
     const r3 = applySetCookie("https://a.example/", resp(["__host-k=1; Secure; Domain=a.example"]));
