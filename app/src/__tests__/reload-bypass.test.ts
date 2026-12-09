@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({ calls: 0, urls: [] as string[] }));
 const cacheMock = vi.hoisted(() => ({ lookups: [] as string[] }));
 
@@ -107,20 +105,19 @@ describe("zl:reloadBypass (#211, LB)", () => {
   it("a document GET consumes the armed bypass and skips the cache; a subresource GET does neither", async () => {
     const route = ORIGIN + (buildQueryHandleUrl("https://s.example/p?q=1") as string);
     setReloadBypass(true);
-    
+
     const sub = mkEvent(route, "no-cors", "script");
     handleFetch(sub.ev);
     await sub.armed[0]!;
     const afterSub = cacheMock.lookups.length;
     expect(afterSub).toBeGreaterThan(0);
     expect(reloadBypassArmed()).toBe(true);
-    
+
     const doc = mkEvent(route, "navigate", "document");
     handleFetch(doc.ev);
     await doc.armed[0]!;
     expect(cacheMock.lookups.length).toBe(afterSub);
     expect(reloadBypassArmed()).toBe(false);
-    /* disarmed + document: cache-first is back */
     const doc2 = mkEvent(route, "navigate", "document");
     handleFetch(doc2.ev);
     await doc2.armed[0]!;

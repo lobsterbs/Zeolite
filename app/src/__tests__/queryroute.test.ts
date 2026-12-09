@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -47,7 +45,6 @@ import {
   setScheme,
 } from "../codec";
 
-
 function navsetTail(url: string, origin: string): { token: string; tail: string } | null {
   const u = new URL(url, origin);
   if (u.pathname !== "/zlsw/navset") return null;
@@ -89,7 +86,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -104,7 +101,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  
+
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -117,7 +114,7 @@ afterEach(() => {
 });
 
 describe("query-route codec (Injector phase 2)", () => {
-  
+
   const CORPUS = [
     ["https://search.brave.com/search?q=what+is+a+hurricane", "https://search.brave.com/search?q=what+is+a+hurricane"],
     ["https://example.com/", "https://example.com/"],
@@ -135,9 +132,9 @@ describe("query-route codec (Injector phase 2)", () => {
       expect(committed).toBeTruthy();
       const cu = new URL(committed, ORIGIN);
       const du = new URL(dest);
-      
+
       expect(cu.pathname).toBe(du.pathname);
-      
+
       const stripped = queryHandleToken(cu.search);
       expect(stripped).not.toBeNull();
       const cleaned = cu.search
@@ -146,9 +143,8 @@ describe("query-route codec (Injector phase 2)", () => {
         .filter((p) => !p.startsWith("zlNavh="))
         .join("&");
       expect(cleaned).toBe(du.search.replace(/^[?]/, ""));
-      /* the hash rides the committed URL natively */
       expect(cu.hash).toBe(du.hash);
-      
+
       expect(decodeQueryHandle(cu)?.destination).toBe(expectedDest);
       expect(decodeClientUrl(cu)).toBe(expectedDest + du.hash);
     }
@@ -164,7 +160,7 @@ describe("query-route codec (Injector phase 2)", () => {
   it("never decodes a route-shaped pathname: the path arm owns it (Google /zl/ 404 class)", () => {
     const committed = buildQueryHandleUrl("https://www.google.com/search?q=1")!;
     const token = queryHandleToken(new URL(committed, ORIGIN).search)!;
-    
+
     const SHAPED = [
       "/j/" + "a".repeat(40),
       "/__zl_navh__/" + "a".repeat(40),
@@ -178,7 +174,7 @@ describe("query-route codec (Injector phase 2)", () => {
     for (const path of SHAPED) {
       expect(decodeQueryHandle(new URL(path + "?x=1&zlNavh=" + token, ORIGIN))).toBeNull();
     }
-    
+
     expect(decodeQueryHandle(new URL(committed, ORIGIN))?.destination).toBe(
       "https://www.google.com/search?q=1",
     );
@@ -188,15 +184,14 @@ describe("query-route codec (Injector phase 2)", () => {
     const garbage = new URL("/search?q=1&zlNavh=notatoken", ORIGIN);
     expect(queryHandleToken(garbage.search)).toBe("notatoken");
     expect(decodeQueryHandle(garbage)).toBeNull();
-    
+
     expect(decodeClientUrl(garbage)).toBeNull();
 
     const expired = buildQueryHandleUrl("https://example.com/e?k=1", -1)!;
     const expiredUrl = new URL(expired, ORIGIN);
     expect(decodeQueryHandle(expiredUrl)).toBeNull();
     expect(decodeClientUrl(expiredUrl)).toBeNull();
-    
-    
+
     expect(decodeExpiredNavHandle(queryHandleToken(expiredUrl.search)!)?.destination).toBe(
       "https://example.com",
     );
@@ -215,7 +210,6 @@ describe("query-route codec (Injector phase 2)", () => {
     expect(buildQueryHandleUrl("https://example.com/wisp/endpoint")).toBeNull();
     expect(buildQueryHandleUrl("https://example.com/zl-ext/x")).toBeNull();
     expect(buildQueryHandleUrl("https://example.com/zl-cs/x")).toBeNull();
-    /* a plain site path still mints */
     expect(buildQueryHandleUrl("https://example.com/normal/path")).not.toBeNull();
   });
 });
@@ -225,10 +219,9 @@ describe("sender gate (cpgate) query-shape arms", () => {
     expect(senderIsProxiedPath("/whatever", "?zlNavh=anything")).toBe(true);
     expect(senderIsProxiedPath("/whatever", "")).toBe(false);
     expect(senderIsProxiedPath("/j/abc")).toBe(true);
-    
+
     expect(senderIsHostPage(ORIGIN + "/?zlNavh=t", ORIGIN)).toBe(false);
     expect(senderIsHostPage(ORIGIN + "/index.html?zlNavh=t", ORIGIN)).toBe(false);
-    /* unchanged host classifications */
     expect(senderIsHostPage(ORIGIN + "/", ORIGIN)).toBe(true);
     expect(senderIsHostPage(ORIGIN + "/index.html", ORIGIN)).toBe(true);
   });
@@ -260,7 +253,6 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       { type: "zl:navHandle", dest: "https://s.example/page?q=1" } as unknown as ControlMessage,
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:navHandle" } as unknown as ControlMessage), before.reply),
     );
-    /* default OFF: the NAVH form */
     expect((before.replies[0] as { url: string }).url.startsWith("/__zl_navh__/")).toBe(true);
 
     const cfg = mkReplies();
@@ -276,20 +268,19 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:navHandle" } as unknown as ControlMessage), after.reply),
     );
     const url = (after.replies[0] as { url: string }).url;
-    
+
     const ns = navsetTail(url, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://s.example");
     expect(ns!.tail).toBe("/page?q=1");
 
-    /* zl:ping echoes the live opt-in */
     const ping = mkReplies();
     await dispatchCore(
       { type: "zl:ping" } as unknown as ControlMessage,
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:ping" } as unknown as ControlMessage), ping.reply),
     );
     expect((ping.replies[0] as { queryRoutes?: boolean }).queryRoutes).toBe(true);
-    
+
     expect((ping.replies[0] as { imageLazy?: boolean }).imageLazy).toBe(true);
   });
 
@@ -307,14 +298,12 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
     expect((nav.replies[0] as { url: string }).url.startsWith("/__zl_navh__/")).toBe(true);
   });
 
-  
   it("mints the query shape only behind the queryRoutes opt-in (zl:mint)", async () => {
     const before = mkReplies();
     await dispatchCore(
       { type: "zl:mint", nav: true, dest: "https://b.example/6ae3/play/42" } as unknown as ControlMessage,
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), before.reply),
     );
-    /* default OFF: the path-form scheme route */
     expect((before.replies[0] as { route: string }).route.startsWith("/j/")).toBe(true);
 
     const cfg = mkReplies();
@@ -346,7 +335,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       { type: "zl:mint", dest: "https://b.example/6ae3/play/42" } as unknown as ControlMessage,
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), re.reply),
     );
-    
+
     expect((re.replies[0] as { route: string }).route.startsWith("/j/")).toBe(true);
   });
 
@@ -362,7 +351,7 @@ describe("config-gated mint (zl:config / zl:navHandle)", () => {
       ctx(mkMsgEvent(ORIGIN + "/", { type: "zl:mint" } as unknown as ControlMessage), frag.reply),
     );
     const route = (frag.replies[0] as { route: string }).route;
-    
+
     const ns = navsetTail(route, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://b.example");
@@ -402,12 +391,11 @@ describe("query-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     const ns = navsetTail(loc, ORIGIN);
     expect(ns).not.toBeNull();
     expect(decodeNavHandle(ns!.token)).toBe("https://www.google.com");
     expect(ns!.tail).toBe("/search?q=sei");
-    /* nothing went upstream on the expired request itself */
     expect(transportMock.calls).toBe(0);
   });
 
@@ -434,7 +422,7 @@ describe("query-route navigation (handleFetch arms)", () => {
   });
 
   it("a keyed engine route with a copied zlNavh param serves the keyed destination (Google /zl/ 404)", async () => {
-    
+
     const committed = buildQueryHandleUrl("https://www.google.com/search?q=1")!;
     const token = queryHandleToken(new URL(committed, ORIGIN).search)!;
     const keyed = encodeDest("https://www.google.com/gen_204?atyp=i&zx=1");
@@ -455,7 +443,7 @@ describe("query-route navigation (handleFetch arms)", () => {
     const { ev, armed } = mkEvent(ORIGIN + "/j/" + "a".repeat(40) + "?zlNavh=zzz", "navigate", "document");
     handleFetch(ev);
     const served = await armed[0]!;
-    
+
     expect(served.status).toBe(404);
   });
 });
@@ -518,7 +506,7 @@ describe("vloc query-shape history virtualization", () => {
     );
     const href = (w.location as { href: string }).href;
     expect(href).toBe(ORIGIN + "/conv/42?x=1&zlNavh=tok123");
-    
+
     expect(new URL(href).pathname).toBe("/conv/42");
     const zl = w.__zl as { search: string };
     expect(zl.search).toBe("?x=1");
@@ -570,7 +558,7 @@ describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () =
     handleFetch(first.ev);
     await first.armed[0]!;
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
-    
+
     const ev2 = {
       request: { url: ORIGIN + "/deep?q=2", method: "GET", mode: "navigate", destination: "document", credentials: "same-origin", referrer: "", body: null, headers: new Headers() },
       clientId: "c-999",
@@ -618,14 +606,14 @@ describe("stored-handle transport (#714 run-25 conviction, #728 residual)", () =
   it("codec: cleanCommitTail strips engine tokens; decodeCommittedHandle fail-closes", () => {
     const live = buildQueryHandleUrl("https://s.example/p?a=1")!;
     const tok = queryHandleToken(new URL(live, ORIGIN).search)!;
-    
+
     const dest = "https://s.example/p?a=1&zlNavh=" + tok;
     expect(cleanCommitTail(dest)).toBe("/p?a=1");
     const good = encodeNavHandle("https://s.example", NAVH_TTL_MS);
     const u = new URL(ORIGIN + "/p?a=1");
     expect(decodeCommittedHandle(u, good!)?.destination).toBe("https://s.example/p?a=1");
     expect(decodeCommittedHandle(u, "garbage")).toBeNull();
-    
+
     const exp = encodeNavHandle("https://s.example", -1)!;
     expect(decodeCommittedHandle(u, exp)).toBeNull();
     expect(decodeCommittedHandle(u, exp, { expired: true })?.destination).toBe("https://s.example/p?a=1");

@@ -1,7 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
-
-
 describe("relay re-registration after a worker restart (#354)", () => {
   let relayRegister: (p: MessagePort) => void;
   let relayAvailable: () => boolean;
@@ -56,12 +54,12 @@ describe("relay re-registration after a worker restart (#354)", () => {
     stubHostClient(posts);
     const p = requestRelayReRegister(25, "t2", "https://ddg.example/");
     await vi.advanceTimersByTimeAsync(5);
-    expect(reRegisterWaiterCount()).toBe(1); /* the bounded wait is live */
+    expect(reRegisterWaiterCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(20);
     expect(await p).toBe(false);
-    expect(reRegisterWaiterCount()).toBe(0); /* #463: expired, not lingering */
+    expect(reRegisterWaiterCount()).toBe(0);
     expect(posts).toHaveLength(1);
-    
+
     const p2 = requestRelayReRegister(25, "t3", "https://ddg.example/");
     expect(await p2).toBe(false);
     expect(posts).toHaveLength(1);

@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -57,11 +55,11 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
-  
+
   setQueryRoutes(false);
   transportMock.calls = 0;
   transportMock.urls = [];
@@ -72,7 +70,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  
+
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -90,13 +88,12 @@ describe("prel navigation redirect to the visible handle form", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     expect(loc.startsWith("/__zl_navh__/")).toBe(true);
     expect(loc.endsWith("/search?q=what+is+a+hurricane&sei=SEI1")).toBe(true);
     expect(loc.split("/")[2]).not.toBe(parent.split("/")[2]);
-    
+
     expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(SEI_DEST);
-    /* nothing went upstream on the prel request itself */
     expect(transportMock.calls).toBe(0);
   });
 
@@ -150,7 +147,7 @@ describe("prel navigation redirect to the visible handle form", () => {
       parent + "/__zl_prel__/" + encodeURIComponent("//b?c=1"),
       "https://www.google.com//b?c=1",
     );
-    
+
     expect(clean!.endsWith("/%2Fb?c=1")).toBe(true);
     expect(clean!.split("/")[2]).not.toBe(parent.split("/")[2]);
     expect(decodeClientUrl(new URL(clean!, ORIGIN))).toBe("https://www.google.com//b?c=1");
@@ -178,7 +175,7 @@ describe("expired navigation handle re-mint (#385)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(DEST);
     expect(loc.split("/")[2]).not.toBe(parent.split("/")[2]);
     expect(transportMock.calls).toBe(0);
@@ -224,7 +221,7 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
     expect(clean!.startsWith("/zlsw/navset?h=")).toBe(true);
     expect(clean!.includes("zlNavh=")).toBe(false);
     expect(clean!.includes("/__zl_navh__/")).toBe(false);
-    
+
     const ns = new URL(clean!, ORIGIN);
     const tailBytes = b64uDecode(ns.searchParams.get("u") || "");
     const tail = tailBytes ? new TextDecoder().decode(tailBytes) : null;
@@ -259,7 +256,6 @@ describe("queryRoutes clean form (Injector phase 2)", () => {
   });
 });
 
-
 describe("stored-handle bare-path commit records the realm origin (#708 vo lane)", () => {
   beforeEach(() => {
     setQueryRoutes(true);
@@ -271,7 +267,7 @@ describe("stored-handle bare-path commit records the realm origin (#708 vo lane)
   });
 
   it("records the origin for the committed client when the seam serves a bare path (pin-247 sentinel shape)", async () => {
-    
+
     const token = encodeNavHandle("https://accounts.google.com")!;
     for (const cid of ["frame-1", "frame-1-new"]) {
       navPut(cid, new URL(ORIGIN + "/_/bscframe"), {
@@ -301,7 +297,7 @@ describe("stored-handle bare-path commit records the realm origin (#708 vo lane)
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    
+
     expect(realmOriginFor("frame-1-new")).toBe("https://accounts.google.com");
   });
 
@@ -374,7 +370,7 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
       origin: "https://accounts.google.com",
       at: Date.now(),
     });
-    
+
     const { ev, armed } = mkNavEvent(
       ORIGIN + "/v3/signin/identifier/__zl_prel__/" + TAIL,
       "navigate",
@@ -385,7 +381,7 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     const lu = new URL(loc, ORIGIN);
     expect(lu.pathname).toBe("/zlsw/navset");
     const tail = new TextDecoder().decode(b64uDecode(lu.searchParams.get("u") || "") || new Uint8Array());
@@ -447,7 +443,6 @@ describe("prel under a clean stored-handle parent (nav-store fallback, #708)", (
     expect(transportMock.calls).toBe(0);
   });
 });
-
 
 describe("prel pathname scope (search-less parent, #708 run 21-39)", () => {
   const PARENT_DEST = "https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Faccounts.google.com%2F&dsh=S606709447%3A1796247575861402&hl=en";

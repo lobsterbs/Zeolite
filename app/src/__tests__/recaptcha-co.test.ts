@@ -8,7 +8,6 @@ import {
 } from "../codec";
 import { virtualRecaptchaCo } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const b64 = (s: string) => btoa(s).replace(/=+$/, (p) => ".".repeat(p.length));
 const anchor = (co: string) =>
@@ -38,7 +37,6 @@ describe("virtualRecaptchaCo (#112)", () => {
   });
 });
 
-
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
 const PAGE = "https://www.google.com/search?q=x";
@@ -59,7 +57,7 @@ describe("virtualRecaptchaCo referrer decode (#113)", () => {
   it("rewrites co= through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/wiki/Page";
     expect(virtualRecaptchaCo(anchor(b64(ENGINE + ":443")), ref, ENGINE))
       .toBe(anchor(b64("https://www.google.com:443")));

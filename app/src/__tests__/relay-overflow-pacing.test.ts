@@ -10,8 +10,6 @@ import {
   relayRideStats,
 } from "../relayfetch";
 
-
-
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   posted: unknown[] = [];
@@ -40,7 +38,6 @@ function rides(p: FakePort): Array<{ rid: number; dest?: string }> {
 async function settle(): Promise<void> {
   await new Promise((r) => setTimeout(r, 0));
 }
-
 
 async function drain(p: FakePort, answered: Set<number>): Promise<void> {
   for (const f of rides(p)) {
@@ -117,10 +114,9 @@ describe("relay dispatch-gate pacing (#730)", () => {
       if (answered.size >= RELAY_RIDE_TOKENS) break;
     }
     expect(answered.size).toBe(RELAY_RIDE_TOKENS);
-    
+
     await vi.advanceTimersByTimeAsync(0);
     expect(rides(p).length).toBe(RELAY_RIDE_TOKENS);
-    /* after the window refills, the queued tail proceeds */
     await vi.advanceTimersByTimeAsync(10_000);
     for (let round = 0; round < 500; round++) {
       await vi.advanceTimersByTimeAsync(0);
@@ -150,7 +146,7 @@ describe("relay dispatch-gate pacing (#730)", () => {
     await expect(queued).resolves.toBeNull();
     expect(rides(p).length).toBe(RELAY_RIDE_MAX_CONCURRENT);
     expect(relayRideStats().inflight).toBe(RELAY_RIDE_MAX_CONCURRENT);
-    
+
     await vi.advanceTimersByTimeAsync(RELAY_HEADER_DEADLINE_MS);
     const done = await Promise.all(busy);
     expect(done.every((r) => r === null)).toBe(true);
@@ -169,7 +165,7 @@ describe("relay dispatch-gate pacing (#730)", () => {
     ac.abort();
     await expect(gone).rejects.toMatchObject({ name: "AbortError" });
     expect(rides(p).some((f) => f.dest === "https://x.example/gone")).toBe(false);
-    
+
     const next = relayFetch("https://x.example/next", { method: "GET", headers: new Headers() }, "g2");
     await settle();
     expect(rides(p).length).toBe(RELAY_RIDE_MAX_CONCURRENT);

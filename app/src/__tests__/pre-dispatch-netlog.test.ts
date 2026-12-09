@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,7 +9,6 @@ vi.mock("../transport", () => ({
       new Response("mock", { headers: { "content-type": "text/plain" } }),
   },
 }));
-
 
 vi.mock("../cookies", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../cookies")>();

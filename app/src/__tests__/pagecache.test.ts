@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
-
 const { gate, transport } = vi.hoisted(() => {
   let release: () => void = () => {};
   const promise = new Promise<void>((r) => (release = r));
@@ -88,7 +86,7 @@ describe("pageCacheMatch stale serving", () => {
       keys: async () => [] as Request[],
     };
     (globalThis as { caches?: unknown }).caches = { open: async () => fake };
-    
+
     (globalThis as { self?: unknown }).self = {
       location: { origin: "https://zl.test" },
     };
@@ -96,7 +94,7 @@ describe("pageCacheMatch stale serving", () => {
     const kept: Promise<unknown>[] = [];
     const hit = await pageCacheMatch(new Request("https://e.example/p"), (p) => void kept.push(p));
     if (!hit) throw new Error("expected the stale copy to be served");
-    
+
     expect(await hit.clone().text()).toBe("stale");
     expect(kept.length).toBe(1);
 
@@ -140,10 +138,9 @@ describe("pageCacheMatch stale serving", () => {
     expect(kept.length).toBe(1);
     await kept[0];
 
-    /* the refresh was conditional */
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBe('"v1"');
-    
+
     expect(puts.length).toBe(1);
     expect(await puts[0].clone().text()).toBe("stale");
     expect(Number(puts[0].headers.get("x-zl-cached-at"))).toBeGreaterThan(
@@ -187,7 +184,7 @@ describe("pageCacheMatch stale serving", () => {
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBeNull();
     expect(seen[0].get("if-modified-since")).toBeNull();
-    
+
     expect(puts.length).toBe(1);
     expect(await puts[0].clone().text()).toBe("fresh2");
   });
@@ -222,11 +219,11 @@ describe("pageCacheMatch stale serving", () => {
 
     const served = await pageCacheMatch(new Request("https://e.example/p"));
     if (!served) throw new Error("expected the revalidated copy to be served");
-    
+
     expect(seen.length).toBe(1);
     expect(seen[0].get("if-none-match")).toBe('"v1"');
     expect(await served.clone().text()).toBe("stale");
-    
+
     expect(puts.length).toBe(1);
     expect(puts[0].headers.get("etag")).toBe('"v2"');
   });
@@ -281,11 +278,10 @@ describe("pageCacheMatch stale serving", () => {
         keys: async () => [] as Request[],
       }),
     };
-    
+
     expect(await pageCacheMatch(new Request("https://e.example/p"))).toBeNull();
   });
 });
-
 
 describe("pageCacheMatch Range on rewritable types (#204)", () => {
   afterEach(() => {
@@ -346,7 +342,7 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
   it("private and Vary: * stay uncacheable; supported Vary is storable (#179, #557)", () => {
     expect(cacheStorable(new Headers({ "cache-control": "private" }))).toBe(false);
     expect(cacheStorable(new Headers({ "cache-control": "max-age=60, private" }))).toBe(false);
-    
+
     expect(cacheStorable(new Headers({ vary: "Cookie" }))).toBe(true);
     expect(cacheStorable(new Headers({ vary: "Accept-Encoding" }))).toBe(true);
     expect(cacheStorable(new Headers({ vary: "User-Agent" }))).toBe(true);
@@ -364,7 +360,6 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
     );
   });
 
-  
   const navReq = (url: string): Request =>
     ({ url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request);
 
@@ -410,7 +405,7 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
       }),
     };
     await pageCacheClear();
-    
+
     expect(deleted.length).toBe(4);
   });
 
@@ -460,7 +455,6 @@ describe("page cache scope, final URL and size cap (#179, #184, #195)", () => {
     expect(puts[0].headers.get("x-zl-final-url")).toBe("https://new-final.example/b");
   });
 });
-
 
 describe("pageCacheMatch If-Range (#341)", () => {
   afterEach(() => {
@@ -513,12 +507,11 @@ describe("pageCacheMatch If-Range (#341)", () => {
   });
 });
 
-
 describe("If-Range strength and the empty 416 (#468, #469)", () => {
   it("ifRangeAccepts: strong tags only, exact last-modified (#468)", () => {
     expect(ifRangeAccepts('"v1"', '"v1"', null)).toBe(true);
-    expect(ifRangeAccepts('W/"v1"', '"v1"', null)).toBe(false); /* weak request tag */
-    expect(ifRangeAccepts('"v1"', 'W/"v1"', null)).toBe(false); /* weak stored validator */
+    expect(ifRangeAccepts('W/"v1"', '"v1"', null)).toBe(false);
+    expect(ifRangeAccepts('"v1"', 'W/"v1"', null)).toBe(false);
     expect(ifRangeAccepts('"v2"', '"v1"', null)).toBe(false);
     expect(ifRangeAccepts('"v1"', null, null)).toBe(false);
     expect(ifRangeAccepts("Wed, 21 Oct 2015 07:28:00 GMT", null, "Wed, 21 Oct 2015 07:28:00 GMT")).toBe(true);

@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const state = vi.hoisted(() => ({
   armed: [] as Array<boolean>,
   drains: 0,

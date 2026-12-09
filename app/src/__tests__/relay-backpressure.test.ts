@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { relayFetch, relayRegister, RELAY_CREDIT_BYTES } from "../relayfetch";
 
-
-
 class Port {
   sent: Array<{ type: string; rid: number; bytes?: number }> = [];
   onmessage: ((e: MessageEvent) => void) | null = null;
@@ -74,7 +72,7 @@ describe("relay response backpressure (#470)", () => {
     const p = reg();
     const pending = relayFetch("https://api.example/read", { method: "POST", headers: new Headers() }, "t");
     const rid = p.sent[0].rid;
-    
+
     p.reply({ type: "zl:relayChunk", rid, bytes: new Uint8Array(RELAY_CREDIT_BYTES * 2 + 1) });
     await expect(pending).rejects.toThrow("queue limit exceeded");
     expect(p.sent.filter(m => m.type === "zl:relayCancel")).toHaveLength(1);
@@ -88,7 +86,7 @@ describe("relay response backpressure (#470)", () => {
     p.reply({ type: "zl:relayChunk", rid, bytes: new Uint8Array(RELAY_CREDIT_BYTES) });
     const resp = await pending;
     if (!resp) throw new Error("expected a relayed response");
-    
+
     const text = resp.text();
     await new Promise(r => setTimeout(r, 0));
     p.reply({ type: "zl:relayChunk", rid, bytes: new Uint8Array(RELAY_CREDIT_BYTES + 1) });

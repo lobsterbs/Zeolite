@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import relaySrc from "../bootstrap/relay.ts?raw";
 import { applyRelay, tapChannel } from "../bootstrap/relay";
 
-
-
 class FakeChannel extends EventTarget {
   started = false;
   start(): void {
@@ -37,11 +35,10 @@ describe("tapChannel (#54 dedicated-Worker hook)", () => {
     const seen: unknown[] = [];
     (ch as unknown as Record<string, unknown>).onmessage = (e: MessageEvent) => seen.push(e.data);
     expect(Object.prototype.hasOwnProperty.call(ch, "onmessage")).toBe(true);
-    expect(ch.started).toBe(true); /* assignment starts delivery, like a MessagePort */
+    expect(ch.started).toBe(true);
     ch.dispatchEvent(msg({ zl: "ws" }));
     ch.dispatchEvent(msg({ ok: 1 }));
     expect(seen).toEqual([{ ok: 1 }]);
-    /* clearing the handler stops delivery; the property stays */
     (ch as unknown as Record<string, unknown>).onmessage = null;
     ch.dispatchEvent(msg({ ok: 2 }));
     expect(seen).toEqual([{ ok: 1 }]);
@@ -129,7 +126,7 @@ describe("worker ctor wrappers (#275 native semantics)", () => {
     ) => unknown)("u.js", { name: "n" }); // options object form
     expect(inst(sw, w.SharedWorker)).toBe(true);
     expect(() => S("u.js")).toThrow();
-    
+
     expect(
       Object.prototype.hasOwnProperty.call(wk, "onmessage"),
     ).toBe(true);
@@ -138,11 +135,9 @@ describe("worker ctor wrappers (#275 native semantics)", () => {
   });
 });
 
-
-
 describe("window relay arm (#169: fails closed)", () => {
   it("relays only same-origin self-posted messages", async () => {
-    
+
     const O = "http://engine.example";
     const G = globalThis as unknown as Record<string, unknown>;
     let captured: ((e: MessageEvent) => void) | null = null;
@@ -165,13 +160,12 @@ describe("window relay arm (#169: fails closed)", () => {
     };
     const ev = (origin: string, source: unknown): MessageEvent =>
       ({ origin, source, ports: [fakePort], data: { zl: "ws" } }) as unknown as MessageEvent;
-    /* Cross-origin sender: never relayed. */
     captured!(ev("https://evil.example", w));
-    
+
     captured!(ev(O, { child: true }));
     await new Promise((res) => setTimeout(res, 20));
     expect(seen).toHaveLength(0);
-    
+
     captured!(ev(O, w));
     await new Promise((res) => setTimeout(res, 20));
     expect(seen).toHaveLength(1);
@@ -214,7 +208,7 @@ describe("SharedWorker identity scoping (#260)", () => {
     const a = setup("siteA");
     a.mk("/shared.js", "myname");
     a.mk("/shared.js", { name: "myname", type: "classic" });
-    a.mk("/shared.js"); /* unnamed */
+    a.mk("/shared.js");
     const b = setup("siteB");
     b.mk("/shared.js", "myname");
     expect(a.seen.map((x) => x.o)).toEqual([
@@ -223,7 +217,7 @@ describe("SharedWorker identity scoping (#260)", () => {
       { name: "\u0000zl:siteA:classic:same-origin" },
     ]);
     expect(b.seen[0].o).toBe("myname\u0000zl:siteB:classic:same-origin");
-    expect(b.seen[0].u).toBe("/shared.js"); /* the script URL is never touched */
+    expect(b.seen[0].u).toBe("/shared.js");
   });
 
   it("separates worker type and credential mode (#453)", () => {
@@ -241,11 +235,10 @@ describe("SharedWorker identity scoping (#260)", () => {
 });
 describe("source files contain no NUL bytes (#357)", () => {
   it("the bootstrap relay source stays text, never binary", () => {
-    
+
     expect(relaySrc.includes("\u0000"), "relay.ts contains a literal NUL byte").toBe(false);
   });
 });
-
 
 describe("tapChannel wrapper identity and capture-aware removal (#472)", () => {
   it("a repeated add reuses one wrapper: a single delivery", () => {
@@ -265,9 +258,9 @@ describe("tapChannel wrapper identity and capture-aware removal (#472)", () => {
     const seen: unknown[] = [];
     const cb = (e: Event) => seen.push((e as MessageEvent).data);
     ch.addEventListener("message", cb, false);
-    ch.removeEventListener("message", cb, true); /* a different registration */
+    ch.removeEventListener("message", cb, true);
     ch.dispatchEvent(msg({ ok: 1 }));
-    expect(seen).toEqual([{ ok: 1 }]); /* the bubble wrapper survived */
+    expect(seen).toEqual([{ ok: 1 }]);
     ch.removeEventListener("message", cb, false);
     ch.dispatchEvent(msg({ ok: 2 }));
     expect(seen).toEqual([{ ok: 1 }]);

@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyEmbedSync, embedPopup, popupFacade } from "../bootstrap/embedsync";
 import { applyNavGuard } from "../bootstrap/navguard";
 
-
-
 const ENGINE = "https://engine.host";
 const ENTRY = ENGINE + "/j/abc";
 const LOC = "https://site.example/page";

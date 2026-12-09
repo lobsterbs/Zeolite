@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -39,7 +37,6 @@ vi.mock("../ws-runtime", () => ({
     closeAll: () => {},
   },
 }));
-
 
 const wasmState = vi.hoisted(() => ({
   pinSkip: [] as Array<[string, boolean]>,
@@ -112,7 +109,6 @@ const ANCHOR =
   "https://www.google.com/recaptcha/api2/anchor?ar=1&k=6Le-wvkSAAAAAPBMRTvw0Q4Muexq9bi0DJwx_mJ-&co=" +
   btoa(ENGINE + ":443").replace(/=+$/, (p) => ".".repeat(p.length)) +
   "&hl=en&v=4i3aN5wAweL7i3ADI7BSX4B-&size=normal";
-
 
 const APIJS_BODY =
   "(function(){var w=window,C='___grecaptcha_cfg',cfg=w[C]=w[C]||{},N='grecaptcha';var gr=w[N]=w[N]||{};" +
@@ -216,7 +212,7 @@ describe("#684 split script-src routes under the reserved zl segment", () => {
     setRouteKeys([KEY]);
     const originToken = encodeDest("https://www.gstatic.com").slice("/zl/".length);
     const split = "/zl/" + originToken + "/recaptcha/releases/4i3aN5wAweL7i3ADI7BSX4B-/recaptcha__en.js";
-    
+
     setScheme("/j/");
     expect(recoverPath(split)).toBe(RELEASE);
     expect(decodePath(split)).toBeNull();
@@ -252,7 +248,6 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
 
     const referrer = ENGINE + encodeDestLegacy(DEMO);
 
-    
     const api = await drive(APIJS, "no-cors", "script", referrer);
     expect(api.armed).toBe(true);
     expect(api.status).toBe(200);
@@ -260,7 +255,6 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     expect(api.body).toContain("grecaptcha");
     expect(wasmState.scriptCalls).toContain(APIJS);
 
-    
     const rel = await drive(RELEASE, "cors", "script", referrer);
     expect(rel.armed).toBe(true);
     expect(rel.status).toBe(200);
@@ -268,7 +262,6 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     expect(wasmState.scriptCalls).toContain(RELEASE);
     expect(wasmState.pinSkip).toContainEqual([RELEASE, false]);
 
-    
     const anchor = await drive(ANCHOR, "navigate", "iframe", referrer);
     expect(anchor.armed).toBe(true);
     expect(anchor.status).toBe(200);
@@ -278,12 +271,10 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     const co = new URL(anchorUpstream!).searchParams.get("co")!;
     expect(co).toBe(btoa("https://www.google.com:443").replace(/=+$/, (p) => ".".repeat(p.length)));
 
-    
     expect(transportMock.urls).toContain(DEMO);
     expect(transportMock.urls).toContain(APIJS);
     expect(transportMock.urls).toContain(RELEASE);
 
-    
     const snap = CAPTCHA_TRACE.snapshot();
     expect(snap.attempts.length).toBe(1);
     const a = snap.attempts[0]!;
@@ -300,7 +291,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     setScheme("/zl/");
     const originToken = encodeDest("https://www.gstatic.com").slice("/zl/".length);
     const splitPath = "/zl/" + originToken + "/recaptcha/releases/4i3aN5wAweL7i3ADI7BSX4B-/recaptcha__en.js";
-    setScheme("/j/"); 
+    setScheme("/j/");
     const referrer = ENGINE + encodeDestLegacy(DEMO);
     const { ev, armed } = mkEvent(ENGINE + splitPath, "cors", "script", referrer);
     handleFetch(ev);
@@ -308,7 +299,7 @@ describe("#684 reCAPTCHA demo loader bootstrap chain through the engine", () => 
     const resp = await armed[0]!;
     expect(resp.status).toBe(200);
     expect(resp.headers.get("content-type")).toContain("javascript");
-    
+
     expect(transportMock.urls).toContain(RELEASE);
     expect(transportMock.urls.some((u) => u.includes("/zl/"))).toBe(false);
   });

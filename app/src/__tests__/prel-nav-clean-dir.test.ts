@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -67,7 +65,7 @@ const putRecord = (token: string) =>
   });
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -97,7 +95,7 @@ describe("relative prel body under a clean-tail commit joins at the real directo
     const token = encodeNavHandle(SITE)!;
     expect(token).not.toBeNull();
     putRecord(token);
-    
+
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
     const { ev, armed } = mkEvent(ORIGIN + STRAND, ORIGIN + PANE_CLEAN);
     handleFetch(ev);

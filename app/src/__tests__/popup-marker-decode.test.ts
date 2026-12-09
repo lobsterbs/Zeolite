@@ -21,7 +21,7 @@ describe("popup marker oracle parity (#428)", () => {
     const tok = new URL(q!, ENGINE).searchParams.get("zlNavh")!;
     expect(tok).not.toBeNull();
     const dest = "https://accounts.example/signin";
-    
+
     expect(decodeClientUrl(new URL(navEncode(dest) + "?zlNavh=" + tok, ENGINE))).toBe(dest + "?zlNavh=" + tok);
   });
 });

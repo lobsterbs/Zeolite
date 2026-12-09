@@ -3,8 +3,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -160,16 +158,14 @@ describe("#687: context-less realm fallback never crosses sites", () => {
   });
 
   it("two tabs on DIFFERENT sites: a blob worker's /cdn-cgi/ request keeps the #101 passthrough and never rides the engine transport to the other site (with its cookies)", async () => {
-    
+
     await establish("https://example.com/", "doc-b");
     await establish("https://en.wikipedia.org/", "doc-a");
     expect(VCTX.size).toBe(2);
 
-    /* site jars hold cookies for both virtual sites */
     applySetCookie("https://en.wikipedia.org/", resp(["cf_clearance=wiki-secret; Path=/"]));
     applySetCookie("https://example.com/", resp(["sid=ex; Path=/"]));
 
-    
     clientsMap["blob-w7"] = { type: "worker", url: "blob:" + ORIGIN + "/9f2c-wprobe-7" };
     transportMock.queue.push(new Response("wiki-404", { status: 404, headers: { "content-type": "text/html; charset=utf-8" } }));
     const sub = mkEvent(ORIGIN + "/cdn-cgi/zl-scout-wprobe-7", "no-cors", "script", "", "blob-w7", "include");
@@ -177,11 +173,10 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     expect(sub.armed.length).toBe(1);
     const served = await sub.armed[0]!;
 
-    
     expect(await served.text()).toBe("shell-asset");
-    
+
     expect(fetchStub.mock.calls.some((c) => (c[0] as { url?: string })?.url === ORIGIN + "/cdn-cgi/zl-scout-wprobe-7")).toBe(true);
-    
+
     expect(transportMock.urls.some((u) => u.includes("/cdn-cgi/"))).toBe(false);
     expect(transportMock.urls.some((u) => u.includes("wikipedia.org/cdn-cgi"))).toBe(false);
     expect(transportMock.urls.some((u) => u.includes("example.com/cdn-cgi"))).toBe(false);
@@ -212,7 +207,7 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     const served = await sub.armed[0]!;
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("window._cf_chl_opt={};");
-    
+
     expect(transportMock.urls).toContain("https://example.com/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1");
     expect(transportMock.urls.some((u) => u.includes("wikipedia.org"))).toBe(false);
   });
@@ -234,21 +229,17 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     applySetCookie("https://en.wikipedia.org/", resp(["cf_clearance=wiki-secret; Path=/"]));
     applySetCookie("https://example.com/", resp(["sid=ex; Path=/"]));
     const ctx = { clientId: "blob-w7", initiator: undefined, navigation: false };
-    /* resolved to wikipedia => only wikipedia's cookies */
     expect(cookieHeaderFor("https://en.wikipedia.org/cdn-cgi/zl-scout-wprobe-7", ctx)).toBe("cf_clearance=wiki-secret");
-    /* resolved to example.com => only example.com's cookies */
     expect(cookieHeaderFor("https://example.com/cdn-cgi/zl-scout-wprobe-7", ctx)).toBe("sid=ex");
-    
+
     expect(cookieHeaderFor("https://en.wikipedia.org/", { clientId: "blob-w7" })).toBe("cf_clearance=wiki-secret");
     expect(cookieHeaderFor("https://other.example/", ctx)).toBeNull();
   });
 
-  
-
   it("#695 SW-restart volatility: only the victim's context re-establishes, and the attacker blob realm's POST /account keeps the passthrough (the engine transport never sees the victim's site)", async () => {
     await establish("https://attacker.example/", "doc-at");
     await establish("https://bank.example/", "doc-vi");
-    
+
     VCTX.clear();
     await establish("https://bank.example/", "doc-vi");
     expect(VCTX.size).toBe(1);
@@ -259,14 +250,14 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     handleFetch(sub.ev);
     const served = await sub.armed[0]!;
     expect(await served.text()).toBe("shell-asset");
-    
+
     expect(transportMock.urls.some((u) => u.includes("bank.example/account"))).toBe(false);
   });
 
   it("#695 shared-cap eviction: the attacker's own worker flood cannot evict its window context into a surviving-victim sole-context and then POST /account upstream", async () => {
     await establish("https://attacker.example/", "doc-at");
     await establish("https://bank.example/", "doc-vi");
-    
+
     for (let i = 0; i < 255; i++) {
       establishContext(VCTX, "fw-" + i, "https://fw.example/" + i, "worker");
     }
@@ -316,6 +307,5 @@ describe("#687: context-less realm fallback never crosses sites", () => {
     expect(await served.text()).toBe("window._cf_chl_opt={};");
     expect(transportMock.urls).toContain("https://example.com/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1");
   });
-
 
 });

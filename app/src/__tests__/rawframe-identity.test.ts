@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPostMessage } from "../bootstrap/postmsg";
 
-
-
 function fakeParent(origin = "https://engine.example") {
   const pmCalls: { m: unknown; t: unknown; n: number }[] = [];
   const childPmCalls: { m: unknown; t: unknown; n: number }[] = [];
@@ -62,7 +60,7 @@ describe("raw-frame identity (#714 gsign-b10)", () => {
     const proto = (w.HTMLIFrameElement as { prototype: Record<string, unknown> }).prototype as Record<string, unknown>;
   const getter = Object.getOwnPropertyDescriptor(proto, "contentWindow")!.get as (this: unknown) => unknown;
     getter.call({ contentWindow: childWin } as unknown);
-    
+
     (childWin.postMessage as unknown as (m: unknown, t: unknown) => void)("m", "https://accounts.google.com");
     expect(childPmCalls).toHaveLength(1);
     expect(childPmCalls[0].t).toBe("https://engine.example");

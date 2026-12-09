@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -115,7 +113,7 @@ describe("live sequence: entry navset then two nested-frame prels (#792)", () =>
 describe("expired entry record (#792 NAVH_TTL_MS = 120s)", () => {
   it("still anchors a nested-frame prel on the expired-but-MAC-verified entry record", async () => {
     establishContext(VCTX, "pane", ENTRY);
-    
+
     navPut("pane", new URL(ORIGIN + "/MotionMark1.3.2/"), {
       token: encodeNavHandle(ENTRY, -60000)!,
       exp: Date.now() - 60000,

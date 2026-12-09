@@ -1,7 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-
-
 const mockState = vi.hoisted(() => ({ throwIt: false }));
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { compilePolicy, policyMatch, behaviorMatch, transportMatch, loadPolicy, policyResetForTests } from "../policy";
 import shippedPolicy from "../../public/policy.kdl?raw";
 
-
 const K = `rule "r1" {
   match host="example.com"
   types "script"
@@ -35,19 +34,16 @@ describe("compilePolicy", () => {
     expect(() => compilePolicy('rule "r" { }')).toThrow(/route must be/);
   });
 
-  
   it("parses route native", () => {
     const p = compilePolicy('rule "r" priority=2 { route "native" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "native" });
   });
 
-  
   it("parses route relay", () => {
     const p = compilePolicy('rule "r" priority=2 { route "relay" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "relay" });
   });
 
-  
   it("parses route wisp", () => {
     const p = compilePolicy('rule "r" priority=2 { route "wisp" }');
     expect(p.rules[0]).toMatchObject({ id: "r", priority: 2, route: "wisp" });
@@ -137,7 +133,6 @@ rule "tie-b" priority=5 {
     expect(policyMatch(p, "not a url", "document")).toBeNull();
   });
 
-  
   it("transportMatch skips behavior rules and falls to the transport rule", () => {
     const tp = compilePolicy(`rule "default-relay" {
   route "relay"
@@ -245,20 +240,17 @@ describe("shipped policy.kdl", () => {
     }
   });
 
-  
   it("routes brave search wisp (the #168 inverse set)", () => {
     expect(policyMatch(p, "https://search.brave.com/search?q=x", "document")).toMatchObject({ id: "brave-wisp", route: "wisp" });
     expect(policyMatch(p, "https://search.brave.com/api/suggest?q=x", "fetch")).toMatchObject({ id: "brave-wisp", route: "wisp" });
   });
 
-  
   it("demotes fetch-destination JS on browserbench.org native (#808)", () => {
     expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/web-ssr/dist/bundle.min.js", "fetch")).toMatchObject({ id: "browserbench-fetch-native", route: "native" });
     expect(behaviorMatch(p, "https://browserbench.org/JetStream3.0/JetStreamDriver.js", "script")?.id ?? null).not.toBe("browserbench-fetch-native");
     expect(behaviorMatch(p, "https://example.com/app.js", "fetch")?.id ?? null).not.toBe("browserbench-fetch-native");
   });
 
-  
   it("leaves unrouted hosts to the default transport (no shipped catch-all)", () => {
     for (const host of ["example.com", "slither.com", "wikipedia.org"]) {
       expect(policyMatch(p, "https://" + host + "/", "document"), host).toBeNull();
@@ -266,4 +258,3 @@ describe("shipped policy.kdl", () => {
     expect(transportMatch(p, "https://example.com/x.js", "script")).toBeNull();
   });
 });
-

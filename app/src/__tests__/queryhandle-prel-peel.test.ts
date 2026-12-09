@@ -11,14 +11,11 @@ import {
 import { navpResolve } from "../request";
 import { NAVP } from "../bootstrap/navguard";
 
-
-
 const ENGINE = "https://engine.host";
 const SITE = "https://accounts.google.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i + 1));
 
 const enc = encodeURIComponent;
-
 
 function committed(dest: string, root?: string): { url: string; tok: string } {
   const url = buildQueryHandleUrl(dest, NAVH_TTL_MS, root);
@@ -39,7 +36,7 @@ describe("decodeQueryHandle prel peel (#708 ghost)", () => {
     const u = new URL(
       ENGINE + "/_/bscframe" + NAVP + "/" + enc("/guest-host.html") + "?zlNavh=" + tok,
     );
-    
+
     const d = decodeQueryHandle(u);
     expect(d?.destination).toBe(SITE + "/guest-host.html");
   });
@@ -57,9 +54,9 @@ describe("decodeQueryHandle prel peel (#708 ghost)", () => {
     const u = new URL(
       ENGINE + "/_/bscframe" + NAVP + "/" + enc("guest-host.html") + "?zlNavh=" + tok,
     );
-    
+
     expect(decodeQueryHandle(u)?.destination).toBe(SITE + "/_/guest-host.html");
-    
+
     const { tok: tok2 } = committed(SITE + "/dir/landing.html");
     const u2 = new URL(
       ENGINE + "/dir/landing.html" + NAVP + "/" + enc("img.png") + "?zlNavh=" + tok2,
@@ -81,7 +78,6 @@ describe("decodeQueryHandle prel peel (#708 ghost)", () => {
     const stack2 = "/a" + NAVP + "/" + enc("/b" + NAVP + "/" + enc(inner));
     const u2 = new URL(ENGINE + "/_/bscframe" + NAVP + "/" + enc(stack2) + "?zlNavh=" + tok);
     expect(decodeQueryHandle(u2)?.destination).toBe(SITE + "/y");
-    /* six hops: too deep, the honest null */
     let stack6 = inner;
     for (let i = 0; i < 6; i++) stack6 = "/p" + NAVP + "/" + enc(stack6);
     const u6 = new URL(ENGINE + "/_/bscframe" + NAVP + "/" + enc(stack6) + "?zlNavh=" + tok);
@@ -102,7 +98,6 @@ describe("decodeQueryHandle prel peel (#708 ghost)", () => {
     const { url, tok } = committed(SITE + "/_/bscframe");
     const u = new URL(ENGINE + url);
     expect(decodeQueryHandle(u)?.destination).toBe(SITE + "/_/bscframe");
-    /* the token never rides the destination */
     expect(decodeQueryHandle(u)?.destination.includes(tok)).toBe(false);
   });
 });

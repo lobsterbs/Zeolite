@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { applyPerfStackShim } from "../bootstrap/perfstack";
 
-
-
 const ENGINE = "https://engine.example";
 const VO = "https://accounts.google.com";
 

@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyReemit, mintRoute, routeAnchor } from "../bootstrap/mint";
 import { mintUrlViaRelay } from "../worker-prelude";
 
-
-
 const LOC = "https://engine.host/j/abc";
 const ORIGIN = "https://engine.host";
 
@@ -66,7 +64,7 @@ function fakeWindow() {
         xhrLog.push("send");
       }
     },
-    
+
     EventSource: class FakeES extends EventTarget {
       static CONNECTING = 0;
       static OPEN = 1;
@@ -112,14 +110,14 @@ describe("mintRoute client (#54 seam consumer)", () => {
     const d = "https://memo.example/x?t=1";
     expect(await mintRoute(d)).toBe("/j/r1");
     expect(await mintRoute(d)).toBe("/j/r1");
-    expect(posts.length).toBe(1); /* the second call hit the memo */
+    expect(posts.length).toBe(1);
   });
 
   it("resolves null without a controller, and a retry after one lands succeeds", async () => {
     const d = "https://retry.example/x?t=2";
-    expect(await mintRoute(d)).toBeNull(); /* no serviceWorker in the test realm */
+    expect(await mintRoute(d)).toBeNull();
     stubMint("/j/r2");
-    expect(await mintRoute(d)).toBe("/j/r2"); /* null was deleted from the memo */
+    expect(await mintRoute(d)).toBe("/j/r2");
   });
 
   it("resolves null when the engine refuses", async () => {
@@ -134,7 +132,7 @@ describe("mintRoute client (#54 seam consumer)", () => {
     await mintRoute(first);
     for (let i = 1; i <= 256; i++) await mintRoute("https://evict.example/cap?a=" + i);
     expect(posts.length).toBe(257);
-    await mintRoute(first); /* evicted with the older entries: re-mints */
+    await mintRoute(first);
     expect(posts.length).toBe(258);
   });
 });
@@ -159,7 +157,7 @@ describe("re-emission seams (#54 residual 2)", () => {
     applyReemit(e.w);
     const url = "https://api.example/data?t=5";
     await e.w.fetch(url);
-    expect(e.calls[0].input).toBe(url); /* the engine still intercepts it */
+    expect(e.calls[0].input).toBe(url);
   });
 
   it("leaves relative, engine-origin, opaque and Request inputs native", async () => {
@@ -184,7 +182,7 @@ describe("re-emission seams (#54 residual 2)", () => {
     const e = fakeWindow();
     applyReemit(e.w);
     expect(e.w.navigator.sendBeacon("https://beacon.example/b?t=6", "hi")).toBe(true);
-    expect(e.beacons.length).toBe(0); /* nothing went native */
+    expect(e.beacons.length).toBe(0);
     await settle();
     expect(e.calls.length).toBe(1);
     expect(e.calls[0].input).toBe("/j/b1");
@@ -218,8 +216,8 @@ describe("re-emission seams (#54 residual 2)", () => {
     const x = new e.w.XMLHttpRequest();
     x.open("GET", "https://xhr.example/api?t=8", true);
     x.setRequestHeader("X-A", "1");
-    expect(x.readyState).toBe(1); 
-    expect(e.xhrLog).toEqual([]); /* nothing native yet */
+    expect(x.readyState).toBe(1);
+    expect(e.xhrLog).toEqual([]);
     x.send();
     await settle();
     expect(e.xhrLog).toEqual(["open:GET|/j/x1|true|null|null", "hdr:x-zl-i:xhr", "hdr:X-A:1", "send"]);
@@ -233,16 +231,16 @@ describe("re-emission seams (#54 residual 2)", () => {
     x.open("GET", "https://xhr.example/api?t=15", true);
     expect(x.readyState).toBe(1);
     x.abort();
-    expect(Object.prototype.hasOwnProperty.call(x, "readyState")).toBe(false); /* the own OPENED patch is gone */
+    expect(Object.prototype.hasOwnProperty.call(x, "readyState")).toBe(false);
     await settle();
-    expect(e.xhrLog).toEqual([]); /* the mint resolved into a canceled re-emit */
+    expect(e.xhrLog).toEqual([]);
   });
 
   it("keeps sync and engine-local XHRs on the native path", () => {
     const e = fakeWindow();
     applyReemit(e.w);
     const a = new e.w.XMLHttpRequest();
-    a.open("GET", "https://xhr.example/api?t=9", false); /* sync: documented residual */
+    a.open("GET", "https://xhr.example/api?t=9", false);
     a.send();
     const b = new e.w.XMLHttpRequest();
     b.open("GET", "/local", true);
@@ -260,8 +258,8 @@ describe("re-emission seams (#54 residual 2)", () => {
     const e = fakeWindow();
     applyReemit(e.w);
     const es = new e.w.EventSource("https://sse.example/stream?t=10");
-    expect(es instanceof e.w.EventSource).toBe(true); /* SHIM.prototype is the real prototype */
-    expect(e.esMade.length).toBe(0); /* deferred: no request yet */
+    expect(es instanceof e.w.EventSource).toBe(true);
+    expect(e.esMade.length).toBe(0);
     await settle();
     expect(e.esMade.length).toBe(1);
     expect(e.esMade[0].url).toBe("/j/e1");
@@ -277,7 +275,7 @@ describe("re-emission seams (#54 residual 2)", () => {
     applyReemit(e.w);
     const es = new e.w.EventSource("https://sse.example/stream?t=11");
     es.close();
-    expect(es.readyState).toBe(2); /* CLOSED: no request was ever made */
+    expect(es.readyState).toBe(2);
     await settle();
     expect(e.esMade.length).toBe(0);
   });
@@ -299,7 +297,7 @@ describe("re-emission seams (#54 residual 2)", () => {
     const fnSeen: unknown[] = [];
     const fn = (ev: unknown) => fnSeen.push(ev);
     es.addEventListener("message", fn);
-    es.addEventListener("message", fn); /* dedupe: same type+listener+capture */
+    es.addEventListener("message", fn);
     const objSeen: unknown[] = [];
     const obj = { handleEvent: (ev: unknown) => objSeen.push(ev) };
     es.addEventListener("open", obj);
@@ -312,33 +310,32 @@ describe("re-emission seams (#54 residual 2)", () => {
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(1);
     expect(real.added.filter((r) => r[0] === "open")).toHaveLength(1);
     real.emit("message", "m1");
-    expect(fnSeen).toEqual(["m1"]); /* one wrapper, one delivery */
+    expect(fnSeen).toEqual(["m1"]);
     real.emit("open", "o1");
-    expect(objSeen).toEqual(["o1"]); /* the object listener rides the real source */
+    expect(objSeen).toEqual(["o1"]);
     es.removeEventListener("message", fn);
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(0);
     real.emit("message", "m2");
     expect(fnSeen).toEqual(["m1"]);
-    /* capture-keyed: a capture registration is a second listener */
     es.addEventListener("message", fn, true);
-    es.removeEventListener("message", fn); /* must not remove the capture one */
+    es.removeEventListener("message", fn);
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(1);
     es.removeEventListener("message", fn, true);
     expect(real.added.filter((r) => r[0] === "message")).toHaveLength(0);
-    
+
     const onceSeen: unknown[] = [];
     es.addEventListener("error", (ev: unknown) => onceSeen.push(ev), { once: true });
     real.emit("error", "e1");
     real.emit("error", "e2");
     expect(onceSeen).toEqual(["e1"]);
-    
+
     const ac = new AbortController();
     const sigSeen: unknown[] = [];
     es.addEventListener("message", (ev: unknown) => sigSeen.push(ev), { signal: ac.signal });
     ac.abort();
     real.emit("message", "s1");
     expect(sigSeen).toEqual([]);
-    
+
     const lateSeen: unknown[] = [];
     es.addEventListener("message", (ev: unknown) => lateSeen.push(ev));
     real.emit("message", "late");
@@ -382,7 +379,7 @@ describe("worker mint relay (#54 residual 5)", () => {
       await mintUrlViaRelay(post, "https://worker.example/evict?a=" + i);
     }
     expect(posts).toBe(257);
-    
+
     expect(await mintUrlViaRelay(post, first)).toBe("/j/w");
     expect(posts).toBe(258);
   });
@@ -408,7 +405,7 @@ describe("fetch init SRI (#77 runtime half)", () => {
 });
 
 describe("parent-relative re-emission (#101)", () => {
-  
+
   const PARENT = "/j/abc123";
 
   it("rewrites root-relative and relative fetch inputs to the marker route", async () => {
@@ -496,7 +493,7 @@ describe("top-level anchor and exclusions (#157)", () => {
 });
 
 describe("own-origin absolute re-anchor (#157/#159)", () => {
-  
+
   const PARENT = "/j/abc123";
   const OWNURL = "https://engine.host/unauth-mweb/events/page-view";
   const MARKER = PARENT + "/__zl_prel__/" + encodeURIComponent("/unauth-mweb/events/page-view");
@@ -544,7 +541,6 @@ describe("own-origin absolute re-anchor (#157/#159)", () => {
   });
 });
 
-
 describe("scout-wave beacon and mint regressions (#457-#459)", () => {
   it("sendBeacon never replays a rejected POST natively (#457)", async () => {
     stubMint("/j/bR");
@@ -556,8 +552,8 @@ describe("scout-wave beacon and mint regressions (#457-#459)", () => {
     applyReemit(e.w);
     expect(e.w.navigator.sendBeacon("https://beacon.example/r1", "hi")).toBe(true);
     await settle();
-    expect(e.calls.map((c) => c.input)).toEqual(["/j/bR"]); /* one POST on the minted route */
-    expect(e.beacons).toHaveLength(0); /* never replayed natively */
+    expect(e.calls.map((c) => c.input)).toEqual(["/j/bR"]);
+    expect(e.beacons).toHaveLength(0);
   });
 
   it("pageshow clears the unload latch: a restored page mints again (#458)", async () => {
@@ -570,12 +566,12 @@ describe("scout-wave beacon and mint regressions (#457-#459)", () => {
     et.dispatchEvent(new Event("pagehide"));
     expect(e.w.navigator.sendBeacon("https://beacon.example/u1", "x")).toBe(true);
     await settle();
-    expect(e.beacons).toEqual([{ url: "https://beacon.example/u1", data: "x" }]); /* native during unload */
+    expect(e.beacons).toEqual([{ url: "https://beacon.example/u1", data: "x" }]);
     expect(e.calls).toHaveLength(0);
     et.dispatchEvent(new Event("pageshow"));
     expect(e.w.navigator.sendBeacon("https://beacon.example/u2", "y")).toBe(true);
     await settle();
-    expect(e.calls.map((c) => c.input)).toEqual(["/j/b8"]); /* minted after the restore */
+    expect(e.calls.map((c) => c.input)).toEqual(["/j/b8"]);
     expect(e.beacons).toHaveLength(1);
   });
 
@@ -597,16 +593,16 @@ describe("scout-wave beacon and mint regressions (#457-#459)", () => {
     const pA = mintRoute(dest);
     for (let i = 0; i < 256; i++) mintRoute("https://filler.example/f" + i);
     expect(posts).toBe(257);
-    const pB = mintRoute(dest); /* dest was evicted: a fresh mint */
+    const pB = mintRoute(dest);
     expect(posts).toBe(258);
-    ports[0](null); /* the EVICTED promise settles failed */
+    ports[0](null);
     await settle();
-    ports[257]("/j/id-b"); /* the newer mint succeeds */
+    ports[257]("/j/id-b");
     expect(await pA).toBeNull();
     expect(await pB).toBe("/j/id-b");
-    expect(await mintRoute(dest)).toBe("/j/id-b"); /* memo hit, no re-mint */
-    expect(posts).toBe(258); /* the newer entry survived the eviction */
-    for (let i = 1; i <= 256; i++) ports[i]("/j/f"); /* settle the fillers */
+    expect(await mintRoute(dest)).toBe("/j/id-b");
+    expect(posts).toBe(258);
+    for (let i = 1; i <= 256; i++) ports[i]("/j/f");
   });
 
   it("a settled evicted relay mint never drops a newer memo entry (#459, worker prelude)", async () => {
@@ -621,15 +617,15 @@ describe("scout-wave beacon and mint regressions (#457-#459)", () => {
     const dest = "https://worker.example/ident";
     const pA = mintUrlViaRelay(post, dest);
     for (let i = 0; i < 256; i++) mintUrlViaRelay(post, "https://worker.example/f" + i);
-    const pB = mintUrlViaRelay(post, dest); /* dest was evicted: a fresh mint */
+    const pB = mintUrlViaRelay(post, dest);
     expect(posts).toBe(258);
-    ports[0](null); /* the EVICTED promise settles failed */
+    ports[0](null);
     await settle();
     ports[257]("/j/w-b");
     expect(await pA).toBeNull();
     expect(await pB).toBe("/j/w-b");
-    expect(await mintUrlViaRelay(post, dest)).toBe("/j/w-b"); /* memo hit, no re-mint */
-    expect(posts).toBe(258); /* the newer entry survived the eviction */
-    for (let i = 1; i <= 256; i++) ports[i]("/j/f"); /* settle the fillers */
+    expect(await mintUrlViaRelay(post, dest)).toBe("/j/w-b");
+    expect(posts).toBe(258);
+    for (let i = 1; i <= 256; i++) ports[i]("/j/f");
   });
 });

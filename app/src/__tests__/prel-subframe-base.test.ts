@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -88,7 +86,7 @@ beforeEach(async () => {
 
 describe("relative prel tail on a nested-frame navigation anchors on the emitter route", () => {
   it("does not re-anchor an iframe prel tail on the target frame's own base (doubled-path 404 class)", async () => {
-    
+
     establishContext(VCTX, "parent-1", ENTRY);
     setVbaseForTest("frame-1-new", FRAME_DIR + "index.html");
     const { ev, armed } = mkEvent(prelUrl, "navigate", "iframe", "parent-1", "frame-1-new");
@@ -111,7 +109,7 @@ describe("relative prel tail on a nested-frame navigation anchors on the emitter
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
     const u = new URL(loc, ORIGIN).searchParams.get("u")!;
-    
+
     expect(b64uDecodeText(u)).toBe(FRAME_DIR + TAIL);
     expect(transportMock.calls).toBe(0);
   });
@@ -128,10 +126,9 @@ describe("relative prel tail on a nested-frame navigation anchors on the emitter
   });
 });
 
-
 describe("live shape: nested-frame prel with the target frame as clientId (#792 ctx/vbase gate)", () => {
   it("anchors on the emitter entry from the nav-store record, not the frame's own context or vbase", async () => {
-    
+
     establishContext(VCTX, "frame-1", FRAME_DOC);
     setVbaseForTest("frame-1-new", FRAME_DIR + "index.html");
     const token = encodeNavHandle(ENTRY, NAVH_TTL_MS)!;

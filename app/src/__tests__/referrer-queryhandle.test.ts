@@ -9,12 +9,9 @@ import {
   setScheme,
 } from "../codec";
 
-
-
 const ENGINE = "https://lobsterbrowse-content.example.com";
 const SITE = "https://accounts.google.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i + 1));
-
 
 function committedRef(dest: string): { ref: string; tok: string } {
   const url = buildQueryHandleUrl(dest, NAVH_TTL_MS);
@@ -38,7 +35,7 @@ afterEach(() => {
 
 describe("referrerDest query-handle referrer (#708 bare-src class)", () => {
   it("resolves the bare /_/bscframe subframe src against the engine-root page's home (the captured shape)", () => {
-    
+
     const { ref } = committedRef(SITE + "/");
     expect(new URL(ref).pathname).toBe("/");
     expect(referrerDest(ref, "/_/bscframe")).toBe(SITE + "/_/bscframe");
@@ -79,7 +76,7 @@ describe("referrerDest query-handle referrer (#708 bare-src class)", () => {
   });
 
   it("fails closed on an expired token (the referrer arm is live-only)", () => {
-    
+
     const { ref } = committedRef(SITE + "/");
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + NAVH_TTL_MS + 60_000);

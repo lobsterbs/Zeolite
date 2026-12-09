@@ -93,12 +93,7 @@ describe("applyPostMessage (#128 -> #130 native delivery)", () => {
     const { w, calls } = fakeWindow();
     applyPostMessage(w);
     const port = { postMessage: () => {} };
-    // reCAPTCHA's own-realm bootstrap: postMessage(msg, [port]).
-    // Direct-run measurement 2026-10-10: the native legacy overload
-    // drops the ports on self-delivery and preserves them
-    // cross-frame. Re-emitting in standard order delivered phantom
-    // self-ports that a first-match setup listener stole, so the
-    
+
     // own semantics.
     (w.postMessage as unknown as (m: unknown, t?: unknown) => void)("m", [port]);
     expect(calls).toHaveLength(1);
@@ -158,7 +153,6 @@ describe("applyPostMessage (#128 -> #130 native delivery)", () => {
   });
 });
 
-
 describe("applyPostMessage (#131 sender-side identity repair)", () => {
   function parentFixture() {
     const stash: unknown[][] = [];
@@ -167,7 +161,7 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
       __zlNativePM: (...a: unknown[]) => {
         stash.push(a);
       },
-      
+
       postMessage: () => {
         throw new Error("parent wrapper must be bypassed");
       },
@@ -190,7 +184,7 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
     const { w } = childFixture(parentFixture().parent);
     applyPostMessage(w);
     expect(typeof w.__zlNativePM).toBe("function");
-    
+
     expect(w.__zlNativePM).not.toBe(w.postMessage);
   });
 
@@ -287,7 +281,6 @@ describe("applyPostMessage (#131 sender-side identity repair)", () => {
   });
 });
 
-
 describe("applyPostMessage options form on the own slot", () => {
   it("rewrites a foreign options targetOrigin and keeps the transfer list", () => {
     const { w, calls } = fakeWindow();
@@ -376,7 +369,7 @@ describe("applyPostMessage (#132 contentWindow sender half)", () => {
       __zlNativePM: (...a: unknown[]) => {
         childCalls.push({ m: a[0], t: a[1], tr: a[2], n: a.length });
       },
-      
+
       postMessage: () => {
         throw new Error("child wrapper must be bypassed");
       },
@@ -393,7 +386,7 @@ describe("applyPostMessage (#132 contentWindow sender half)", () => {
       postMessage: () => {},
       HTMLIFrameElement: { prototype: proto },
     };
-    w.parent = w; 
+    w.parent = w;
     return { w, el, proto, child, childCalls };
   }
   const getCw = (f: {
@@ -513,7 +506,7 @@ describe("child proxy postMessage options form (#375)", () => {
 
 describe("child proxy set forwarding (#745 pin 288)", () => {
   function fakeChild() {
-    
+
     let stored = "";
     const proto: Record<string, unknown> = {};
     const child: Record<string, unknown> = Object.create(proto) as Record<string, unknown>;

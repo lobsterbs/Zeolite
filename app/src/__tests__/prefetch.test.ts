@@ -13,7 +13,6 @@ describe("prefetch sink (#819)", () => {
   it("bounds per-document in-flight dispatches", () => {
     const dispatched: string[] = [];
     const sink = makePrefetchSink("https://jet.example.com/doc", (url) => { dispatched.push(url); });
-    /* dispatch never releases, simulating in-flight work */
     sink.push(Array.from({ length: 20 }, (_, i) => pair(i)));
     expect(dispatched.length).toBe(PREFETCH_MAX_INFLIGHT_PER_DOC);
     expect(sink.full()).toBe(true);
@@ -52,7 +51,7 @@ describe("prefetch sink (#819)", () => {
   it("the global in-flight cap blocks other documents until released", () => {
     const holders: PrefetchSink[] = [];
     for (let i = 0; i < PREFETCH_MAX_INFLIGHT_GLOBAL / PREFETCH_MAX_INFLIGHT_PER_DOC; i++) {
-      const s = makePrefetchSink("https://jet.example.com/doc" + i, () => { /* hold */ });
+      const s = makePrefetchSink("https://jet.example.com/doc" + i, () => {  });
       s.push(Array.from({ length: PREFETCH_MAX_INFLIGHT_PER_DOC }, (_, j) => pair(j)));
       holders.push(s);
     }

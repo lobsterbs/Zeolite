@@ -42,7 +42,7 @@ describe("static registry loader (#256)", () => {
   });
 
   it("a module-claimed name that is not installed fails closed (#542)", async () => {
-    
+
     expect(await loadPlugin("sample-observer")).toBeNull();
     expect(await loadPlugin("sample-observer")).toBeNull();
   });

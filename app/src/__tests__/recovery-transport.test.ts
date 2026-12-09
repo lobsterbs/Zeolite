@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import requestSrc from "../request.ts?raw";
 
-
-
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   posted: unknown[] = [];

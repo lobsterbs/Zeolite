@@ -42,10 +42,9 @@ describe("planRange (issue #18)", () => {
   });
 });
 
-
 describe("rangeFromEntry (#314)", () => {
   it("refuses an oversized announced entry without buffering its body", async () => {
-    
+
     let buffered = false;
     const hit = new Response(new ReadableStream<Uint8Array>(), {
       headers: { "content-length": String(ZL_RANGE_MAX + 1) },

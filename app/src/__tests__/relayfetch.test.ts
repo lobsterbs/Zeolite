@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { relayFetch, relayRegister, RELAY_BODY_IDLE_MS, RELAY_HEADER_DEADLINE_MS } from "../relayfetch";
 
-
-
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   posted: unknown[] = [];
@@ -89,7 +87,6 @@ describe("relayFetch (#137)", () => {
     expect(raw.some(([k, v]) => k.toLowerCase() === "set-cookie" && v.includes("kl=no"))).toBe(true);
   });
 
-  
   const errOf = (p: Promise<unknown>) =>
     p.then(
       () => {
@@ -164,9 +161,6 @@ describe("relayFetch header deadline (#382)", () => {
   });
 });
 
-
-
-
 describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
   const errOf = (p: Promise<unknown>) =>
     p.then(
@@ -184,7 +178,7 @@ describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
       const rid = (p.posted[0] as { rid: number }).rid;
       p.deliver(head(rid, { setCookies: [] }));
       const resp = await respP;
-      
+
       const errP = errOf(resp!.body!.getReader().read());
       await vi.advanceTimersByTimeAsync(RELAY_BODY_IDLE_MS + 1);
       const err = await errP;
@@ -203,7 +197,7 @@ describe("relayFetch body-idle watchdog (#681 follow-up)", () => {
       const rid = (p.posted[0] as { rid: number }).rid;
       p.deliver(head(rid));
       const resp = await respP;
-      
+
       const reader = resp!.body!.getReader();
       const enc = new TextEncoder();
       const readP = reader.read();
@@ -227,7 +221,6 @@ describe("relay port pinning across re-registration (#681 follow-up)", () => {
     const rid = (portA.posted[0] as { rid: number }).rid;
     portA.deliver(head(rid));
     const resp = await respP;
-    /* the 15 s keep-alive re-registration replaces hostPort mid-body */
     const portB = reg();
     expect(portB).not.toBe(portA);
     const enc = new TextEncoder();

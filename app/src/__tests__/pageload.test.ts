@@ -5,7 +5,6 @@ import { b64uEncode, setRouteKey } from "../codec";
 const DEST = "https://real.site/deep/page?q=1";
 const DEST2 = "https://other.site/";
 
-
 describe("siteToken (issue #32)", () => {
   it("is stable per site across pages and reloads", () => {
     expect(siteToken(DEST)).toBe(siteToken("https://real.site/other"));
@@ -28,7 +27,7 @@ describe("siteToken (issue #32)", () => {
 describe("initScript (issue #32)", () => {
   it("injects the opaque site identity, never the destination", () => {
     const s = initScript(DEST, null);
-    
+
     expect(s).toBe(
       '<script>window.__ZL={"site":"' +
         siteToken(DEST) +
@@ -41,7 +40,7 @@ describe("initScript (issue #32)", () => {
         ANCHOR_DL_WATCHER +
         "</script>",
     );
-    
+
     expect(s).toContain('"vpath":"/deep/page?q=1"');
     expect(s).not.toContain("real.site");
     expect(s).not.toContain(DEST);
@@ -63,7 +62,6 @@ describe("initScript (issue #32)", () => {
     );
   });
 });
-
 
 describe("siteToken (keyed mode)", () => {
   const KEY = b64uEncode(new Uint8Array(16).fill(0x5a));
@@ -115,7 +113,6 @@ describe("siteToken (keyed mode)", () => {
   });
 });
 
-
 describe("initScript fragment restore (#543)", () => {
   it("restores a redirect fragment in the current engine URL without a route or destination host", () => {
     const s = initScript("https://real.site/deep/page?q=1#target-id", null);
@@ -127,7 +124,7 @@ describe("initScript fragment restore (#543)", () => {
   });
   it("does not add fragment work when the destination has no fragment", () => {
     const s = initScript(DEST, null);
-    
+
     expect(s).not.toContain("location.search+h");
   });
 });
@@ -163,15 +160,15 @@ describe("initSplicePoint (quirks fix)", () => {
     const prolog = '<?xml version="1.0" encoding="UTF-8"?>';
     expect(initSplicePoint(prolog + "<!DOCTYPE html><p>")).toBe(prolog.length + 15);
     expect(initSplicePoint("<?xml version='1.0'?>\n<!doctype html><p>")).toBe(37);
-    expect(initSplicePoint("<?xml version=\"1.0\"?><p>")).toBe(0); /* prolog, then no doctype */
-    expect(initSplicePoint("<?xml version=\"1.0\"")).toBeNull(); /* prolog not closed yet */
+    expect(initSplicePoint("<?xml version=\"1.0\"?><p>")).toBe(0);
+    expect(initSplicePoint("<?xml version=\"1.0\"")).toBeNull();
   });
 
   it("returns null while a doctype is split across chunks", () => {
     expect(initSplicePoint("<!doctype ht")).toBeNull();
-    expect(initSplicePoint("<!doctype html")).toBeNull(); /* no ">" yet */
-    expect(initSplicePoint("  <!-- st")).toBeNull(); /* comment not closed */
-    expect(initSplicePoint("<!")).toBeNull(); /* could still grow into a doctype */
+    expect(initSplicePoint("<!doctype html")).toBeNull();
+    expect(initSplicePoint("  <!-- st")).toBeNull();
+    expect(initSplicePoint("<!")).toBeNull();
     expect(initSplicePoint("")).toBeNull();
   });
 
@@ -184,17 +181,16 @@ describe("initSplicePoint (quirks fix)", () => {
   it("places at stream start when no doctype can follow", () => {
     expect(initSplicePoint("<p>hello")).toBe(0);
     expect(initSplicePoint("plain text")).toBe(0);
-    expect(initSplicePoint("<!CDATA[x")).toBe(0); /* not a doctype */
-    expect(initSplicePoint("<!-- c --><div>")).toBe(0); /* comment then element, no doctype */
+    expect(initSplicePoint("<!CDATA[x")).toBe(0);
+    expect(initSplicePoint("<!-- c --><div>")).toBe(0);
   });
 });
-
 
 describe("initScript location-origin flag (#725)", () => {
   it("rides the init for gated sites only, without destination data", () => {
     const s = initScript(DEST, null, "virtual");
     expect(s).toContain('"locationOrigin":"virtual"');
-    
+
     expect(s).not.toContain(DEST);
     expect(s).not.toContain("real.site");
     const plain = initScript(DEST, null);
@@ -204,7 +200,7 @@ describe("initScript location-origin flag (#725)", () => {
 
   it("rides the eval-shim arm key only on explicit opt-in (#726 run 18)", () => {
     expect(initScript(DEST, null, "virtual", "on")).toContain('"evalShim":"on"');
-    
+
     expect(initScript(DEST, null, "virtual")).not.toContain("evalShim");
     expect(initScript(DEST, null, "virtual", "off")).not.toContain("evalShim");
   });
@@ -233,20 +229,16 @@ describe("bscframe sentinel scope (#708 run 23)", () => {
     expect(initScript(DEST, null, "virtual", "off", "off", false, "off")).not.toContain("evalShimRenamer");
   });
 
-  
   it("carries ancPath on the marked sentinel document only (#714 b8)", () => {
     const sentinel = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on", false, "off", "off", "on", "off", "/v3/signin/identifier?continue=x&hl=en#top");
     expect(sentinel).toContain('"ancPath":"/v3/signin/identifier?continue=x&hl=en#top"');
-    /* evalSentinel mark alone also carries it */
     const sentinel2 = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "off", "off", false, "off", "on", "on", "off", "/v3/signin/challenge/pwd");
     expect(sentinel2).toContain('"ancPath":"/v3/signin/challenge/pwd"');
-    
+
     const page = initScript("https://accounts.google.com/v3/signin/identifier", null, "virtual", "on", "off", false, "off", "off", "off", "off", "/v3/signin/identifier");
     expect(page).not.toContain("ancPath");
-    /* no mark at all: no payload */
     const plain = initScript("https://accounts.google.com/_/bscframe", null, "virtual", "off", "off", false, "off", "off", "off", "off", "/v3/signin/identifier");
     expect(plain).not.toContain("ancPath");
-    /* default (no ancPath argument): nothing emitted */
     expect(initScript("https://accounts.google.com/_/bscframe", null, "virtual", "on", "on")).not.toContain("ancPath");
   });
 
@@ -257,4 +249,3 @@ describe("bscframe sentinel scope (#708 run 23)", () => {
     expect(empty).not.toContain("ancPath");
   });
 });
-

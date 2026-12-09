@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   urls: [] as string[],
   inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,

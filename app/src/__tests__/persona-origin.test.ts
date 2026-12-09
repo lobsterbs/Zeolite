@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualPersonaIframeOrigin } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://www.example.com/verify";
 

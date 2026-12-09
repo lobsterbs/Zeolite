@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPostMessage, applySenderShim, childProxyByFrame } from "../bootstrap/postmsg";
 
-
-
 type AnyRecord = Record<string, any>;
 
 function frameRealm(origin: string) {
@@ -11,7 +9,7 @@ function frameRealm(origin: string) {
     postMessage: () => {},
     addEventListener: () => {},
   };
-  win.parent = win; /* top-level realm: the parent half stays inert */
+  win.parent = win;
   const leaf: AnyRecord = {
     location: { origin },
     postMessage: () => {},
@@ -38,16 +36,14 @@ describe("cross-instance child-proxy identity (#533)", () => {
     const pmB = (await import("../bootstrap/postmsg?zlinstance")) as unknown as typeof import("../bootstrap/postmsg");
     const { win: mid, leaf, proto, el } = frameRealm("https://engine.example");
 
-    
     applySenderShim(mid);
-    
+
     pmB.applyPostMessage(leaf);
     pmB.applyPostMessage(mid);
 
-    /* The live getter serves instance A's mint... */
     const getter = Object.getOwnPropertyDescriptor(proto, "contentWindow")!.get!;
     const viaGetter = getter.call(el);
-    
+
     const viaRelabel = childProxyByFrame(mid, "https://engine.example", leaf);
     const viaRelabelB = pmB.childProxyByFrame(mid, "https://engine.example", leaf);
 

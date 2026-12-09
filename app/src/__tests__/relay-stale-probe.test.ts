@@ -1,7 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 
-
-
 describe("relay stale-port probe (#558/#561)", () => {
   let relayRegister: (p: MessagePort, credits?: unknown) => void;
   let relayFetch: (
@@ -28,7 +26,7 @@ describe("relay stale-port probe (#558/#561)", () => {
 
   class FakePort {
     onmessage: ((ev: MessageEvent) => void) | null = null;
-    postMessage(): void { /* dead port: silent */ }
+    postMessage(): void {  }
   }
 
   const stubClients = (urls: string[]) => {
@@ -67,7 +65,7 @@ describe("relay stale-port probe (#558/#561)", () => {
     const portA = new FakePort() as unknown as MessagePort;
     relayRegister(portA);
     const pA = relayFetch("https://www.google.com/", { method: "GET", headers: new Headers() }, "t3");
-    
+
     relayRegister(new FakePort() as unknown as MessagePort);
     await vi.advanceTimersByTimeAsync(7_500);
     expect(relayAvailable()).toBe(true);

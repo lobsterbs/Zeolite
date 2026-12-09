@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const hopMock = vi.hoisted(() => ({
   urls: [] as string[],
   inits: [] as Array<{ method?: string; headers?: Headers; body?: unknown } | undefined>,
@@ -17,7 +15,7 @@ vi.mock("../transport", () => ({
     ready: async () => {},
     fetch: async (url: string, init?: { method?: string; headers?: Headers; body?: unknown }) => {
       hopMock.urls.push(url);
-      
+
       hopMock.inits.push(init ? { method: init.method, headers: new Headers(init.headers), body: init.body } : undefined);
       if (hopMock.failCall !== null && hopMock.urls.length === hopMock.failCall) {
         throw new Error("Could not connect to server");
@@ -99,7 +97,6 @@ describe("replayableInit (#155 stream-body buffering)", () => {
     expect(new TextDecoder().decode(first.value as Uint8Array)).toBe("hello");
   });
 
-  
   it("unannounced stream with no relay: passes through untouched (chunked/duplex class)", async () => {
     const init = {
       method: "POST",
@@ -154,7 +151,6 @@ describe("replayableInit (#155 stream-body buffering)", () => {
     expect(replayCapTrips()).toBe(before + 2);
   });
 });
-
 
 function spoolTestRoot(): SpoolRoot {
   const files = new Map<string, Uint8Array[]>();
@@ -218,7 +214,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
     );
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
-    
+
     expect(out.headers.get("content-length")).toBe("5");
     const bytes = new Uint8Array(await (out.body as File).arrayBuffer());
     expect(new TextDecoder().decode(bytes)).toBe("hello");
@@ -246,7 +242,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
     const out = await replayableInit(init, { hopReplay: true, spoolAuthorized: true });
     expect(out).toBe(init);
     const events = DIAG.snapshot(0).events.slice(before);
-    
+
     expect(events.some((e) => /replay spool unavailable/.test(e.message))).toBe(true);
   });
 
@@ -257,7 +253,7 @@ describe("replayableInit spool branch (#556 hop replay)", () => {
       { method: "POST", headers: new Headers(), body: streamOf(["chunked"]) },
       { hopReplay: true, spoolAuthorized: true, traceId: "zl-test-745" },
     );
-    
+
     expect(out.spool).toBeUndefined();
     expect(out.body).toBeInstanceOf(ArrayBuffer);
     const bytes = new Uint8Array(out.body as ArrayBuffer);
@@ -319,7 +315,7 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
 
   it("materializes a spooled File body as a byte-exact ArrayBuffer", async () => {
     setSpoolRootForTests(spoolTestRoot());
-    
+
     const out = await replayableInit(
       {
         method: "POST",
@@ -344,7 +340,7 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
     await expect(materializeBlobBody(init)).rejects.toThrow(
       "request body exceeds the transport body bound"
     );
-    
+
     const events = DIAG.snapshot(0).events.slice(before);
     expect(events.some((e) => /transport body bound/.test(e.message))).toBe(true);
   });
@@ -361,7 +357,6 @@ describe("materializeBlobBody (#556: the bounded copy moved to the transport sea
     expect(none.body).toBeUndefined();
   });
 });
-
 
 describe("replayableInit relay File routing (#556 relay follow-up)", () => {
   afterEach(() => {
@@ -381,7 +376,7 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
     );
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
-    
+
     expect(out.headers.get("content-length")).toBe("7");
     const bytes = new Uint8Array(await (out.body as File).arrayBuffer());
     expect(new TextDecoder().decode(bytes)).toBe("relayme");
@@ -409,7 +404,7 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
       },
       { relayPossible: true, relayFilePossible: true, spoolAuthorized: true },
     );
-    
+
     expect(out.body).toBeInstanceOf(File);
     expect(out.spool).toBeDefined();
     expect(out.spool!.bytes).toBe(512 * 1024 + 512 * 1024 + 1);
@@ -444,17 +439,15 @@ describe("replayableInit relay File routing (#556 relay follow-up)", () => {
       body: streamOf(["x"]),
     };
     const out = await replayableInit(init, { relayPossible: true, spoolAuthorized: true });
-    
+
     expect(out).toBe(init);
   });
 });
-
 
 describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
   const ORIGIN = "https://w.example.org";
   const HALF = 512 * 1024;
 
-  
   const pattern = (n: number): Uint8Array => {
     const u8 = new Uint8Array(n);
     for (let i = 0; i < n; i++) u8[i] = (i * 7 + 13) & 255;
@@ -531,7 +524,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     );
     handleFetch(ev);
     const served = await armed[0]!;
-    
+
     await Promise.allSettled(awaited);
     expect(served.status).toBe(200);
     expect(hopMock.urls).toEqual([
@@ -540,7 +533,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
       "https://site.example/final",
     ]);
     expect(hopMock.inits.map((i) => i?.method)).toEqual(["POST", "POST", "POST"]);
-    
+
     for (const init of hopMock.inits) {
       expect(init?.body).toBeInstanceOf(File);
       const bytes = new Uint8Array(await (init?.body as File).arrayBuffer());
@@ -561,9 +554,8 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     expect(spoolUploadsEnabled()).toBe(true);
   });
 
-  
   it("replays a 307 POST across the 10-hop cap byte-identically without re-consuming the original stream", async () => {
-    setSpoolUploads(false); /* pure memory replay, no OPFS in the loop */
+    setSpoolUploads(false);
     setSpoolRootForTests(null);
     const expected = await sha256(pattern(N));
     hopMock.queue = [];
@@ -584,28 +576,26 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* initial request + MAX_REDIRECT_HOPS re-issues */
     expect(hopMock.urls).toHaveLength(11);
     expect(hopMock.urls[0]).toBe("https://site.example/upload");
     expect(hopMock.urls[10]).toBe("https://site.example/hop10");
     const bodies = hopMock.inits.map((i) => i?.body);
     for (const b of bodies) {
-      expect(b).toBeInstanceOf(ArrayBuffer); /* never a (consumed) stream */
+      expect(b).toBeInstanceOf(ArrayBuffer);
       expect(await sha256(b)).toBe(expected);
       expect((b as ArrayBuffer).byteLength).toBe(N);
     }
-    
+
     for (const b of bodies) expect(b).toBe(bodies[0]);
   });
 
-  
   it("records a bounded UPSTREAM warning when a re-issue hop fails, then serves the honest error", async () => {
     setSpoolUploads(false);
     setSpoolRootForTests(null);
     hopMock.queue = [
       new Response(null, { status: 307, headers: { location: "https://site.example/next" } }),
     ];
-    hopMock.failCall = 2; /* the first RE-ISSUE, not the initial fetch */
+    hopMock.failCall = 2;
     const before = DIAG.snapshot(0).events.length;
     const { ev, armed } = mkPostEvent(
       "https://site.example/upload",
@@ -614,7 +604,7 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
     );
     handleFetch(ev);
     const served = await armed[0]!;
-    expect(served.status).toBe(502); /* the honest error strand */
+    expect(served.status).toBe(502);
     const events = DIAG.snapshot(0).events.slice(before);
     const hopFailure = events.find(
       (e) =>
@@ -624,7 +614,6 @@ describe("hop loop replays over-cap spooled bodies (#556 follow-up)", () => {
         /re-issue hop 1 failed upstream \(redirected by 307\)/.test(e.message),
     );
     expect(hopFailure).toBeDefined();
-    /* no bodies, no URLs in the bounded message */
     expect(hopFailure!.message).not.toMatch(/site\.example|upload|zl-redir/);
   });
 });

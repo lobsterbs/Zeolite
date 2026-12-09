@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { applyPerfStackShim } from "../bootstrap/perfstack";
 import { b64uEncode } from "../codec";
 
-
-
 const ENGINE = "https://engine.example";
 const VO = "https://accounts.google.com";
 
@@ -51,7 +49,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
       getEntriesByType(t: string): Array<{ name: string }>;
     };
     const names = perf.getEntries().map((e: { name: string }) => e.name);
-    
+
     expect(names).toEqual([
       "https://accounts.google.com/_/bscframe",
       "https://cdn.example/lib.js",
@@ -99,7 +97,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
       return "stack";
     };
     applyPerfStackShim(w);
-    
+
     const site = { getFileName: () => `${ENGINE}/zl/opaque123`, toString() { return "at foo"; } };
     (E.prepareStackTrace as (e: Error, s: unknown[]) => string)(new Error("boom"), [site]);
     expect(seen).toEqual([`${VO}/zl/opaque123`]);
@@ -117,7 +115,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
     const site = { getFileName: () => "https://cdn.example/a.js", toString() { return "at a"; } };
     const out = (E.prepareStackTrace as (e: Error, s: unknown[]) => string)(new Error("x"), [site]);
     expect(out).toBe("native");
-    expect(calledWith).toEqual([site]); /* the original CallSite object, not a proxy */
+    expect(calledWith).toEqual([site]);
   });
 
   it("does nothing without the virtual origin marker (origin swap only when __zlVO exists)", () => {
@@ -126,7 +124,7 @@ describe("applyPerfStackShim (#wave2 rows 11/12, #812 drop)", () => {
     applyPerfStackShim(w);
     const perf = w.performance as { getEntries(): Array<{ name: string }> };
     const names = perf.getEntries().map((e: { name: string }) => e.name);
-    
+
     expect(names).toEqual([
       "https://accounts.google.com/_/bscframe",
       "https://cdn.example/lib.js",

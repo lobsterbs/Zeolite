@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualGoogleFrameOrigin } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://shop.example/products?id=1";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -103,7 +102,7 @@ describe("virtualGoogleFrameOrigin (#653/#654)", () => {
   it("repairs a parent= parameter naming the engine on the same endpoints", () => {
     setRouteKey(KEY);
     const ref = ENGINE + encodeDest(PAGE);
-    
+
     const both = payframe(ENGINE) + "&parent=" + encodeURIComponent(ENGINE);
     const fixed = payframe("https://shop.example") + "&parent=" + encodeURIComponent("https://shop.example");
     expect(virtualGoogleFrameOrigin(both, ref, ENGINE)).toBe(fixed);
