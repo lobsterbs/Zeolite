@@ -4,11 +4,9 @@ import { applyNavGuard } from "../bootstrap/navguard";
 const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 
-
-
 function makeEnv(parent?: Record<string, any>) {
   const w: Record<string, any> = { document: {} };
-  w.parent = parent ?? w; /* default: top frame */
+  w.parent = parent ?? w;
   applyNavGuard(w, LOC, ENGINE);
   return w;
 }

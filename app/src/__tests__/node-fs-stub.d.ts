@@ -1,4 +1,3 @@
-
 declare module "node:fs" {
   export function readFileSync(path: string | URL, encoding: string): string;
   export function writeFileSync(path: string | URL, data: string): void;

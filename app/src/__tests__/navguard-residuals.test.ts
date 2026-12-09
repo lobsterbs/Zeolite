@@ -5,8 +5,6 @@ const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 const REAL = "https://real.site/x";
 
-
-
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
   const proto: Record<string, any> = {
@@ -41,7 +39,6 @@ function makeClass(prop: string) {
   };
 }
 
-/* Residual 2: shadow-root frames. */
 describe("shadow-root frames (#116 residual 2)", () => {
   function makeShadowEnv() {
     const observers: Array<{ cb: (muts: any[]) => void; target: any; opts: any }> = [];
@@ -115,14 +112,13 @@ describe("shadow-root frames (#116 residual 2)", () => {
     applyNavGuard(e.w, LOC, ENGINE);
     const root = (e.w.Element.prototype.attachShadow as any).call({}, { mode: "open" });
     const installs = e.observers.filter((o) => o.target === root);
-    
+
     expect((e.w.Element.prototype.attachShadow as any).__zlShadow).toBe(true);
     expect(installs.length).toBe(1);
-    expect(e.observers.length).toBe(before + 2); /* documentElement + root */
+    expect(e.observers.length).toBe(before + 2);
   });
 });
 
-/* Residual 4: the observer-microtask race. */
 describe("child realm race (#116 residual 4)", () => {
   function makeChildRealm() {
     const anchor = makeClass("href");
@@ -193,7 +189,7 @@ describe("child realm race (#116 residual 4)", () => {
     const f = e.iframe.make();
     const win = (f as any).contentWindow;
     expect(win).toBe(e.child.win);
-    
+
     const a = e.child.anchor.make();
     a.href = REAL;
     expect(e.child.anchor.read(a)).toBe(navEncode(REAL));
@@ -207,13 +203,13 @@ describe("child realm race (#116 residual 4)", () => {
     const a = e.child.anchor.make();
     a.href = REAL;
     expect(e.child.anchor.read(a)).toBe(navEncode(REAL));
-    expect(e.child.moInstalls.length).toBe(1); /* one guard, not two */
+    expect(e.child.moInstalls.length).toBe(1);
   });
 
   it("re-emits the child's fetch and XHR through the parent-relative marker (#116 residual 1)", () => {
     const e = makeRaceEnv();
     const f = e.iframe.make();
-    (f as any).contentWindow; /* lands the guard + the reemit patch */
+    (f as any).contentWindow;
     e.child.win.fetch("/child-fetch");
     expect(e.child.fetched).toEqual([LOC.replace("https://engine.host", "") + NAVP + "/" + encodeURIComponent("/child-fetch")]);
     const x = new (e.child.win.XMLHttpRequest as any)();
@@ -225,7 +221,6 @@ describe("child realm race (#116 residual 4)", () => {
   });
 });
 
-/* Residual 3: unquoted srcdoc values. */
 describe("unquoted srcdoc values (#116 residual 3)", () => {
   function makeSrcdocEnv() {
     const srcdoc = makeClass("srcdoc");
@@ -244,7 +239,7 @@ describe("unquoted srcdoc values (#116 residual 3)", () => {
     const el = srcdoc.make();
     el.srcdoc = `<a href=${REAL}>x</a>`;
     expect(srcdoc.read(el)).toBe(`<a href=${navEncode(REAL)}>x</a>`);
-    expect(el.srcdoc).toBe(`<a href=${REAL}>x</a>`); /* reads stay page-truthful */
+    expect(el.srcdoc).toBe(`<a href=${REAL}>x</a>`);
   });
 
   it("keeps quoted values, spacing and relative URLs intact", () => {
@@ -256,7 +251,6 @@ describe("unquoted srcdoc values (#116 residual 3)", () => {
     );
   });
 });
-
 
 describe("pre-existing open shadow root sweep (#536)", () => {
   function makeSweepEnv(hosts: Array<{ el: any; root: any | null }>) {
@@ -342,7 +336,7 @@ describe("pre-existing open shadow root sweep (#536)", () => {
   it("a closed root (shadowRoot null) is invisible and harmless", () => {
     const closedHost: any = { tagName: "DIV", shadowRoot: null };
     const e = makeSweepEnv([{ el: closedHost, root: null }]);
-    expect(e.observers.length).toBe(1); /* documentElement only */
+    expect(e.observers.length).toBe(1);
   });
 
   it("stops at the roots cap: later roots keep native loads (bounded sweep)", () => {
@@ -382,6 +376,6 @@ describe("pre-existing open shadow root sweep (#536)", () => {
       },
     };
     expect(() => applyNavGuard(w, LOC, ENGINE)).not.toThrow();
-    expect(observers.length).toBe(1); /* documentElement observed before the sweep */
+    expect(observers.length).toBe(1);
   });
 });

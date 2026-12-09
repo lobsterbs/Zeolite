@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-
-
 import {
   b64uEncode,
   buildQueryHandleUrl,
@@ -16,7 +14,6 @@ import { mergeRouteSearch } from "../request";
 
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i + 1));
-
 
 const AUTHORIZE =
   "https://login.microsoftonline.com/common/oauth2/v2.0/authorize" +
@@ -63,7 +60,7 @@ describe("MSAL route shapes through the codec (#634/#431)", () => {
   it("keeps the token-encoded authorize query when page JS appends ?iframe-request-id (AADSTS900144 strand)", () => {
     const dest = AUTHORIZE + "&iframe-request-id=cf4f4f92";
     expect(mergeRouteSearch(AUTHORIZE, "?iframe-request-id=cf4f4f92")).toBe(dest);
-    
+
     const merged = mergeRouteSearch(AUTHORIZE, "?prompt=none&x=1");
     const p = new URL(merged).searchParams;
     expect(p.get("prompt")).toBe("none");

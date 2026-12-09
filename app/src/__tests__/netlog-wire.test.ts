@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,7 +115,7 @@ describe("netlog wire header set + pre-dispatch stage (#713)", () => {
     expect(served.status).toBe(200);
     const rows = netLogSince(before).filter((r) => r.detail);
     expect(rows.length).toBeGreaterThanOrEqual(1);
-    
+
     const row = rows.find((r) => r.detail!.stages && r.detail!.wireHeaders);
     expect(row).toBeDefined();
     expect(row!.detail!.stages!.pre).toBeGreaterThanOrEqual(0);

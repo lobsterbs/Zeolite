@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 import { DIAG } from "../diag";
 import {
@@ -10,7 +9,6 @@ import {
   recordNavigationAt,
   unansweredUpstreams,
 } from "../navloop";
-
 
 describe("navLoopVerdict (#745 pin 277)", () => {
   const hits = [

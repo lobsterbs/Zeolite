@@ -1,5 +1,3 @@
-
-
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyNavGuard } from "../bootstrap/navguard";
@@ -9,7 +7,6 @@ const ENGINE = "https://engine.host";
 const RW = ENGINE + "/zl-rw/";
 
 type XCall = { method: string; url: string; isAsync: unknown; body: string | null; headers: [string, string][] };
-
 
 function installXHR(handler: (c: XCall) => { status: number; text: string }): XCall[] {
   const calls: XCall[] = [];
@@ -59,7 +56,6 @@ function makeWin(subframe: boolean) {
   return { w, doc };
 }
 
-
 const sentinel = (js: string): string => js.replace(/\btop\./g, "__zlAnc.");
 
 afterEach(() => {
@@ -92,7 +88,7 @@ describe("docwrite sentinel hook (#789)", () => {
     expect(post!.isAsync).toBe(false);
     expect(post!.body).toBe("window.onerror = top.currentReject;");
     expect(post!.headers).toContainEqual(["Content-Type", "text/plain; charset=utf-8"]);
-    
+
     doc.proto.write("<script>top.currentResolve(results)</script>");
     expect(doc.written[1].startsWith("<script>try{window.__zlAnc")).toBe(false);
     expect(doc.written[1]).toContain("__zlAnc.currentResolve(results)");
@@ -166,7 +162,7 @@ describe("docwrite sentinel hook (#789)", () => {
     applyNavGuard(w, LOC, ENGINE);
     const chunk = "<script>top.currentResolve(1)</script>";
     doc.proto.write(chunk);
-    
+
     expect(doc.written[0].startsWith("<script>try{window.__zlAnc")).toBe(true);
     expect(doc.written[0]).toContain(chunk);
   });
@@ -224,7 +220,7 @@ describe("docwrite sentinel hook (#789)", () => {
   });
 });
 describe("child-arming chain (#789 follow-up)", () => {
-  
+
   function iframeProtoFor(childWin: Record<string, any>) {
     const proto: Record<string, any> = {};
     Object.defineProperty(proto, "contentWindow", {
@@ -275,7 +271,7 @@ describe("child-arming chain (#789 follow-up)", () => {
     );
     const parent = makeWin(true);
     const child = makeWin(true);
-    
+
     Object.defineProperty(child.w, "HTMLFormElement", {
       configurable: true,
       get() {
@@ -286,10 +282,10 @@ describe("child-arming chain (#789 follow-up)", () => {
     grand.w.__doc = grand.doc;
     const el1 = link(parent.w, child, iframeProtoFor(grand.w));
     applyNavGuard(parent.w, LOC, ENGINE);
-    el1.contentWindow; /* arms the child via armRwRealm before the bail */
+    el1.contentWindow;
     const el2 = Object.create(child.w.HTMLIFrameElement.prototype) as Record<string, any>;
     el2.addEventListener = () => {};
-    el2.contentDocument; /* arms the grandchild via armRwRealm own hooks */
+    el2.contentDocument;
     grand.doc.proto.write("<script>top.deep()</script>");
     expect(grand.doc.written[0].startsWith("<script>try{window.__zlAnc")).toBe(true);
     expect(grand.doc.written[0]).toContain("__zlAnc.deep()");
@@ -314,9 +310,8 @@ describe("child-arming chain (#789 follow-up)", () => {
   });
 });
 
-
 describe("proxy-shaped contentWindow (#789 gen 3)", () => {
-  
+
   function proxyFor(childWin: Record<string, any>): Record<string, any> {
     return { document: { defaultView: childWin } };
   }
@@ -361,7 +356,7 @@ describe("proxy-shaped contentWindow (#789 gen 3)", () => {
     const el = Object.create(proto) as Record<string, any>;
     el.addEventListener = () => {};
     applyNavGuard(parent.w, LOC, ENGINE);
-    el.contentWindow; /* proxy reaches armRwRealm; the unwrap must kick in */
+    el.contentWindow;
     child.doc.proto.write("<script>top.y()</script>");
     expect(child.doc.written[0]).toContain("__zlAnc.y()");
   });
@@ -378,14 +373,13 @@ describe("proxy-shaped contentWindow (#789 gen 3)", () => {
     const el = Object.create(proto) as Record<string, any>;
     el.addEventListener = () => {};
     applyNavGuard(parent.w, LOC, ENGINE);
-    el.contentDocument; /* the magic-frame read pattern */
+    el.contentDocument;
     child.doc.proto.write("<script>top.race()</script>");
     expect(child.doc.written[0]).toContain("__zlAnc.race()");
   });
 });
 
 describe("docwrite prelude installs __zl (#840)", () => {
-  /* #840: prelude must define __zl for renamed location reads. */
   function preludeBody(): string {
     installXHR(() => ({ status: 200, text: "" }));
     const { w, doc } = makeWin(true);
@@ -442,7 +436,6 @@ describe("docwrite prelude installs __zl (#840)", () => {
   });
 
   it("a sentinel-renamed location read finds its definition end to end", () => {
-    /* renamed read plus defining prelude must both land */
     installXHR((c) =>
       c.method === "POST" && c.url === RW
         ? { status: 200, text: String(c.body).replace(/\blocation\./g, "__zl.") }

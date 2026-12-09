@@ -7,8 +7,6 @@ import {
 } from "../codec";
 import { forwardedHeaders } from "../request";
 
-
-
 const ENGINE = "https://lobsterbrowse-content.example.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const NAV = "/__zl_nav__";

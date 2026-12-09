@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -94,7 +92,7 @@ describe("marker-route search union (#633 dropped params)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const u = new URL(loc, ORIGIN).searchParams.get("u")!;
     expect(new TextDecoder().decode(b64uDecode(u)!)).toBe(

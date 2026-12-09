@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: { ready: async () => {}, fetch: async () => new Response("mock") },

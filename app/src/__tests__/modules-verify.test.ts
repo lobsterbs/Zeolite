@@ -82,7 +82,7 @@ describe("modules/verify", () => {
     const f = fixture("sample-observer.module.json");
     const tampered = { ...f.manifest, version: "9.9.9" };
     expect(await verifyManifest(tampered, f.sig)).toBeNull();
-    
+
     expect(await verifyManifest(f.manifest, f.sig)).toBe("sample-1");
   });
 
@@ -109,7 +109,7 @@ describe("modules/verify", () => {
       { id: "throwaway", publicHex: hexOf(await crypto.subtle.exportKey("raw", pair.publicKey)) },
     ];
     expect(await verifyWithKeys(threw, canonicalManifest(manifest), hexOf(sig))).toBe("throwaway");
-    
+
     expect(await verifyWithKeys(SIGNER_KEYS, canonicalManifest(manifest), hexOf(sig))).toBeNull();
   });
 });

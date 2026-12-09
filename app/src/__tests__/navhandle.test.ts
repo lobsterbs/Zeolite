@@ -20,8 +20,6 @@ import { NAV, navEncode } from "../bootstrap/navguard";
 import { challengeReanchorUrl, derefSelfRoute, navhTailDest, navpResolve } from "../request";
 import { PAGE_MESSAGES, senderIsHostPage, senderIsProxiedPath } from "../cpgate";
 
-
-
 const KEY_A = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const KEY_B = b64uEncode(new Uint8Array(16).map((_, i) => 255 - i));
 
@@ -36,16 +34,16 @@ describe("navigation handle codec (#63)", () => {
     const dest = "https://secret.example/private?q=1";
     const token = encodeNavHandle(dest)!;
     expect(token).toBeTruthy();
-    
+
     expect(decodeNavHandle(token)).toBe("https://secret.example");
-    
+
     const url = buildNavHandleUrl(dest)!;
     expect(url.startsWith(NAVH + "/")).toBe(true);
     expect(url.endsWith("/private?q=1")).toBe(true);
     expect(decodeNavHandle(url.slice(NAVH.length + 1).split("/")[0])).toBe("https://secret.example");
     expect(decodeNavHandlePath(token + "/private")).toBe("https://secret.example/private");
     expect(decodeNavHandle(token + "/private")).toBeNull();
-    
+
     expect(new TextDecoder().decode(b64uDecode(token)!)).not.toContain("secret.example");
   });
 
@@ -72,20 +70,20 @@ describe("navigation handle codec (#63)", () => {
   it("survives a SW restart and a key rotation (decode walks history)", () => {
     setRouteKey(KEY_A);
     const token = encodeNavHandle("https://rotate.example/page")!;
-    
+
     setRouteKeys([KEY_B, KEY_A]);
     expect(decodeNavHandle(token)).toBe("https://rotate.example");
-    
+
     setRouteKeys([KEY_B]);
     expect(decodeNavHandle(token)).toBeNull();
   });
 
   it("is disjoint from route tokens in both directions", () => {
     setRouteKey(KEY_A);
-    
+
     const routeTail = encodeDest("https://example.com/").slice("/j/".length).split(/[?#]/)[0];
     expect(decodeNavHandle(routeTail)).toBeNull();
-    
+
     const handleToken = encodeNavHandle("https://example.com/")!;
     expect(decodePath("/j/" + handleToken)).toBeNull();
   });
@@ -94,7 +92,7 @@ describe("navigation handle codec (#63)", () => {
 describe("navHandle sender gate (#41/#63)", () => {
   it("zl:navHandle is not a page-facing control message", () => {
     expect(PAGE_MESSAGES.has("zl:navHandle")).toBe(false);
-    
+
     expect(PAGE_MESSAGES.has("zl:mint")).toBe(true);
     expect(PAGE_MESSAGES.has("zl:getNetLog")).toBe(false);
   });
@@ -120,7 +118,7 @@ describe("navhTailDest (#143 follow-up: opaque-route relative recovery)", () => 
 
   it("resolves a token-bearing suffix against the token origin (#144)", () => {
     setRouteKey(KEY_A);
-    
+
     const tok = encodeNavHandle(PAGE)!;
     expect(navhTailDest(tok + "/lobsterbs/Zeolite/latest-commit", null, true, decodeNavHandle)).toBe(
       "https://github.com/lobsterbs/Zeolite/latest-commit",
@@ -129,12 +127,12 @@ describe("navhTailDest (#143 follow-up: opaque-route relative recovery)", () => 
 
   it("resolves an expired token head's suffix against the context origin (#395)", () => {
     setRouteKey(KEY_A);
-    const tok = encodeNavHandle(PAGE, -1)!; /* expired */
-    
+    const tok = encodeNavHandle(PAGE, -1)!;
+
     expect(navhTailDest(tok + "/dir/assets/x.js", "https://h.example/dir/page", true, never)).toBe(
       "https://h.example/dir/assets/x.js",
     );
-    
+
     expect(
       navhTailDest(tok + "/dir/assets/x.js", "https://h.example/dir/page?tab=1", true, never),
     ).toBe("https://h.example/dir/assets/x.js");
@@ -142,13 +140,11 @@ describe("navhTailDest (#143 follow-up: opaque-route relative recovery)", () => 
 
   it("resolves an expired new-shape tail as an absolute path via the context (#144)", () => {
     setRouteKey(KEY_A);
-    const tok = encodeNavHandle(PAGE, -1)!; /* expired */
+    const tok = encodeNavHandle(PAGE, -1)!;
     expect(
       navhTailDest(tok + "/lobsterbs/Zeolite/latest-commit", PAGE + "?tab=readme", true, decodeNavHandle),
     ).toBe("https://github.com/lobsterbs/Zeolite/latest-commit");
   });
-
-  
 
   it("returns null for a token-shaped suffix tail with no context and a dead token", () => {
     setRouteKey(KEY_A);
@@ -164,7 +160,7 @@ describe("navhTailDest (#143 follow-up: opaque-route relative recovery)", () => 
 
   it("keeps the honest null for a token-shaped bare tail even with a context", () => {
     setRouteKey(KEY_A);
-    const tok = encodeNavHandle(PAGE, -1)!; /* expired */
+    const tok = encodeNavHandle(PAGE, -1)!;
     expect(navhTailDest(tok, PAGE, true, decodeNavHandle)).toBeNull();
   });
 
@@ -183,9 +179,9 @@ describe("handle URL shape (#144: opaque host, visible path)", () => {
     const url = buildNavHandleUrl("https://secret.example/dir/page.html?q=1#frag")!;
     expect(url.startsWith(NAVH + "/")).toBe(true);
     expect(url.endsWith("/dir/page.html?q=1#frag")).toBe(true);
-    
+
     expect(url).not.toContain("secret.example");
-    
+
     const tok = url.slice(NAVH.length + 1).split("/")[0];
     expect(decodeNavHandlePath(tok + "/dir/page.html")).toBe("https://secret.example/dir/page.html");
   });
@@ -195,7 +191,7 @@ describe("handle URL shape (#144: opaque host, visible path)", () => {
     const url = buildNavHandleUrl("https://example.com/dir/page.html#sec")!;
     const d = decodeClientUrl(new URL(url, "https://engine.example"));
     expect(d).toBe("https://example.com/dir/page.html#sec");
-    
+
     const m = navEncode("https://example.com/p#old");
     const dm = decodeClientUrl(new URL("https://engine.example" + m, "https://engine.example"));
     expect(dm).toBe("https://example.com/p#old");
@@ -240,7 +236,7 @@ describe("client-URL destination derivation (#151)", () => {
   });
 
   it("falls back to the legacy /zl/ route when the prefix does not match (#107 phase 2)", () => {
-    
+
     const tail = b64uEncode(
       new TextEncoder().encode("https://example.com/dir/page.html?q=1"),
     );
@@ -289,7 +285,7 @@ describe("parent-relative route resolution (#101/#157)", () => {
 
   it("recovers an expired NAVH parent for its prel tail (#393)", () => {
     setRouteKey(KEY_A);
-    const tok = encodeNavHandle("https://example.com/dir/page.html", -1)!; /* expired */
+    const tok = encodeNavHandle("https://example.com/dir/page.html", -1)!;
     const path =
       "/__zl_navh__/" + tok + "/dir/page.html/__zl_prel__/" + encodeURIComponent("/img/logo.png");
     expect(navpResolve(path)).toBe("https://example.com/img/logo.png");
@@ -324,7 +320,6 @@ describe("parent-relative route resolution (#101/#157)", () => {
     expect(navpResolve("/j/abc")).toBeNull();
   });
 
-  
   it("strips an engine-origin absolute tail to the site path", () => {
     setRouteKey(KEY_A);
     const parent = encodeDest("https://example.com/dir/page.html");
@@ -348,8 +343,6 @@ describe("parent-relative route resolution (#101/#157)", () => {
     expect(navpResolve(path, "https://engine.host")).toBe("https://example.com/error/e.gif?x=1");
   });
 });
-
-
 
 describe("NAVH tail origin binding (#202)", () => {
   it("rejects separator-led and absolute tails off the minted origin", () => {
@@ -377,7 +370,7 @@ describe("NAVH tail origin binding (#202)", () => {
     expect(decodeNavHandlePath(token + "/dir/page.html")).toBe(
       "https://site.example/dir/page.html",
     );
-    
+
     const url = buildNavHandleUrl("https://example.com/%2Ffoo")!;
     expect(decodeClientUrl(new URL("http://engine.example" + url))).toBe(
       "https://example.com//foo",
@@ -385,19 +378,17 @@ describe("NAVH tail origin binding (#202)", () => {
   });
 });
 
-
-
 describe("senderIsHostPage (#170: the host gate fails closed)", () => {
   const O = "http://engine.example";
   it("accepts only the engine's host pages", () => {
     expect(senderIsHostPage(O + "/", O)).toBe(true);
     expect(senderIsHostPage(O + "/index.html", O)).toBe(true);
     expect(senderIsHostPage(O + "/devtools.html", O)).toBe(true);
-    
+
     expect(senderIsHostPage(O + "/?view=browser", O)).toBe(true);
-    
+
     expect(senderIsHostPage(O + "/zlsw-register", O)).toBe(true);
-    
+
     expect(senderIsHostPage(O + "/zlsw/devtools.html", O)).toBe(true);
   });
   it("refuses proxied routes and extension code", () => {
@@ -414,7 +405,7 @@ describe("senderIsHostPage (#170: the host gate fails closed)", () => {
     expect(senderIsHostPage(O + "/app/unknown", O)).toBe(false);
     expect(senderIsHostPage("https://evil.example/", O)).toBe(false);
   });
-  
+
   it("resolves a relative tail against the effective base (#707)", () => {
     setRouteKey(KEY_A);
     const parent = encodeDest("https://example.com/dir/basedir/base.html");
@@ -439,7 +430,6 @@ describe("senderIsHostPage (#170: the host gate fails closed)", () => {
     ).toBe("https://example.com/dir/basedir/data.json");
   });
 });
-
 
 describe("prel tail on the handle route (google.com/ai reload class)", () => {
   it("peels a prel tail to the newer virtual state", () => {
@@ -520,7 +510,7 @@ describe("challengeReanchorUrl (#492-class handoff re-anchor)", () => {
       encodeURIComponent("https://example.com/sp/search?query=lawn");
     const out = challengeReanchorUrl(fixed);
     expect(out).toBeTruthy();
-    
+
     expect(out!.startsWith("/zlsw/navset?h=")).toBe(true);
     const u = new URL(out!, "https://engine.example");
     const ut = rawQueryParam(u.search, "u");
@@ -537,7 +527,6 @@ describe("challengeReanchorUrl (#492-class handoff re-anchor)", () => {
     expect(challengeReanchorUrl("not a url")).toBeNull();
   });
 });
-
 
 describe("guest registration gate (#477 wave 3)", () => {
   it("the swshim forward types are page-facing; spawn and host stay host-only", () => {

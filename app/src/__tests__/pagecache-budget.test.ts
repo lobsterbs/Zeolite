@@ -44,7 +44,6 @@ function setup(): void {
 
 const headers = { "cache-control": "max-age=600", "content-type": "text/plain" };
 
-
 function navReq(url: string): Request {
   return { url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request;
 }

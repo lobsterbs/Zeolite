@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { pageCacheMatch, pageCacheStore } from "../request";
 
-
-
 const pages = new Map<string, Response>();
 const metadata = new Map<string, Response>();
 
@@ -51,7 +49,7 @@ const big = () => new Response("x".repeat(4 * MB), { headers });
 describe("#820 warm page cache", () => {
   it("evicts only the storing client's LRU rows at its per-client byte share", async () => {
     setup();
-    
+
     for (let i = 0; i < 4; i++) {
       const url = `https://cdn.example/b-${i}`;
       expect(await pageCacheStore(new Request(url), big(), false, undefined, "clientB")).not.toBeNull();
@@ -60,9 +58,9 @@ describe("#820 warm page cache", () => {
       const url = `https://cdn.example/a-${i}`;
       expect(await pageCacheStore(new Request(url), big(), false, undefined, "clientA")).not.toBeNull();
     }
-    expect(pages.has("https://cdn.example/a-0")).toBe(false); /* clientA's own LRU evicted */
+    expect(pages.has("https://cdn.example/a-0")).toBe(false);
     expect(pages.has("https://cdn.example/a-16")).toBe(true);
-    for (let i = 0; i < 4; i++) expect(pages.has(`https://cdn.example/b-${i}`)).toBe(true); /* clientB untouched */
+    for (let i = 0; i < 4; i++) expect(pages.has(`https://cdn.example/b-${i}`)).toBe(true);
     const row = JSON.parse(await metadata.get("https://cdn.example/a-16")!.clone().text());
     expect(row).toMatchObject({ client: "clientA" });
     expect(row.bytes).toBe(4 * MB);

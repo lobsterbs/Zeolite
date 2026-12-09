@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
 import { locationTargetingEnabled } from "../swstate";

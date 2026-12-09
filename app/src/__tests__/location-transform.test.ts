@@ -37,7 +37,7 @@ describe("location policy transform wiring", () => {
     expect(state.freed).toBe(1);
   });
   it("keeps legacy mode when the initiating page is unknown", async () => {
-    
+
     selectExperimental({ hybridLocation: false });
     await rewriteJsBody("location.pathname", "https://page.example/code.js");
     expect(state.seen[0]).toEqual(["https://page.example/code.js", "legacy", 2097152]);

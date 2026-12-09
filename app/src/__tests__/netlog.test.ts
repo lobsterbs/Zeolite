@@ -9,8 +9,6 @@ import {
   stampNetGeneration,
 } from "../netlog";
 
-
-
 function entry(n: number) {
   return {
     method: "GET",

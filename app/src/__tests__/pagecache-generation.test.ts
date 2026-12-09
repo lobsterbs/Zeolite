@@ -2,14 +2,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { syncCacheGeneration } from "../request";
 import { ZEOLITE_BASE_VERSION } from "../swstate";
 
-
-
 type Store = Map<string, Response>;
 const gen = new Map() as Store;
 const deleted: string[] = [];
 
 function vm(m: Store) {
-  
+
   const keyOf = (req: Request | string) => (typeof req === 'string' ? req : req.url);
   return {
     match: async (req: Request | string) => m.get(keyOf(req))?.clone() ?? null,

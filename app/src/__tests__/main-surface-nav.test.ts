@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -33,7 +31,6 @@ import { setQueryRoutes, VCTX } from "../swstate";
 
 const ORIGIN = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
-
 
 const SERVICELOGIN = "https://accounts.google.com/ServiceLogin?hl=en&passive=true";
 const GOOGLE_HOME = "https://www.google.com/";
@@ -70,7 +67,7 @@ const textBody = () => new Response("ok", { headers: { "content-type": "text/pla
 const destOf = (i: number) => transportMock.inits[i]?.headers?.get("sec-fetch-dest") ?? null;
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -85,7 +82,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  
+
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -106,16 +103,15 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    
+
     expect(transportMock.urls[0]).toBe(SERVICELOGIN);
     expect(destOf(0)).toBe("document");
     expect(transportMock.inits[0]?.headers?.get("sec-fetch-mode")).toBe("navigate");
-    /* the proven-working set carries no Sec-Fetch-User */
     expect(transportMock.inits[0]?.headers?.get("sec-fetch-user")).toBeNull();
   });
 
   it("a subframe client's same-shaped navigation keeps the physical iframe destination (differential)", async () => {
-    
+
     establishContext(VCTX, "c-sub", GOOGLE_HOME, "window");
     const committed = buildQueryHandleUrl("https://widget.example/frame-page")!;
     transportMock.queue = [textBody()];
@@ -127,7 +123,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("the pane's document serve stamps the resulting client's surface (establishment wiring)", async () => {
-    
+
     const paneCommitted = buildQueryHandleUrl(GOOGLE_HOME)!;
     transportMock.queue = [textBody()];
     const pane = mkEvent(ORIGIN + paneCommitted, "navigate", "iframe", "GET", "c-0", "c-pane");
@@ -136,7 +132,6 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     expect(first.status).toBe(200);
     expect(transportMock.calls).toBe(1);
 
-    
     const committed = buildQueryHandleUrl(SERVICELOGIN)!;
     transportMock.queue = [textBody()];
     const nav = mkEvent(ORIGIN + committed, "navigate", "iframe", "GET", "c-pane", "c-pane-3");
@@ -148,7 +143,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("a restarted worker restores the surface from the committed client URL (rehydrate)", async () => {
-    
+
     const paneUrl = ORIGIN + buildQueryHandleUrl(GOOGLE_HOME)!;
     vi.stubGlobal("self", {
       location: { origin: ORIGIN },
@@ -178,7 +173,7 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
   });
 
   it("the marker fallback stays iframe even for a main-surface client (fail closed, #612)", async () => {
-    
+
     establishContext(VCTX, "c-pane", GOOGLE_HOME, "window", true);
     const marker = "/__zl_nav__/" + b64uEncode(new TextEncoder().encode(SERVICELOGIN));
     transportMock.queue = [textBody()];
@@ -189,7 +184,6 @@ describe("main-surface tab navigation stamps sec-fetch-dest document (#611)", ()
     expect(destOf(0)).toBe("iframe");
   });
 });
-
 
 beforeEach(() => {
   navLoopResetForTests();

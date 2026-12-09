@@ -1,5 +1,3 @@
-
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { transport } = vi.hoisted(() => ({
@@ -111,7 +109,6 @@ describe("pageCacheStore/Match variant selection (#557)", () => {
       new Request("https://e.example/p", { headers: { "accept-language": "nb-NO" } }),
     );
     expect(other).toBeNull();
-    /* Headers field names are case-insensitive on both sides. */
     const caseless = await pageCacheMatch(
       new Request("https://e.example/p", { headers: { "ACCEPT-LANGUAGE": "en-US" } }),
     );
@@ -134,10 +131,10 @@ describe("pageCacheStore/Match variant selection (#557)", () => {
     const hit = await pageCacheMatch(
       new Request("https://e.example/q", { headers: { "accept-language": "en" } }),
     );
-    
+
     expect(hit && hit.headers.get("x-zl-vary")).toBe("accept-language");
     expect(hit && hit.headers.get("x-zl-vary-values")).toBe(JSON.stringify(["en"]));
-    
+
     expect(hit && hit.headers.get("vary")).toBe("Accept-Language");
   });
 });

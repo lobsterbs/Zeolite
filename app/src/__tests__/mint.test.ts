@@ -10,8 +10,6 @@ import {
   setScheme,
 } from "../codec";
 
-
-
 beforeEach(() => {
   setScheme("/j/");
   setRouteKey(null);
@@ -59,7 +57,7 @@ describe("minted route contract (#54 seam)", () => {
   it("a rotated key strands existing routes; a fresh mint rides the new key", () => {
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     const old = encodeDest("https://rotate.example/private");
-    
+
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => 255 - i)));
     expect(decodePath(old)).toBeNull();
     expect(decodePath(encodeDest("https://rotate.example/private"))).toBe("https://rotate.example/private");

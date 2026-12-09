@@ -3,8 +3,6 @@ import { makeRel, navqToken, NAVP } from "../bootstrap/navguard";
 import { routeAnchor } from "../bootstrap/mint";
 import { setRouteKey, setScheme } from "../codec";
 
-
-
 const ENGINE = "https://engine.host";
 const TOK = "mac-verified-token";
 
@@ -17,7 +15,7 @@ describe("navqToken (raw zlNavh extractor)", () => {
   it("returns null without the param or without a search", () => {
     expect(navqToken("")).toBeNull();
     expect(navqToken("?a=1&b=2")).toBeNull();
-    
+
     expect(navqToken("?zlNavh=")).toBeNull();
     expect(navqToken("?zlNavh=&a=1")).toBeNull();
   });
@@ -30,7 +28,6 @@ describe("makeRel token arm (#511 query-shape parents)", () => {
   });
 
   it("re-emits a 1-segment parent with the token in the prel search", () => {
-    /* the capture shape: a committed page at /ServiceLogin?zlNavh=tok */
     const rel = makeRel("/ServiceLogin", ENGINE, TOK)!;
     expect(rel("/gsi/iframe/select?theme=glif")).toBe(
       "/ServiceLogin" + NAVP + "/" + encodeURIComponent("/gsi/iframe/select?theme=glif") + "?zlNavh=" + TOK,
@@ -38,7 +35,7 @@ describe("makeRel token arm (#511 query-shape parents)", () => {
   });
 
   it("re-emits a deeper parent through the token arm too (token wins over prefix)", () => {
-    
+
     const rel = makeRel("/v3/signin/identifier", ENGINE, TOK)!;
     expect(rel("/x/y?a=1")).toBe(
       "/v3/signin/identifier" + NAVP + "/" + encodeURIComponent("/x/y?a=1") + "?zlNavh=" + TOK,
@@ -61,14 +58,14 @@ describe("makeRel token arm (#511 query-shape parents)", () => {
   });
 
   it("never activates the token arm for engine surfaces (routeAnchor refuses them)", () => {
-    
+
     expect(makeRel("/zlsw", ENGINE, TOK)!("/x/y")).toBeNull();
     expect(makeRel("/bootstrap.js", ENGINE, TOK)!("/x")).toBeNull();
   });
 
   it("never anchors the engine root, a marker parent or a token-shaped parent", () => {
     expect(makeRel("/", ENGINE, TOK)!("/x")).toBeNull();
-    
+
     const marker = makeRel("/__zl_nav__/abc", ENGINE, TOK)!;
     expect(marker("/x/y")).toBe("/__zl_nav__/abc" + NAVP + "/" + encodeURIComponent("/x/y"));
   });

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { establishContext, establishFromClientUrl, navRealmDest, pruneDeadWindowContexts, unambiguousWindowContext, vouchesBrowsingSurface, type VirtualContext } from "../vctx";
 
-
-
 const signIn = (map: Map<string, VirtualContext>, id = "w1") =>
   establishContext(
     map,
@@ -109,8 +107,6 @@ describe("navigation realm fallback (#708 run-8 class)", () => {
   });
 });
 
-
-
 const checkConnection = (map: Map<string, VirtualContext>, id = "f1") =>
   establishContext(
     map,
@@ -184,10 +180,6 @@ describe("navigation realm fallback, subframe tier (#708 run-12 race)", () => {
   });
 });
 
-
-
-
-
 const signInPane = (map: Map<string, VirtualContext>, id = "p1") =>
   establishContext(
     map,
@@ -239,14 +231,12 @@ describe("navigation realm fallback, pane main-surface tier (#708 run-20 race)",
   });
 });
 
-
-
 describe("dead window context pruning (#708 run-20 pool honesty)", () => {
   it("prunes a dead foreign context and unblocks the strict pass", async () => {
     const map = fresh();
     signIn(map);
     establishContext(map, "d1", "https://example.com/", "window", false, true);
-    
+
     const clients = { get: async (id: string) => (id === "d1" ? null : { id }) };
     await pruneDeadWindowContexts(map, clients, new Promise(() => {}));
     expect(unambiguousWindowContext(map)?.targetOrigin).toBe(
@@ -271,7 +261,6 @@ describe("dead window context pruning (#708 run-20 pool honesty)", () => {
     expect(map.size).toBe(1);
   });
 });
-
 
 describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 race)", () => {
   it("resolves the botguard home when the pane AND the CheckConnection widget both carry the #611 shape (the run-21 pool)", () => {
@@ -325,9 +314,8 @@ describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 ra
     ).toBeNull();
   });
 
-  
   it("resolves the botguard home when the pane's vouch rides the boot-page bridge root and the widget established first (the run-23 pool)", async () => {
-    
+
     const bootClients = (c: unknown): { get(id: string): Promise<unknown> } => ({
       get: (_id: string) => Promise.resolve(c),
     });
@@ -369,7 +357,6 @@ describe("navigation realm fallback, browsing-surface vouch tier (#708 run-21 ra
   });
 });
 
-
 describe("browsing-surface vouch (#708 run-21 oracle)", () => {
   const neverBudget = (): Promise<never> => new Promise(() => {});
   const smallBudget = (): Promise<unknown> =>
@@ -399,7 +386,6 @@ describe("browsing-surface vouch (#708 run-21 oracle)", () => {
     ).resolves.toBe(true);
   });
 
-  
   it("vouches a visible root that is the split-origin boot-page bridge (nested host-path client, the run-23 conviction)", async () => {
     const boot = { type: "window", frameType: "nested", url: "https://content.example/zlsw-register" };
     await expect(

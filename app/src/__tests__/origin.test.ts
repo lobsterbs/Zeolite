@@ -115,7 +115,6 @@ describe("senderVirtualOrigin (bug-scout: control-message sender verification)",
   });
 });
 
-
 describe("senderVirtualOrigin on NAVH handle routes (#193)", () => {
   const ENGINE = "https://engine.host";
 
@@ -156,7 +155,6 @@ describe("virtualRefererFallback (#127: origin-only referrer policy)", () => {
     expect(virtualRefererFallback("data:text/plain,hi")).toBeNull();
   });
 });
-
 
 describe("virtualOriginHeaders engine-route initiator (#714)", () => {
   const ENGINE = "https://engine.host";

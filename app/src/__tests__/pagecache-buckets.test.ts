@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import { ASSET_BUCKET, PAGE_BUCKET, pageCacheClear, pageCacheMatch, pageCacheStore } from "../request";
 
-
-
 type Store = Map<string, Response>;
 const pages = new Map() as Store;
 const pagesIndex = new Map() as Store;
@@ -46,7 +44,6 @@ function setup(): void {
   };
 }
 
-
 function navReq(url: string): Request {
   return { url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request;
 }
@@ -70,7 +67,6 @@ describe("asset bucket routing and budgets (#688)", () => {
     expect(assets.has("https://site.example/app.js")).toBe(true);
     expect(assets.has("https://site.example/doc")).toBe(false);
     expect(pages.has("https://site.example/app.js")).toBe(false);
-    /* match routes by the same request shape */
     expect(((await pageCacheMatch(nav, () => {}, {})) ?? new Response("")).headers.get("content-type")).toContain("text/plain");
     expect(await (await pageCacheMatch(sub, () => {}, {}))?.text()).toBe("asset");
   });
@@ -78,7 +74,7 @@ describe("asset bucket routing and budgets (#688)", () => {
   it("evicts asset entries only within the asset byte budget", async () => {
     setup();
     expect(await pageCacheStore(navReq("https://site.example/keep-page"), new Response("p", { headers: imm }))).not.toBeNull();
-    
+
     const seedBytes = ASSET_BUCKET.storeMax;
     const seedCount = Math.ceil(ASSET_BUCKET.totalMax / seedBytes) + 2;
     for (let i = 0; i < seedCount; i++) {
@@ -91,7 +87,6 @@ describe("asset bucket routing and budgets (#688)", () => {
     expect(assets.has("https://cdn.example/seed-0")).toBe(false);
     expect(assets.has("https://cdn.example/seed-1")).toBe(false);
     expect(assets.has("https://cdn.example/seed-" + (seedCount - 1))).toBe(true);
-    /* the page bucket never joins an asset eviction */
     expect(pages.has("https://site.example/keep-page")).toBe(true);
   });
 

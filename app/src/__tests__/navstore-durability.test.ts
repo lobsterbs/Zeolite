@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navGet, navGetSync, navPut, navStoreReset, type NavRec } from "../navstore";
 
-
-
 const rec = (n: number): NavRec => ({
   token: "tok" + n,
   exp: Date.now() + 60000,
@@ -29,7 +27,7 @@ describe("#827 navPut durability", () => {
   it("after the awaited write-through, a simulated worker restart still resolves from IDB", async () => {
     const u = new URL("https://engine.example/dur-b");
     await navPut("c2", u, rec(2));
-    navStoreReset(); 
+    navStoreReset();
     const hit = await navGet("c2", u);
     expect(hit?.token).toBe("tok2");
     expect(hit?.origin).toBe("https://site.example");
@@ -44,9 +42,9 @@ describe("#827 navPut durability", () => {
     navStoreReset();
     const u = new URL("https://engine.example/dur-c");
     await expect(navPut("c3", u, rec(3))).resolves.toBeUndefined();
-    
+
     expect(navGetSync("c3", u)?.token).toBe("tok3");
-    
+
     navStoreReset();
     await expect(navGet("c3", u)).resolves.toBeNull();
   });

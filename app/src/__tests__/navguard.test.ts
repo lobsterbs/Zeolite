@@ -6,11 +6,9 @@ const LOC = "https://engine.host/j/abc";
 const ENGINE = "https://engine.host";
 const REAL = "https://real.site/x";
 
-
 async function settle() {
   for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
 }
-
 
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
@@ -123,7 +121,7 @@ describe("applyNavGuard", () => {
     expect(a.href).toBe(REAL); // reads return what the page wrote
     const f = e.iframe.make();
     f.src = REAL;
-    expect(e.iframe.read(f)).toBe(""); /* defer: blanked inside the write */
+    expect(e.iframe.read(f)).toBe("");
     const l = e.link.make();
     l.href = REAL;
     expect(e.link.read(l)).toBe("");
@@ -131,7 +129,7 @@ describe("applyNavGuard", () => {
     fo.action = REAL;
     expect(e.form.read(fo)).toBe("");
     await settle();
-    expect(e.iframe.read(f)).toBe(navEncode(REAL)); /* mint refused: marker */
+    expect(e.iframe.read(f)).toBe(navEncode(REAL));
     expect(e.link.read(l)).toBe(navEncode(REAL));
     expect(e.form.read(fo)).toBe(navEncode(REAL));
   });
@@ -142,7 +140,7 @@ describe("applyNavGuard", () => {
     for (const v of ["/local", "img.png", "?q=1"]) {
       a.href = v;
       expect(e.anchor.read(a)).toBe("/j/abc" + NAVP + "/" + encodeURIComponent(v));
-      expect(a.href).toBe(v); /* reads stay page-truthful */
+      expect(a.href).toBe(v);
     }
     for (const v of ["https://engine.host/j/zzz", "data:text/html,x", "mailto:a@b.c", "#frag", ""]) {
       a.href = v;
@@ -169,14 +167,14 @@ describe("applyNavGuard", () => {
     const e = makeEnv();
     const a = e.anchor.make();
     a.setAttribute("href", REAL);
-    expect(a.getAttribute("href")).toBe(navEncode(REAL)); /* swap: marker sync */
+    expect(a.getAttribute("href")).toBe(navEncode(REAL));
     a.setAttribute("href", "/local");
     expect(a.getAttribute("href")).toBe("/j/abc" + NAVP + "/" + encodeURIComponent("/local"));
     a.setAttribute("title", REAL);
     expect(a.getAttribute("title")).toBe(REAL);
     const fo = e.form.make();
     fo.setAttribute("action", "https://real.site/login");
-    expect(fo.getAttribute("action")).toBe(""); /* defer: blanked first */
+    expect(fo.getAttribute("action")).toBe("");
     await settle();
     expect(fo.getAttribute("action")).toBe(navEncode("https://real.site/login"));
   });
@@ -185,10 +183,10 @@ describe("applyNavGuard", () => {
     const e = makeEnv();
     const win = e.w.open(REAL, "_blank");
     expect(win).toBeTruthy();
-    expect(e.opened[0][0]).toBe(navEncode(REAL)); /* marker popup, no mint (#412) */
+    expect(e.opened[0][0]).toBe(navEncode(REAL));
     expect(e.opened[0][1]).toBe("_blank");
     await settle();
-    expect(e.wins[0]._hrefs).toEqual([]); /* nothing left to drive */
+    expect(e.wins[0]._hrefs).toEqual([]);
     e.w.open("/local");
     expect(e.opened[1][0]).toBe("/local");
     e.w.open();
@@ -216,7 +214,7 @@ describe("applyNavGuard", () => {
   });
 
   it("overrides document.referrer to the empty string (#32/#35)", () => {
-    
+
     const doc: Record<string, any> = {};
     Object.defineProperty(doc, "referrer", {
       configurable: true,
@@ -256,12 +254,11 @@ describe("applyNavGuard", () => {
     const e = makeEnv();
     const win = e.w.open(REAL);
     expect(win).toBeTruthy();
-    expect(e.opened[0][0]).toBe(navEncode(REAL)); /* marker popup, no mint (#412) */
+    expect(e.opened[0][0]).toBe(navEncode(REAL));
     await settle();
-    expect(e.wins[0]._hrefs).toEqual([]); /* nothing left to drive */
+    expect(e.wins[0]._hrefs).toEqual([]);
   });
 });
-
 
 function makeNavEnv() {
   const listeners: Array<(e: any) => void> = [];
@@ -322,7 +319,7 @@ describe("navigation api guard (#39)", () => {
     e.fire({ cancelable: true, destination: { url: REAL, sameDocument: false }, preventDefault() { prevented = true; } });
     expect(prevented).toBe(true);
     await settle();
-    expect(e.navigated).toEqual([navEncode(REAL)]); /* mint refused: marker */
+    expect(e.navigated).toEqual([navEncode(REAL)]);
   });
 
   it("leaves engine-origin, relative and opaque destinations native", () => {
@@ -370,7 +367,6 @@ describe("navigation api guard (#39)", () => {
   });
 });
 
-
 describe("meta refresh guard (#39 residual)", () => {
   function makeMetaEnv() {
     const meta = makeClass("content");
@@ -394,7 +390,7 @@ describe("meta refresh guard (#39 residual)", () => {
     const el = refreshMeta(meta);
     el.content = "5; url=" + REAL;
     expect(meta.read(el)).toBe("5; url=" + navEncode(REAL));
-    expect(el.content).toBe("5; url=" + REAL); /* reads stay page-truthful */
+    expect(el.content).toBe("5; url=" + REAL);
   });
 
   it("rewires setAttribute content on refresh metas only", () => {
@@ -431,8 +427,6 @@ describe("meta refresh guard (#39 residual)", () => {
     expect(d.getAttribute("content")).toBe("1; url=\"" + navEncode(REAL) + "\"");
   });
 });
-
-
 
 function makeParserEnv() {
   const iframe = makeClass("src");
@@ -478,9 +472,9 @@ describe("parser-inserted iframe guard", () => {
     const e = makeParserEnv();
     const f = frame({ src: REAL });
     e.fire([{ type: "childList", addedNodes: [f] }]);
-    expect(f._attrs.src).toBe(""); /* blanked inside the observer microtask */
+    expect(f._attrs.src).toBe("");
     await settle();
-    expect(f._attrs.src).toBe(navEncode(REAL)); /* mint refused: marker */
+    expect(f._attrs.src).toBe(navEncode(REAL));
   });
 
   it("descends into an added subtree and covers FRAME too", async () => {
@@ -541,7 +535,7 @@ describe("parser-inserted iframe guard", () => {
     const body = "<script>var src = '" + REAL + "';</script>";
     const f = frame({ srcdoc: body });
     e.fire([{ type: "childList", addedNodes: [f] }]);
-    
+
     expect(f._attrs.srcdoc).toBe(body);
   });
 
@@ -561,7 +555,7 @@ describe("parser-inserted iframe guard", () => {
         return 1;
       },
     };
-    applyNavGuard(w, LOC, ENGINE); /* must not throw, must not observe */
+    applyNavGuard(w, LOC, ENGINE);
   });
 });
 
@@ -581,7 +575,7 @@ describe("setAttribute robustness (#59)", () => {
     const e = makeEnv();
     const a = e.anchor.make();
     a.setAttribute("href", REAL);
-    expect(a.href).toBe(REAL); /* the page wrote REAL, not the marker */
+    expect(a.href).toBe(REAL);
     expect(a.getAttribute("href")).toBe(navEncode(REAL));
   });
 });
@@ -608,7 +602,7 @@ describe("srcdoc guard (#58)", () => {
     const el = srcdoc.make();
     el.srcdoc = DOC;
     expect(srcdoc.read(el)).toBe(WANTED);
-    expect(el.srcdoc).toBe(DOC); /* reads stay page-truthful */
+    expect(el.srcdoc).toBe(DOC);
   });
 
   it("rewires srcdoc through setAttribute", () => {
@@ -626,8 +620,6 @@ describe("srcdoc guard (#58)", () => {
     expect(srcdoc.read(el)).toBe(doc);
   });
 });
-
-
 
 describe("inline child realm guard (#58 follow-up)", () => {
   function makeChildRealm() {
@@ -675,7 +667,7 @@ describe("inline child realm guard (#58 follow-up)", () => {
       },
     };
   }
-  
+
   function swapDoc(child: ReturnType<typeof makeChildRealm>) {
     child.doc = { baseURI: LOC, documentElement: { tag: "html" } };
     child.win.document = child.doc;
@@ -804,12 +796,12 @@ describe("inline child realm guard (#58 follow-up)", () => {
       get: () => ({ baseURI: LOC }),
     });
     parent.fire([{ type: "childList", addedNodes: [cross, g] }]);
-    expect(good.moInstalls.length).toBe(1); /* the sibling still got guarded */
+    expect(good.moInstalls.length).toBe(1);
   });
 
   it("re-drives a navigation exactly once in a twice-guarded realm", async () => {
     const e = makeNavEnv();
-    applyNavGuard(e.w, LOC, ENGINE); /* second guard on the same realm */
+    applyNavGuard(e.w, LOC, ENGINE);
     let prevented = 0;
     e.fire({
       cancelable: true,
@@ -824,8 +816,6 @@ describe("inline child realm guard (#58 follow-up)", () => {
     expect(e.navigated).toEqual([navEncode(REAL)]);
   });
 });
-
-
 
 describe("navguard mint seams (#54 residual 3)", () => {
   function stubMint(route: string) {
@@ -848,10 +838,10 @@ describe("navguard mint seams (#54 residual 3)", () => {
     const e = makeEnv();
     const a = e.anchor.make();
     a.href = "https://mint1.site/x";
-    expect(e.anchor.read(a)).toBe(navEncode("https://mint1.site/x")); /* marker sync */
+    expect(e.anchor.read(a)).toBe(navEncode("https://mint1.site/x"));
     await settle();
     expect(e.anchor.read(a)).toBe("/j/m1");
-    expect(a.href).toBe("https://mint1.site/x"); /* reads stay page-truthful */
+    expect(a.href).toBe("https://mint1.site/x");
   });
 
   it("defer rows upgrade the blank to the minted route", async () => {
@@ -871,7 +861,6 @@ describe("navguard mint seams (#54 residual 3)", () => {
     a.setAttribute("href", "https://mint3.site/x");
     a.setAttribute("href", "/local");
     await settle();
-    /* upgrade dropped: the newer relative write re-emitted (#109) */
     expect(a.getAttribute("href")).toBe("/j/abc" + NAVP + "/" + encodeURIComponent("/local"));
   });
 
@@ -897,14 +886,14 @@ describe("navguard mint seams (#54 residual 3)", () => {
     e.w.open("https://mint5.site/x", "_blank");
     expect(e.opened[0][0]).toBe(navEncode("https://mint5.site/x"));
     await settle();
-    expect(e.wins[0]._hrefs).toEqual([]); /* no mint upgrade, nothing left to drive */
+    expect(e.wins[0]._hrefs).toEqual([]);
   });
 
   it("window.open with noopener opens the marker route synchronously (#412)", async () => {
     stubMint("/j/m8");
     const e = makeEnv();
     const ret = e.w.open("https://mint8.site/x", "_blank", "noopener");
-    expect(ret).toBeTruthy(); /* the native return forwards untouched */
+    expect(ret).toBeTruthy();
     expect(e.opened[0]).toEqual([navEncode("https://mint8.site/x"), "_blank", "noopener"]);
   });
 
@@ -933,7 +922,7 @@ describe("navguard mint seams (#54 residual 3)", () => {
   });
 
   it("a refused mint degrades to the marker, never a hang", async () => {
-    vi.stubGlobal("navigator", { serviceWorker: {} }); /* controller absent */
+    vi.stubGlobal("navigator", { serviceWorker: {} });
     const e = makeEnv();
     const f = e.iframe.make();
     f.src = "https://mint7.site/x";
@@ -947,15 +936,15 @@ describe("runtime SRI neutralization (#77)", () => {
     const e = makeEnv();
     const s = e.script.make();
     s.integrity = "sha384-abc";
-    expect(e.script.read(s)).toBeUndefined(); /* the browser attribute never gets the hash */
-    expect(s.integrity).toBe("sha384-abc"); /* the page read sees its own write */
+    expect(e.script.read(s)).toBeUndefined();
+    expect(s.integrity).toBe("sha384-abc");
     s.setAttribute("integrity", "sha384-def");
     expect(s.getAttribute("integrity")).toBeNull();
     expect(s.integrity).toBe("sha384-def");
     const l = e.link.make();
     l.setAttribute("integrity", "sha384-xyz");
-    expect(l.getAttribute("integrity")).toBeNull(); /* swallowed, not stored */
-    l.setAttribute("href", REAL); /* the chained href guard still routes */
+    expect(l.getAttribute("integrity")).toBeNull();
+    l.setAttribute("href", REAL);
     expect(l.getAttribute("href")).not.toBe(REAL);
   });
 });
@@ -975,7 +964,7 @@ describe("popup activation guard (#106)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-  
+
   function makeClickEnv() {
     const anchor = makeClass("href");
     const listeners: Record<string, Array<(e: any) => void>> = {};
@@ -997,7 +986,7 @@ describe("popup activation guard (#106)", () => {
   }
   function rawAnchor(anchor: ReturnType<typeof makeClass>, href: string, target: string) {
     const a = anchor.make();
-    anchor.set(a, href); /* HTML-parsed value: the hooks never saw it */
+    anchor.set(a, href);
     a.tagName = "A";
     a.target = target;
     return a;
@@ -1022,10 +1011,10 @@ describe("popup activation guard (#106)", () => {
     const ev = clickEv(rawAnchor(e.anchor, "https://pop1.site/x", "_blank"));
     fire(e, "click", ev);
     expect(ev.defaultPrevented).toBe(true);
-    expect(e.opened.length).toBe(1); /* same task: the activation is still live */
-    expect(e.opened[0][0]).toBe(navEncode("https://pop1.site/x")); /* marker, not the raw dest */
-    expect(e.opened[0][1]).toBe("_blank"); /* the anchor's target rides along */
-    expect(e.opened[0][2]).toBe("noopener"); /* target=_blank implies noopener, like the native activation */
+    expect(e.opened.length).toBe(1);
+    expect(e.opened[0][0]).toBe(navEncode("https://pop1.site/x"));
+    expect(e.opened[0][1]).toBe("_blank");
+    expect(e.opened[0][2]).toBe("noopener");
   });
 
   it("a middle-click auxclick is canceled and re-opened with no target name", () => {
@@ -1035,8 +1024,8 @@ describe("popup activation guard (#106)", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(e.opened.length).toBe(1);
     expect(e.opened[0][0]).toBe(navEncode("https://pop2.site/x"));
-    expect(e.opened[0][1]).toBe(""); /* no target: an unnamed window */
-    expect(e.opened[0][2]).toBe(""); /* no rel, no noopener feature */
+    expect(e.opened[0][1]).toBe("");
+    expect(e.opened[0][2]).toBe("");
   });
 
   it("a ctrl-click on a plain anchor re-opens through window.open", () => {
@@ -1057,10 +1046,10 @@ describe("popup activation guard (#106)", () => {
     fire(e, "auxclick", ev2);
     expect(ev1.defaultPrevented).toBe(true);
     expect(ev2.defaultPrevented).toBe(true);
-    expect(e.opened.length).toBe(1); /* the driven mark dedups the pair */
+    expect(e.opened.length).toBe(1);
     await settle();
     fire(e, "click", clickEv(a, { button: 1 }));
-    expect(e.opened.length).toBe(2); /* the mark cleared: a later press opens again */
+    expect(e.opened.length).toBe(2);
   });
 
   it("engine-route, relative and same-window plain clicks stay native", () => {
@@ -1070,9 +1059,9 @@ describe("popup activation guard (#106)", () => {
       fire(e, "click", ev);
       expect(ev.defaultPrevented).toBe(false);
     }
-    const plain = clickEv(rawAnchor(e.anchor, "https://pop5.site/x", "")); /* no popup class */
+    const plain = clickEv(rawAnchor(e.anchor, "https://pop5.site/x", ""));
     fire(e, "click", plain);
-    expect(plain.defaultPrevented).toBe(false); /* the navigate seam owns it */
+    expect(plain.defaultPrevented).toBe(false);
     expect(e.opened).toEqual([]);
   });
 
@@ -1088,7 +1077,7 @@ describe("popup activation guard (#106)", () => {
   });
 
   it("the popup path takes no mint: a controller-less realm opens the marker all the same", () => {
-    vi.stubGlobal("navigator", { serviceWorker: {} }); /* controller absent */
+    vi.stubGlobal("navigator", { serviceWorker: {} });
     const e = makeClickEnv();
     fire(e, "click", clickEv(rawAnchor(e.anchor, "https://pop7.site/x", "_blank")));
     expect(e.opened[0][0]).toBe(navEncode("https://pop7.site/x"));
@@ -1101,13 +1090,13 @@ describe("popup activation guard (#106)", () => {
     fire(e, "click", clickEv(a, { ctrlKey: true }));
     expect(e.opened.length).toBe(1);
     expect(e.opened[0][0]).toBe(navEncode("https://pop8.site/x"));
-    expect(e.opened[0][1]).toBe(""); 
+    expect(e.opened[0][1]).toBe("");
     expect(e.opened[0][2]).toBe("noopener");
   });
 });
 
 describe("child realm page-surface isolation (#108)", () => {
-  
+
   function makeSiteParent(frames: any[], site?: string) {
     const w: Record<string, any> = {
       MutationObserver: class {
@@ -1158,7 +1147,7 @@ describe("child realm page-surface isolation (#108)", () => {
     const child = childRealm();
     makeSiteParent([child.el], "tok");
     child.win.localStorage.setItem("k", "v");
-    expect(child.backing.get("zl:tok:k")).toBe("v"); /* site-scoped, not the raw proxy-origin surface */
+    expect(child.backing.get("zl:tok:k")).toBe("v");
     expect(child.win.localStorage.getItem("k")).toBe("v");
   });
 
@@ -1166,17 +1155,15 @@ describe("child realm page-surface isolation (#108)", () => {
     const child = childRealm();
     makeSiteParent([child.el]);
     child.win.localStorage.setItem("k", "v");
-    expect(child.backing.get("k")).toBe("v"); /* no prefix: native */
+    expect(child.backing.get("k")).toBe("v");
   });
 });
-
 
 describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", () => {
   it("excludes the renamer asset paths from the nav vocabulary", () => {
     expect(navExcluded("/evalrw.js")).toBe(true);
     expect(navExcluded("/rewriter_wasm.js")).toBe(true);
     expect(navExcluded("/rewriter_wasm_bg.wasm")).toBe(true);
-    /* a real site path is still re-emit vocabulary */
     expect(navExcluded("/signin/script.js")).toBe(false);
   });
 
@@ -1185,7 +1172,7 @@ describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", 
     expect(rel("https://engine.host/rewriter_wasm_bg.wasm")).toBe(null);
     expect(rel("https://engine.host/evalrw.js")).toBe(null);
     expect(rel("https://engine.host/rewriter_wasm.js")).toBe(null);
-    
+
     expect(rel("https://engine.host/site/script.js")).toBe(
       "/zl/abcdefghij1234" + NAVP + "/%2Fsite%2Fscript.js",
     );
@@ -1199,4 +1186,3 @@ describe("makeRel never re-emits the #726 renamer assets (pin-230 conviction)", 
     );
   });
 });
-

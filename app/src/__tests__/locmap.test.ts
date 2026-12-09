@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { applyLocMap } from "../bootstrap/locmap";
 
-
 function realm(extra: Record<string, unknown> = {}) {
   const sandbox: Record<string, unknown> = { ...extra };
   const ctx = vm.createContext(sandbox as unknown as object);
@@ -99,5 +98,4 @@ describe("locmap alias dispatch (#726 residual wave)", () => {
     expect(run("({})[Symbol.for('__zlLocation')]")).toBe(undefined);
   });
 
-  
 });

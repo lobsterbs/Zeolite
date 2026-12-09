@@ -23,9 +23,6 @@ function makeWin(subframe: boolean) {
   return { w, doc };
 }
 
-/* #842: a docwrite'd child realm must get its fetch hook BEFORE its
-   docwrite'd scripts run, and the async MO/load re-arm must not
-   clobber a fetch wrapper those scripts installed on top. */
 class FakeIFrame {
   _win: Record<string, any>;
   _doc: Record<string, any>;
@@ -72,7 +69,6 @@ describe("docwrite realm fetch arming (#842)", () => {
     const el = new FakeIFrame(child, doc);
     void el.contentDocument;
 
-    /* the engine hook must be in place before any docwrite'd script runs */
     expect(child.fetch).not.toBe(nativeFetch);
   });
 
@@ -85,19 +81,15 @@ describe("docwrite realm fetch arming (#842)", () => {
     const el = new FakeIFrame(child, doc);
     void el.contentDocument;
 
-    /* the docwrite'd script installs its own wrapper (JetStream's
-       preload-cache polyfill pattern) over the engine hook */
     const engineHook = child.fetch;
     const polyfill = async function polyfill() {};
     child.fetch = polyfill;
 
-    /* the async MO/load path fires guardChild again for the same doc */
     const loads = el.listeners.load ?? [];
     expect(loads.length).toBeGreaterThan(0);
     for (const fn of loads) fn();
     void el.contentDocument;
 
-    /* the wrapper stays outermost: applyReemit must not re-apply */
     expect(child.fetch).toBe(polyfill);
     expect(engineHook).not.toBe(polyfill);
   });

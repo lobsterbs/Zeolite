@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualOgsOrigin } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (origin: string) =>
   "https://ogs.google.com/widget/app/so?eom=1&awwd=1&origin=" +
@@ -57,7 +56,7 @@ describe("virtualOgsOrigin (#112 ogs class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/search";
     expect(virtualOgsOrigin(widget(ENGINE), ref, ENGINE))
       .toBe(widget("https://www.google.com"));
@@ -84,7 +83,6 @@ describe("virtualOgsOrigin (#112 ogs class)", () => {
     expect(virtualOgsOrigin(inUrl, "", ENGINE)).toBe(inUrl);
   });
 
-  
   it("repairs origin= from a zlNavh handle riding the widget URL (#703 wild)", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;

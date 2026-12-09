@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -36,7 +34,6 @@ const AUTHORIZE =
 const ME_HTM = "https://login.live.com/Me.htm?v=3";
 const AUTHORIZE_2 =
   "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20&sso_reload=true";
-
 
 function hop302(location: string, setCookies: string[]): Response {
   const r = new Response(null, { status: 302, headers: { location } });
@@ -95,7 +92,7 @@ describe("MSAL redirect chain through the handleFetch hop loop (#634/#431)", () 
       registration: { scope: ORIGIN + "/" },
       clients: { get: async () => null },
     });
-    
+
     const mem = new Map<string, Response>();
     vi.stubGlobal("caches", {
       open: async () => ({
@@ -123,16 +120,12 @@ describe("MSAL redirect chain through the handleFetch hop loop (#634/#431)", () 
     const served = await armed[0]!;
     expect(served.status).toBe(200);
 
-    
     expect(transportMock.urls).toEqual([AUTHORIZE, ME_HTM, AUTHORIZE_2]);
 
-    /* hop 1: fresh jar, no cookie sent */
     expect(transportMock.inits[0]?.headers?.get("cookie") ?? "").toBe("");
 
-    
     expect(transportMock.inits[1]?.headers?.get("cookie") ?? "").toBe("");
 
-    
     const hop3Cookie = transportMock.inits[2]?.headers?.get("cookie") ?? "";
     expect(hop3Cookie).toContain("ESTSSC=abc123");
     expect(hop3Cookie).toContain("ESTSAUTH=xyz");
@@ -143,7 +136,6 @@ describe("MSAL redirect chain through the handleFetch hop loop (#634/#431)", () 
     expect(hop3Cookie).not.toContain("SSOLive");
     expect(hop3Cookie).not.toContain("SSOMs");
 
-    
     const all = [...jarSnapshot().values()].flat();
     const names = all.map((c) => c.name).sort();
     expect(names).toEqual(["CCState", "ESTSAUTH", "ESTSSC", "LoginAttempts", "MSPAuth", "MSPRequ"]);
@@ -154,7 +146,7 @@ describe("MSAL redirect chain through the handleFetch hop loop (#634/#431)", () 
   });
 
   it("a surfaced 3xx (hop cap shape) keeps its Set-Cookie captured and maps Location to an engine route", async () => {
-    
+
     const r = hop302("", ["SURF=1; Domain=.login.microsoftonline.com; Path=/; Secure"]);
     r.headers.delete("location");
     (r as Response & { rawHeaders?: [string, string][] }).rawHeaders = [
@@ -165,7 +157,7 @@ describe("MSAL redirect chain through the handleFetch hop loop (#634/#431)", () 
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(302);
-    
+
     expect(cookieHeaderFor(AUTHORIZE) ?? "").toContain("SURF=1");
   });
 });

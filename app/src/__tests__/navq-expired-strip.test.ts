@@ -9,8 +9,6 @@ import {
   setScheme,
 } from "../codec";
 
-
-
 const ENGINE = "https://engine.example";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 
@@ -32,7 +30,7 @@ const liveTok = () =>
 describe("expired zlNavh strip (#633)", () => {
   it("the mint strips expired tokens; a decoded destination never re-stacks them", () => {
     const tok = expiredTok();
-    
+
     const dest =
       "https://x.example/p?a=1&b=2&zlNavh=" + tok + "&zlNavh=" + tok + "&zlNavh=" + liveTok();
     const committed = buildQueryHandleUrl(dest)!;
@@ -89,7 +87,7 @@ describe("expired origin recovery for derived context (#633)", () => {
   });
 
   it("the recovered origin is token-bound; the visible page supplies only the path", () => {
-    
+
     const u = new URL("/elsewhere?a=1&zlNavh=" + expiredTok(), ENGINE);
     expect(decodeQueryHandle(u, { expired: true })?.destination).toBe(
       "https://x.example/elsewhere?a=1",
@@ -114,7 +112,7 @@ describe("#708 ghost NAVP tail under a committed query handle", () => {
     queryHandleToken(new URL(buildQueryHandleUrl("https://accounts.google.com/", 60_000)!, ENGINE).search)!;
 
   it("the prel tail is peeled and resolved, never composed verbatim upstream", () => {
-    
+
     const u = new URL("/_/bscframe/__zl_prel__/%2Fguest-host.html?zlNavh=" + acctTok(), ENGINE);
     const d = decodeQueryHandle(u);
     expect(d).not.toBeNull();

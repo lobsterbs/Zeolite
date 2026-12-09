@@ -1,5 +1,3 @@
-
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { transport } = vi.hoisted(() => ({
@@ -18,7 +16,6 @@ vi.mock("../transport", () => ({
 }));
 
 import { pageCacheStore } from "../request";
-
 
 const navReq = (url: string): Request =>
   ({ url, headers: new Headers(), credentials: "omit", signal: undefined, mode: "navigate" } as unknown as Request);
@@ -50,14 +47,12 @@ describe("page cache hard bound (#548)", () => {
     };
     (globalThis as { self?: unknown }).self = { location: { origin: "https://zl.test" } };
 
-    
     for (let i = 0; i < 60; i++) {
       const r = await pageCacheStore(navReq(`https://e.example/p${i}`), mkResp(), true);
       if (!r) throw new Error(`store ${i} should have succeeded`);
     }
     expect(entries.size).toBe(60);
 
-    
     failDelete = true;
     expect(await pageCacheStore(navReq("https://e.example/p60"), mkResp(), true)).toBeNull();
     expect(await pageCacheStore(navReq("https://e.example/p61"), mkResp(), true)).toBeNull();

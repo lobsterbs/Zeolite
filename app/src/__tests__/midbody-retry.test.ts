@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boundedBodyWithMidbodyRetry, midbodyBackoffMsFor } from "../request";
 
-
-
 const CUT = new TypeError("upstream transport error 18 mid-body");
 
 const respOf = (s: string, status = 200): Response =>

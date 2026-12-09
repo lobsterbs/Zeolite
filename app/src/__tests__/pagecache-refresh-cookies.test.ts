@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
-
 const { transport } = vi.hoisted(() => ({ transport: { handler: async (_h?: Headers, _d?: string): Promise<Response> => new Response("fresh") } }));
 
 vi.mock("../transport", () => ({
@@ -66,7 +64,7 @@ describe("page-cache refresh cookie admission (#466)", () => {
     if (!hit) throw new Error("expected the stale copy to be served");
     await kept[0];
     expect(cookieHeaderFor("https://e.example/p", { clientId: "clientA" })).toContain("sid=rot");
-    
+
     expect(puts.length).toBe(0);
   });
 
@@ -96,7 +94,6 @@ describe("page-cache refresh cookie admission (#466)", () => {
     await kept[0];
     expect(cookieHeaderFor("https://e.example/p", { clientId: "clientC" })).toContain("hop=a");
     expect(cookieHeaderFor("https://e.example/hop2", { clientId: "clientC" })).toContain("final=b");
-    /* #179: same refusal as the single-hop case above */
     expect(puts.length).toBe(0);
   });
 
@@ -112,9 +109,8 @@ describe("page-cache refresh cookie admission (#466)", () => {
     if (!hit) throw new Error("expected the stale copy to be served");
     await kept[0];
     expect(cookieHeaderFor("https://s.example/x", { clientId: "clientD" })).toContain("sid=s");
-    /* the default jar never sees the session cookie */
     expect(cookieHeaderFor("https://s.example/x")).toBeNull();
-    
+
     expect(puts.length).toBe(0);
   });
 });

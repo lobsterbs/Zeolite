@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -56,7 +54,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -70,7 +68,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  
+
   vi.stubGlobal("caches", {
     open: async () => {
       throw new Error("no cache storage");
@@ -121,7 +119,6 @@ describe("marker-route navigation (handleFetch arms)", () => {
     const loc = served.headers.get("location")!;
     expect(loc.startsWith("/__zl_navh__/")).toBe(true);
     expect(decodeClientUrl(new URL(loc, ORIGIN))).toBe(DEST);
-    /* nothing went upstream on the marker request itself */
     expect(transportMock.calls).toBe(0);
   });
 
@@ -133,7 +130,7 @@ describe("marker-route navigation (handleFetch arms)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const h = new URL(loc, ORIGIN).searchParams.get("h")!;
     expect(decodeNavHandle(h)).toBe(new URL(DEST).origin);

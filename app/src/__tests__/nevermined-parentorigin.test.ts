@@ -11,8 +11,6 @@ import {
 
 import { virtualNeverminedParentOrigin } from "../request";
 
-
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 
 const checkout = (parent: string) =>

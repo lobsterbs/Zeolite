@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseKdl } from "../kdl";
@@ -27,7 +25,7 @@ const markOrigin = () => {
 describe("automatic location targeting (#456 gate 4)", () => {
   beforeEach(() => {
     locationTargetReset();
-    
+
     selectExperimental({ hybridLocation: false });
   });
   afterEach(() => {
@@ -37,11 +35,10 @@ describe("automatic location targeting (#456 gate 4)", () => {
   });
 
   it("never targets on reports without location reads, or reads without reports", () => {
-    
+
     recordSpa404Report("https://spa.example/", "client-a");
     recordSpa404Report("https://spa.example/", "client-b");
     expect(resolveLocationPolicy("https://spa.example/", {}).mode).toBe("legacy");
-    /* Location reads alone never target either. */
     recordDocumentLocationReads("https://spa.example/");
     expect(resolveLocationPolicy("https://spa.example/", {}).mode).toBe("legacy");
   });
@@ -49,17 +46,16 @@ describe("automatic location targeting (#456 gate 4)", () => {
   it("targets only on corroborated evidence: 2 distinct clients + location reads", () => {
     recordDocumentLocationReads("https://spa.example/app");
     recordSpa404Report("https://spa.example/app", "client-a");
-    /* The same client again: one load corroborates nothing. */
     recordSpa404Report("https://spa.example/app", "client-a");
     expect(resolveLocationPolicy("https://spa.example/app", {}).mode).toBe("legacy");
     recordSpa404Report("https://spa.example/app", "client-b");
     expect(resolveLocationPolicy("https://spa.example/app", {})).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
-    
+
     expect(resolveLocationPolicy("https://sub.spa.example/", {}).mode).toBe("legacy");
   });
 
   it("#663/#696: the hybrid pass covers duck.ai; the AST bound now sits below the buffering cap", () => {
-    
+
     selectExperimental({ hybridLocation: true });
     const policy = resolveLocationPolicy("https://duck.ai/", {});
     expect(policy.mode).toBe("hybrid");
@@ -69,12 +65,11 @@ describe("automatic location targeting (#456 gate 4)", () => {
   });
 
   it("the host hybridLocation selection promotes unlisted origins; explicit rules still win", () => {
-    
+
     selectExperimental({ hybridLocation: true });
     expect(resolveLocationPolicy("https://plain.example/", {})).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     const rules = rulesFromNodes(parseKdl('site "plain.example" { location-rewrite "off" }'));
     expect(resolveLocationPolicy("https://plain.example/", rules["plain.example"]!).mode).toBe("off");
-    /* Deselected, the same origin keeps the legacy default. */
     selectExperimental({ hybridLocation: false });
     expect(resolveLocationPolicy("https://plain.example/", {}).mode).toBe("legacy");
   });
