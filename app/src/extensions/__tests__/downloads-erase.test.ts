@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 
-
-
 import { DownloadsHost } from "../downloads";
 import { openDb, idbGet, resetDbForTests, STORE_HANDOFFS } from "../idb";
 import type { ExtensionRecord } from "../types";
@@ -50,7 +48,7 @@ describe("downloads.erase (member slice)", () => {
     expect(await host.erase(acc, { id: idB })).toEqual([idB]);
     const idC = await handoff(host, acc, "https://x.example/c", "done");
     const idD = await handoff(host, acc, "https://x.example/d", "done");
-    
+
     expect(await host.erase(acc, { limit: 1 })).toEqual([idA]);
     expect(await host.erase(acc, {})).toEqual([idC, idD]);
   });
@@ -80,7 +78,6 @@ describe("downloads.onCreated (member slice)", () => {
     expect(items[0].id).toBe(id);
     expect(items[0].status).toBe("active");
     expect(items[0].url).toBe("https://x.example/z");
-    /* another extension's listener never hears it */
     const heard2: unknown[] = [];
     host.onCreated("e2", (item) => heard2.push(item));
     await host.download(ext("e1"), { url: "https://x.example/y" });

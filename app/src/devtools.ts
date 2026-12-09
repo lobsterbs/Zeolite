@@ -1,6 +1,3 @@
-
-
-
 interface NetDetail {
   internalUrl: string;
   ttfb: number;
@@ -17,7 +14,6 @@ interface NetDetail {
 interface NetEntry {
   seq: number;
   ts: number;
-  /** SW-owned request identity, only for verified request exports. */
   traceId?: string;
   clientId?: string;
   method: string;
@@ -130,7 +126,7 @@ function showDetail(e: NetEntry): void {
 }
 
 function render(): void {
-  
+
   const sorted = [...entries].sort((a, b) => {
     const av = a[sortKey];
     const bv = b[sortKey];
@@ -242,7 +238,6 @@ document.querySelectorAll("th[data-sort]").forEach((th) => {
   });
 });
 
-
 traceToggle.addEventListener("change", () => {
   const ctl = navigator.serviceWorker?.controller;
   if (!ctl) return;
@@ -252,7 +247,6 @@ traceToggle.addEventListener("change", () => {
 });
 
 // Transport engine toggle (#64): switch the TLS/HTTP engine. Takes
-
 
 // client keeps its engine until the service worker restarts.
 transportSelect.addEventListener("change", () => {
@@ -267,7 +261,6 @@ function post(msg: unknown, onReply: (data: any) => void): boolean {
   ctl.postMessage(msg, [ch.port2]);
   return true;
 }
-
 
 let lastRegAttempt = 0;
 function ensureController(): void {
@@ -288,7 +281,7 @@ function tick(): void {
   }
   paused.textContent = "";
   post({ type: "zl:getNetLog", since: lastSeq }, (data) => {
-    
+
     if (data && (data as { ok?: boolean }).ok === false) {
       paused.textContent = "inspector poll refused by the worker: " +
         ((data as { error?: string }).error ?? "unknown");
@@ -300,7 +293,7 @@ function tick(): void {
       generation?: number;
       stats?: { native: number; fallback: number };
     };
-    
+
     statsEl.textContent = stats
       ? "native " +
         stats.native +
@@ -321,7 +314,7 @@ function tick(): void {
       diagEvents = [];
       traceLast = 0;
       traceEntries = [];
-      
+
       domClient = null;
       domTreeEl.replaceChildren();
       domConsoleEl.textContent = "";
@@ -337,7 +330,7 @@ function tick(): void {
     lastSeq = seq ?? lastSeq;
   });
   post({ type: "zl:getDiag", since: diagLast }, (data) => {
-    
+
     (window as unknown as { __zlLoopLag?: unknown }).__zlLoopLag = (data as { loopLag?: unknown }).loopLag ?? null;
     const d = (data ?? {}) as { events?: DiagEvent[]; lastSeq?: number };
     if (d.events?.length) {
@@ -360,7 +353,6 @@ function tick(): void {
     if (d.engine && document.activeElement !== transportSelect) transportSelect.value = d.engine;
   });
 }
-
 
 requestKdlExport.addEventListener("click", () => {
   const request = selectedRequest;
@@ -412,7 +404,6 @@ requestKdlExport.addEventListener("click", () => {
     requestKdlStatus.textContent = "Export unavailable: control request failed.";
   }
 });
-
 
 interface DoctorReply {
   ok: boolean;
@@ -507,7 +498,6 @@ doctorExport.addEventListener("click", () => {
   if (lastDoctor) exportReport(lastDoctor);
   else doctorRequest(false, exportReport);
 });
-
 
 const allKdlExport = document.getElementById("allKdlExport") as HTMLButtonElement;
 const allKdlStatus = document.getElementById("allKdlStatus")!;
@@ -613,7 +603,6 @@ allKdlExport.addEventListener("click", () => {
     : "Exported netlog, tracing, diagnostics (" + entries.length + " requests; doctor not run yet).";
 });
 
-
 interface DomNode {
   i: number;
   tag: string;
@@ -659,7 +648,6 @@ function domReset(why: string): void {
   domApplyButtons();
   domStatus.textContent = why;
 }
-
 
 function domTargetFromSelection(): string | null {
   return selectedRequest?.clientId ?? null;
@@ -709,7 +697,6 @@ domSnapshotBtn.addEventListener("click", () => {
       return;
     }
     if (data.gen !== domGen) {
-      /* Stale generation: this reply describes a later document. */
       domTreeEl.replaceChildren();
       domReset("stale document generation; authorize again");
       return;
@@ -785,7 +772,6 @@ domConsoleBtn.addEventListener("click", () => {
   });
 });
 
-
 function requestDomHighlight(nodeId: number): void {
   if (!domAuthorized || !domClient) return;
   post({ type: "zl:domInspect", op: "highlight", clientId: domClient, nodeId }, (data) => {
@@ -817,4 +803,3 @@ domStorageBtn.addEventListener("click", () => {
 
 tick();
 setInterval(tick, 1000);
-

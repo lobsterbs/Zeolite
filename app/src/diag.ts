@@ -1,5 +1,3 @@
-
-
 export type DiagSeverity = "info" | "warning" | "error" | "critical";
 
 export type DiagCategory =
@@ -23,7 +21,6 @@ export type DiagCategory =
   | "UNSUPPORTED"
   | "UNKNOWN";
 
-
 export type DiagCause =
   | "failure"
   | "unsupported"
@@ -35,7 +32,6 @@ export type DiagCause =
   | "extension"
   | "challenge"
   | "unknown";
-
 
 export type DiagStage =
   | "REQUEST_CREATED"
@@ -52,25 +48,25 @@ export type DiagStage =
   | "TRANSPORT_FALLBACK"
   | "REDIRECT_HOP"
   | "REDIRECTED"
-  
+
   | "REDIRECT_REANCHOR"
   | "PINNED_SCRIPT"
   | "ADAPTIVE_RECOVERY"
-  
+
   | "RAW_BODY_CAP"
-  
+
   | "WS_OPEN"
   | "WS_CLOSE"
   | "WS_ERROR"
-  
+
   | "CHALLENGE_ZONE_RELABEL"
-  
+
   | "CHALLENGE_FIREWALL"
-  
+
   | "CHALLENGE_ZONE_LABEL"
-  
+
   | "CHALLENGE_LOOP"
-  
+
   | "SITE_LITERAL_OFF";
 
 export type DiagDeliveryState =
@@ -80,7 +76,6 @@ export type DiagDeliveryState =
 export type DiagDeliveryTransport = "wisp" | "wisp-route" | "relay";
 
 export interface DiagEvent {
-  /** Browser-owned source client, assigned at interception. */
   clientId?: string;
   seq: number;
   ts: number;
@@ -93,7 +88,7 @@ export interface DiagEvent {
   url?: string;
   traceId?: string;
   requestId?: string;
-  
+
   deliveryState?: DiagDeliveryState;
   deliveryTransport?: DiagDeliveryTransport;
   stack?: string;
@@ -102,7 +97,6 @@ export interface DiagEvent {
 export interface DiagSnapshot {
   events: DiagEvent[];
   lastSeq: number;
-  /** #822: info rows demoted to a counter under load. */
   demotedInfo: number;
 }
 
@@ -124,7 +118,6 @@ export function traceClient(id?: string): string | undefined { return id ? trace
 
 let traceCounter = 0;
 
-
 export function classifyStageFailure(stage: DiagStage): {
   category: DiagCategory;
   cause: DiagCause;
@@ -136,28 +129,24 @@ export function classifyStageFailure(stage: DiagStage): {
 
 import { activeSeam } from "./seam";
 
-
 export function redactSecrets(s: string): string {
   const w = activeSeam();
   if (w) {
     try {
       return w.redactSecrets(s);
     } catch {
-      
+
     }
   }
-  
+
   if (s.length > 4096) s = s.slice(0, 4096) + "[truncated]";
   return s
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, "$1[redacted]@")
     .replace(/([?&#](?:code|state|nonce|code_verifier|id_token|access_token|refresh_token|session_token|credential|g-recaptcha-response|h-captcha-response|cf-turnstile-response)=)[^&#\s]*/gi, "$1[redacted]")
-    // Match the whole authorization value: redacting only the word
-    // "Bearer" would leave its actual credential in diagnostic text.
     .replace(/(authorization["'\s:=]+)(?:bearer|basic)\s+\S+/gi, "$1[redacted]")
-    
+
     .replace(/(authorization["'\s:=]+)\S+(?:\s+\S+)?/gi, "$1[redacted]")
-    
-    
+
     .replace(/(cookie["'\s:=]+)[^\r\n]*/gi, "$1[redacted]")
     .replace(/((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
     .replace(/((?:token|password|secret|api[_-]?key)["'\s:=]+)([^&\s;]+)/gi, "$1[redacted]");
@@ -166,7 +155,6 @@ export function redactSecrets(s: string): string {
 const pullOpt = (v: string | undefined): string | undefined =>
   v === undefined || v === "" ? undefined : redactSecrets(v);
 
-/* #822: every pull path redacts here; the ring stores raw. */
 export function redactDiagEvent(e: DiagEvent): DiagEvent {
   return {
     ...e,
@@ -178,7 +166,7 @@ export function redactDiagEvent(e: DiagEvent): DiagEvent {
 }
 
 class Diag {
-  
+
   trace(clientId?: string): string {
     traceCounter++;
     const id = "zl-t" + Date.now().toString(36) + "-" + traceCounter.toString(36);
@@ -189,7 +177,6 @@ class Diag {
     return id;
   }
 
-  
   emit(e: Omit<DiagEvent, "seq" | "ts">): void {
     try {
       const str = (v: unknown): string => (typeof v === "string" ? v : String(v));
@@ -210,8 +197,6 @@ class Diag {
         url: raw(e.url),
         stack: raw(e.stack),
       };
-      /* #822: under load, hot-path info rows demote to a counter; warning
-         and above are never demoted. */
       if (ev.severity === "info" && (events.length >= EVENT_LIMIT - 32 || winCount > 240)) {
         demotedInfo++;
         return;
@@ -230,11 +215,9 @@ class Diag {
         }
       }
     } catch {
-      /* swallowed on purpose: see above */
     }
   }
 
-  /** Record a successful lifecycle step (info severity). */
   stage(
     traceId: string,
     stage: DiagStage,
@@ -251,7 +234,6 @@ class Diag {
     });
   }
 
-  /** Record a failure with a cause classification. */
   failure(e: {
     traceId?: string;
     category: DiagCategory;
@@ -275,7 +257,6 @@ class Diag {
     });
   }
 
-  
   eventsSince(since: number, clientId?: string): DiagEvent[] {
     const floor = events.length ? events[0].seq : Infinity;
     const merged = kept.filter((x) => x.seq < floor).concat(events);
@@ -284,12 +265,10 @@ class Diag {
       .map(redactDiagEvent);
   }
 
-  /** Snapshot for the zl:getDiag delta poll. */
   snapshot(since: number, clientId?: string): DiagSnapshot {
     return { events: this.eventsSince(since, clientId), lastSeq: diagSeq, demotedInfo };
   }
 }
-
 
 export const ERROR_BODY_CAPTURE_LIMIT = 2048;
 
@@ -312,7 +291,6 @@ export async function captureErrorBodyPrefix(
       }
     }
   } catch {
-    /* a partial capture is still a capture */
   }
   const dec = new TextDecoder();
   let text = '';
@@ -320,7 +298,6 @@ export async function captureErrorBodyPrefix(
   text += dec.decode();
   return text.slice(0, limit);
 }
-
 
 export function recordUpstreamStatus(traceId: string, status: number, url?: string): void {
   if (!Number.isInteger(status) || status < 400) return;
@@ -336,7 +313,6 @@ export function recordUpstreamStatus(traceId: string, status: number, url?: stri
   });
 }
 
-
 export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void {
   DIAG.emit({
     traceId,
@@ -351,7 +327,6 @@ export function recordUpstreamEmptyAccepted(traceId: string, url?: string): void
 }
 
 export const DIAG = new Diag();
-
 
 export function installWorkerErrorTrap(scope: Pick<EventTarget, "addEventListener" | "removeEventListener">, now: () => number = Date.now): () => void {
   let windowStart = 0;
@@ -385,7 +360,6 @@ export function installWorkerErrorTrap(scope: Pick<EventTarget, "addEventListene
     scope.removeEventListener("unhandledrejection", onRejection);
   };
 }
-
 
 const PAGE_ERROR_BUDGET = 40;
 const pageErrors = new Map<string, number>();

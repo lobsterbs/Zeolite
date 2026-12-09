@@ -24,7 +24,6 @@ async function install(name: string, hosts: string[]): Promise<ExtensionRecord> 
   return extensions.get(id)!;
 }
 
-
 beforeEach(() => {
   jarClear();
   cookiesResetForTests();
@@ -117,14 +116,14 @@ describe("cookies.onChanged jar seam (#520)", () => {
     );
     expect(results[0]?.rejected).toBeTruthy();
     expect(events).toHaveLength(0);
-    
+
     applySetCookie(
       "https://www.example.com/",
       new Headers([["set-cookie", "ghost=; Max-Age=0; Path=/"]]),
     );
     expect(events).toHaveLength(0);
     // a session-profile admission never reaches extension listeners:
-    
+
     const { onCookieJarChange, setJarProfile } = await import("../../cookies");
     setJarProfile("session", "rootA");
     const probe: JarCookieChange[] = [];

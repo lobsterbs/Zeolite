@@ -1,10 +1,7 @@
-
-
 const MAX_POLICY_BYTES = 8192;
 const MAX_DIRECTIVES = 64;
 const MAX_SOURCES = 64;
 const CLIENTS_CAP = 256;
-
 
 const FETCH_DIRECTIVES = new Set([
   "script-src", "style-src", "img-src", "font-src", "media-src", "connect-src",
@@ -34,9 +31,8 @@ export interface CspSource {
 export interface CspEnginePlan {
   selfOrigin: string;
   pageScheme: string;
-  /** Fully evaluable directives, in policy order. */
   enforced: string[];
-  
+
   unsupported: string[];
   sources: Map<string, CspSource[]>;
   defaultSrc: CspSource[] | null;
@@ -53,7 +49,6 @@ export function emptyCspPlan(selfOrigin: string, pageScheme: string): CspEngineP
   };
 }
 
-
 const IGNORED_KEYWORDS = new Set([
   "'none'",
   "'unsafe-inline'",
@@ -62,7 +57,6 @@ const IGNORED_KEYWORDS = new Set([
   "'unsafe-hashes'",
   "'report-sample'",
 ]);
-
 
 const NON_NETWORK_SCHEMES = new Set([
   "data", "blob", "filesystem", "mediastream",
@@ -79,10 +73,9 @@ function parseToken(tok: string): TokenVerdict {
   if (tok === "'strict-dynamic'" || tok === "'allow'" || tok.startsWith("'nonce-"))
     return { ok: false, unverifiable: true };
   if (tok === "*") return { ok: true, src: { k: "any" } };
-  
+
   if (!tok.startsWith("'") && /^sha(?:256|384|512)-[A-Za-z0-9+/=]+$/.test(tok))
     return { ok: false, unverifiable: true };
-  /* Scheme-only source. */
   if (/^[a-z][a-z0-9+.-]*:$/i.test(tok)) {
     const scheme = tok.slice(0, -1).toLowerCase();
     // #722: CSP3 scheme sources - http/https plus ws/wss.
@@ -90,7 +83,6 @@ function parseToken(tok: string): TokenVerdict {
       return { ok: true, src: { k: "scheme", scheme } };
     return { ok: false, ignore: true };
   }
-  /* Host source: [scheme://]host[:port][/path]. */
   const m = tok.match(/^(?:([a-z][a-z0-9+.-]*)?:\/\/)?([^/:]+)(?::(\*|\d+))?(\/.*)?$/i);
   if (!m) return { ok: false, unverifiable: true };
   const [, scheme, host, port, path] = m;
@@ -105,7 +97,6 @@ function parseToken(tok: string): TokenVerdict {
     wildcard = true;
     h = h.slice(2);
   }
-  /* IPv6 literals and anything unusual stay unverifiable. */
   if (!/^[a-z0-9.-]+$/.test(h) || h.length === 0) return { ok: false, unverifiable: true };
   if (h.includes("*")) return { ok: false, unverifiable: true };
   return {
@@ -134,14 +125,13 @@ function parseSourceList(tokens: string[]): { sources: CspSource[] } | { unverif
   return { sources: out };
 }
 
-
 import { activeSeam } from "./seam";
 
 export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
   const w = activeSeam();
   if (w) {
     try {
-      
+
       const j = JSON.parse(w.planEngineCsp(raw, docUrl)) as {
         selfOrigin: string;
         pageScheme: string;
@@ -159,7 +149,7 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
         defaultSrc: j.defaultSrc,
       };
     } catch {
-      
+
     }
   }
   let selfOrigin = "";
@@ -186,9 +176,9 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
     if (!/^[a-z][a-z0-9-]*$/.test(name)) return emptyCspPlan(selfOrigin, pageScheme);
     if (seen.has(name)) return emptyCspPlan(selfOrigin, pageScheme);
     seen.add(name);
-    
+
     if (tokens.length < 2) continue;
-    
+
     if (tokens.length - 1 > MAX_SOURCES) {
       plan.unsupported.push(name);
       continue;
@@ -209,10 +199,7 @@ export function planEngineCsp(raw: string, docUrl: string): CspEnginePlan {
   return plan;
 }
 
-/** CSP3 host-source matching against the decoded upstream URL. */
-
 const SCHEME_DEFAULT_PORTS: Record<string, string> = { "http": "80", "https": "443", "ws": "80", "wss": "443" };
-
 
 export function schemeSourceMatches(source: string, urlScheme: string): boolean {
   if (source === urlScheme) return true;
@@ -225,14 +212,13 @@ export function schemeSourceMatches(source: string, urlScheme: string): boolean 
 export function sourceMatches(s: CspSource, u: URL, plan: CspEnginePlan): boolean {
   if (s.k === "self") {
     if (u.origin === plan.selfOrigin) return true;
-    
+
     if (plan.pageScheme !== "http:" || u.protocol !== "https:") return false;
     const so = new URL(plan.selfOrigin);
     return u.hostname === so.hostname && (so.port === "" ? u.port === "" : u.port === so.port);
   }
   if (s.k === "any") return u.protocol === "http:" || u.protocol === "https:";
   if (s.k === "scheme") return schemeSourceMatches(s.scheme!, u.protocol.replace(/:$/, ""));
-  /* host */
   if (!schemeSourceMatches(s.scheme ?? plan.pageScheme.replace(/:$/, ""), u.protocol.replace(/:$/, ""))) return false;
   const uh = u.hostname.toLowerCase();
   const hostOk = s.wildcard
@@ -240,7 +226,7 @@ export function sourceMatches(s: CspSource, u: URL, plan: CspEnginePlan): boolea
     : uh === s.host!;
   if (!hostOk) return false;
   if (s.port === undefined) {
-    
+
     if (u.port !== "") return false;
   } else if (s.port !== "*") {
     const sp = s.port === SCHEME_DEFAULT_PORTS[s.scheme ?? plan.pageScheme.replace(/:$/, "")] ? "" : s.port;
@@ -253,8 +239,6 @@ export function sourceMatches(s: CspSource, u: URL, plan: CspEnginePlan): boolea
   }
   return true;
 }
-
-/* ---- per-client plan registry (memory-only, like #531/#33) ---- */
 
 export interface CspRegistry {
   clients: Map<string, CspEnginePlan>;
@@ -273,17 +257,15 @@ export function cspSetClient(reg: CspRegistry, clientId: string, plan: CspEngine
   reg.clients.set(clientId, plan);
 }
 
-
 export function cspClearClient(reg: CspRegistry, clientId: string | undefined): void {
   if (clientId) reg.clients.delete(clientId);
 }
 
 export interface CspGateDecision {
   blocked: boolean;
-  
+
   directive?: string;
 }
-
 
 export function cspGate(
   reg: CspRegistry,
@@ -302,16 +284,16 @@ export function cspGate(
     return { blocked: false };
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return { blocked: false };
-  
+
   if (u.origin === plan.selfOrigin) return { blocked: false, directive };
-  
+
   if (u.pathname.startsWith("/cdn-cgi/")) return { blocked: false };
   const explicit = plan.sources.get(directive);
   if (explicit) {
     for (const s of explicit) if (sourceMatches(s, u, plan)) return { blocked: false, directive };
     return { blocked: true, directive };
   }
-  
+
   if (plan.unsupported.includes(directive)) return { blocked: false, directive };
   if (plan.defaultSrc) {
     for (const s of plan.defaultSrc) if (sourceMatches(s, u, plan)) return { blocked: false, directive: "default-src" };
@@ -320,13 +302,11 @@ export function cspGate(
   return { blocked: false };
 }
 
-
 export function engineCspMarker(plan: CspEnginePlan): string | null {
   const segs: string[] = [];
-  
+
   const enforced = [...plan.enforced, ...(plan.defaultSrc ? ["default-src"] : [])];
   if (enforced.length) segs.push("engine " + enforced.join(","));
   if (plan.unsupported.length) segs.push("engine-unsupported " + plan.unsupported.join(","));
   return segs.length ? segs.join("; ") : null;
 }
-

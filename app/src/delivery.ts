@@ -1,7 +1,5 @@
 import { DIAG } from "./diag";
 
-
-
 export type DeliveryState = "definitely-not-delivered" | "delivered-response" | "delivery-unknown";
 export type DeliveryTransport = "wisp" | "wisp-route" | "relay";
 
@@ -11,7 +9,6 @@ export type DeliveryOutcome =
   | { state: "definitely-not-delivered"; transport: DeliveryTransport; cause: unknown }
   | { state: "delivered-response"; transport: DeliveryTransport; response: Response }
   | { state: "delivery-unknown"; transport: DeliveryTransport; cause: unknown };
-
 
 export class TransportDeliveryError extends Error {
   override name = "TransportDeliveryError";
@@ -28,7 +25,6 @@ export class TransportDeliveryError extends Error {
   }
 }
 
-
 export function afterDispatchError(
   transport: DeliveryTransport,
   err: unknown,
@@ -37,14 +33,12 @@ export function afterDispatchError(
   return new TransportDeliveryError("delivery-unknown", transport, err);
 }
 
-
 export function deliveredResponse(
   transport: DeliveryTransport,
   response: Response,
 ): DeliveryOutcome {
   return { state: "delivered-response", transport, response };
 }
-
 
 export function beforeDispatchFailure(
   transport: DeliveryTransport,
@@ -58,7 +52,6 @@ export function deliveryStateOf(err: unknown): Exclude<DeliveryState, "delivered
     ? provenance.get(err) ?? "delivery-unknown" : "delivery-unknown";
 }
 
-
 export function deliveryAllowsReplay(
   state: DeliveryState,
   idempotent: boolean,
@@ -66,7 +59,6 @@ export function deliveryAllowsReplay(
   if (state === "delivered-response") return false;
   return state === "definitely-not-delivered" || idempotent;
 }
-
 
 export type DeliveryResult = DeliveryOutcome;
 export const deliveryState = deliveryStateOf;
@@ -80,8 +72,7 @@ function reportDelivery(state: DeliveryState, transport: DeliveryTransport, trac
 
 export function deliveryFailure(transport: DeliveryTransport, cause: unknown,
   state: "definitely-not-delivered" | "delivery-unknown", traceId?: string): DeliveryResult {
-  
-  
+
   const error = cause instanceof Error && cause.name === "AbortError" ? cause :
     state === "delivery-unknown" ? afterDispatchError(transport, cause) : beforeDispatchFailure(transport, cause);
   reportDelivery(state, transport, traceId);
@@ -93,7 +84,6 @@ export function deliverySuccess(transport: DeliveryTransport, response: Response
   return deliveredResponse(transport, response);
 }
 
-
 export async function attemptDelivery(transport: DeliveryTransport, send: () => Promise<Response>, traceId?: string): Promise<DeliveryResult> {
   try { return deliverySuccess(transport, await send(), traceId); }
   catch (cause) { return deliveryFailure(transport, cause, "delivery-unknown", traceId); }
@@ -103,7 +93,6 @@ export function deliveryResponse(result: DeliveryResult): Response {
   if (result.state === "delivered-response") return result.response;
   throw result.cause;
 }
-
 
 export async function prepareDelivery(transport: DeliveryTransport, ready: () => Promise<void>, traceId?: string): Promise<void> {
   try { await ready(); }

@@ -1,4 +1,3 @@
-
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { ExtensionManager } from "../manager";
@@ -17,7 +16,6 @@ const ALL_NS_PERMISSIONS = [
   "bookmarks", "history", "topSites", "identity",
 ];
 
-
 const COVERED_NAMESPACES = new Set([
   "alarms", "action", "bookmarks", "browserAction", "browsingData",
   "contextMenus", "menus", "cookies", "declarativeNetRequest", "downloads",
@@ -34,7 +32,7 @@ async function allPermsApi() {
     new Map([
       [
         "manifest.json",
-        
+
         enc.encode(JSON.stringify({ manifest_version: 3, action: {}, permissions: ALL_NS_PERMISSIONS, name: "Args" + Math.random().toString(36).slice(2, 7), version: "1.0" })),
       ],
     ]),
@@ -51,7 +49,6 @@ async function allPermsApi() {
     { messenger: new ExtensionMessenger(), storage, manager: m },
   );
 }
-
 
 async function mv2Api(actionKey: "browser_action" | "page_action") {
   const m = new ExtensionManager();
@@ -85,7 +82,6 @@ async function mv2Api(actionKey: "browser_action" | "page_action") {
   );
 }
 
-
 function coveredMethodPaths(browser: Record<string, unknown>): string[] {
   const out: string[] = [];
   for (const ns of buildInventory(browser)) {
@@ -95,7 +91,7 @@ function coveredMethodPaths(browser: Record<string, unknown>): string[] {
         out.push(`${ns.name}.${mem.name}`);
         continue;
       }
-      
+
       if (ns.name === "storage" && ["local", "sync", "session", "managed"].includes(mem.name)) {
         const area = (browser.storage as Record<string, unknown>)[mem.name] as Record<string, unknown>;
         for (const [k, inner] of Object.entries(area)) {
@@ -109,7 +105,7 @@ function coveredMethodPaths(browser: Record<string, unknown>): string[] {
 
 describe("argument schemas (#516 slice 3)", () => {
   let api: { browser: Record<string, unknown>; chrome: Record<string, unknown> };
-  const fn = (): void => undefined; /* a value no position in the table admits */
+  const fn = (): void => undefined;
 
   const call = (path: string, ...args: unknown[]): unknown => {
     const parts = path.split(".");
@@ -133,11 +129,11 @@ describe("argument schemas (#516 slice 3)", () => {
     expect(() => validateArgs("x.y", schema, [])).toThrow(TypeError);
     expect(() => validateArgs("x.y", schema, ["a", "b", "c"])).toThrow(TypeError);
     expect(() => validateArgs("x.y", schema, [fn])).toThrow(/argument 1 must be string/);
-    expect(() => validateArgs("x.y", schema, ["a", fn])).not.toThrow(); /* position 2 unchecked (null) */
+    expect(() => validateArgs("x.y", schema, ["a", fn])).not.toThrow();
   });
 
   it("every schema path resolves to a mounted function on some surface", async () => {
-    
+
     const surfaces = [await allPermsApi(), await mv2Api("browser_action"), await mv2Api("page_action")];
     const stale: string[] = [];
     for (const path of Object.keys(ARG_SCHEMAS)) {
@@ -181,7 +177,7 @@ describe("argument schemas (#516 slice 3)", () => {
         expect(() => method(...new Array(schema.min - 1).fill(undefined)), `${path} min arity`).toThrow(TypeError);
       }
       if (schema.max < 9) {
-        
+
         expect(() => method(...new Array(schema.max + 1).fill("x")), `${path} max arity`).toThrow(TypeError);
       }
     }
@@ -201,14 +197,14 @@ describe("argument schemas (#516 slice 3)", () => {
       });
       if (!api) continue;
       const method = resolveFn(api.browser, path);
-      
+
       const args: unknown[] = [];
       for (let i = 0; i < schema.max; i++) args.push(sampleOf(schema.types[i] ?? ["any"]));
       for (let i = 0; i < args.length && i < schema.types.length; i++) {
         const allowed = schema.types[i];
         if (!allowed || allowed.includes("any")) continue;
         const wrong: unknown[] = [...args];
-        wrong[i] = fn; /* a function no position admits */
+        wrong[i] = fn;
         expect(() => method(...wrong), `${path} position ${i + 1}`).toThrow(/must be/);
       }
     }
@@ -218,23 +214,22 @@ describe("argument schemas (#516 slice 3)", () => {
     api = await allPermsApi();
     await call("storage.local.set", { a: 1 });
     await expect(call("storage.local.get", "a")).resolves.toEqual({ a: 1 });
-    await expect(call("storage.local.get")).resolves.toEqual({ a: 1 }); /* the no-arg whole-store form */
+    await expect(call("storage.local.get")).resolves.toEqual({ a: 1 });
     await expect(call("storage.local.getBytesInUse", ["a"])).resolves.toBeGreaterThan(0);
     await call("alarms.create", "n", { delayInMinutes: 1 });
     await expect(call("alarms.get", "n")).resolves.toHaveProperty("name", "n");
-    await call("alarms.create", { delayInMinutes: 1 }); /* the object-first overload: no name means "" */
+    await call("alarms.create", { delayInMinutes: 1 });
     await expect(call("alarms.get", "")).resolves.toHaveProperty("name", "");
     expect(call("runtime.getURL", "x")).toContain("x");
-    /* getManifest is synchronous on browser.* */
     expect(call("runtime.getManifest")).toHaveProperty("name", expect.stringMatching(/^Args/));
     await expect(call("tabs.query", {})).resolves.toBeTruthy();
     await expect(call("cookies.getAll", {})).resolves.toBeTruthy();
     await expect(call("runtime.getContexts")).resolves.toHaveProperty("length");
-    
+
     const fresh = await allPermsApi();
     api = fresh;
     await expect(call("storage.local.get", "zz")).resolves.toEqual({});
-    
+
     const ba = await mv2Api("browser_action");
     await resolveFn(ba.browser, "browserAction.setTitle")({ title: "T" });
     await expect(resolveFn(ba.browser, "browserAction.getTitle")()).resolves.toBe("T");
@@ -243,17 +238,16 @@ describe("argument schemas (#516 slice 3)", () => {
     expect(() => resolveFn(ba.browser, "browserAction.enable")("x")).toThrow(TypeError);
     const pa = await mv2Api("page_action");
     await expect(resolveFn(pa.browser, "pageAction.show")(1)).resolves.toBeUndefined();
-    
+
     await expect(resolveFn(pa.browser, "pageAction.isShown")({ tabId: 1 })).resolves.toBe(true);
     await expect(resolveFn(pa.browser, "pageAction.isShown")()).resolves.toBe(false);
     expect(() => resolveFn(pa.browser, "pageAction.show")()).toThrow(TypeError);
-    expect(() => resolveFn(pa.browser, "pageAction.setBadgeText")({ text: "b" })).toThrow(TypeError); /* unmounted member */
+    expect(() => resolveFn(pa.browser, "pageAction.setBadgeText")({ text: "b" })).toThrow(TypeError);
     const mv2 = await mv2Api("browser_action");
     expect(resolveFn(mv2.browser, "extension.getURL")("x")).toContain("x");
-    /* getViews and getBackgroundPage are synchronous engine methods */
     expect(resolveFn(mv2.browser, "extension.getViews")({ windowId: 1 })).toEqual([]);
     expect(resolveFn(mv2.browser, "extension.getBackgroundPage")()).toBeNull();
-    
+
     expect((mv2.browser as Record<string, unknown>).extension).toHaveProperty("inIncognitoContext", false);
   });
 
@@ -265,22 +259,19 @@ describe("argument schemas (#516 slice 3)", () => {
         resolve();
       });
     });
-    
+
     expect(() => (api.chrome as Record<string, any>).runtime.getURL()).toThrow(TypeError);
   });
 
-  /* ---- 2026-11-20: the Tampermonkey white-options-page fix ------ */
-
   it("explicit trailing undefined arguments resolve to omitted, not arity errors", async () => {
-    
+
     api = await allPermsApi();
     const ba = await mv2Api("browser_action");
     await expect(resolveFn(ba.browser, "browserAction.setBadgeText")({ text: "z" }, undefined)).resolves.toBeUndefined();
     await expect(resolveFn(ba.browser, "browserAction.getBadgeText")()).resolves.toBe("z");
     await expect(call("alarms.get", "n", undefined)).resolves.toBeUndefined();
-    
+
     expect(() => call("bookmarks.move", undefined)).toThrow(TypeError);
-    /* trailing undefined never launders real extra arguments */
     expect(() => resolveFn(ba.browser, "browserAction.setTitle")({ title: "x" }, "y", undefined)).toThrow(TypeError);
   });
 
@@ -293,11 +284,10 @@ describe("argument schemas (#516 slice 3)", () => {
         fromCb = v;
         done();
       }) as Promise<unknown>;
-      
+
       void p.then((v) => expect(v).toEqual({ cbk: 7 }));
     });
     expect(fromCb).toEqual({ cbk: 7 });
-    /* a synchronous implementation wires its callback asynchronously too */
     let fromSync: unknown = "unset";
     await new Promise<void>((done) => {
       expect(call("runtime.getURL", "x", (u: unknown) => {
@@ -306,9 +296,9 @@ describe("argument schemas (#516 slice 3)", () => {
       })).toContain("x");
     });
     expect(String(fromSync)).toContain("x");
-    
+
     expect(() => call("alarms.get", "n", (): void => undefined, (): void => undefined)).toThrow(TypeError);
-    
+
     await new Promise<void>((done) => {
       (api.chrome as Record<string, any>).alarms.get("missing", (alarm: unknown) => {
         expect(alarm).toBeUndefined();
@@ -326,14 +316,14 @@ describe("argument schemas (#516 slice 3)", () => {
       cbArgs = a;
     }) as Promise<unknown>;
     await expect(result).rejects.toThrow();
-    
+
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fired).toBe(1);
     expect(cbArgs).toEqual([]);
   });
 
   it("runtime.onUpdateAvailable mounts inert so TM-class init never breaks on it", async () => {
-    
+
     api = await allPermsApi();
     type Ev = {
       addListener(l: (details: unknown) => void): void;
@@ -349,7 +339,6 @@ describe("argument schemas (#516 slice 3)", () => {
     expect(typeof ((api.chrome as Record<string, Record<string, unknown>>).runtime.onUpdateAvailable as Ev).addListener).toBe("function");
   });
 });
-
 
 function resolveFn(browser: Record<string, unknown>, path: string): (...a: unknown[]) => unknown {
   let obj: unknown = browser;
@@ -373,7 +362,6 @@ function sampleOf(kinds: string[]): unknown {
   }
 }
 
-
 describe("argument schema installation on gated surfaces", () => {
   it("skips unmounted namespaces silently", async () => {
     const m = new ExtensionManager();
@@ -393,8 +381,8 @@ describe("argument schema installation on gated surfaces", () => {
     );
     const bare = { runtime: { getURL: (p: string) => "u:" + p } };
     expect(() => installArgValidation(bare)).not.toThrow();
-    
+
     expect((bare.runtime.getURL as (p: string) => string)("k")).toBe("u:k");
-    expect(typeof (api.browser as Record<string, unknown>).cookies).toBe("undefined"); /* gated away */
+    expect(typeof (api.browser as Record<string, unknown>).cookies).toBe("undefined");
   });
 });

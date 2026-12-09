@@ -1,45 +1,39 @@
-
-
 import { isEnginePath, NAVH, queryHandleToken } from "./codec";
 import { NAV } from "./bootstrap/navguard";
 
 import { CS_ROUTE, EXT_ROUTE } from "./extensions/serve";
 
-
 export const PAGE_MESSAGES: ReadonlySet<string> = new Set([
   "zl:mint",
-  
+
   "zl:navRecord",
-  
+
   "zl:pageError",
-  
+
   "zl:shimError",
   "zl:docCookie",
   "zl:wsOpen",
   "zl:ext",
   "zl:ping",
-  
+
   "zl:navLoopBypass",
 
-  
   "zl:getVirtualOrigin",
-  
+
   "zl:getEmbedder",
-  
+
   "zl:decodeRoutes",
-  
+
   "zl:guestRegister",
   "zl:guestUnregister",
-  
+
   "zl:spa404",
-  
+
   "zl:cosmeticTokens",
-  
+
   "zl:dlIntent",
-  /* #821: pages ask for on-demand shim payloads. */
   "zl:wantLazy",
 ]);
-
 
 export function senderIsProxiedPath(pathname: string, search?: string): boolean {
   return (
@@ -48,25 +42,22 @@ export function senderIsProxiedPath(pathname: string, search?: string): boolean 
     pathname.startsWith(NAV) ||
     pathname.startsWith(EXT_ROUTE) ||
     pathname.startsWith(CS_ROUTE) ||
-    
+
     (search !== undefined && queryHandleToken(search) !== null)
   );
 }
-
-
 
 const HOST_PATHS = new Set([
   "/",
   "/index.html",
   "/devtools.html",
-  
+
   "/zlsw-register",
-  
+
   "/guest-host.html",
-  
+
   "/zlsw/devtools.html",
 ]);
-
 
 export function senderIsHostPage(url: string, origin: string): boolean {
   let u: URL;
@@ -76,11 +67,10 @@ export function senderIsHostPage(url: string, origin: string): boolean {
     return false;
   }
   if (u.origin !== origin) return false;
-  
+
   if (queryHandleToken(u.search) !== null) return false;
   return HOST_PATHS.has(u.pathname);
 }
-
 
 const proxiedClients = new Set<string>();
 

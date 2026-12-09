@@ -8,7 +8,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-
 interface FakeExt {
   id: string;
   hosts: string[];
@@ -199,7 +198,7 @@ describe("declarativeNetRequest allowAllRequests (#521 slice 3)", () => {
     for (let i = 0; i < 257; i++) {
       await DNR.decideRequestVerdict(facts("https://arm" + i + ".net/"));
     }
-    
+
     expect(
       await DNR.decideRequestVerdict(facts("https://first.net/x.js", { type: "script", initiator: "https://arm0.net/" })),
     ).toEqual({ kind: "block" });

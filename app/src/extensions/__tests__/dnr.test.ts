@@ -9,7 +9,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-
 interface FakeExt {
   id: string;
   hosts: string[];
@@ -135,7 +134,7 @@ describe("rule validation (#521)", () => {
     expect(urlFilterToRegex("example.org/|").test("https://example.org/")).toBe(true);
     expect(urlFilterToRegex("example.org/|").test("https://example.org/x")).toBe(false);
     expect(urlFilterToRegex("ex*ple").test("https://exZZZple.com/")).toBe(true);
-    
+
     expect(urlFilterToRegex("example^com").test("https://example.com/")).toBe(false);
     expect(urlFilterToRegex("example^com").test("https://example;com/")).toBe(true);
     expect(urlFilterToRegex("example.com^").test("https://example.com")).toBe(true);
@@ -190,12 +189,11 @@ describe("matching (#521)", () => {
     DNR.updateSessionRules("e1", {
       addRules: [blockRule(1, "api", { requestMethods: ["post"], resourceTypes: ["xmlhttprequest"] })],
     });
-    
+
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "POST", type: "xmlhttprequest" }))).toBe(true);
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "get", type: "xmlhttprequest" }))).toBe(false);
     DNR.updateSessionRules("e1", { removeRuleIds: [1] });
     DNR.updateSessionRules("e1", { addRules: [blockRule(2, "api", { requestMethods: ["get"], resourceTypes: ["other"] })] });
-    /* A truly unknown destination still reports "other" honestly. */
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "get", type: "other" }))).toBe(true);
     expect(await DNR.decideRequest(facts("https://api.net/v1", { method: "POST", type: "other" }))).toBe(false);
   });
@@ -385,7 +383,7 @@ describe("quotas (#521)", () => {
     expect(MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES).toBe(5000);
     const bulk = (n: number, base: number) =>
       Array.from({ length: n }, (_, i) => blockRule(base + i, "site" + (base + i)));
-    
+
     await DNR.updateDynamicRules("e1", { addRules: bulk(4999, 1) });
     DNR.updateSessionRules("e1", { addRules: bulk(1, 9001) });
     expect(() => DNR.updateSessionRules("e1", { addRules: bulk(1, 9002) })).toThrow(/quota/);
@@ -419,7 +417,7 @@ describe("static rulesets (#521)", () => {
     expect(rec.declarativeNetRequest?.ruleResources).toEqual([{ id: "rs1", path: "rules.json", enabled: true }]);
     expect(await DNR.decideRequest(facts("https://staticblocked.net/x"))).toBe(true);
     expect(await DNR.decideRequest(facts("https://clean.net/x"))).toBe(false);
-    
+
     expect(await DNR.getAvailableStaticRuleCount(id)).toBe(GUARANTEED_MINIMUM_STATIC_RULES - 1);
     await m.uninstall(id);
     expect(await DNR.decideRequest(facts("https://staticblocked.net/x"))).toBe(false);
@@ -467,7 +465,7 @@ describe("persistence (#521)", () => {
     await DNR.updateDynamicRules(id, { addRules: [blockRule(7, "dynsite")] });
     await DNR.updateEnabledRulesets(id, { enableRulesetIds: ["rs1"] });
     await DNR.flushForTests();
-    
+
     DNR.resetForTests();
     wireManager(m);
     await DNR.hydrate();
@@ -520,7 +518,6 @@ describe("browser.declarativeNetRequest surface (#521)", () => {
     expect(await (ns.getSessionRules as () => Promise<unknown[]>)()).toHaveLength(1);
     wireManager(m);
     expect(await DNR.decideRequest(facts("https://site.net/"))).toBe(true);
-    /* chrome.* carries the same surface with callback support. */
     const chromeNs = (api.chrome as Record<string, unknown>).declarativeNetRequest as Record<string, unknown>;
     expect(chromeNs.updateSessionRules).toBeTruthy();
     expect(chromeNs.MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES).toBe(5000);

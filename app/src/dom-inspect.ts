@@ -1,5 +1,3 @@
-
-
 import { redactSecrets } from "./diag";
 import { senderIsProxiedPath } from "./cpgate";
 
@@ -7,26 +5,20 @@ declare const self: ServiceWorkerGlobalScope;
 
 export interface DomInspectSession {
   clientId: string;
-  /** Page generation pinned at authorize (bridge eval epoch). */
   gen: number;
   ts: number;
-  /** Ship 2: the host page's explicit storage-view grant. */
   storage: boolean;
 }
 
 export type DomInspectOp = "snapshot" | "styles" | "console" | "highlight" | "storage";
 
-
 const SESSION_CAP = 8;
 const sessions = new Map<string, DomInspectSession>();
-
 
 const CONSOLE_ENTRIES_CAP = 128;
 
 const STORAGE_ENTRIES_CAP = 128;
-/** Longest string forwarded per reply field. */
 const FIELD_CAP = 2000;
-
 
 let inspectorSource: Promise<string | null> | null = null;
 function loadInspectorSource(): Promise<string | null> {
@@ -39,7 +31,6 @@ function loadInspectorSource(): Promise<string | null> {
 export function domInspectSession(clientId: string): DomInspectSession | null {
   return sessions.get(clientId) ?? null;
 }
-
 
 async function liveProxiedClient(clientId: string): Promise<Client | null> {
   if (typeof clientId !== "string" || clientId.length < 1 || clientId.length > 256) return null;
@@ -91,7 +82,6 @@ function relayOnce(
   });
 }
 
-
 export async function domInspectAuthorize(
   clientId: string,
   timeoutMs = 3000,
@@ -111,10 +101,10 @@ export async function domInspectAuthorize(
     timeoutMs,
   );
   if (!handshake || handshake.ok !== true || typeof handshake.gen !== "number") {
-    
+
     return { ok: false, error: "bridge did not answer the authorize handshake" };
   }
-  sessions.delete(clientId); /* re-authorize refreshes in place */
+  sessions.delete(clientId);
   sessions.set(clientId, {
     clientId,
     gen: handshake.gen as number,
@@ -128,7 +118,6 @@ export async function domInspectAuthorize(
   return { ok: true, gen: handshake.gen as number };
 }
 
-
 export function domInspectRevoke(clientId: string): boolean {
   const had = sessions.delete(clientId);
   if (had) {
@@ -138,7 +127,6 @@ export function domInspectRevoke(clientId: string): boolean {
   }
   return had;
 }
-
 
 function gate(s: string): string {
   return redactSecrets(s).slice(0, FIELD_CAP);
@@ -176,7 +164,6 @@ function storageViewOk(v: unknown): boolean {
   return true;
 }
 
-
 export async function domInspectRequest(
   clientId: string,
   op: DomInspectOp,
@@ -198,7 +185,7 @@ export async function domInspectRequest(
     return { ok: false, error: raw && typeof raw.error === "string" ? raw.error : "bridge did not answer" };
   }
   if (raw.gen !== session.gen) {
-    
+
     sessions.delete(clientId);
     return { ok: false, stale: true, error: "stale document generation; authorize again" };
   }
@@ -210,7 +197,6 @@ export async function domInspectRequest(
   }
   return gateReply(raw);
 }
-
 
 export function domInspectResetForTests(): void {
   sessions.clear();

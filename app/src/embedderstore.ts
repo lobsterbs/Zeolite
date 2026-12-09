@@ -1,4 +1,3 @@
-
 const DB_NAME = "zl-embedder";
 const STORE = "kv";
 const ID = "origin";
@@ -43,7 +42,6 @@ function delText(db: IDBDatabase, id: string): Promise<void> {
   });
 }
 
-
 export async function loadEmbedderOrigin(): Promise<string> {
   try {
     const db = await openDb();
@@ -59,23 +57,19 @@ export async function loadEmbedderOrigin(): Promise<string> {
   }
 }
 
-
 export async function saveEmbedderOrigin(o: string): Promise<void> {
   if (!ORIGIN_RE.test(o)) return;
   try {
     const db = await openDb();
     await putText(db, ID, o);
   } catch {
-    /* memory-only */
   }
 }
 
-/** Drop the record (teardown/engine switch). */
 export async function clearEmbedderOrigin(): Promise<void> {
   try {
     const db = await openDb();
     await delText(db, ID);
   } catch {
-    /* nothing durable to clear */
   }
 }

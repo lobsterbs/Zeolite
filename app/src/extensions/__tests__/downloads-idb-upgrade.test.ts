@@ -1,13 +1,11 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 
-
-
 import { openDb, idbGet, idbGetAllKeys, STORE_DOWNLOADS, STORE_HANDOFFS, STORE_META } from "../idb";
 
 describe("the v5 upgrade path (#541)", () => {
   it("adds download-handoffs without touching existing v4 stores or data", async () => {
-    
+
     const v4 = await new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open("zl-extensions", 4);
       req.onupgradeneeded = () => {
@@ -28,9 +26,7 @@ describe("the v5 upgrade path (#541)", () => {
     v4.close();
     const db = await openDb();
     expect([...db.objectStoreNames]).toContain(STORE_HANDOFFS);
-    /* pre-existing data survives */
     expect(await idbGet(db, STORE_META, "installed")).toBe("keep-me");
-    /* the engine's own store is present and untouched */
     expect(await idbGetAllKeys(db, STORE_DOWNLOADS)).toEqual([]);
   });
 });

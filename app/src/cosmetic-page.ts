@@ -1,5 +1,3 @@
-
-
 export interface ScriptletInvocation {
   name: string;
   args: string[];
@@ -49,7 +47,6 @@ interface Reply {
   pending?: boolean;
 }
 
-
 function chainOwner(root: Record<string, unknown>, chain: unknown, create: boolean): { o: Record<string, unknown>; k: string } | null {
   if (typeof chain !== "string" || chain.length < 1 || chain.length > TOKEN_LEN) return null;
   const parts = chain.split(".");
@@ -73,7 +70,6 @@ function chainOwner(root: Record<string, unknown>, chain: unknown, create: boole
   return { o, k: key };
 }
 
-
 function scriptValue(raw: string): unknown {
   if (raw.length > ARG_LEN) return null;
   try {
@@ -90,7 +86,7 @@ const SCRIPTLETS: Record<string, (g: Record<string, unknown>, inv: ScriptletInvo
     try {
       Object.defineProperty(where.o, where.k, { value: scriptValue(inv.args[1] ?? ""), writable: true, configurable: true });
     } catch {
-      
+
     }
   },
   "abort-on-property-read": (g, inv) => {
@@ -99,7 +95,6 @@ const SCRIPTLETS: Record<string, (g: Record<string, unknown>, inv: ScriptletInvo
     try {
       Object.defineProperty(where.o, where.k, { configurable: true, get() { throw new Error("zl abort-on-property-read"); } });
     } catch {
-      /* refusal only */
     }
   },
   "abort-on-property-write": (g, inv) => {
@@ -108,14 +103,11 @@ const SCRIPTLETS: Record<string, (g: Record<string, unknown>, inv: ScriptletInvo
     try {
       Object.defineProperty(where.o, where.k, { configurable: true, set() { throw new Error("zl abort-on-property-write"); } });
     } catch {
-      /* refusal only */
     }
   },
   noop: () => {
-    /* intentionally does nothing */
   },
 };
-
 
 export function runScriptlets(g: Record<string, unknown>, list: unknown): void {
   if (!Array.isArray(list)) return;
@@ -131,11 +123,9 @@ export function runScriptlets(g: Record<string, unknown>, list: unknown): void {
     try {
       fn(g, { name: base, args });
     } catch {
-      /* a scriptlet must never break the page */
     }
   }
 }
-
 
 function applyCss(doc: DocLike, state: { style: ElLike | null; lastCss: string; applied: number }, css: string): void {
   if (typeof css !== "string" || !css || css === state.lastCss) return;
@@ -152,17 +142,14 @@ function applyCss(doc: DocLike, state: { style: ElLike | null; lastCss: string; 
     }
     state.style.textContent = css;
   } catch {
-    /* headless or hostile document: the next reply retries */
   }
 }
-
 
 export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown): void {
   const g = w;
   try {
     runScriptlets(g, (payload as { s?: unknown } | null)?.s);
   } catch {
-    /* hostile payload: ignore */
   }
   const nav = g.navigator as { serviceWorker?: { controller?: unknown } } | undefined;
   const ctl = ((g as unknown as { __zlSwCtl?: unknown }).__zlSwCtl || nav?.serviceWorker?.controller) as { postMessage(d: unknown, t: unknown[]): void } | undefined;
@@ -205,7 +192,6 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
         const id = el.getAttribute("id");
         if (typeof id === "string" && id.length > 0 && id.length <= TOKEN_LEN && ids.size < IDS_CAP) ids.add(id);
       } catch {
-        /* hostile element: skip its tokens */
       }
     }
     return { classes: [...classes], ids: [...ids] };
@@ -223,7 +209,7 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
     const done = (r: Reply | null) => {
       if (settled) return;
       settled = true;
-      try { mc.port1.close(); } catch { /* already closed */ }
+      try { mc.port1.close(); } catch {  }
       resolve(r);
     };
     mc.port1.onmessage = (ev: { data: unknown }) => done(ev.data as Reply);
@@ -239,7 +225,7 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
   const teardown = (): void => {
     stopped = true;
     if (observer) {
-      try { observer.disconnect(); } catch { /* already gone */ }
+      try { observer.disconnect(); } catch {  }
       observer = null;
     }
     if (timer !== null) {
@@ -248,7 +234,7 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
     }
     try {
       if (state.style && state.style.setAttribute) state.style.setAttribute("data-zl-cosmetic-dyn", "off");
-    } catch { /* leave the last styles in place */ }
+    } catch {  }
   };
 
   const finish = (): void => {
@@ -302,7 +288,7 @@ export function applyCosmeticPage(w: Record<string, unknown>, payload: unknown):
   try {
     const addEv = g.addEventListener as ((n: string, fn: () => void) => void) | undefined;
     addEv?.("pagehide", () => finish());
-  } catch { /* page without events */ }
+  } catch {  }
 
   if (doc.readyState === "loading") {
     try {

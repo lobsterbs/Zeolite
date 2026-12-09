@@ -1,5 +1,3 @@
-
-
 export type ErrorCategory =
   | "dns"
   | "tls"
@@ -8,7 +6,6 @@ export type ErrorCategory =
   | "stream"
   | "internal"
   | "route";
-
 
 export function classifyFailure(reason: string): ErrorCategory {
   const r = reason.toLowerCase();
@@ -24,17 +21,16 @@ export function classifyFailure(reason: string): ErrorCategory {
   if (/blocked|forbidden|403|policy|denied|rejected/.test(r)) {
     return "blocked";
   }
-  
+
   if (/failed to fetch|network ?error|load failed|abort/.test(r)) {
     return "stream";
   }
-  
+
   if (/typeerror|referenceerror|rangeerror|evalerror|internalerror|urierror|syntaxerror/.test(r)) {
     return "internal";
   }
   return "stream";
 }
-
 
 const CATEGORY_TEXT: Record<ErrorCategory, string> = {
   dns: "The site could not be found (DNS).",
@@ -46,13 +42,11 @@ const CATEGORY_TEXT: Record<ErrorCategory, string> = {
   internal: "The engine hit an internal failure (a Zeolite bug).",
 };
 
-
-const LOGO = String.raw` _____              ___ __     
-/__  /  ___  ____  / (_) /____ 
+const LOGO = String.raw` _____              ___ __
+/__  /  ___  ____  / (_) /____
   / /  / _ \/ __ \/ / / __/ _ \
  / /__/  __/ /_/ / / / /_/  __/
 /____/\___/\____/_/_/\__/\___/ `;
-
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
@@ -60,33 +54,28 @@ function esc(s: string): string {
   );
 }
 
-
 function redactUrls(s: string): string {
   return s.replace(/https?:\/\/[^\s"'<>\\]+/g, "[redacted url]");
 }
-
 
 function cap(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 3) + "...";
 }
 
 export interface ErrorPageInput {
-  
+
   route: string;
   category: ErrorCategory;
   engineVersion: string;
-  /** Short human-readable cause. URL-redacted before display (#32). */
   reason?: string;
-  
+
   traceId?: string;
-  /** HTTP status the engine answered this navigation with. */
   status?: number;
-  
+
   attribution?: "engine" | "upstream";
-  
+
   httpProceed?: string;
 }
-
 
 export function errorPage(input: ErrorPageInput): string {
   const reason = input.reason ? cap(redactUrls(input.reason), 300) : "";

@@ -13,7 +13,6 @@ import type { ExtensionRecord } from "../types";
 
 const enc = new TextEncoder();
 
-
 let seq = 0;
 
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
@@ -56,9 +55,8 @@ describe("#523 devtools", () => {
     expect(pageTokenDevtoolsTab(rec.id, "/devtools.html", tok)).toBe(3);
     expect(pageTokenDevtoolsTab(rec.id, "/other.html", tok)).toBeNull();
     expect(pageTokenDevtoolsTab("other-ext", "/devtools.html", tok)).toBeNull();
-    
+
     expect(extPageOpenUrl(rec, "devtools")).toBeNull();
-    /* An extension without devtools_page has no devtools open. */
     const { id: plainId } = await extensions.installFiles(
       pkg({ manifest_version: 3, name: "PlainDtExt " + (++seq), version: "1.0" }),
     );
@@ -76,7 +74,6 @@ describe("#523 devtools", () => {
     const refused = await DEVTOOLS.handleDevtoolsCall(rec, "c2", ["devtools", "inspectedWindow", "eval"], ["1"]);
     expect(refused.ok).toBe(false);
     expect(refused.error).toContain("devtools page");
-    /* A client bound to another extension gets nothing. */
     const { id: otherId } = await extensions.installFiles(
       pkg({
         manifest_version: 3,
@@ -108,7 +105,6 @@ describe("#523 devtools", () => {
     expect((sent as ScriptingMessage | null)!.dest).toBe("https://x.example.com/page");
     expect((sent as ScriptingMessage | null)!.js).toEqual(["1+1"]);
     expect((sent as ScriptingMessage | null)!.wantResult).toBe(true);
-    /* evalInFunction evaluates the expression AS a function. */
     const rf = await DEVTOOLS.handleDevtoolsCall(
       rec,
       "c1",
@@ -118,7 +114,6 @@ describe("#523 devtools", () => {
     expect(rf.ok).toBe(true);
     expect(rf.response).toBe(7);
     expect((sent as ScriptingMessage | null)!.func).toBe("(function () { return 7; })");
-    /* A page exception rejects with Firefox's Exception: text. */
     SCRIPTING.setDispatch((_msg, reply) => {
       reply!.postMessage({ results: [{ error: "boom", frameId: 0 }] });
     });
@@ -130,7 +125,6 @@ describe("#523 devtools", () => {
   it("eval requires the scripting permission and a host permission", async () => {
     const rec = await installDevtoolsExt();
     registerDevtoolsClient("c1", rec.id, 3);
-    /* No scripting permission. */
     const { id: noScriptId } = await extensions.installFiles(
       pkg({
         manifest_version: 3,
@@ -146,7 +140,6 @@ describe("#523 devtools", () => {
     const r1 = await DEVTOOLS.handleDevtoolsCall(noScript, "c2", ["devtools", "inspectedWindow", "eval"], ["1"]);
     expect(r1.ok).toBe(false);
     expect(r1.error).toContain("scripting");
-    /* Host permission for the inspected tab. */
     vi.spyOn(TABS, "get").mockReturnValue({ id: 3, url: "https://blocked.example/page" } as unknown as UiTab);
     const r2 = await DEVTOOLS.handleDevtoolsCall(rec, "c1", ["devtools", "inspectedWindow", "eval"], ["1"]);
     expect(r2.ok).toBe(false);
@@ -161,7 +154,6 @@ describe("#523 devtools", () => {
     const r = await DEVTOOLS.handleDevtoolsCall(rec, "c1", ["devtools", "inspectedWindow", "reload"], [{ ignoreCache: true }]);
     expect(r.ok).toBe(true);
     expect(upd).toHaveBeenCalledWith(3, { url: "https://x.example.com/p" });
-    /* An unbound client cannot reload anything. */
     const bad = await DEVTOOLS.handleDevtoolsCall(rec, "cX", ["devtools", "inspectedWindow", "reload"], []);
     expect(bad.ok).toBe(false);
   });
@@ -189,7 +181,6 @@ describe("#523 devtools", () => {
     expect(bad2.ok).toBe(false);
     const bad3 = await DEVTOOLS.handleDevtoolsCall(rec, "cX", ["devtools", "panels", "create"], ["t", "i", "p.html"]);
     expect(bad3.ok).toBe(false);
-    /* Unknown devtools paths refuse honestly. */
     const unk = await DEVTOOLS.handleDevtoolsCall(rec, "c1", ["devtools", "network", "onRequestFinished"], []);
     expect(unk.ok).toBe(false);
   });

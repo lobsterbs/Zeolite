@@ -12,8 +12,6 @@ import type { ExtensionRecord } from "../types";
 
 const enc = new TextEncoder();
 
-
-
 let seq = 0;
 
 async function install(name: string, withOptions: boolean): Promise<ExtensionRecord> {
@@ -49,7 +47,7 @@ describe("extension bare-root navigation (#698 root dead-end)", () => {
     expect(res.status).toBe(302);
     const loc = res.headers.get("location") ?? "";
     expect(loc.startsWith("/options.html?zlExt=" + rec.id + "&zlPageTok=")).toBe(true);
-    
+
     const gu = new URL("https://sw.example" + loc);
     const grant = rootedPageGrant(new Request(gu.href), gu, undefined);
     expect(grant).not.toBeNull();

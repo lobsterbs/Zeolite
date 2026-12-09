@@ -1,5 +1,3 @@
-
-
 import { getDomain } from "tldts";
 import type { FiltersEngine } from "@ghostery/adblocker";
 import { DIAG } from "./diag";
@@ -12,15 +10,12 @@ import {
 import { ghosteryEngine, requestType, wasmAdblockEngine } from "./ghostery";
 import type { WasmAdblockLike } from "./adblockwasm";
 
-
 export const COSMETIC_STYLE_CAP = 64 * 1024;
-
 
 export interface ScriptletInvocation {
   name: string;
   args: string[];
 }
-
 
 const SCRIPTLET_ALLOWLIST: ReadonlySet<string> = new Set([
   "set-constant",
@@ -30,7 +25,6 @@ const SCRIPTLET_ALLOWLIST: ReadonlySet<string> = new Set([
 ]);
 const SCRIPTLET_ARG_MAX = 4;
 const SCRIPTLET_ARG_LEN = 256;
-
 
 export function parseScriptlet(text: unknown): ScriptletInvocation | null {
   if (typeof text !== "string" || !text) return null;
@@ -43,19 +37,18 @@ export function parseScriptlet(text: unknown): ScriptletInvocation | null {
 }
 
 export interface CosmeticOutcome {
-  
+
   styles: string;
-  
+
   applied: number;
-  
+
   skipped: number;
-  
+
   unsupported: number;
-  
+
   scriptlets: ScriptletInvocation[];
   truncated: boolean;
 }
-
 
 export interface CosmeticEngineLike {
   getCosmeticsFilters(opts: {
@@ -73,7 +66,7 @@ export interface CosmeticEngineLike {
     getRulesFromHostname?: boolean;
     callerContext?: unknown;
   }): { active?: boolean; styles?: string; scripts?: string[]; extended?: unknown[] };
-  
+
   on?(event: string, cb: (match: any, ctx: any) => void): void;
   unsubscribe?(event: string, cb: (match: any, ctx: any) => void): void;
 }
@@ -82,7 +75,7 @@ interface CosmeticFilterLike {
   isScriptInject: () => boolean;
   isExtended: () => boolean;
   getId: () => number;
-  
+
   getSelector?: () => string;
 }
 
@@ -93,10 +86,9 @@ interface CosmeticMatch {
 
 interface CosmeticMatchContext {
   url?: string;
-  
+
   filterType?: string | number;
 }
-
 
 export async function computeCosmeticStyles(
   eng: CosmeticEngineLike,
@@ -110,14 +102,14 @@ export async function computeCosmeticStyles(
   }
   const hostname = u.hostname.toLowerCase();
   if (!hostname) return null;
-  
+
   const domain = getDomain(hostname) ?? "";
   const appliedIds = new Set<number>();
   const skippedIds = new Set<number>();
   const unsupportedIds = new Set<number>();
   const scriptletMap = new Map<number, ScriptletInvocation>();
   const cb = (m: CosmeticMatch, ctx: CosmeticMatchContext): void => {
-    
+
     if (ctx?.filterType !== 2 || ctx?.url !== docUrl) return;
     if (m.exception !== undefined && m.exception !== null) {
       if (m.filter) skippedIds.add(m.filter.getId());
@@ -125,7 +117,7 @@ export async function computeCosmeticStyles(
     }
     const f = m.filter;
     if (!f) return;
-    
+
     if (f.isScriptInject?.()) {
       const inv = parseScriptlet(f.getSelector?.());
       if (inv) scriptletMap.set(f.getId(), inv);
@@ -146,12 +138,12 @@ export async function computeCosmeticStyles(
       getBaseRules: true,
       getInjectionRules: true,
       getExtendedRules: true,
-      
+
       getRulesFromDOM: false,
       getRulesFromHostname: true,
       callerContext: "zl-cosmetics",
     });
-    
+
     await Promise.resolve();
   } finally {
     eng.unsubscribe?.("filter-matched", cb);
@@ -173,24 +165,21 @@ export async function computeCosmeticStyles(
   };
 }
 
-
 export function cosmeticStyleTag(styles: string): string {
   if (!styles.trim()) return "";
   const safe = styles.replace(/<\/(style)/gi, "<\\/$1");
   return `<style data-zl-cosmetic>${safe}</style>`;
 }
 
-
 let runtimeSource: Promise<string | null> | null = null;
 function loadCosmeticRuntime(): Promise<string | null> {
-  
+
   runtimeSource ??= Promise.resolve()
     .then(() => fetch(new URL("cosmetics-runtime.js", self.location.href)))
     .then((r) => (r.ok ? r.text() : null))
     .catch(() => null);
   return runtimeSource;
 }
-
 
 export async function cosmeticRuntimeTag(scriptlets: ScriptletInvocation[]): Promise<string> {
   const src = await loadCosmeticRuntime();
@@ -200,7 +189,6 @@ export async function cosmeticRuntimeTag(scriptlets: ScriptletInvocation[]): Pro
   const payload = JSON.stringify({ s: scriptlets }).split("<").join(BS + "u003c");
   return "<script data-zl-cosmetic-run>" + src + ";__zlCosmeticRun(" + payload + ");</script>";
 }
-
 
 export function wasmCosmeticOutcome(
   wasm: WasmAdblockLike,
@@ -219,19 +207,18 @@ export function wasmCosmeticOutcome(
     styles = styles.slice(0, COSMETIC_STYLE_CAP);
     truncated = true;
   }
-  
+
   const applied = styles.split("{display:none!important}").length - 1;
   return {
     styles,
     applied,
     skipped: 0,
     unsupported: dec.unsupported ?? 0,
-    
+
     scriptlets: [],
     truncated,
   };
 }
-
 
 export async function ghosteryCosmeticsForDocument(
   engineRules: CompiledRules,
@@ -240,7 +227,6 @@ export async function ghosteryCosmeticsForDocument(
   traceId?: string,
 ): Promise<string> {
   if (!isRulesEnabled()) return "";
-  /* Challenge-provider allowlists take precedence over cosmetics. */
   if (allowlistedHostFor(engineRules, docUrl, "document") !== null) return "";
   if (siteOverrideFor(docUrl)?.adblock === false) return "";
   const wasm = wasmAdblockEngine();
@@ -250,16 +236,16 @@ export async function ghosteryCosmeticsForDocument(
   } else {
     const eng = ghosteryEngine();
     if (!eng) {
-      
+
       return cosmeticRuntimeTag([]);
     }
     outcome = await computeCosmeticStyles(eng, docUrl);
   }
   if (!outcome) {
-    
+
     return cosmeticRuntimeTag([]);
   }
-  
+
   if (outcome.applied > 0 || outcome.skipped > 0 || outcome.unsupported > 0 || outcome.truncated) {
     const rtype = requestType("document", destination);
     DIAG.emit({

@@ -1,34 +1,27 @@
-
-
 import { openDb, idbGet, idbDelete, idbGetAllKeys, idbPut, STORE_DOWNLOADS, STORE_PARTIALS } from "./extensions/idb";
 
 export interface DownloadEntry {
   id: string;
   filename: string;
   mime: string;
-  
+
   size: number;
-  /** Bytes delivered to the page so far. */
   received: number;
   startedAt: number;
-  /** 0 while active; completion timestamp otherwise. */
   endedAt: number;
   status: "active" | "done" | "error" | "cancelled" | "paused";
-  
+
   resumable: boolean;
-  /** The target (upstream) URL the file came from. */
   source: string;
-  
+
   initiator?: "attachment" | "anchor";
-  /** Whole-lifetime average bytes/second, computed at read time. */
   speed: number;
   error?: string;
 }
 
-
 export function downloadFilename(source: string, headers: Headers, hint?: string): string {
   const cd = headers.get("content-disposition") ?? "";
-  
+
   const ext = cd.match(/filename\*\s*=\s*(?:"([^"]*)"|([^;\s]+))/i);
   if (ext) {
     const parts = (ext[1] ?? ext[2] ?? "").split("'");
@@ -38,7 +31,6 @@ export function downloadFilename(source: string, headers: Headers, hint?: string
         const dec = decodeURIComponent(val).trim();
         if (dec) return dec;
       } catch {
-        /* broken percent-escapes: the plain filename below */
       }
     }
   }
@@ -47,8 +39,6 @@ export function downloadFilename(source: string, headers: Headers, hint?: string
   const token = cd.match(/filename\s*=\s*([^;"\s]+)/i);
   if (token && token[1].trim()) return token[1].trim();
 
-
-  
   if (hint !== undefined) {
     const base = hint.split(/[\\/]/).pop() ?? "";
     const clean = base.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 255);
@@ -58,11 +48,9 @@ export function downloadFilename(source: string, headers: Headers, hint?: string
     const p = new URL(source).pathname.split("/").filter(Boolean).pop();
     if (p) return decodeURIComponent(p);
   } catch {
-    /* not a URL: fall through */
   }
   return "download";
 }
-
 
 const AD_HOST_SUFFIX = "doubleclick.net";
 
@@ -102,50 +90,43 @@ function isValidEntry(e: unknown): e is DownloadEntry {
 
 const RING = 200;
 
-
 const INTENT_LIMIT = 32;
 const INTENT_TTL_MS = 20 * 1000;
 
 export interface DownloadIntent {
-  
+
   url: string;
-  
+
   filename: string;
   clientId: string;
   ts: number;
 }
 
-
 export const ZL_DL_RESUME_MAX = 64 * 1024 * 1024;
-
 
 export const ZL_DL_BUFFER_TOTAL_MAX = 128 * 1024 * 1024;
 
 export class DownloadTracker {
   private readonly entries: DownloadEntry[] = [];
   private readonly streams = new Map<string, TransformStream<Uint8Array, Uint8Array>>();
-  
+
   private readonly controllers = new Map<string, TransformStreamDefaultController<Uint8Array>>();
   private seq = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
-  
+
   private readonly partials = new Map<string, { chunks: Uint8Array[]; n: number }>();
   private readonly resumePumps = new Set<string>();
   private resumeFetch: ((url: string, init: { headers: Record<string, string> }) => Promise<Response>) | null = null;
-  /* #541: pending anchor intents, keyed by engine URL. */
   private readonly intents = new Map<string, DownloadIntent>();
 
-  
   constructor(private readonly bufferBudget: number = ZL_DL_BUFFER_TOTAL_MAX) {}
 
-  
   bufferedBytes(): number {
     let total = 0;
     for (const p of this.partials.values()) total += p.n;
     return total;
   }
 
-  
   private dropBuffer(id: string): void {
     const p = this.partials.get(id);
     if (p) {
@@ -157,7 +138,6 @@ export class DownloadTracker {
     this.forgetPartial(id);
   }
 
-  
   private admitBytes(id: string, n: number): boolean {
     if (this.bufferedBytes() + n <= this.bufferBudget) return true;
     const victims = this.entries
@@ -170,7 +150,6 @@ export class DownloadTracker {
     return this.bufferedBytes() + n <= this.bufferBudget;
   }
 
-  
   private bufferChunk(entry: DownloadEntry, chunk: Uint8Array): void {
     const p = this.partials.get(entry.id);
     if (!entry.resumable || !p) return;
@@ -182,9 +161,8 @@ export class DownloadTracker {
     p.n += chunk.byteLength;
   }
 
-  
   registerIntent(url: string, filename: string, clientId: string, ts = Date.now()): void {
-    this.intents.delete(url); /* recency touch (the #358 FIFO lesson) */
+    this.intents.delete(url);
     this.intents.set(url, { url, filename, clientId, ts });
     if (this.intents.size > INTENT_LIMIT) {
       const first = this.intents.keys().next();
@@ -192,7 +170,6 @@ export class DownloadTracker {
     }
   }
 
-  
   takeIntent(url: string, clientId: string, now = Date.now()): DownloadIntent | null {
     const it = this.intents.get(url);
     if (!it) return null;
@@ -202,7 +179,6 @@ export class DownloadTracker {
     return it;
   }
 
-  
   begin(
     source: string,
     headers: Headers,
@@ -225,13 +201,13 @@ export class DownloadTracker {
       speed: 0,
       resumable: size === -1 || size <= ZL_DL_RESUME_MAX,
     });
-    
+
     if (this.entries.length > RING) {
-      
+
       const i = this.entries.findIndex((e) => !this.streams.has(e.id) && !this.resumePumps.has(e.id));
       if (i >= 0) {
         const [gone] = this.entries.splice(i, 1);
-        
+
         this.forgetPartial(gone.id);
       }
     }
@@ -239,9 +215,6 @@ export class DownloadTracker {
     return id;
   }
 
-  /* ---- persistence (2.2 Arsenide) -------------------------------- */
-
-  
   private siteKey(source: string): string {
     try {
       return "site:" + new URL(source).origin;
@@ -258,7 +231,6 @@ export class DownloadTracker {
     }, 500);
   }
 
-  
   async persist(): Promise<void> {
     const db = await openDb();
     const bySite = new Map<string, DownloadEntry[]>();
@@ -268,9 +240,9 @@ export class DownloadTracker {
       list.push(e);
       bySite.set(k, list);
     }
-    
+
     const emptied = (await idbGetAllKeys(db, STORE_DOWNLOADS)).filter((k) => !bySite.has(k));
-    
+
     const settled = await Promise.allSettled([
       ...[...bySite].map(([k, list]) => idbPut(db, STORE_DOWNLOADS, k, list)),
       ...emptied.map((k) => idbDelete(db, STORE_DOWNLOADS, k)),
@@ -281,13 +253,12 @@ export class DownloadTracker {
     }
   }
 
-  
   async load(): Promise<void> {
     const db = await openDb();
     const keys = await idbGetAllKeys(db, STORE_DOWNLOADS);
     const restored: DownloadEntry[] = [];
     let skipped = 0;
-    
+
     let purged = 0;
     for (const k of keys) {
       const rec = (await idbGet(db, STORE_DOWNLOADS, k)) as DownloadEntry[] | undefined;
@@ -304,7 +275,7 @@ export class DownloadTracker {
         restored.push(
           e.status === "active"
             ? { ...e, status: "error", endedAt: Date.now(), error: "interrupted: worker restarted" }
-            : { ...e, resumable: e.resumable === true }, /* #118: paused entries restore as paused */
+            : { ...e, resumable: e.resumable === true },
         );
       }
     }
@@ -318,7 +289,7 @@ export class DownloadTracker {
     restored.sort((a, b) => a.startedAt - b.startedAt);
     this.entries.length = 0;
     this.entries.push(...restored.slice(-RING));
-    
+
     try {
       const db2 = await openDb();
       const live = new Set(this.entries.map((x) => x.id));
@@ -326,20 +297,18 @@ export class DownloadTracker {
         if (!live.has(k)) void idbDelete(db2, STORE_PARTIALS, k);
       }
     } catch {
-      /* pruning is hygiene, never load-bearing */
     }
-    
+
     for (const e of this.entries) {
       const n = Number(e.id.slice(2));
       if (Number.isInteger(n) && n > this.seq) this.seq = n;
     }
   }
 
-  
   wrap(id: string, body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
     const entry = this.entries.find((x) => x.id === id);
     const tracker = this;
-    
+
     if (entry && entry.resumable) this.partials.set(id, { chunks: [], n: 0 });
     const ts = new TransformStream<Uint8Array, Uint8Array>({
       start: (ctrl) => {
@@ -348,7 +317,7 @@ export class DownloadTracker {
       transform(chunk, ctrl) {
         if (entry && entry.status === "active") {
           entry.received += chunk.byteLength;
-          
+
           if (entry.resumable) tracker.bufferChunk(entry, chunk);
         }
         ctrl.enqueue(chunk);
@@ -357,19 +326,19 @@ export class DownloadTracker {
         if (entry && entry.status === "active") {
           entry.status = "done";
           entry.endedAt = Date.now();
-          
+
           tracker.partials.delete(id);
         }
         tracker.schedulePersist();
       },
     });
     this.streams.set(id, ts);
-    
+
     void body.pipeTo(ts.writable, {
       preventCancel: false,
     }).catch(() => {
       if (entry && entry.status === "active") {
-        
+
         const p = tracker.partials.get(id);
         if (entry.resumable && p && p.n > 0) {
           entry.status = "paused";
@@ -390,14 +359,13 @@ export class DownloadTracker {
     return ts.readable;
   }
 
-  
   cancel(id: string): boolean {
     const entry = this.entries.find((x) => x.id === id);
     const ts = this.streams.get(id);
     if (entry && entry.status === "active") {
       entry.status = "cancelled";
       entry.endedAt = Date.now();
-      
+
       this.forgetPartial(id);
       this.schedulePersist();
     }
@@ -407,7 +375,6 @@ export class DownloadTracker {
         try {
           ctl.error(new Error("cancelled"));
         } catch {
-          /* already errored or closed */
         }
       }
       ts.writable.abort(new Error("cancelled")).catch(() => undefined);
@@ -418,9 +385,6 @@ export class DownloadTracker {
     return Boolean(entry && entry.status === "cancelled");
   }
 
-  /* ---- resume (#118) ----------------------------------------------- */
-
-  
   pause(id: string): boolean {
     const entry = this.entries.find((x) => x.id === id);
     const ts = this.streams.get(id);
@@ -430,7 +394,7 @@ export class DownloadTracker {
       if (entry.resumable && this.partials.has(id)) {
         void this.persistPartial(id);
       } else {
-        entry.resumable = false; /* nothing buffered: no resume possible */
+        entry.resumable = false;
       }
       this.schedulePersist();
     }
@@ -440,7 +404,6 @@ export class DownloadTracker {
         try {
           ctl.error(new Error("paused"));
         } catch {
-          /* already errored or closed */
         }
       }
       ts.writable.abort(new Error("paused")).catch(() => undefined);
@@ -451,7 +414,6 @@ export class DownloadTracker {
     return Boolean(entry && entry.status === "paused");
   }
 
-  
   async resume(id: string): Promise<{ ok: boolean; error?: string }> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry) return { ok: false, error: "unknown id" };
@@ -459,7 +421,7 @@ export class DownloadTracker {
     if (!entry.resumable) return { ok: false, error: "no resumable bytes (cap exceeded or none buffered)" };
     if (!this.resumeFetch) return { ok: false, error: "no resume transport wired" };
     if (this.resumePumps.has(id)) return { ok: false, error: "resume already in flight" };
-    
+
     this.resumePumps.add(id);
     try {
       return await this.doResume(id, entry, this.resumeFetch);
@@ -473,12 +435,11 @@ export class DownloadTracker {
     entry: DownloadEntry,
     fetchRange: (url: string, init: { headers: Record<string, string> }) => Promise<Response>,
   ): Promise<{ ok: boolean; error?: string }> {
-    
+
     if (!this.partials.has(id)) {
       if (await this.loadPartial(id)) {
         entry.received = this.partials.get(id)!.n;
       } else {
-        /* nothing survived: an honest restart from zero */
         this.partials.set(id, { chunks: [], n: 0 });
         entry.received = 0;
       }
@@ -506,7 +467,7 @@ export class DownloadTracker {
         }
         return { ok: await this.pumpResume(id, res.body) };
       }
-      
+
       const p = this.partials.get(id);
       if (p) {
         p.chunks.length = 0;
@@ -524,12 +485,11 @@ export class DownloadTracker {
     }
   }
 
-  
   private async pumpResume(id: string, body: ReadableStream<Uint8Array> | null): Promise<boolean> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry || !this.partials.has(id)) {
       if (entry) {
-        
+
         entry.status = "paused";
         entry.error = "resume artifact not retained: buffer dropped by the size cap or budget";
       }
@@ -542,11 +502,11 @@ export class DownloadTracker {
           const { done, value } = await reader.read();
           if (done) break;
           entry.received += value.byteLength;
-          
+
           this.bufferChunk(entry, value);
         }
       }
-      
+
       if (!this.partials.has(id)) {
         entry.status = "error";
         entry.endedAt = Date.now();
@@ -569,7 +529,6 @@ export class DownloadTracker {
     }
   }
 
-  
   async assemble(id: string): Promise<{ blob: Blob; filename: string; mime: string } | null> {
     const entry = this.entries.find((x) => x.id === id);
     if (!entry || (entry.status !== "done" && entry.status !== "paused")) return null;
@@ -582,12 +541,10 @@ export class DownloadTracker {
     return { blob: new Blob(p.chunks as unknown as BlobPart[], { type: entry.mime }), filename: entry.filename, mime: entry.mime };
   }
 
-  
   setResumeFetch(fn: (url: string, init: { headers: Record<string, string> }) => Promise<Response>): void {
     this.resumeFetch = fn;
   }
 
-  
   async persistPartial(id: string): Promise<void> {
     const p = this.partials.get(id);
     if (!p || p.n === 0) return;
@@ -595,11 +552,9 @@ export class DownloadTracker {
       const db = await openDb();
       await idbPut(db, STORE_PARTIALS, id, { chunks: p.chunks, n: p.n });
     } catch {
-      /* storage failure: in-memory resume only */
     }
   }
 
-  
   private async loadPartial(id: string): Promise<boolean> {
     try {
       const db = await openDb();
@@ -608,7 +563,7 @@ export class DownloadTracker {
       const chunks = rec.chunks.filter((c): c is Uint8Array => c instanceof Uint8Array);
       if (chunks.length === 0) return false;
       const n = chunks.reduce((a, c) => a + c.byteLength, 0);
-      if (n !== rec.n) return false; /* corrupted record: refuse it */
+      if (n !== rec.n) return false;
       this.partials.set(id, { chunks, n });
       return true;
     } catch {
@@ -616,7 +571,6 @@ export class DownloadTracker {
     }
   }
 
-  /** Drop the partial bytes everywhere: memory and IndexedDB. */
   private forgetPartial(id: string): void {
     this.partials.delete(id);
     openDb()
@@ -624,7 +578,6 @@ export class DownloadTracker {
       .catch(() => undefined);
   }
 
-  /** Newest-first view with live speeds. */
   snapshot(): DownloadEntry[] {
     const now = Date.now();
     return [...this.entries]
@@ -640,7 +593,6 @@ export class DownloadTracker {
       }));
   }
 
-  
   clearHistory(filter: { origins?: string[]; since?: number } = {}): number {
     const origins = filter.origins ?? null;
     let removed = 0;
@@ -665,7 +617,6 @@ export class DownloadTracker {
     return removed;
   }
 
-  /** Tests only. */
   reset(): void {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
@@ -681,16 +632,10 @@ export class DownloadTracker {
   }
 }
 
-/* ---- shared instance + request-engine seam (#90) -------------------- */
-
-
 export const DL = new DownloadTracker();
 
-
 export interface DlIntentProbe {
-  /** The navigation's own request URL (engine form). */
   url: string;
-  /** The navigating client's id (#541 client-bound intents). */
   clientId: string;
 }
 
@@ -704,12 +649,12 @@ export function adoptResponse(
 ): Response | null {
   if (!resp.body) return null;
   const isAttachment = (outHeaders.get("content-disposition") ?? "").toLowerCase().includes("attachment");
-  
+
   const intent = probe ? DL.takeIntent(probe.url, probe.clientId) : null;
   if (!isAttachment && !intent) return null;
-  
+
   if (isAdArtefact(target, downloadFilename(target, resp.headers))) return null;
-  
+
   if (destination !== undefined && destination !== "document") return null;
   const id = DL.begin(
     target,

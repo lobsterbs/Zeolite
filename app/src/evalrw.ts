@@ -1,16 +1,15 @@
-
 import init, { rewriteGlobals, rewriteGlobalsFrame, rewriteGlobalsSentinel } from "./rewriter_wasm/rewriter_wasm.js";
 
 init().then(
   () => {
-    
+
     const g = globalThis as unknown as Record<string, unknown>;
     const realmFrame = (): boolean => {
       try {
         const t = g.top;
         return t !== undefined && g !== t;
       } catch {
-        return false; /* sealed: top mode */
+        return false;
       }
     };
     const realmSentinel = (): boolean => {
@@ -32,13 +31,12 @@ init().then(
             | undefined;
           isScript = typeof tt?.isScript === "function" && tt.isScript(js);
         } catch {
-          /* unreadable trustedTypes: not a TrustedScript */
         }
         if (!isScript) return js;
         try {
           src = String(js);
         } catch {
-          return js; /* unstringifiable: fail closed */
+          return js;
         }
       }
       try {
@@ -48,21 +46,20 @@ init().then(
             ? rewriteGlobalsFrame(src)
             : rewriteGlobals(src);
       } catch {
-        return js; /* fail closed: the program runs native */
+        return js;
       }
     };
     try {
-      
+
       Object.defineProperty(globalThis, "__zlRG", {
         value: rg,
         configurable: true,
         enumerable: false,
       });
     } catch {
-      /* sealed global: the shim stays passthrough */
     }
   },
   () => {
-    
+
   },
 );

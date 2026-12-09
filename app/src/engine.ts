@@ -1,7 +1,4 @@
-
-
 import { encodeDest, setScheme } from "./codec";
-
 
 export function swScriptUrl(pageSearch: string): string {
   const raw = new URLSearchParams(pageSearch).get("ttfb");
@@ -10,17 +7,15 @@ export function swScriptUrl(pageSearch: string): string {
 }
 
 export interface EngineConfig {
-  /** Wisp endpoint; defaults to wss(s)://<engine-origin>/wisp/. */
   wispUrl?: string;
-  
+
   pathScheme?: "b64u";
-  /** Path prefix for the b64u scheme. Default "/j/". */
   pathPrefix?: string;
-  
+
   profile?: string;
-  
+
   httpsUpgrade?: boolean;
-  
+
   spoolUploads?: boolean;
 }
 
@@ -31,13 +26,11 @@ export class ZeoliteEngine {
     profile: "default",
   };
 
-  
   async init(config: EngineConfig = {}): Promise<boolean> {
     this.config = { ...this.config, ...config };
-    
+
     setScheme(this.config.pathPrefix);
 
-    
     const reg = await navigator.serviceWorker.register(swScriptUrl(typeof location === "undefined" ? "" : location.search), { scope: "/", type: "module" });
     await navigator.serviceWorker.ready;
 
@@ -46,28 +39,25 @@ export class ZeoliteEngine {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (!navigator.serviceWorker.controller) {
-      
-      
+
       // fail visibly - init() reports the missing control honestly.
       return false;
     }
-    
+
     const ack = await this.post({
       type: "zl:config",
       prefix: this.config.pathPrefix,
       httpsUpgrade: this.config.httpsUpgrade,
-      
+
       ...(this.config.spoolUploads === undefined ? {} : { spoolUploads: this.config.spoolUploads }),
     });
     return ack.ok === true;
   }
 
-  
   navigate(target: string): string {
     return encodeDest(target);
   }
 
-  
   async navigateOpaque(target: string): Promise<string> {
     const r = (await this.post({ type: "zl:mint", dest: target })) as {
       ok: boolean;
@@ -81,14 +71,13 @@ export class ZeoliteEngine {
     return r.route;
   }
 
-  /** Enable/disable interception for one site. */
   async setSiteRoute(site: string, enabled: boolean): Promise<void> {
-    
+
     const ack = await this.post({ type: "zl:siteRoute", site, enabled });
     if (!ack.ok) {
       throw new Error("engine rejected zl:siteRoute: " + (ack.error ?? "not acknowledged"));
     }
-    
+
     // the durable brain).
     const key = "zl:disabled-sites";
     const cur = new Set(JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
@@ -97,7 +86,6 @@ export class ZeoliteEngine {
     localStorage.setItem(key, JSON.stringify([...cur]));
   }
 
-  /** Uninstall: SW unregisters, caches drop, no state survives. */
   async teardown(): Promise<void> {
     const ctl = navigator.serviceWorker.controller;
     if (ctl) {
@@ -105,7 +93,7 @@ export class ZeoliteEngine {
         const ch = new MessageChannel();
         ch.port1.onmessage = () => resolve();
         ctl.postMessage({ type: "zl:teardown" }, [ch.port2]);
-        
+
         setTimeout(resolve, 3000);
       });
     }
@@ -113,13 +101,12 @@ export class ZeoliteEngine {
     localStorage.removeItem("zl:disabled-sites");
   }
 
-  /** PostMessage with a reply port; resolves on acknowledgement. */
   private post(msg: unknown): Promise<{ ok: boolean; error?: string }> {
     const ctl = navigator.serviceWorker.controller;
     if (!ctl) return Promise.resolve({ ok: false, error: "no controller" });
     return new Promise((resolve) => {
       const ch = new MessageChannel();
-      
+
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const settle = (v: { ok: boolean; error?: string }) => {
@@ -137,4 +124,3 @@ export class ZeoliteEngine {
 }
 
 export type { ZeoliteEngine as default };
-

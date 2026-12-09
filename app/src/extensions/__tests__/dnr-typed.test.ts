@@ -17,7 +17,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-
 let fakeExts: Array<{ id: string; hosts: string[]; withHostAccess: boolean; enabled: boolean; rulesets: { id: string; path: string; enabled: boolean }[] }> = [];
 function wireFake(): void {
   DNR.setPermProvider(() =>
@@ -33,7 +32,6 @@ function wireFake(): void {
 function addExt(id: string): void {
   fakeExts.push({ id, hosts: [], withHostAccess: false, enabled: true, rulesets: [] });
 }
-
 
 function wireManagerOf(m: ExtensionManager): void {
   DNR.setPermProvider(() =>
@@ -107,13 +105,12 @@ describe("isRegexSupported (#521 slice 4)", () => {
     expect(bad.reason).toBeTruthy();
     expect(DNR.isRegexSupported("").isSupported).toBe(false);
     expect(DNR.isRegexSupported(7).isSupported).toBe(false);
-    /* Chrome's isCaseSensitive argument is accepted and ignored. */
     expect(DNR.isRegexSupported("a", true)).toEqual({ isSupported: true });
   });
 });
 
 describe("static rule enable/disable (#521 slice 4)", () => {
-  
+
   async function setup(): Promise<{ m: ExtensionManager; id: string; tag: string }> {
     const tag = "t" + Math.random().toString(36).slice(2, 8);
     const m = new ExtensionManager();
@@ -152,7 +149,7 @@ describe("static rule enable/disable (#521 slice 4)", () => {
   });
 
   it("the disabled set survives a worker restart", async () => {
-    
+
     const { m, id, tag } = await setup();
     await DNR.updateStaticRules(id, { rulesetId: "rs1", disableRuleIds: [1, 3] });
     await DNR.flushForTests();
@@ -170,7 +167,6 @@ describe("static rule enable/disable (#521 slice 4)", () => {
     await expect(DNR.updateStaticRules(id, { rulesetId: "rs1", disableRuleIds: [1], enableRuleIds: [1] })).rejects.toThrow(/cannot be disabled and enabled/);
     await expect(DNR.updateStaticRules(id, { rulesetId: "rs1", disableRuleIds: [1.5] })).rejects.toThrow(/integers/);
     await expect(DNR.updateStaticRules(id, { rulesetId: "rs1", disableRuleIds: "x" })).rejects.toThrow(/array/);
-    /* getDisabledRuleIds is synchronous: throws, never rejects. */
     expect(() => DNR.getDisabledRuleIds(id, { rulesetId: "alien" })).toThrow(/unknown static ruleset id/);
     expect(() => DNR.getDisabledRuleIds(id, {})).toThrow(/rulesetId/);
   });

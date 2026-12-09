@@ -3,8 +3,6 @@ import { BRIDGE_SOURCE } from "../bridge";
 import { LISTENER_SOURCE } from "../scripting";
 import { PAGE_BRIDGE_SOURCE } from "../pagebridge";
 
-
-
 function bridgeBody(cfg: unknown, auth: string): string {
   return BRIDGE_SOURCE + ")(" + JSON.stringify(cfg) + "," + JSON.stringify(auth) + ");";
 }
@@ -24,7 +22,7 @@ describe("served extension sources parse", () => {
   });
 
   it("bridge keeps the strict-line newline as a two-character sequence", () => {
-    
+
     expect(BRIDGE_SOURCE).toContain("'\"use strict\";\\n' + code");
   });
 

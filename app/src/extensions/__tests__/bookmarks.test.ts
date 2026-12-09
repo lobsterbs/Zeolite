@@ -1,4 +1,3 @@
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -15,7 +14,7 @@ const EXT2 = "other@example";
 
 describe("bookmarks registry (#520)", () => {
   beforeEach(() => {
-    
+
     BOOKMARKS.resetForTests();
   });
 
@@ -23,8 +22,6 @@ describe("bookmarks registry (#520)", () => {
     await BOOKMARKS.flushForTests();
     BOOKMARKS.resetForTests();
   });
-
-  /* ---- default tree ------------------------------------------------ */
 
   it("starts every extension with the four permanent roots under root", async () => {
     const tree = await BOOKMARKS.getTree(EXT);
@@ -45,8 +42,6 @@ describe("bookmarks registry (#520)", () => {
     const other = await BOOKMARKS.getTree(EXT2);
     expect(other[0].children!.find((c) => c.id === BOOKMARKS_UNFILED)!.children).toEqual([]);
   });
-
-  /* ---- create ------------------------------------------------------- */
 
   it("create defaults to Other Bookmarks with an empty title and bookmark type", async () => {
     const node = await BOOKMARKS.create(EXT, { url: "https://example.org/" });
@@ -91,9 +86,8 @@ describe("bookmarks registry (#520)", () => {
   it("create rejects bad parents, type conflicts, and invalid urls", async () => {
     const folder = await BOOKMARKS.create(EXT, { title: "F" });
     const leaf = await BOOKMARKS.create(EXT, { title: "L", url: "https://l.example/" });
-    /* a bookmark is not a valid parent */
     await expect(BOOKMARKS.create(EXT, { parentId: leaf.id, title: "x", url: "https://x.example/" })).rejects.toThrow(/parentId does not name a folder/);
-    await expect(BOOKMARKS.create(EXT, { parentId: folder.id, title: "sub" })).resolves.toBeTruthy(); /* folder in folder is fine */
+    await expect(BOOKMARKS.create(EXT, { parentId: folder.id, title: "sub" })).resolves.toBeTruthy();
     await expect(BOOKMARKS.create(EXT, { type: "folder", url: "https://x.example/" })).rejects.toThrow(/folder cannot carry/);
     await expect(BOOKMARKS.create(EXT, { type: "folder" })).resolves.toBeTruthy();
     await expect(BOOKMARKS.create(EXT, { url: "https://x.example/" })).resolves.toBeTruthy();
@@ -104,14 +98,11 @@ describe("bookmarks registry (#520)", () => {
     void folder;
   });
 
-  
-
   it("get resolves single ids and id lists, and rejects unknown ids", async () => {
     const a = await BOOKMARKS.create(EXT, { title: "a", url: "https://a.example/" });
     const b = await BOOKMARKS.create(EXT, { title: "b", url: "https://b.example/" });
     const got = await BOOKMARKS.get(EXT, [a.id, b.id]);
     expect(got.map((n) => n.id)).toEqual([a.id, b.id]);
-    /* shallow form: no children attached */
     expect(got[0].children).toBeUndefined();
     await expect(BOOKMARKS.get(EXT, "nope")).rejects.toThrow(/no bookmark found/);
     await expect(BOOKMARKS.get(EXT, [a.id, "nope"])).rejects.toThrow(/no bookmark found/);
@@ -136,8 +127,6 @@ describe("bookmarks registry (#520)", () => {
     expect(recent.map((n) => n.title)).toEqual(["new", "mid"]);
   });
 
-  /* ---- search ------------------------------------------------------- */
-
   it("search matches word strings against url and title, AND across words", async () => {
     await BOOKMARKS.create(EXT, { title: "Rust docs", url: "https://doc.rust-lang.org/book/" });
     await BOOKMARKS.create(EXT, { title: "Rust crate registry", url: "https://crates.io/" });
@@ -155,12 +144,10 @@ describe("bookmarks registry (#520)", () => {
     await BOOKMARKS.create(EXT, { title: "Docs", url: "https://mirror.example.org/docs" });
     expect(await BOOKMARKS.search(EXT, { url: "https://example.org/docs" })).toHaveLength(1);
     expect(await BOOKMARKS.search(EXT, { title: "Docs" })).toHaveLength(2);
-    expect(await BOOKMARKS.search(EXT, { title: "docs" })).toHaveLength(0); /* verbatim, not case-folded */
-    expect(await BOOKMARKS.search(EXT, { query: "DOCS", url: "https://example.org/docs" })).toHaveLength(1); /* query words ARE case-insensitive */
+    expect(await BOOKMARKS.search(EXT, { title: "docs" })).toHaveLength(0);
+    expect(await BOOKMARKS.search(EXT, { query: "DOCS", url: "https://example.org/docs" })).toHaveLength(1);
     expect(await BOOKMARKS.search(EXT, {})).toHaveLength(2);
   });
-
-  /* ---- update ------------------------------------------------------- */
 
   it("update changes title/url and fires onChanged with the new values", async () => {
     const node = await BOOKMARKS.create(EXT, { title: "before", url: "https://before.example/" });
@@ -183,8 +170,6 @@ describe("bookmarks registry (#520)", () => {
     await expect(BOOKMARKS.update(EXT, "nope", { title: "x" })).rejects.toThrow(/no bookmark found/);
   });
 
-  /* ---- move ---------------------------------------------------------- */
-
   it("move re-parents, fires onMoved with old and new positions, and clamps the index", async () => {
     const a = await BOOKMARKS.create(EXT, { title: "a", url: "https://a.example/" });
     const b = await BOOKMARKS.create(EXT, { title: "b", url: "https://b.example/" });
@@ -196,10 +181,10 @@ describe("bookmarks registry (#520)", () => {
     expect(moved.index).toBe(0);
     expect(seen).toEqual([{ parentId: folder.id, index: 0, oldParentId: BOOKMARKS_UNFILED, oldIndex: 0 }]);
     const unfiledKids = await BOOKMARKS.getChildren(EXT, BOOKMARKS_UNFILED);
-    expect(unfiledKids.map((k) => k.id)).toEqual([b.id]); /* b re-indexed to 0 */
-    await BOOKMARKS.move(EXT, b.id, { parentId: folder.id }); /* folder: [a, b] */
+    expect(unfiledKids.map((k) => k.id)).toEqual([b.id]);
+    await BOOKMARKS.move(EXT, b.id, { parentId: folder.id });
     const big = await BOOKMARKS.move(EXT, a.id, { parentId: folder.id, index: 99 });
-    expect(big.index).toBe(1); /* clamped to siblings.length */
+    expect(big.index).toBe(1);
     const folderKids = await BOOKMARKS.getChildren(EXT, folder.id);
     expect(folderKids.map((k) => k.id)).toEqual([b.id, a.id]);
   });
@@ -214,7 +199,6 @@ describe("bookmarks registry (#520)", () => {
     const kids = await BOOKMARKS.getChildren(EXT, BOOKMARKS_UNFILED);
     expect(kids.map((k) => k.id)).toEqual([b.id, c.id, a.id]);
     expect(seen).toEqual([{ parentId: BOOKMARKS_UNFILED, index: 2, oldParentId: BOOKMARKS_UNFILED, oldIndex: 0 }]);
-    /* a no-op move fires nothing */
     await BOOKMARKS.move(EXT, a.id, { index: 2 });
     expect(seen).toHaveLength(1);
   });
@@ -229,8 +213,6 @@ describe("bookmarks registry (#520)", () => {
     await expect(BOOKMARKS.move(EXT, "nope", { parentId: folder.id })).rejects.toThrow(/no bookmark found/);
   });
 
-  /* ---- remove / removeTree ------------------------------------------- */
-
   it("remove works on leaves only and fires onRemoved with the node snapshot", async () => {
     const folder = await BOOKMARKS.create(EXT, { title: "F" });
     const leaf = await BOOKMARKS.create(EXT, { title: "L", url: "https://l.example/", parentId: folder.id });
@@ -244,7 +226,7 @@ describe("bookmarks registry (#520)", () => {
         info: { parentId: folder.id, index: 0, node: { ...leaf, parentId: folder.id } },
       },
     ]);
-    await BOOKMARKS.remove(EXT, folder.id); /* now empty, succeeds */
+    await BOOKMARKS.remove(EXT, folder.id);
     await expect(BOOKMARKS.remove(EXT, leaf.id)).rejects.toThrow(/no bookmark found/);
     await expect(BOOKMARKS.remove(EXT, BOOKMARKS_ROOT)).rejects.toThrow(/no bookmark found/);
   });
@@ -264,8 +246,6 @@ describe("bookmarks registry (#520)", () => {
     expect(toolbar.children).toEqual([]);
   });
 
-  /* ---- events --------------------------------------------------------- */
-
   it("onCreated fires for folders and bookmarks in the owning extension only", async () => {
     const mine: string[] = [];
     const theirs: string[] = [];
@@ -284,10 +264,8 @@ describe("bookmarks registry (#520)", () => {
     await expect(BOOKMARKS.update(EXT, node.id, { title: "y" })).resolves.toBeTruthy();
   });
 
-  /* ---- persistence (#594 pattern) ------------------------------------- */
-
   it("the tree survives a registry reset + hydrate", async () => {
-    await BOOKMARKS.hydrate(); /* persistence arms only after hydration */
+    await BOOKMARKS.hydrate();
     const folder = await BOOKMARKS.create(EXT, { title: "F", parentId: BOOKMARKS_MENU });
     await BOOKMARKS.create(EXT, { title: "L", url: "https://l.example/", parentId: folder.id });
     await BOOKMARKS.flushForTests();

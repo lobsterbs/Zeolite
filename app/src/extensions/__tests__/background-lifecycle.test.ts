@@ -132,7 +132,6 @@ describe("bootInstalled (install into a live worker)", () => {
   });
 });
 
-
 describe("runtime.onSuspend", () => {
   it("fires to the worker's listeners just before idle teardown", async () => {
     await extensions.startup();
@@ -147,7 +146,7 @@ describe("runtime.onSuspend", () => {
     rt.onSuspend.addListener(() => { flags.push("ok"); });
     rt.onSuspend.addListener(() => { throw new Error("bad listener"); });
     idleTerminate(id);
-    
+
     expect(flags).toEqual(["ok"]);
     expect(extensions.get(id)?.state).toBe("installed");
     await expect(MESSENGER.sendMessage(id, bgSender(id), "ping")).rejects.toThrow(
@@ -167,7 +166,7 @@ describe("runtime.onSuspend", () => {
     expect(typeof rt.onSuspend.addListener).toBe("function");
     let fired = false;
     rt.onSuspend.addListener(() => { fired = true; });
-    
+
     idleTerminate(id);
     expect(fired).toBe(false);
     expect(extensions.get(id)?.state).toBe("running");

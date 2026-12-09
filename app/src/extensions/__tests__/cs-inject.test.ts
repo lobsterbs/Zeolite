@@ -5,7 +5,6 @@ import { csInjectUrls } from "../../request";
 
 const enc = new TextEncoder();
 
-
 function pkg(name: string, allFrames: boolean): Map<string, Uint8Array> {
   const manifest: Record<string, unknown> = {
     manifest_version: 2,

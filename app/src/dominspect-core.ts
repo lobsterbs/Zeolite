@@ -1,6 +1,3 @@
-
-
-
 const REDACT_QS =
   /([?&#](?:code|state|nonce|code_verifier|id_token|access_token|refresh_token|session_token|credential|g-recaptcha-response|h-captcha-response|cf-turnstile-response)=)[^&#\s]*/gi;
 const REDACT_AUTH = /((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+/gi;
@@ -13,7 +10,6 @@ function red(s: string): string {
     .replace(REDACT_AUTH, "$1[redacted]")
     .replace(REDACT_KV, "$1[redacted]");
 }
-
 
 function flatArg(v: unknown): string {
   const t = typeof v;
@@ -74,7 +70,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
       }
     | undefined;
   const sw = nav && nav.serviceWorker;
-  
+
   const ctl = (w as unknown as { __zlSwCtl?: unknown }).__zlSwCtl || (sw && sw.controller);
   if (!sw || !ctl) return;
 
@@ -83,9 +79,8 @@ export function applyDomInspect(w: Record<string, unknown>): void {
   let storageOk = false;
   let ring: Array<{ level: string; ts: number; args: string[] }> = [];
   let ringDropped = 0;
-  
+
   let nodes: Array<Record<string, unknown>> = [];
-  /* The one highlight overlay (data-zl-di-hl). Null when cleared. */
   let hl: Record<string, unknown> | null = null;
 
   const consoleObj = w.console as Record<string, unknown> | undefined;
@@ -111,7 +106,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
           try {
             capture(level, args);
           } catch {
-            
+
           }
           return (originals[level] as (...a: unknown[]) => unknown).apply(this, args);
         };
@@ -122,7 +117,6 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     }
   }
 
-  
   function clearHighlight(): void {
     if (!hl) return;
     try {
@@ -130,7 +124,6 @@ export function applyDomInspect(w: Record<string, unknown>): void {
       if (parent) parent.removeChild(hl);
       else (hl as { remove?(): void }).remove?.();
     } catch {
-      /* the page removed it itself */
     }
     hl = null;
   }
@@ -176,7 +169,6 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     return true;
   }
 
-  
   function readStore(s: unknown): StorageView {
     if (!s || typeof (s as { length?: unknown }).length !== "number") {
       return { entries: [], truncated: false, unavailable: true };
@@ -184,7 +176,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     const store = s as unknown as StoreLike;
     try {
       const len = store.length;
-      
+
       const sweep = Math.min(len, STORAGE_ENUM_CEILING);
       const keys: string[] = [];
       for (let i = 0; i < sweep; i++) {
@@ -283,7 +275,6 @@ export function applyDomInspect(w: Record<string, unknown>): void {
     return out;
   }
 
-  
   function handle(ev: MessageEvent): void {
     if (ev.source !== ctl) return;
     const m = ev.data as CtlMessage | null;
@@ -296,7 +287,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
         patch(true);
         if (port) port.postMessage({ ok: true, gen });
       } else {
-        
+
         auth = false;
         storageOk = false;
         clearHighlight();
@@ -309,7 +300,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
       return;
     }
     if (m.type !== "zl:domInspectReq" || !auth) return;
-    
+
     const port = ev.ports && ev.ports[0];
     if (!port) return;
     if (m.op === "snapshot") {
@@ -351,7 +342,7 @@ export function applyDomInspect(w: Record<string, unknown>): void {
         port.postMessage({ ok: false, gen, error: "storage view not granted" });
         return;
       }
-      
+
       const local = readStore(w.localStorage);
       const session = readStore(w.sessionStorage);
       port.postMessage({ ok: true, gen, local, session });

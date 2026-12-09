@@ -17,9 +17,7 @@ const enc = new TextEncoder();
 
 const PAGE_HTML = "<html><head><title>opts</title></head><body>options</body></html>";
 
-
 let seq = 0;
-
 
 async function optsPageExt(): Promise<ExtensionRecord> {
   await extensions.startup();
@@ -55,7 +53,7 @@ describe("rooted extension pages (#560)", () => {
     expect(served.status).toBe(200);
     const body = await served.text();
     expect(body).toContain('<base href="' + EXT_ROUTE + rec.id + '/">');
-    
+
     expect(body.indexOf('<base href=')).toBeLessThan(body.indexOf("__page.js"));
     expect(body).toContain("options");
     expect(pageClientOf("rc1")).toBe(rec.id);
@@ -74,7 +72,7 @@ describe("rooted extension pages (#560)", () => {
     const rec = await optsPageExt();
     const garbage = rootedUrl(rec.id, "/options.html", "deadbeef");
     expect(rootedPageGrant(garbage.req, garbage.url, undefined)).toBeNull();
-    
+
     const crossPath = rootedUrl(rec.id, "/options.html", mintPageToken(rec.id, "/other.html"));
     expect(rootedPageGrant(crossPath.req, crossPath.url, undefined)).toBeNull();
   });
@@ -108,7 +106,6 @@ describe("rooted extension pages (#560)", () => {
     const r = replies[0] as { ok: boolean; url?: string };
     expect(r.ok).toBe(true);
     expect(r.url!.startsWith("/options.html?zlExt=" + rec.id + "&zlPageTok=")).toBe(true);
-    /* The rooted URL never carries the /zl-ext/ route. */
     expect(r.url!.indexOf(EXT_ROUTE)).toBe(-1);
     const u = new URL("https://sw.example" + r.url!);
     const grant = rootedPageGrant(new Request(u.href), u, undefined);
@@ -124,7 +121,6 @@ describe("rooted extension pages (#560)", () => {
     expect(PAGE_BRIDGE_SOURCE).toContain('"zlExt=" + cfg.ext');
   });
 });
-
 
 describe("fragment-link guard (rooted extension pages)", () => {
   type ClickH = (ev: {
@@ -195,7 +191,7 @@ describe("fragment-link guard (rooted extension pages)", () => {
     const sandbox = install(ROOTED);
     expect(sandbox.handler).not.toBeNull();
     const r = click(sandbox.handler!, "#");
-    
+
     expect(r.prevented).toBe(true);
     expect(sandbox.hashReplays).toEqual([""]);
     expect(sandbox.scrolls).toEqual([0, 0]);
@@ -206,14 +202,14 @@ describe("fragment-link guard (rooted extension pages)", () => {
 
   it("leaves same-document and non-fragment hrefs to the browser", () => {
     const sandbox = install(ROOTED);
-    
+
     const r1 = click(sandbox.handler!, "options.html?q=1#x");
     expect(r1.prevented).toBe(false);
     expect(sandbox.hashReplays).toEqual([]);
     const r2 = click(sandbox.handler!, "");
     expect(r2.prevented).toBe(false);
     const r3 = click(sandbox.handler!, "#locked");
-    
+
     expect(r3.prevented).toBe(true);
     expect(sandbox.hashReplays).toEqual(["locked"]);
   });

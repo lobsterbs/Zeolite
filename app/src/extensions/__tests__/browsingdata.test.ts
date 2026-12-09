@@ -22,8 +22,6 @@ import {
   cookiesResetForTests,
 } from "../../cookies";
 
-
-
 const enc = new TextEncoder();
 
 function pkg(name: string, permissions: string[]): Map<string, Uint8Array> {
@@ -60,7 +58,6 @@ function seed(): void {
   applySetCookie("https://c.example/x", resp(["sc=1"]));
 }
 
-/* #593: virtual-site IndexedDB fixture helpers over fake-indexeddb. */
 async function makeDb(name: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const req = indexedDB.open(name);
@@ -106,14 +103,14 @@ describe("browser.browsingData (#520 slice)", () => {
     expect(s.options).toEqual({});
     expect(s.dataTypes.cache).toBe(true);
     expect(s.dataTypes.cookies).toBe(true);
-    
+
     expect(s.dataTypes.downloads).toBe(true);
-    
+
     expect(s.dataTypes.history).toBe(true);
     expect(s.dataTypes.localStorage).toBe(false);
     expect(s.dataTypes.indexedDB).toBe(true);
     expect(s.dataTypes.serviceWorkers).toBe(true);
-    
+
     for (const k of [
       "removeAppcache", "removeCache", "removeCookies", "removeDownloads", "removeFileSystems",
       "removeFormData", "removeHistory", "removeIndexedDB", "removeLocalStorage", "removePasswords",
@@ -135,7 +132,7 @@ describe("browser.browsingData (#520 slice)", () => {
     seed();
     await rm({}, { serviceWorkers: true, cookies: true, history: false, nosuch: false });
     expect(kills).toBe(1);
-    
+
     HISTORY.noteVisit("https://bd-compose.example/x");
     await rm({}, { history: true });
     expect(HISTORY.search({ text: "bd-compose.example" })).toEqual([]);
@@ -195,7 +192,7 @@ describe("browser.browsingData (#520 slice)", () => {
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     expect(cookieHeaderFor("https://b.example/")).toBeNull();
     expect(cookieHeaderFor("https://c.example/")).toBeNull();
-    
+
     expect(dropped).toHaveBeenCalledTimes(1);
   });
 
@@ -220,7 +217,6 @@ describe("browser.browsingData (#520 slice)", () => {
     const ns = (api.browser as Record<string, any>).browsingData;
     await expect(ns.removeCookies({ origins: ["not a url"] })).rejects.toThrow(/origins entries must be/);
     await expect(ns.removeCookies({ excludeOrigins: ["https://a.example/"] })).rejects.toThrow(/excludeOrigins requires origins/);
-    /* Nothing was cleared by the refused calls. */
     expect(cookieHeaderFor("https://a.example/")).toBe("sa=1");
     expect(cookieHeaderFor("https://b.example/")).toBe("sb=1");
     expect(cookieHeaderFor("https://c.example/")).toBe("sc=1");
@@ -230,14 +226,14 @@ describe("browser.browsingData (#520 slice)", () => {
     seed();
     const { api } = await apiFor(m, ["browsingData"]);
     const ns = (api.browser as Record<string, any>).browsingData;
-    
+
     for (const k of [
       "removeAppcache", "removeFileSystems", "removeFormData",
       "removeLocalStorage", "removePasswords", "removePluginData", "removeWebSQL",
     ]) {
       await expect(ns[k]()).rejects.toThrow(/worker cannot reach/);
     }
-    
+
     await expect(ns.removeDownloads()).rejects.toThrow(/no download registry attached/);
     await expect(ns.removeServiceWorkers()).rejects.toThrow(/no guest kernel attached/);
     expect(cookieHeaderFor("https://a.example/")).toBe("sa=1");
@@ -269,11 +265,11 @@ describe("browser.browsingData (#520 slice)", () => {
     const ns = (api.browser as Record<string, any>).browsingData;
     await ns.removeDownloads();
     expect(calls).toEqual([{}]);
-    
+
     const left = DOWNLOADS.search(rec);
     expect(left.map((s) => s.id)).toEqual([live]);
     expect(left[0].status).toBe("active");
-    
+
     await ns.removeDownloads({ origins: ["https://a.example/"], since: 5 });
     expect(calls[1]).toEqual({ origins: ["https://a.example/"], since: 5 });
   });
@@ -292,12 +288,12 @@ describe("browser.browsingData (#520 slice)", () => {
     await makeDb(tokA + "db1");
     await makeDb(tokB + "db2");
     await makeDb("plain-db");
-    const { api } = await apiFor(m, ["browsingData"]); /* startup opened zl-extensions */
+    const { api } = await apiFor(m, ["browsingData"]);
     await (api.browser as Record<string, any>).browsingData.removeIndexedDB();
     const names = await dbNames();
     expect(names).not.toContain(tokA + "db1");
     expect(names).not.toContain(tokB + "db2");
-    
+
     expect(names).toContain("zl-extensions");
     expect(names).toContain("plain-db");
   });

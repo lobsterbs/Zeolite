@@ -1,4 +1,3 @@
-
 export const EXPERIMENTAL_FLAGS = [
   "adaptiveTransit", "hybridLocation", "cspTranslation",
 ] as const;
@@ -12,11 +11,9 @@ const defaults = (): ExperimentalChoices => ({
 });
 let requested = defaults();
 
-
 export function experimentalEnabled(key: ExperimentalFlag): boolean {
   return requested[key] === true;
 }
-
 
 export function experimentalSnapshot() {
   return {
@@ -33,7 +30,6 @@ export function experimentalSnapshot() {
     } as const,
   };
 }
-
 
 export function selectExperimental(input: unknown): { ok: boolean; error?: string } {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
@@ -53,5 +49,4 @@ export function selectExperimental(input: unknown): { ok: boolean; error?: strin
   return { ok: true };
 }
 
-/** Test helper only. */
 export function resetExperimentalForTests(): void { requested = defaults(); }

@@ -1,15 +1,12 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
-
 import { DownloadsHost, HANDOFF_RETENTION_MS, type DownloadState, type DownloadChange } from "../downloads";
 import { openDb, idbDelete, idbGet, idbGetAllKeys, idbPut, resetDbForTests, STORE_HANDOFFS, STORE_META } from "../idb";
 import { DIAG } from "../../diag";
 import type { ExtensionRecord } from "../types";
 
 const ext = (id: string): ExtensionRecord => ({ id, permissions: ["downloads"] }) as unknown as ExtensionRecord;
-
 
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
@@ -56,12 +53,11 @@ describe("handoff write-through (#541)", () => {
       },
     });
     try {
-      
+
       resetDbForTests();
       const host = new DownloadsHost();
       host.setDispatch(() => {});
       const before = diagEventsWith("download handoff persistence failed");
-      /* write-through fails; the handoff still resolves and answers */
       const id = await host.download(ext("e2"), { url: "https://x.example/y" });
       expect(id).toBeGreaterThan(0);
       expect(host.applyState(id, "done", {})).toMatchObject({ delta: { status: "done" } });
@@ -69,7 +65,6 @@ describe("handoff write-through (#541)", () => {
       expect(diagEventsWith("download handoff persistence failed")).toBeGreaterThan(before);
     } finally {
       vi.unstubAllGlobals();
-      /* later tests reconnect to the real fake DB */
       resetDbForTests();
     }
   });
@@ -84,7 +79,6 @@ describe("handoff restart recovery (#541)", () => {
     first.applyState(doneId, "done", {});
     await flush();
 
-    
     const second = new DownloadsHost();
     await second.load();
     const rows = second.search(ext("e3"));
@@ -93,10 +87,10 @@ describe("handoff restart recovery (#541)", () => {
     const live = rows.find((r) => r.id === liveId)!;
     expect(done.status).toBe("done");
     expect(done.recoveredAt).toBeUndefined();
-    
+
     expect(live.status).toBe("active");
     expect(typeof live.recoveredAt).toBe("number");
-    
+
     second.setDispatch(() => {});
     const nextId = await second.download(ext("e3"), { url: "https://x.example/next.bin" });
     expect(nextId).toBeGreaterThan(doneId);
@@ -114,7 +108,7 @@ describe("handoff restart recovery (#541)", () => {
     const before = diagEventsWith("terminal download state re-reported");
     expect(second.applyState(id, "done", {})).toBeNull();
     expect(second.applyState(id, "error", { error: "late" })).toBeNull();
-    
+
     expect(diagEventsWith("terminal download state re-reported")).toBe(before + 1);
   });
 
@@ -127,11 +121,10 @@ describe("handoff restart recovery (#541)", () => {
     await second.load();
     const deltas: unknown[] = [];
     second.onChanged("e5", (d) => deltas.push(d));
-    /* the first post-recovery terminal report completes the handoff */
     const applied = second.applyState(id, "done", { received: 9 });
     expect(applied).not.toBeNull();
     second.notify("e5", applied!.delta);
-    
+
     expect(second.applyState(id, "done", { received: 9 })).toBeNull();
     expect(deltas.length).toBe(1);
     await flush();
@@ -149,7 +142,7 @@ describe("handoff restart recovery (#541)", () => {
     await second.load();
     const deltas: DownloadChange[] = [];
     second.onChanged("e6", (d) => deltas.push(d));
-    
+
     const applied = second.applyState(id, "done", { received: 4 });
     expect(applied).not.toBeNull();
     second.notify("e6", applied!.delta);
@@ -181,7 +174,7 @@ describe("handoff restart recovery (#541)", () => {
     await host.load();
     const rows = host.search(ext("e-old"));
     expect(rows.map((r) => r.id)).toEqual([9002]);
-    
+
     await flush();
     expect(await idbGetAllKeys(await openDb(), STORE_HANDOFFS)).toContain("9002");
     expect(await idbGetAllKeys(await openDb(), STORE_HANDOFFS)).not.toContain("9001");

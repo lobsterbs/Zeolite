@@ -8,7 +8,6 @@ const enc = new TextEncoder();
 
 let seq = 0;
 
-
 function pagePkg(
   name: string,
   html: string,
@@ -54,7 +53,7 @@ describe("background.page capability (#505)", () => {
     await bootExtension(extensions.get(id)!);
     const after = extensions.get(id)!;
     expect(after.state).toBe("running");
-    
+
     expect(g.__zl505order).toBe("external:inline:");
     delete g.__zl505order;
   });

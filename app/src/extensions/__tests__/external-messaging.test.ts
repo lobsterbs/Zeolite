@@ -5,8 +5,6 @@ import { buildApi } from "../runtime";
 import { ExtensionMessenger, senderOrigin } from "../messaging";
 import type { ExternallyConnectableSpec } from "../types";
 
-
-
 function messengerFor(
   manifests: Record<string, { externallyConnectable: ExternallyConnectableSpec | null } | null>,
 ): ExtensionMessenger {
@@ -163,7 +161,7 @@ describe("runtime.sendMessage / connect overloads (#518)", () => {
     const internalReply = await senderRuntime.sendMessage("solo-string");
     expect(internalReply).toBe("inner");
     expect(internalFired).toBe(true);
-    
+
     let targetInternalFired = false;
     targetRuntime.onMessage.addListener(() => {
       targetInternalFired = true;

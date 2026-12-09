@@ -1,12 +1,9 @@
-
-
 import { getDomain } from "tldts";
 import { DIAG } from "./diag";
 import { decodeClientUrl } from "./codec";
 import { allowlistedHostFor, isRulesEnabled, loadRules, siteOverrideFor } from "./rules";
 import { ghosteryEngine, wasmAdblockEngine } from "./ghostery";
 import { COSMETIC_STYLE_CAP, type CosmeticEngineLike } from "./cosmetics";
-
 
 const QUERY_CAP = 24;
 const CLIENT_CAP = 512;
@@ -19,7 +16,6 @@ interface ClientState {
   applied: number;
   reported: boolean;
 }
-
 
 const clients = new Map<string, ClientState>();
 
@@ -40,17 +36,14 @@ function reply(port: { postMessage(d: unknown): void; close(): void }, obj: Reco
   try {
     port.postMessage(obj);
   } catch {
-    /* client went away */
   } finally {
     try {
       port.close();
     } catch {
-      /* already closed */
     }
   }
 }
 
-/* One bounded DIAG row per client, counts only. */
 function diagOnce(state: ClientState, message: string, url: string): void {
   if (state.reported) return;
   state.reported = true;
@@ -63,7 +56,6 @@ function diagOnce(state: ClientState, message: string, url: string): void {
     url,
   });
 }
-
 
 function boundedTokens(v: unknown, cap: number): string[] {
   if (!Array.isArray(v)) return [];
@@ -87,14 +79,13 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
   } catch {
     docUrl = null;
   }
-  
+
   if (!docUrl) {
     reply(port, { ok: true, off: true });
     return;
   }
   const state = stateFor(client.id);
 
-  
   if (msg?.done === true) {
     diagOnce(
       state,
@@ -106,7 +97,6 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
     return;
   }
 
-  
   const engineRules = await loadRules();
   if (
     !isRulesEnabled() ||
@@ -150,7 +140,6 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
   } else {
     const eng = ghosteryEngine() as unknown as CosmeticEngineLike | null;
     if (!eng) {
-      /* Lists still loading: the page runtime retries once. */
       reply(port, { ok: true, pending: true });
       return;
     }
@@ -161,7 +150,7 @@ export async function handleCosmeticTokens(e: ExtendableMessageEvent): Promise<v
         domain: getDomain(hostname) ?? "",
         classes,
         ids,
-        
+
         getBaseRules: false,
         getRulesFromDOM: true,
         getRulesFromHostname: false,

@@ -98,7 +98,7 @@ describe("AlarmRegistry", () => {
 
 describe("alarm persistence (#594)", () => {
   beforeEach(() => {
-    
+
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     ALARMS.resetForTests();
   });
@@ -112,9 +112,9 @@ describe("alarm persistence (#594)", () => {
     ALARMS.create("p1", "tick", { periodInMinutes: 0.05 });
     ALARMS.create("p1", "once", { delayInMinutes: 0.1 });
     await ALARMS.flushForTests();
-    
+
     ALARMS.resetForTests();
-    
+
     await ALARMS.hydrate();
     const seen: string[] = [];
     ALARMS.onAlarm("p1", (a) => seen.push(a.name));
@@ -154,7 +154,7 @@ describe("alarm persistence (#594)", () => {
     await ALARMS.hydrate();
     ALARMS.create("p3", "stored", { delayInMinutes: 1 });
     await ALARMS.flushForTests();
-    
+
     ALARMS.resetForTests();
     const slow = ALARMS.hydrate();
     ALARMS.create("p3", "stored", { delayInMinutes: 2 });
@@ -163,9 +163,8 @@ describe("alarm persistence (#594)", () => {
     expect(ALARMS.getAll("p3")).toHaveLength(1);
     const alarm = ALARMS.get("p3", "stored");
     expect(alarm).toBeDefined();
-    
+
     expect(alarm!.scheduledTime).toBeGreaterThan(Date.now() + 60_000);
-    /* and the store agrees after a fresh restart */
     ALARMS.resetForTests();
     await ALARMS.hydrate();
     expect(ALARMS.getAll("p3")).toHaveLength(1);

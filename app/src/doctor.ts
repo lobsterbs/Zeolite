@@ -1,5 +1,3 @@
-
-
 export type DoctorStatus = "pass" | "warn" | "fail" | "unknown" | "skipped";
 export type DoctorBoot = "ready" | "failed" | "timeout";
 export type DoctorConfigState = "not-loaded" | "loaded" | "missing" | "invalid" | "unavailable";
@@ -10,9 +8,8 @@ export interface DoctorCheck {
   remedy?: string;
 }
 export interface DoctorReport {
-  
+
   ok: boolean;
-  /** null means unverified/partial; false means confirmed failed checks. */
   healthy: boolean | null;
   schemaVersion: 1;
   engineVersion: string;
@@ -35,9 +32,9 @@ export interface DoctorEvidence {
   policy: DoctorConfigState;
   rules: DoctorConfigState;
   siteconfig: DoctorConfigState;
-  
+
   clientControl?: "pass" | "fail" | "unknown";
-  
+
   routeCustody?: "keyed" | "legacy";
 }
 type Asset = {
@@ -52,20 +49,19 @@ const ASSETS: readonly Asset[] = [
   { name: "codec", path: "codec.js", mime: "script", resolve: "sibling" },
   { name: "worker-prelude", path: "worker-prelude.js", mime: "script", resolve: "sibling" },
   { name: "rewriter-wasm", path: "rewriter_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  
+
   { name: "seam-wasm", path: "seam_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  
+
   { name: "adblock-wasm", path: "adblock_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  
+
   { name: "cookies-wasm", path: "cookies_wasm_bg.wasm", mime: "wasm", resolve: "sibling" },
-  
+
   { name: "cosmetics-runtime", path: "cosmetics-runtime.js", mime: "script", resolve: "sibling" },
-  
+
   { name: "libcurl", path: "libcurl/index.mjs", mime: "script", resolve: "root" },
   { name: "epoxy-js", path: "epoxy/epoxy.js", mime: "script", resolve: "root" },
   { name: "epoxy-wasm", path: "epoxy/epoxy.wasm", mime: "wasm", resolve: "root" },
 ];
-
 
 export function buildDoctor(e: DoctorEvidence, assetChecks: DoctorCheck[] = []): DoctorReport {
   const checks: DoctorCheck[] = [
@@ -99,7 +95,7 @@ export function buildDoctor(e: DoctorEvidence, assetChecks: DoctorCheck[] = []):
     { code: "transport.wisp-endpoint", status: "unknown", summary: "Endpoint was not inspected" },
     { code: "transport.wisp-auth", status: "unknown", summary: "Authentication handshake result cannot be inferred from endpoint configuration",
       remedy: "Use an explicitly authorized WISP handshake fixture to verify authentication" },
-    
+
     { code: "route.custody",
       status: e.routeCustody === "keyed" ? "pass" : e.routeCustody === "legacy" ? "warn" : "unknown",
       summary: e.routeCustody === "keyed" ? "Route key active: routes mint keyed opaque tokens" :
@@ -198,7 +194,6 @@ function safeUrl(v: string | undefined): string | null {
   }
 }
 
-
 let activeAssetProbe: Promise<DoctorCheck[]> | null = null;
 export async function probeDoctorAssets(
   scriptUrl: string,
@@ -270,7 +265,6 @@ async function probeDoctorAssetsOnce(
     }
   }));
 
-  
   const swUrl = new URL(base.href);
   const swResultIndex = ASSETS.findIndex(a => a.name === "service-worker");
   const swAsset = swResultIndex >= 0 ? assetChecks[swResultIndex] : undefined;
@@ -306,7 +300,7 @@ async function probeDoctorAssetsOnce(
             remedy: "Serve the worker with Service-Worker-Allowed covering the configured registration scope" };
         } else {
           let allowed: URL | null = null;
-          try { allowed = new URL(raw, swUrl); } catch { /* invalid below */ }
+          try { allowed = new URL(raw, swUrl); } catch {  }
           const covers = !!allowed && allowed.origin === swUrl.origin &&
             scopeUrl.pathname.startsWith(allowed.pathname);
           allowedCheck = covers ? {
@@ -331,14 +325,13 @@ async function probeDoctorAssetsOnce(
         remedy: "Serve the worker with Cache-Control: no-cache to avoid stale pinned worker bytes",
       };
     } catch {
-      
+
     } finally {
       clearTimeout(timer);
     }
   }
   return [...assetChecks, allowedCheck, cacheCheck];
 }
-
 
 export async function observeDoctorBoot(ready: Promise<unknown>, deadlineMs = 750): Promise<DoctorBoot> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -351,7 +344,6 @@ export async function observeDoctorBoot(ready: Promise<unknown>, deadlineMs = 75
     if (timer) clearTimeout(timer);
   }
 }
-
 
 export function doctorKdl(report: DoctorReport): string {
   const q = (value: string) =>

@@ -29,7 +29,6 @@ function pkg(name: string, perms: string[], files: Record<string, string> = {}):
 
 const PAGE_HTML = "<html><head><title>opts</title></head><body>options</body></html>";
 
-
 let seq = 0;
 
 async function install(name: string, perms: string[], files: Record<string, string> = {}): Promise<ExtensionRecord> {
@@ -37,7 +36,6 @@ async function install(name: string, perms: string[], files: Record<string, stri
   const { id } = await extensions.installFiles(pkg(name + " #" + seq++, perms, files));
   return extensions.get(id)!;
 }
-
 
 async function optsPageExt(): Promise<ExtensionRecord> {
   await extensions.startup();
@@ -108,11 +106,9 @@ describe("extension pages (#40)", () => {
     const rec = await pageExt();
     const page = reqUrl("https://sw.example" + EXT_ROUTE + rec.id + "/options.html");
 
-    
     const bare = await serveExtensionAsset(page.req, page.url, { nav: true });
     expect(bare.status).toBe(404);
 
-    
     const wrongTok = mintPageToken(rec.id, "/other.html");
     const wrong = await serveExtensionAsset(
       page.req,
@@ -121,7 +117,6 @@ describe("extension pages (#40)", () => {
     );
     expect(wrong.status).toBe(404);
 
-    
     const tok = mintPageToken(rec.id, "/options.html");
     const ok = await serveExtensionAsset(
       page.req,
@@ -134,12 +129,10 @@ describe("extension pages (#40)", () => {
     expect(body).toContain("options");
     expect(pageClientOf("c1")).toBe(rec.id);
 
-    
     const sub = reqUrl("https://sw.example" + EXT_ROUTE + rec.id + "/secret.js");
     const granted = await serveExtensionAsset(sub.req, sub.url, { nav: false, clientId: "c1" });
     expect(granted.status).toBe(200);
 
-    
     const anon = await serveExtensionAsset(sub.req, sub.url, { nav: false, clientId: "stranger" });
     expect(anon.status).toBe(404);
   });
@@ -149,7 +142,6 @@ describe("extension pages (#40)", () => {
     const other = await install("OtherExt", [], { "options.html": PAGE_HTML });
     registerPageClient("crec", rec.id);
     registerPageClient("cother", other.id);
-    /* other's page client cannot open rec's pages */
     const cross = reqUrl("https://sw.example" + EXT_ROUTE + rec.id + "/options.html");
     const denied = await serveExtensionAsset(cross.req, cross.url, {
       nav: true,
@@ -158,7 +150,6 @@ describe("extension pages (#40)", () => {
     });
     expect(denied.status).toBe(404);
     expect(pageClientOf("cnew")).toBeNull();
-    /* own client navigates onward */
     const own = await serveExtensionAsset(cross.req, cross.url, {
       nav: true,
       clientId: "crec",
@@ -300,13 +291,12 @@ describe("extension pages (#40)", () => {
     expect(r.response).toBe("pong");
     expect(seen).not.toBeNull();
     expect((seen as unknown as { sender: { context: string } }).sender.context).toBe("extension-page");
-    
+
     expect((seen as unknown as { sender: { id?: string } }).sender.id).toBe(rec.id);
     expect((seen as unknown as { sender: { url?: string | null } }).sender.url).toBeNull();
   });
 
   it("enforces MV3 scoped web_accessible_resources against the page destination (#51)", async () => {
-    /* MV3 manifest: scoped.js is only for https://allowed.example. */
     const manifest = {
       manifest_version: 3,
       name: "ScopedWar",
@@ -323,19 +313,16 @@ describe("extension pages (#40)", () => {
       ]),
     );
     const js = reqUrl("https://sw.example" + EXT_ROUTE + id + "/scoped.js");
-    /* Page on an allowed destination: served. */
     const ok = await serveExtensionAsset(js.req, js.url, {
       nav: false,
       pageUrl: "https://allowed.example/page.html",
     });
     expect(ok.status).toBe(200);
-    /* Page elsewhere: 404. */
     const denied = await serveExtensionAsset(js.req, js.url, {
       nav: false,
       pageUrl: "https://evil.example/page.html",
     });
     expect(denied.status).toBe(404);
-    /* No SW-observed page destination: fails closed. */
     const anon = await serveExtensionAsset(js.req, js.url, { nav: false });
     expect(anon.status).toBe(404);
   });
@@ -416,7 +403,7 @@ describe("extension page workers (#700)", () => {
       "vendor/lib.js": "self.lib = 42;",
     });
     registerPageClient("wparent700a", rec.id);
-    
+
     const wreq = new Request("https://sw.example" + EXT_ROUTE + rec.id + "/lint.js");
     const served = await serveExtensionAsset(wreq, new URL(wreq.url), {
       nav: false,
@@ -426,7 +413,7 @@ describe("extension page workers (#700)", () => {
     });
     expect(served.status).toBe(200);
     expect(pageClientOf("wworker700a")).toBe(rec.id);
-    
+
     const vreq = new Request("https://sw.example" + EXT_ROUTE + rec.id + "/vendor/lib.js");
     const vend = await serveExtensionAsset(vreq, new URL(vreq.url), {
       nav: false,

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { csAuthOk, mintCsAuth } from "../serve";
 
-
-
 function flush(): void {
   for (let i = 0; i < 600; i++) mintCsAuth("flush-" + i, "e");
 }
@@ -28,10 +26,10 @@ describe("#517 content-script channel secrets", () => {
   it("a successful check refreshes the LRU order", () => {
     flush();
     const s1 = mintCsAuth("c1", "e1");
-    
+
     for (let i = 0; i < 511; i++) mintCsAuth("filler-" + i, "e");
     expect(csAuthOk("c1", "e1", s1)).toBe(true);
-    
+
     mintCsAuth("filler-final", "e");
     expect(csAuthOk("c1", "e1", s1)).toBe(true);
   });
