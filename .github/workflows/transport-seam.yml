@@ -31,16 +31,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - name: Install wasm-pack (pinned prebuilt)
         # See ci.yml: cargo install broke when zip 2.x was yanked.
         run: |
-          curl -sSfL -o /tmp/wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.13.1/wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL -o /tmp/wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.15.1/wasm-pack-v0.15.1-x86_64-unknown-linux-musl.tar.gz
           tar -xzf /tmp/wasm-pack.tar.gz -C /tmp
-          sudo mv /tmp/wasm-pack-v0.13.1-x86_64-unknown-linux-musl/wasm-pack /usr/local/bin/wasm-pack
+          sudo mv /tmp/wasm-pack-v0.15.1-x86_64-unknown-linux-musl/wasm-pack /usr/local/bin/wasm-pack
           wasm-pack --version
       - name: Build rewriter wasm
         run: |
@@ -52,9 +52,9 @@ jobs:
           wasm-pack build crates/wisp-wasm --target web --release --out-name wisp_wasm
           mkdir -p app/src/wisp_wasm
           cp crates/wisp-wasm/pkg/wisp_wasm* app/src/wisp_wasm/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Print anchor regions and patch sw.ts + ci.yml
         run: |
           node --input-type=module - <<'EOF'

@@ -31,7 +31,7 @@ jobs:
     # an hour behind emscripten's kept-alive event loop.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build zeolite-server
@@ -56,7 +56,7 @@ jobs:
           echo "server never came up"
           cat server.log
           exit 1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install transport

@@ -18,7 +18,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -55,7 +55,7 @@ jobs:
   wasm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -66,9 +66,9 @@ jobs:
         # moved the failure into the build step. The pinned prebuilt
         # tarball has no crates.io dependency surface at all.
         run: |
-          curl -sSfL -o /tmp/wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.13.1/wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL -o /tmp/wasm-pack.tar.gz https://github.com/rustwasm/wasm-pack/releases/download/v0.15.1/wasm-pack-v0.15.1-x86_64-unknown-linux-musl.tar.gz
           tar -xzf /tmp/wasm-pack.tar.gz -C /tmp
-          sudo mv /tmp/wasm-pack-v0.13.1-x86_64-unknown-linux-musl/wasm-pack /usr/local/bin/wasm-pack
+          sudo mv /tmp/wasm-pack-v0.15.1-x86_64-unknown-linux-musl/wasm-pack /usr/local/bin/wasm-pack
           wasm-pack --version
       - name: Build rewriter wasm
         run: |
@@ -117,7 +117,7 @@ jobs:
           cp crates/cookies-wasm/pkg/cookies_wasm* app/src/cookies_wasm/
       - name: Measure wasm bundles (record; budget enforcement is the Phase 1 gate)
         run: du -b app/src/rewriter_wasm/rewriter_wasm_bg.wasm app/src/wisp_wasm/wisp_wasm_bg.wasm app/src/seam_wasm/seam_wasm_bg.wasm app/src/adblock_wasm/adblock_wasm_bg.wasm app/src/cookies_wasm/cookies_wasm_bg.wasm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: zeolite-wasm
           path: app/src/
@@ -126,14 +126,14 @@ jobs:
     runs-on: ubuntu-latest
     needs: wasm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: zeolite-wasm
           path: app/src/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       # Vendor the libcurl transport (TLS terminates client-side in
       # libcurl.js; the SW cannot do TLS). The package is AGPL-3.0-only
       # with a ~2.1 MB bundled dist, so it is never committed: CI pulls a
@@ -165,7 +165,7 @@ jobs:
       # dist.
       - name: Splice libcurl fork bundle
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/bc4ea111482a98bc5ec8f82fec3f274341dab2f1/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
+          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/1366d694ce0980d11984f4ad893848e4922ab333/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
           node app/scripts/splice-libcurl-fork.mjs app/public/libcurl/index.mjs .vendor/libcurl_full.mjs app/public/libcurl/index.mjs
           grep -q "_http_set_upload_stream" app/public/libcurl/index.mjs
           grep -q "_http_pause" app/public/libcurl/index.mjs
@@ -527,7 +527,7 @@ jobs:
             echo "::error::SUBPATH sw.js never references location.href; asset resolution is not SW-relative"
             exit 1
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: zeolite-app
           path: app/dist/
@@ -575,10 +575,10 @@ jobs:
       contents: write # scoreboard branch publish
       issues: write # failed real-site probes file issues
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Build server, run probes locally
         # The probes drive zeolite-server over plain HTTP; no SW app
         # build is needed (the server starts without --static, and the
@@ -599,7 +599,7 @@ jobs:
           # the live fixture loopback host:port; without it the tokens
           # stay literal hostnames and every replay fails.
           node suite/replay.mjs --base http://localhost:6002 --fixture
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: zeolite-scoreboard
@@ -676,14 +676,14 @@ jobs:
     timeout-minutes: 30
     needs: wasm
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: zeolite-wasm
           path: app/src/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Vendor libcurl transport (same pin as the app job)
         run: |
           npm install --prefix .vendor @mercuryworkshop/libcurl-transport@2.0.6
@@ -704,7 +704,7 @@ jobs:
       # dist.
       - name: Splice libcurl fork bundle
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/bc4ea111482a98bc5ec8f82fec3f274341dab2f1/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
+          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/1366d694ce0980d11984f4ad893848e4922ab333/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
           node app/scripts/splice-libcurl-fork.mjs app/public/libcurl/index.mjs .vendor/libcurl_full.mjs app/public/libcurl/index.mjs
           grep -q "_http_set_upload_stream" app/public/libcurl/index.mjs
           grep -q "_http_pause" app/public/libcurl/index.mjs
@@ -733,7 +733,7 @@ jobs:
       - name: Live-corpus location targeting measurement (#456, report-only)
         run: node suite/e2e/location-targeting-live.mjs
       - name: Upload live location targeting measurement (#456)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: location-targeting-measurement
           path: suite/location-targeting.json
@@ -1031,14 +1031,14 @@ jobs:
       BB_MODE: ${{ github.event_name == 'pull_request' && 'smoke' || 'full' }}
       BB_CHANNEL: chrome
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: zeolite-wasm
           path: app/src/
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Vendor libcurl transport (same pin as the app job)
         run: |
           npm install --prefix .vendor @mercuryworkshop/libcurl-transport@2.0.6
@@ -1051,7 +1051,7 @@ jobs:
           echo "6938320f271dd266e36a49dba5d43fba82e5797bae5a1589ecc4ba39b1f85ec6  app/public/epoxy/epoxy.wasm" | sha256sum -c -
       - name: Splice libcurl fork bundle
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/bc4ea111482a98bc5ec8f82fec3f274341dab2f1/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
+          curl -fsSL "https://raw.githubusercontent.com/lobsterbs/Zeolite/1366d694ce0980d11984f4ad893848e4922ab333/vendor/libcurljs/dist/libcurl_full.mjs" -o .vendor/libcurl_full.mjs
           node app/scripts/splice-libcurl-fork.mjs app/public/libcurl/index.mjs .vendor/libcurl_full.mjs app/public/libcurl/index.mjs
           grep -q "_http_set_upload_stream" app/public/libcurl/index.mjs
           grep -q "_http_pause" app/public/libcurl/index.mjs
@@ -1069,7 +1069,7 @@ jobs:
           npx playwright install --with-deps chrome
       - name: Browserbench suites through the engine
         run: node suite/e2e/browserbench.mjs --mode "$BB_MODE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: zeolite-browserbench
