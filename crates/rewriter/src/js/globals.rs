@@ -467,6 +467,29 @@ impl Walker<'_, '_> {
             _ => false,
         }
     }
+
+    /// #714 gsign: a .top/.parent-rooted receiver resolves to an
+    /// ancestor window, cross-origin in a framed realm: the native
+    /// .location read is whitelisted there, the renamed dispatch
+    /// key throws SecurityError before locmap can fall back to
+    /// native. Frame mode keeps these reads native (run 17 parity
+    /// with the bare top/parent receivers).
+    fn ancestor_member_root(&self, e: &Expression) -> bool {
+        match e {
+            Expression::StaticMemberExpression(m) => {
+                matches!(m.property.name.as_str(), "top" | "parent") && !m.optional
+            }
+            Expression::ComputedMemberExpression(m) => {
+                !m.optional
+                    && matches!(
+                        fold_computed_key(&m.expression).as_deref(),
+                        Some("top" | "parent")
+                    )
+            }
+            Expression::ParenthesizedExpression(p) => self.ancestor_member_root(&p.expression),
+            _ => false,
+        }
+    }
 }
 
 /// binding (var/let/const e) whose initializer is a bare window-class
@@ -614,7 +637,10 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         self.edits
                             .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
                     }
-                } else if !m.optional && !self.native_targets.contains(&m.span) {
+                } else if !m.optional
+                    && !self.native_targets.contains(&m.span)
+                    && !(self.frame && !self.sentinel && self.ancestor_member_root(&m.object))
+                {
                     let oe = m.object.span();
                     self.edits
                         .push((oe.end as usize, m.span.end as usize, ZLPL_BRACKET));
@@ -814,7 +840,12 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         ZLPL_KEY,
                                     ));
                                 }
-                            } else if !m.optional && !self.native_targets.contains(&m.span) {
+                            } else if !m.optional
+                                && !self.native_targets.contains(&m.span)
+                                && !(self.frame
+                                    && !self.sentinel
+                                    && self.ancestor_member_root(&m.object))
+                            {
                                 self.edits.push((
                                     m.expression.span().start as usize,
                                     m.expression.span().end as usize,
@@ -1116,6 +1147,59 @@ mod tests {
         assert_eq!(
             rw("var p = top.location.pathname;"),
             "var p = __zl.pathname;"
+        );
+    }
+
+    /// #714 gsign run 18: the boq history service reads
+    /// this.da.parent.location in its framed check; the pane parent
+    /// is cross-origin, where the native read is whitelisted but
+    /// the renamed dispatch key throws SecurityError before
+    /// locmap can fall back (the whole DI tree died on it). Frame
+    /// mode keeps ancestor-rooted alias reads native; page mode
+    /// keeps the dispatch (an unframed realm ancestors ARE this
+    /// window); sentinel keeps its __zlAnc contract.
+    #[test]
+    fn frame_mode_ancestor_alias_location_reads_stay_native() {
+        let rwf = rewrite_globals_frame;
+        assert_eq!(
+            rwf("this.ea=this.da.location!=this.da.parent.location&&!1;"),
+            r#"this.ea=this.da[Symbol.for("__zlLocation")]!=this.da.parent.location&&!1;"#
+        );
+        assert_eq!(
+            rwf("var h = w.top.location.href;"),
+            "var h = w.top.location.href;"
+        );
+        assert_eq!(
+            rwf("var h = x.parent.location;"),
+            "var h = x.parent.location;"
+        );
+        assert_eq!(
+            rwf("var h = window.parent.location.href;"),
+            "var h = window.parent.location.href;"
+        );
+        assert_eq!(
+            rwf(r#"var p = location.href; var h = x["parent"]["location"];"#),
+            r#"var p = __zl.href; var h = x["parent"]["location"];"#
+        );
+        assert_eq!(
+            rwf("var w = self; var p = w.location.pathname;"),
+            r#"var w = self; var p = w[Symbol.for("__zlLocation")].pathname;"#
+        );
+        assert_eq!(
+            rwf("var h = (0,l.A)().location.href;"),
+            r#"var h = (0,l.A)()[Symbol.for("__zlLocation")].href;"#
+        );
+        assert_eq!(
+            rw("var h = x.parent.location;"),
+            r#"var h = x.parent[Symbol.for("__zlLocation")];"#
+        );
+        assert_eq!(
+            rewrite_globals_sentinel("var h = x.parent.location;"),
+            r#"var h = x.parent[Symbol.for("__zlLocation")];"#
+        );
+        assert_eq!(
+            rwf("var w=window;w.parent.location=u;"),
+            "var w=window;self.zl_antiframe=u;"
         );
     }
 
