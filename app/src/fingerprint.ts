@@ -1,7 +1,4 @@
-
-
 import { chromeFullVersionOf, userAgentDataScript } from "./useragent";
-
 
 function physicalFullVersionHint(): string | null {
   try {
@@ -22,36 +19,30 @@ export interface ScreenShape {
 }
 
 export interface FingerprintProfile {
-  
+
   matchUserAgent?: boolean;
   userAgent: string;
   platform: string;
-  /** navigator.language / languages; also the upstream Accept-Language. */
   languages: string[];
-  
+
   utcOffsetMin: number | null;
-  
+
   timezoneName: string | null;
-  /** navigator.hardwareConcurrency; null = native. */
   hardwareConcurrency: number | null;
-  
+
   deviceMemoryGB: number | null;
-  /** window.screen; null = native. */
   screen: ScreenShape | null;
-  /** WebGL UNMASKED_VENDOR/UNMASKED_RENDERER; both or neither. */
   webglVendor: string | null;
   webglRenderer: string | null;
-  
+
   audioNoise: boolean;
 
-  
   canvasSeed: string;
-  
+
   timezoneInconsistent?: boolean;
-  
+
   engines: Array<"libcurl" | "epoxy">;
 }
-
 
 export const DEFAULT_PROFILE: FingerprintProfile = {
   matchUserAgent: true,
@@ -72,7 +63,6 @@ export const DEFAULT_PROFILE: FingerprintProfile = {
   engines: ["libcurl", "epoxy"],
 };
 
-
 function platformForUa(ua: string): string {
   if (/Windows NT/.test(ua)) return "Win32";
   if (/iPhone/.test(ua)) return "iPhone";
@@ -85,9 +75,6 @@ function platformForUa(ua: string): string {
 
 const ALLOWED_PLATFORMS = new Set(["Win32", "MacIntel", "iPhone", "Linux x86_64", "Linux armv8l"]);
 
-
-
-
 export function canonicalZoneForOffset(min: number): { zone: string; kind: "iana" | "offset" } {
   if (min === 0) return { zone: "Etc/GMT", kind: "iana" };
   if (min % 60 === 0) {
@@ -98,13 +85,11 @@ export function canonicalZoneForOffset(min: number): { zone: string; kind: "iana
   return { zone: offsetZoneString(min), kind: "offset" };
 }
 
-
 export function offsetZoneString(min: number): string {
   const sign = min < 0 ? "-" : "+";
   const a = Math.abs(min);
   return sign + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0");
 }
-
 
 export function etcNameOffsetMin(name: string): number | null {
   if (/^Etc\/GMT$/i.test(name)) return 0;
@@ -114,12 +99,11 @@ export function etcNameOffsetMin(name: string): number | null {
 }
 
 export interface TimezoneIdentity {
-  
+
   zone: string;
-  
+
   derived: boolean;
 }
-
 
 export function timezoneIdentityFor(p: Pick<FingerprintProfile, "utcOffsetMin" | "timezoneName">): TimezoneIdentity | null {
   if (p.timezoneName) return { zone: p.timezoneName, derived: false };
@@ -130,7 +114,6 @@ export function timezoneIdentityFor(p: Pick<FingerprintProfile, "utcOffsetMin" |
 function isPosInt(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v > 0;
 }
-
 
 export function resolveProfile(input: unknown): FingerprintProfile {
   if (typeof input !== "object" || input === null) throw new Error("profile must be an object");
@@ -175,7 +158,6 @@ export function resolveProfile(input: unknown): FingerprintProfile {
     throw new Error("timezoneName must be an IANA-style zone name");
   } else timezoneName = p.timezoneName;
 
-  
   let timezoneInconsistent = false;
   if (utcOffsetMin !== null && timezoneName !== null) {
     const etc = etcNameOffsetMin(timezoneName);
@@ -221,14 +203,12 @@ export function resolveProfile(input: unknown): FingerprintProfile {
     throw new Error("canvasSeed must be a non-empty string (<= 128 chars)");
   } else canvasSeed = p.canvasSeed;
 
-  
   let audioNoise: boolean;
   if (p.audioNoise === undefined || p.audioNoise === null) audioNoise = false;
   else if (typeof p.audioNoise !== "boolean") {
     throw new Error("audioNoise must be a boolean");
   } else audioNoise = p.audioNoise;
 
-  
   let engines: Array<"libcurl" | "epoxy">;
   if (p.engines === undefined || p.engines === null) {
     engines = ["libcurl", "epoxy"];
@@ -261,14 +241,12 @@ export function resolveProfile(input: unknown): FingerprintProfile {
   };
 }
 
-
 export function engineBindingError(p: FingerprintProfile, engine: string): string | null {
   if (p.engines.includes(engine as "libcurl" | "epoxy")) return null;
   return (
     "profile is bound to " + p.engines.join("|") + "; current engine is " + engine
   );
 }
-
 
 export function canvasSeedHash(seed: string): number {
   let h = 0x811c9dc5;
@@ -278,7 +256,6 @@ export function canvasSeedHash(seed: string): number {
   }
   return h >>> 0;
 }
-
 
 function dateOffsetScript(off: number): string {
   return `
@@ -315,7 +292,6 @@ try {
 } catch (e) {}`;
 }
 
-
 function intlZoneScript(zone: string): string {
   return `
 try {
@@ -333,12 +309,7 @@ try {
 } catch (e) {}`;
 }
 
-
-
-
-export function fingerprintScript(p: FingerprintProfile): string {
-  const parts: string[] = [];
-  parts.push(`(function(){
+const PATCH_PRELUDE = `(function(){
 "use strict";
 var zlRTS = Function.prototype.toString;
 var zlSeen = new WeakMap();
@@ -354,7 +325,11 @@ function zlNat(fn, name) {
 function prop(obj, name, get) {
   try { Object.defineProperty(obj, name, { get: zlNat(get, "get " + name), configurable: true }); } catch (e) {}
 }
-${p.matchUserAgent === false ? "" : `prop(Navigator.prototype, "userAgent", function () { return ${JSON.stringify(p.userAgent)}; });
+`;
+
+export function fingerprintScript(p: FingerprintProfile): string {
+  const parts: string[] = [];
+  parts.push(`${PATCH_PRELUDE}${p.matchUserAgent === false ? "" : `prop(Navigator.prototype, "userAgent", function () { return ${JSON.stringify(p.userAgent)}; });
 prop(Navigator.prototype, "appVersion", function () { return ${JSON.stringify(p.userAgent.slice("Mozilla/".length))}; });
 prop(Navigator.prototype, "platform", function () { return ${JSON.stringify(p.platform)}; });
 ${userAgentDataScript(p.userAgent, "Navigator.prototype", physicalFullVersionHint())}`}
@@ -374,8 +349,6 @@ prop(Navigator.prototype, "languages", function () { return ${JSON.stringify(p.l
     }
   }
 
-  
-  
   if (p.utcOffsetMin !== null) {
     parts.push(dateOffsetScript(p.utcOffsetMin));
   }
@@ -478,26 +451,9 @@ try {
   return parts.join("\n");
 }
 
-
 export function workerFingerprintScript(p: FingerprintProfile): string {
   const parts: string[] = [];
-  parts.push(`(function(){
-"use strict";
-var zlRTS = Function.prototype.toString;
-var zlSeen = new WeakMap();
-Function.prototype.toString = function () {
-  var s = zlSeen.get(this);
-  return s === undefined ? zlRTS.call(this) : s;
-};
-zlSeen.set(Function.prototype.toString, "function toString() { [native code] }");
-function zlNat(fn, name) {
-  zlSeen.set(fn, "function " + name + "() { [native code] }");
-  return fn;
-}
-function prop(obj, name, get) {
-  try { Object.defineProperty(obj, name, { get: zlNat(get, "get " + name), configurable: true }); } catch (e) {}
-}
-var zlNav = Object.getPrototypeOf(globalThis.navigator);
+  parts.push(`${PATCH_PRELUDE}var zlNav = Object.getPrototypeOf(globalThis.navigator);
 ${p.matchUserAgent === false ? "" : `prop(zlNav, "userAgent", function () { return ${JSON.stringify(p.userAgent)}; });
 prop(zlNav, "appVersion", function () { return ${JSON.stringify(p.userAgent.slice("Mozilla/".length))}; });
 prop(zlNav, "platform", function () { return ${JSON.stringify(p.platform)}; });
@@ -512,7 +468,6 @@ prop(zlNav, "languages", function () { return ${JSON.stringify(p.languages)}; })
     parts.push(`prop(zlNav, "deviceMemory", function () { return ${p.deviceMemoryGB}; });`);
   }
 
-  
   if (p.utcOffsetMin !== null) {
     parts.push(dateOffsetScript(p.utcOffsetMin));
   }
