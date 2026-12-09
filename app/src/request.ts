@@ -5087,6 +5087,8 @@ export function handleFetch(e: FetchEvent): void {
               hopMethod = "GET";
               hopBody = undefined;
               sendHeaders.delete("content-type");
+              sendHeaders.delete("content-length");
+              sendHeaders.delete("transfer-encoding");
             } else if (stillStream) {
               break; /* announced over the cap: one-shot stream */
             }
