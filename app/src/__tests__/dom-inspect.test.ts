@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: {
@@ -80,8 +78,6 @@ import { CORE_CONTROL_TYPES, handleControlEvent, type ControlMessage } from "../
 import { privacyResetForTests } from "../privacy";
 
 const ORIGIN = "https://w.example.org";
-
-/* ---- stand-in realm for the bootstrap bridge ----------------------- */
 
 interface FakeEl {
   tagName: string;
@@ -161,7 +157,6 @@ function makeRealm(): Realm {
         return root;
       },
       get cookie(): string {
-        /* Oracle: the storage view must never read document.cookie. */
         throw new Error("cookie read attempted");
       },
       createElement: () => makeDiv(),
@@ -271,7 +266,7 @@ describe("bootstrap DOM bridge (#550)", () => {
     expect(consoleReply.entries[0]!.args[1]).toBe("[object Error]");
     expect(consoleReply.entries[1]!.args.length).toBe(8);
     expect(consoleReply.entries[2]!.args[0]!.length).toBe(500);
-    
+
     realm.dispatch({ type: "zl:domInspectCtl", on: false }, []);
     await sleep(20);
     expect(realm.consoleObj.log).toBe(originalLog);
@@ -303,10 +298,9 @@ describe("bootstrap DOM bridge (#550)", () => {
 
   it("snapshot bounds depth and node count with honest truncation", async () => {
     const realm = makeRealm();
-    
+
     let deep: FakeEl = el("LEAF");
     for (let i = 0; i < 20; i++) deep = el("L" + i, {}, [deep]);
-    /* 600 siblings: the 500-node cap truncates. */
     const wide = el("WIDE", {}, Array.from({ length: 600 }, (_, i) => el("S" + i)));
     realm.setRoot(el("HTML", {}, [deep, wide]));
     realm.dispatch({ type: "zl:domInspectCtl", on: true }, []);
@@ -325,7 +319,7 @@ describe("bootstrap DOM bridge (#550)", () => {
     expect(r.ok).toBe(true);
     expect(r.truncated).toBe(true);
     expect(r.nodes).toBe(500);
-    
+
     let depth = 0;
     let n: unknown = r.tree;
     let sawTruncationMarker = false;
@@ -346,7 +340,6 @@ describe("bootstrap DOM bridge (#550)", () => {
   it("never serializes input values, not even by reading .value", async () => {
     const realm = makeRealm();
     const input = el("INPUT", { value: "SECRET-VALUE", type: "password" });
-    /* A poisoned .value property read anywhere would throw. */
     Object.defineProperty(input, "value", {
       get() {
         throw new Error("input .value was read");
@@ -389,7 +382,6 @@ describe("bootstrap DOM bridge (#550)", () => {
     expect(r.ok).toBe(true);
     expect(r.styles.length).toBe(64);
     expect(r.styles[0]).toEqual(["prop-0", "v0"]);
-    /* Unknown node index fails honestly. */
     const mc2 = new MessageChannel();
     const replies2: unknown[] = [];
     mc2.port1.onmessage = (ev) => replies2.push(ev.data);
@@ -399,12 +391,9 @@ describe("bootstrap DOM bridge (#550)", () => {
   });
 });
 
-/* ---- the engine half ----------------------------------------------- */
-
 let clientsGet: ReturnType<typeof vi.fn>;
 
 const FAKE_GEN = 1_700_000_123_456;
-
 
 function fakeBridgeClient(
   reply: (msg: Record<string, unknown>) => Record<string, unknown> | null,
@@ -452,7 +441,6 @@ describe("engine half: sessions and relay (#550)", () => {
     const snap = await domInspectRequest("client-a", "snapshot");
     expect(snap.ok).toBe(true);
     expect(snap.gen).toBe(FAKE_GEN);
-    /* The authoritative redactSecrets pass ran engine-side. */
     expect(JSON.stringify(snap)).not.toContain("LEAK9");
     expect(JSON.stringify(snap)).toContain("[redacted]");
   });
@@ -469,7 +457,7 @@ describe("engine half: sessions and relay (#550)", () => {
   it("a stale generation (later document) is discarded and kills the session", async () => {
     const { client } = fakeBridgeClient((msg) => {
       if (msg.type === "zl:domInspectCtl") return { ok: true, gen: FAKE_GEN };
-      
+
       return { ok: true, gen: FAKE_GEN + 1, tree: { tag: "HTML" } };
     });
     clientsGet.mockResolvedValue(client);
@@ -477,7 +465,6 @@ describe("engine half: sessions and relay (#550)", () => {
     const r = await domInspectRequest("client-c", "snapshot");
     expect(r.ok).toBe(false);
     expect(r.stale).toBe(true);
-    /* The session died with the stale reply. */
     const r2 = await domInspectRequest("client-c", "snapshot");
     expect(r2.ok).toBe(false);
     expect(r2.error).toBe("no inspection session for clientId");
@@ -547,8 +534,6 @@ describe("engine half: sessions and relay (#550)", () => {
     expect((await domInspectRequest("rev-1", "snapshot")).ok).toBe(false);
   });
 });
-
-/* ---- control plane -------------------------------------------------- */
 
 describe("zl:domInspect control message (#550)", () => {
   const mkMsgEvent = (sourceUrl: string, msg: ControlMessage) => {
@@ -648,9 +633,6 @@ describe("zl:domInspect control message (#550)", () => {
   });
 });
 
-
-/* ---- ship 2: highlight overlay (#550) ------------------------------ */
-
 describe("bridge highlight overlay (#550 ship 2)", () => {
   const ask = (
     realm: ReturnType<typeof makeRealm>,
@@ -688,7 +670,7 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
     expect(hl).toMatchObject({ ok: true });
     expect(realm.divs).toHaveLength(1);
     const div = realm.divs[0];
-    
+
     expect(Object.keys(div.attrs as Record<string, string>)).toEqual(["data-zl-di-hl"]);
     const style = div.style as Record<string, string>;
     expect(style.position).toBe("fixed");
@@ -721,7 +703,7 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
     expect((await ask(realm, { type: "zl:domInspectReq", op: "highlight", nodeId: 1 })).ok).toBe(true);
     realm.dispatch({ type: "zl:domInspectCtl", on: false }, []);
     expect(realm.divs.every((d) => d.parentNode === null)).toBe(true);
-    
+
     const mc = new MessageChannel();
     const replies: unknown[] = [];
     mc.port1.onmessage = (ev) => replies.push(ev.data);
@@ -739,15 +721,13 @@ describe("bridge highlight overlay (#550 ship 2)", () => {
       ok: false,
       error: "no such snapshot node",
     });
-    
+
     expect(await ask(realm, { type: "zl:domInspectReq", op: "highlight", nodeId: 0 })).toMatchObject({
       ok: false,
       error: "no such snapshot node",
     });
   });
 });
-
-/* ---- ship 2: the storage view (#550) -------------------------------- */
 
 describe("bridge storage view (#550 ship 2)", () => {
   const ask = (
@@ -779,7 +759,7 @@ describe("bridge storage view (#550 ship 2)", () => {
   it("returns page-realm stores only: capped, redacted, cookie never read", async () => {
     const realm = makeRealm();
     realm.setRoot(el("HTML"));
-    
+
     realm.local.set("auth", "token=supersecret");
     realm.local.set("k".repeat(200), "x");
     for (let i = 0; i < 200; i++) realm.local.set("key-" + i, "v" + i);
@@ -792,7 +772,7 @@ describe("bridge storage view (#550 ship 2)", () => {
     expect(local.entries).toHaveLength(128);
     expect(local.truncated).toBe(true);
     expect(local.entries[0]).toEqual({ k: "auth", v: "token=[redacted]" });
-    
+
     expect(local.entries[1]).toEqual({ k: "key-0", v: "v0" });
     expect(local.entries[2]).toEqual({ k: "key-1", v: "v1" });
     expect(local.entries[3]).toEqual({ k: "key-10", v: "v10" });
@@ -823,7 +803,7 @@ describe("bridge storage view (#550 ship 2)", () => {
   it("sorts the capped view so a hash-ordered facade cannot change it (#550 follow-up)", async () => {
     const realm = makeRealm();
     realm.setRoot(el("HTML"));
-    
+
     const scrambled = [
       "zl-di-key-20", "zl-di-auth", "zl-di-key-115", "zl-di-key-82",
       "zl-di-key-97", "zl-di-key-197",
@@ -872,8 +852,6 @@ describe("bridge storage view (#550 ship 2)", () => {
     expect(local.entries[0].v).toBe("z".repeat(500));
   });
 });
-
-
 
 describe("engine half: storage grant and highlight relay (#550 ship 2)", () => {
   beforeEach(() => {
@@ -981,8 +959,6 @@ describe("engine half: storage grant and highlight relay (#550 ship 2)", () => {
   });
 });
 
-/* ---- ship 2: strict privacy mode (#550) ----------------------------- */
-
 describe("zl:privacy strict mode (#550 ship 2)", () => {
   const mkMsgEvent = (sourceUrl: string, msg: ControlMessage) => {
     const posted: unknown[] = [];
@@ -1039,7 +1015,6 @@ describe("zl:privacy strict mode (#550 ship 2)", () => {
       await handleControlEvent(ev, deps);
       expect(posted).toEqual([{ ok: false, error: "strict privacy mode: diagnostic surface refused" }]);
     }
-    /* the toggle itself still answers under strict mode */
     const off = mkMsgEvent(ORIGIN + "/", { type: "zl:privacy", strict: false });
     await handleControlEvent(off.ev, deps);
     expect(off.posted).toEqual([{ ok: true, strict: false }]);

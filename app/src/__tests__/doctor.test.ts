@@ -312,7 +312,6 @@ describe("Doctor boot guard (#495)", () => {
   });
 });
 
-
 describe("route custody fact (#609)", () => {
   it("classifies keyed custody as pass, legacy as warn, unobserved as unknown", () => {
     expect(check(buildDoctor(evidence({ routeCustody: "keyed" })), "route.custody").status).toBe("pass");

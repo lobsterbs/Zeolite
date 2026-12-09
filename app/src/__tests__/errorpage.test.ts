@@ -83,7 +83,7 @@ describe("errorPage", () => {
 
   it("never prints a destination URL (issue #32)", () => {
     expect(page).not.toContain("target.dev");
-    
+
     expect(page).toContain("github.com/lobsterbs/Zeolite/issues");
     expect((page.match(/https:\/\//g) ?? []).length).toBe(0);
   });

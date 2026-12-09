@@ -1,7 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-
-
 import { FiltersEngine } from "@ghostery/adblocker";
 import {
   COSMETIC_STYLE_CAP,
@@ -23,8 +21,6 @@ import {
   ghosteryLoadInProgress,
 } from "../ghostery";
 import { streamAlive, streamDone } from "../streams-alive";
-
-
 
 function engineFrom(filters: string, opts?: Parameters<typeof FiltersEngine.parse>[1]): FiltersEngine {
   return FiltersEngine.parse(filters, opts);
@@ -56,7 +52,7 @@ describe("computeCosmeticStyles (#551)", () => {
   });
 
   it("an allowlisted scriptlet parses into a runtime invocation; a foreign name stays unsupported", async () => {
-    
+
     const eng = engineFrom(
       "example.com##+js(set-constant, a.b, 1)\nexample.com##+js(not-a-real-scriptlet, x)",
     );
@@ -67,7 +63,7 @@ describe("computeCosmeticStyles (#551)", () => {
     expect(outcome!.scriptlets[0]!.name).toBe("set-constant");
     expect(outcome!.scriptlets[0]!.args).toEqual(["a.b", "1"]);
     expect(outcome!.styles).toBe("");
-    
+
     expect(cosmeticStyleTag(outcome!.styles)).not.toContain("<script");
   });
 
@@ -82,7 +78,7 @@ describe("computeCosmeticStyles (#551)", () => {
     expect(parseScriptlet("eval")).toBeNull();
     expect(parseScriptlet("")).toBeNull();
     expect(parseScriptlet(null)).toBeNull();
-    
+
     const many = parseScriptlet("set-constant, k, 1, 2, 3, 4, 5");
     expect(many!.args).toEqual(["k", "1", "2", "3"]);
     const long = parseScriptlet("set-constant, k, " + "x".repeat(300));
@@ -91,7 +87,7 @@ describe("computeCosmeticStyles (#551)", () => {
   });
 
   it("an extended-selector rule is counted unsupported, not compiled", async () => {
-    
+
     const eng = engineFrom("example.com##.zap:has-text(watch)", { loadExtendedSelectors: true });
     const outcome = await computeCosmeticStyles(eng, "https://example.com/page");
     expect(outcome!.unsupported).toBe(1);
@@ -114,7 +110,7 @@ describe("computeCosmeticStyles (#551)", () => {
   });
 
   it("a stylesheet over the cap truncates and reports the flag", async () => {
-    
+
     let filters = "";
     for (let i = 0; i < 8000; i++) filters += "big.example##.sel" + i + "\n";
     const eng = engineFrom(filters);
@@ -130,15 +126,13 @@ describe("computeCosmeticStyles (#551)", () => {
   });
 
   it("a class-anchored generic hide stays dormant without DOM features", async () => {
-    
+
     const eng = engineFrom("##.banner-ad");
     const outcome = await computeCosmeticStyles(eng, "https://any.example/page");
     expect(outcome!.applied).toBe(0);
     expect(outcome!.styles).toBe("");
   });
 });
-
-
 
 const PRIMED_FILTERS =
   Array.from({ length: 1200 }, (_, i) => "||ad" + i + ".example^").join("\n") +
@@ -153,7 +147,7 @@ async function primeEngine(): Promise<void> {
     const body = raw.endsWith("resources.json") ? "{}" : PRIMED_FILTERS;
     return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/plain" } }));
   });
-  
+
   streamAlive("https://page.example/doc.html");
   streamDone("https://page.example/doc.html");
   ghosteryBlock("https://x.example/ad.js", "script");
@@ -196,11 +190,10 @@ describe("ghosteryCosmeticsForDocument gates (#551)", () => {
     const tag = await ghosteryCosmeticsForDocument(
       rules, "https://www.hcaptcha.com/challenge", "iframe");
     expect(tag).toBe("");
-    /* Parent-domain matching, same grammar as the block evaluation. */
     const tag2 = await ghosteryCosmeticsForDocument(
       rules, "https://newassets.hcaptcha.com/captcha/v1/x", "iframe");
     expect(tag2).toBe("");
-    
+
     const tag3 = await ghosteryCosmeticsForDocument(
       rules, "https://example.com/page", "document");
     expect(tag3).toContain(".primed");
@@ -222,15 +215,13 @@ describe("ghosteryCosmeticsForDocument gates (#551)", () => {
     const off = await ghosteryCosmeticsForDocument(
       compileRules({}), "https://example.com/page", "document");
     expect(off).toBe("");
-    /* Subdomains inherit the override (longest host suffix wins). */
     const offSub = await ghosteryCosmeticsForDocument(
       compileRules({}), "https://deep.sub.example.com/page", "document");
     expect(offSub).toBe("");
-    /* A different host is untouched. */
     const other = await ghosteryCosmeticsForDocument(
       compileRules({}), "https://other.example/page", "document");
     expect(other).toBe("");
-    
+
     setSiteOverrides([{ host: "other.example", adblock: false }]);
     const kept = await ghosteryCosmeticsForDocument(
       compileRules({}), "https://example.com/page", "document");
@@ -249,7 +240,6 @@ describe("ghosteryCosmeticsForDocument gates (#551)", () => {
     expect(cosmetic[0]!.message).toContain("1 applied");
     expect(cosmetic[0]!.message).toContain("0 unsupported");
     expect(cosmetic[0]!.message).not.toContain(".primed");
-    /* A second document gets its own single event. */
     await ghosteryCosmeticsForDocument(
       compileRules({}), "https://sub.example.com/diag2", "iframe");
     const cosmetic2 = DIAG.snapshot(baseline).events.filter((e) => e.message.startsWith("ghostery cosmetic styles"));
@@ -269,7 +259,7 @@ describe("ghosteryCosmeticsForDocument gates (#551)", () => {
     const baseline = DIAG.snapshot(0).lastSeq;
     const tag = await ghosteryCosmeticsForDocument(
       compileRules({}), "https://trunc.example/page", "document");
-    
+
     expect(tag).toContain("data-zl-cosmetic");
     const cosmetic = DIAG.snapshot(baseline).events.filter((e) => e.message.startsWith("ghostery cosmetic styles"));
     expect(cosmetic.length).toBe(1);

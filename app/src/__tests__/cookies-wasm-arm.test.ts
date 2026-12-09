@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Cookie } from "../cookies";
 
-
-
 const cap = vi.hoisted(() => ({
   fail: null as string | null,
   psl: null as ((d: string) => boolean) | null,
@@ -118,7 +116,6 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     const entries = reps[0].args[1] as Array<[string, Cookie[]]>;
     expect(entries[0][0]).toBe(id);
     expect(entries[0][1][0].name).toBe("k");
-    /* the wasm arm now answers admission */
     cap.storeOutcomes = [{ name: "k", stored: true, deleted: false, cookie: ck("k"), replaced: false, evicted: [] }];
     const rs = cm.applySetCookie("https://a.example/", resp(["k=2"]));
     expect(ops("storeBatch")).toHaveLength(1);
@@ -138,7 +135,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     expect(sb.args[1]).toBe(cm.registerOrigin("https://a.example").id);
     expect(sb.args[3]).toEqual(["k=1"]);
     expect(sb.args[4]).toBe(false);
-    
+
     expect(changes).toHaveLength(2);
   });
 
@@ -175,7 +172,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     const mr = ops("matchRequest")[0];
     expect(mr.args[0]).toBe("default");
     expect(mr.args[1]).toBe("https://a.example/x");
-    
+
     cap.calls.length = 0;
     cm.setJarProfile("work", "root1");
     cm.markJarClientUnbound("c-unbound");
@@ -207,7 +204,7 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     const snap = cm.jarSnapshot();
     expect(snap.get("id1")).toHaveLength(1);
     expect(snap.get("id1")?.[0].name).toBe("k");
-    
+
     const list = snap.get("id1");
     if (list) list[0].name = "mutated";
     expect(cm.jarSnapshot().get("id1")?.[0].name).toBe("k");
@@ -241,12 +238,11 @@ describe("cookies wasm arm cutover and dispatch (#614)", () => {
     cap.clearNsJson = JSON.stringify({ jars: 2, cookies: 5 });
     expect(cm.jarClearScope("default", undefined)).toEqual({ ok: true, jars: 2, cookies: 5 });
     expect(ops("clearNs")[0].args[0]).toBe("default");
-    
+
     const id = cm.registerOrigin("https://a.example").id;
     cap.clearBucketCount = 3;
     expect(cm.jarClearScope("default", id)).toEqual({ ok: true, jars: 1, cookies: 3 });
     expect(ops("clearBucket")[0].args[1]).toBe(id);
-    /* a URL scope spans buckets by host (#337/#49) */
     cap.clearScopedJson = JSON.stringify({ jars: 2, cookies: 4 });
     expect(cm.jarClearScope("default", "https://a.example")).toEqual({ ok: true, jars: 2, cookies: 4 });
     expect(ops("clearScoped")[0].args).toEqual(["default", "a.example"]);

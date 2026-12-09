@@ -44,7 +44,7 @@ describe("CSP deny-only translation safety subset (#452)", () => {
       "upgrade-insecure-requests",
       "connect-src 'none'",
       "frame-ancestors 'none'",
-      
+
       "report-uri https://report.example/csp",
       "report-to security",
     ]) {
@@ -145,7 +145,7 @@ describe("CSP deny-only translation safety subset (#452)", () => {
   });
 
   it("keeps the audited-unsupported directives rejected with typed reasons (#452 audit)", () => {
-    
+
     for (const d of ["frame-ancestors", "connect-src", "script-src", "img-src", "sandbox", "report-uri"]) {
       expect(planCspTranslation(d + " 'none'")).toEqual({ kind: "unsupported", reason: "unsupported-directive" });
     }
@@ -153,7 +153,6 @@ describe("CSP deny-only translation safety subset (#452)", () => {
     expect(planCspTranslation("script-src 'sha256-4iYvwKpOKvxQNR0lGBTyEK8TqwJcpK46DpKYoLzkX5M'").kind).toBe("unsupported");
   });
 });
-
 
 describe("visible translation decisions (#527)", () => {
   it("marks an enforced candidate with the translated directives only", () => {

@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZeoliteEngine } from "../engine";
 
-
-
 interface PortLike {
   postMessage(msg: unknown): void;
   close(): void;

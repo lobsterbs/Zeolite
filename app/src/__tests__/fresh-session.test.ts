@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { libcurlRequest } from "../libcurl-transport-vendored";
 
-
 class FakeSession {
   static instances: FakeSession[] = [];
   static log: string[] = [];
@@ -37,7 +36,6 @@ function finishedStream(): ReadableStream<Uint8Array> {
 }
 
 const HEADERS: Array<[string, string]> = [["a", "b"]];
-
 
 function setup(next: unknown): { request: ReturnType<typeof vi.fn>; c: Parameters<typeof libcurlRequest>[0] } {
   const request = vi.fn().mockResolvedValue({ body: null, headers: [], status: 200, statusText: "OK" });

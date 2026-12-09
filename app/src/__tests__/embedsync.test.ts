@@ -7,7 +7,6 @@ import { PAGE_MESSAGES } from "../cpgate";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -32,7 +31,6 @@ function makeWin(href: string) {
       state.href = new URL(u, state.href).href;
     },
     reload() {
-      /* no-op */
     },
   };
   const hist = {
@@ -107,14 +105,13 @@ describe("applyEmbedSync (#107 phase 2)", () => {
       { lb: "nav", data: { url: "https://site.example/one", title: "Example Domain", clientId: "", favicon: "" } },
       "https://app.example",
     );
-    
+
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
     h.pushState({}, "", "/two?q=1");
     expect(parent.postMessage).toHaveBeenLastCalledWith(
       { lb: "nav", data: { url: "https://site.example/two?q=1", title: "Example Domain", clientId: "", favicon: "" } },
       "https://app.example",
     );
-    /* the load listener re-emits the current state */
     fire("load");
     expect(parent.postMessage).toHaveBeenCalledTimes(3);
   });
@@ -145,7 +142,7 @@ describe("applyEmbedSync (#107 phase 2)", () => {
     port2.postMessage({ ok: true, origin: "https://app.example", url: "https://site.example/one" });
     await tick();
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
-    
+
     fire("popstate");
     expect(parent.postMessage).toHaveBeenCalledTimes(1);
   });
@@ -179,10 +176,10 @@ describe("embedder popup routing (#416)", () => {
   }
   it("queues startup window.open and sends only to the registered parent", async () => {
     const e = setup();
-    
+
     const facade = e.open("https://accounts.example/signin", "_blank", "noopener") as { name: string };
     expect(facade).toBeTruthy();
-    
+
     expect(facade.name).toBe("");
     expect(e.nativeOpen).not.toHaveBeenCalled(); expect(e.parent.postMessage).not.toHaveBeenCalled();
     await e.register();

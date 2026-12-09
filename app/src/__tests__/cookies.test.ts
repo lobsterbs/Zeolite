@@ -45,7 +45,6 @@ describe("set-cookie admission", () => {
     const r = applySetCookie("https://a.example/x/y", resp(["sid=1"]));
     expect(r[0].stored).toBe(true);
     expect(cookieHeaderFor("https://a.example/x/y/z")).toBe("sid=1");
-    /* host-only: a subdomain never sees it */
     expect(cookieHeaderFor("https://sub.a.example/")).toBeNull();
   });
 
@@ -55,7 +54,7 @@ describe("set-cookie admission", () => {
   });
 
   it("captures every Set-Cookie of a multi-cookie transport response (__Host-GAPS and __Secure-ENID together)", () => {
-    
+
     const fakeResp = {
       headers: new Headers(),
       rawHeaders: [
@@ -72,7 +71,7 @@ describe("set-cookie admission", () => {
     const header = cookieHeaderFor("https://accounts.google.com/_/signin/v1/lookup");
     expect(header).toContain("__Host-GAPS=abc:def");
     expect(header).toContain("__Secure-ENID=xyz");
-    
+
     expect(cookieHeaderFor("https://play.google.com/log")).toContain("__Secure-ENID=xyz");
   });
 
@@ -80,7 +79,6 @@ describe("set-cookie admission", () => {
     const r = applySetCookie("https://a.example/", resp(["sid=3; Domain=b.example"]));
     expect(r[0].rejected).toBe("domain");
     expect(jarSnapshot().size).toBe(0);
-    /* nothing for either origin */
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     expect(cookieHeaderFor("https://b.example/")).toBeNull();
   });
@@ -244,7 +242,7 @@ describe("samesite policy knob (2.2)", () => {
   it("approx: a cross-scheme initiator is cross-site (schemeful #534)", () => {
     setSameSitePolicy("approx");
     applySetCookie("https://a.example/", resp(["s=1; SameSite=Strict", "l=2; SameSite=Lax"]));
-    
+
     expect(cookieHeaderFor("https://a.example/", { initiator: "http://a.example/x" })).toBeNull();
     expect(cookieHeaderFor("https://a.example/", { initiator: "http://a.example/x", navigation: true })).toBe("l=2");
   });
@@ -352,7 +350,7 @@ describe("jar merge mode (2.2)", () => {
   });
 
   it("detects identity conflicts across buckets, never duplicating an identity", () => {
-    
+
     applySetCookie("https://www.example.com/", resp(["k=v1; Domain=example.com"]));
     const apexId = registerOrigin("https://example.com").id;
     const imported: Array<[string, unknown[]]> = [
@@ -385,7 +383,7 @@ describe("jarHeaders (issue #10: transport set-cookie visibility)", () => {
     (h as Headers & { getSetCookie?: () => string[] }).getSetCookie;
 
   it("documents that Headers keeps every raw set-cookie pair", () => {
-    
+
     const h = new Headers();
     h.append("set-cookie", "a=1; Path=/");
     h.append("set-cookie", "b=2; Path=/");
@@ -434,7 +432,6 @@ describe("RFC 6265 audit fixes (2026-10)", () => {
   it("an empty Domain attribute is ignored: the cookie stays host-only", () => {
     const r = applySetCookie("https://a.example/", resp(["sid=9; Domain="]));
     expect(r[0].stored).toBe(true);
-    /* host-only: subdomains never match */
     expect(cookieHeaderFor("https://a.example/")).toBe("sid=9");
     expect(cookieHeaderFor("https://sub.a.example/")).toBeNull();
   });
@@ -481,28 +478,24 @@ describe("jarMerge shape gate (2026-10-11 audit)", () => {
 
 describe("RFC 6265 5.1.1 cookie-date parser", () => {
   it("parses the RFC examples and common shapes", () => {
-    /* RFC 6265 5.1.1 examples */
     expect(parseCookieDate("Wed, 09 Jun 2021 10:18:14 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Tue, 29 Oct 2024 23:12:12 GMT")).toBe(Date.UTC(2024, 9, 29, 23, 12, 12));
-    
+
     expect(parseCookieDate("Wed, 09-Jun-2021 10:18:14 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 14));
-    /* non-delimiter garbage rejected */
     expect(parseCookieDate("not a date at all")).toBeNull();
-    /* year below 1601 fails closed */
     expect(parseCookieDate("Wed, 09 Jun 1500 10:18:14 GMT")).toBeNull();
-    
+
     expect(parseCookieDate("Thu, 01 Jan 70 00:00:00 GMT")).toBe(Date.UTC(1970, 0, 1));
-    
+
     expect(parseCookieDate("Thu, 01 Jan 69 00:00:00 GMT")).toBe(Date.UTC(2069, 0, 1));
-    
+
     expect(parseCookieDate("Sun, 32 Jun 2021 10:18:14 GMT")).toBeNull();
-    
+
     expect(parseCookieDate("09 Jun 2021 10:18 GMT")).toBe(Date.UTC(2021, 5, 9, 10, 18, 0));
-    
+
     expect(parseCookieDate("Wed, 09 Jun 2021 10:18:14 GMT")).not.toBeNull();
   });
 });
-
 
 describe("RFC 6265bis cookie prefixes and Secure origin (#191)", () => {
   it("__Secure- without the Secure attribute is rejected", () => {
@@ -626,4 +619,3 @@ describe("engine-host Domain normalization (#812)", () => {
     expect(r.rejected).toBe("domain");
   });
 });
-

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-
-
 import {
   cspClearClient,
   cspGate,
@@ -179,7 +177,7 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
       blocked: false,
       directive: "connect-src",
     });
-    
+
     expect(cspGate(reg, "c1", "font", "https://evil.example/a.woff").blocked).toBe(true);
   });
 
@@ -191,7 +189,6 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     expect(cspGate(reg, "c1", "video", "https://evil.example/a.mp4").blocked).toBe(true);
     expect(cspGate(reg, "c1", "empty", "https://evil.example/api").directive).toBe("connect-src");
     expect(cspGate(reg, "c1", "font", "https://evil.example/a.woff").directive).toBe("font-src");
-    /* Ungated classes: navigations, workers, manifests, objects. */
     expect(cspGate(reg, "c1", "document", "https://evil.example/").blocked).toBe(false);
     expect(cspGate(reg, "c1", "worker", "https://evil.example/w.js").blocked).toBe(false);
     expect(cspGate(reg, "c1", "iframe", "https://evil.example/").blocked).toBe(false);
@@ -216,7 +213,6 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     expect(cspGate(reg, "c1", "script", "::::").blocked).toBe(false);
   });
 
-  
   it("never gates the Cloudflare /cdn-cgi/ edge namespace (challenge verbatim invariant)", () => {
     const reg = newCspRegistry();
     cspSetClient(reg, "c1", planned("default-src 'self'"));
@@ -224,11 +220,10 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
       cspGate(reg, "c1", "script", "https://www.perplexity.ai/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=x").blocked,
     ).toBe(false);
     expect(cspGate(reg, "c1", "script", "https://site.example/cdn-cgi/x.js").blocked).toBe(false);
-    
+
     expect(cspGate(reg, "c1", "script", "https://evil.example/cdn-cgi-mimic/x.js").blocked).toBe(true);
   });
 
-  
   it("never gates first-party subresources even when the policy excludes the document host (BUG-02)", () => {
     const reg = newCspRegistry();
     cspSetClient(
@@ -242,21 +237,17 @@ describe("cspGate: destination mapping and default-src fallback (#527)", () => {
     expect(
       cspGate(reg, "c1", "style", "https://github.com/assets/react-core.e507.module.css").blocked,
     ).toBe(false);
-    /* Third-party and lookalike hosts still gate. */
     expect(cspGate(reg, "c1", "style", "https://evil.example/a.css").blocked).toBe(true);
     expect(cspGate(reg, "c1", "style", "https://github.evil.example/a.css").blocked).toBe(true);
-    /* The admitted CDN host still allows. */
     expect(
       cspGate(reg, "c1", "style", "https://github.githubassets.com/assets/light.css").blocked,
     ).toBe(false);
   });
 
-  
   it("an unsupported explicit directive disables the default-src fallback", () => {
     const reg = newCspRegistry();
     cspSetClient(reg, "c1", planned("script-src 'nonce-x'; default-src 'self'"));
     expect(cspGate(reg, "c1", "script", "https://evil.example/a.js").blocked).toBe(false);
-    /* default-src still governs classes with no explicit directive. */
     expect(cspGate(reg, "c1", "image", "https://evil.example/a.png").blocked).toBe(true);
   });
 });
@@ -265,16 +256,14 @@ describe("engineCspMarker (#527)", () => {
   it("carries only whitelisted directive names, never upstream source text", () => {
     const p = planned("script-src 'nonce-secretvalue' https://cdn.example.com; img-src 'self'");
     expect(engineCspMarker(p)).toBe("engine img-src; engine-unsupported script-src");
-    /* No policy at all: no marker segment. */
     expect(engineCspMarker(planned("upgrade-insecure-requests"))).toBe(null);
-    
+
     expect(engineCspMarker(planned("default-src 'self'"))).toBe("engine default-src");
     expect(engineCspMarker(planned("script-src 'self'; default-src 'self'"))).toBe(
       "engine script-src,default-src",
     );
   });
 });
-
 
 describe("CSP3 scheme upgrades", () => {
   const blocked = (policy: string, dest: string, url: string, doc = DOC) => {

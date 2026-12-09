@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "../cosmetics-runtime";
 
-
-
 describe("__zlCosmeticRun install shape (#812)", () => {
   it("is a function installed non-enumerable", () => {
     const G = globalThis as unknown as Record<string, unknown>;

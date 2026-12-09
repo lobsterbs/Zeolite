@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DIAG, classifyStageFailure, installWorkerErrorTrap, redactSecrets } from "../diag";
 
-
 describe("classifyStageFailure (#95)", () => {
   it("rewrite stages are rewrite failures, not upstream ones", () => {
     expect(classifyStageFailure("REWRITE_STARTED")).toEqual({ category: "REWRITE", cause: "rewrite" });
@@ -27,9 +26,9 @@ describe("diag ring bounds (#95)", () => {
     const snap = DIAG.snapshot(0);
     expect(snap.events.length).toBeLessThanOrEqual(512);
     expect(snap.events.length).toBe(512);
-    
+
     expect(snap.events[snap.events.length - 1].message).toBe("bound probe 599");
-    
+
     const since = snap.lastSeq - 10;
     expect(DIAG.snapshot(since).events.length).toBe(10);
   });

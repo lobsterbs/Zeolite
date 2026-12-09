@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCosmeticPage, runScriptlets } from "../cosmetic-page";
 
-
-
 interface FakePort {
   onmessage: ((ev: { data: unknown }) => void) | null;
   postMessage(d: unknown): void;

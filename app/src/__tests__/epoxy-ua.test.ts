@@ -1,5 +1,3 @@
-
-
 vi.mock("../request", () => ({
   ghosteryListFetch: async () => null,
   pageCacheClear: async () => {},
@@ -55,7 +53,7 @@ describe("zl:fingerprint wires the epoxy wire-default UA", () => {
 
   it("keeps the current default when the profile is rejected", async () => {
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: MAC_UA } }).ev, deps);
-    
+
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: "not a ua" } }).ev, deps);
     expect(epoxyUserAgentValue()).toBe(MAC_UA);
   });

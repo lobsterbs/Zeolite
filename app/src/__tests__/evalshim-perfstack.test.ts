@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { applyEvalShim } from "../bootstrap/evalshim";
 
-
-
 function makeWin(perfStack?: "on") {
   const w: Record<string, unknown> = {
     eval: vi.fn(),

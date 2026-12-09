@@ -1,5 +1,3 @@
-
-
 import { describe, it, expect } from "vitest";
 import {
   epoxyRawHeadersToPairs,
@@ -9,7 +7,6 @@ import {
 } from "../libcurl-transport-vendored";
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-
 
 class FakeHandlers {
   onopen: () => void;
@@ -208,7 +205,7 @@ describe("epoxyWsHandle", () => {
     handle.close(3001, "early");
     d.resolve(sock);
     await flush();
-    expect(sock.closes).toEqual([[1000, ""]]); 
+    expect(sock.closes).toEqual([[1000, ""]]);
     expect(sock.sends).toEqual([]);
   });
 

@@ -3,8 +3,6 @@ import { applyUpdateNotice } from "../bootstrap/update";
 import { broadcastEngineUpdate, engineSha, startUpdateChecks } from "../updates";
 import { ZEOLITE_VERSION } from "../swstate";
 
-
-
 describe("applyUpdateNotice (#121 bootstrap)", () => {
   const mk = (storage?: Storage) => {
     const store = new Map<string, string>();
@@ -89,7 +87,7 @@ describe("applyUpdateNotice (#121 bootstrap)", () => {
     } as unknown as Storage);
     fire({ type: "zl:engineUpdate", sha: "aaaa", version: "1.2.3" });
     expect(info).toHaveBeenCalledTimes(1);
-    
+
     fire({ type: "zl:engineUpdate", sha: "aaaa", version: "1.2.3" });
     expect(info).toHaveBeenCalledTimes(1);
     fire({ type: "zl:engineUpdate", sha: "bbbb", version: "1.2.3" });
@@ -183,7 +181,7 @@ describe("engine update worker module (#121)", () => {
       },
     });
     vi.useFakeTimers();
-    
+
     vi.resetModules();
     const { startUpdateChecks: fresh } = await import("../updates");
     fresh();

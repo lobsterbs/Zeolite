@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -32,7 +30,7 @@ const tick = async (): Promise<void> => {
 
 beforeEach(() => {
   relayUnregisterForTests();
-  transportResetForTests(30_000, 60_000); /* long budgets: no fail-open in these cases */
+  transportResetForTests(30_000, 60_000);
   h.calls = [];
 });
 
@@ -45,24 +43,21 @@ describe("dispatch gate priority (#730)", () => {
         if (holding) resolvers.push(() => resolve(new Response("ok")));
         else resolve(new Response("ok"));
       });
-    /* fill all 128 slots with held dispatches */
     const held = Array.from({ length: 128 }, (_, i) =>
       wispTransport.fetch("https://a.example/hold" + i).then((r) => r.text()));
     await tick();
     expect(h.calls.length).toBe(128);
-    /* queue five normal waiters, then one critical */
     const normal = Array.from({ length: 5 }, (_, i) =>
       wispTransport.fetch("https://a.example/n" + i).then((r) => r.text()));
     const critical = wispTransport.fetch("https://a.example/doc", undefined, undefined, { priority: "high" }).then((r) => r.text());
     await tick();
-    expect(h.calls.length).toBe(128); /* all queued, none dispatched */
-    
+    expect(h.calls.length).toBe(128);
+
     holding = false;
     resolvers[0]();
     await tick();
-    
+
     expect(h.calls[128]).toBe("https://a.example/doc");
-    /* cleanup: release everything */
     for (const r of resolvers) r();
     await Promise.all([...held, ...normal, critical]);
   });
@@ -110,7 +105,7 @@ describe("dispatch gate priority (#730)", () => {
     holding = false;
     resolvers[0]();
     await tick();
-    
+
     expect(h.calls[128]).toBe("https://a.example/s.js");
     resolvers[1]();
     await tick();

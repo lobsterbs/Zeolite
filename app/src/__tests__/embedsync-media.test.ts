@@ -6,7 +6,6 @@ const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 const EMBEDDER = "https://app.example";
 
-
 function makeMedia(playing: boolean, ended = false) {
   return {
     paused: !playing,
@@ -18,7 +17,6 @@ function makeMedia(playing: boolean, ended = false) {
   };
 }
 
-
 function makeWin(href: string, medias: unknown[]) {
   const state = { href };
   const nat = {
@@ -28,7 +26,7 @@ function makeWin(href: string, medias: unknown[]) {
     get origin() { return new URL(state.href).origin; },
     assign(u: string) { state.href = new URL(u, state.href).href; },
     replace(u: string) { state.href = new URL(u, state.href).href; },
-    reload() { /* no-op */ },
+    reload() {  },
   };
   const hist = {
     pushState(_s: unknown, _t: string, u?: string | null) { if (u != null) state.href = new URL(u, state.href).href; },

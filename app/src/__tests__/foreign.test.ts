@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { classifyForeign, preflightHeaders } from "../foreign";
 import { encodeDest, setScheme } from "../codec";
 
-
 const ENGINE = "https://engine.host";
 const PAGE = ENGINE + encodeDest("https://page.example/dir/page.html");
 const HOST_APP = ENGINE + "/index.html";
@@ -33,7 +32,7 @@ describe("classifyForeign (#34)", () => {
 
   it("a host-app page's cross-origin traffic is its own business (passthrough)", () => {
     expect(ask({ clientUrl: HOST_APP })).toBe("passthrough");
-    expect(ask({ clientUrl: undefined })).toBe("passthrough"); 
+    expect(ask({ clientUrl: undefined })).toBe("passthrough");
   });
 
   it("only a proxied client's OPTIONS + access-control-request-method is a preflight", () => {

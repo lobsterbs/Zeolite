@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-
 const store = new Map<string, Response>();
 vi.stubGlobal("caches", {
   open: async () => ({
@@ -16,10 +15,8 @@ beforeAll(async () => {
   transport = await import("../transport");
 });
 
-
 const KEY = "http://zeolite.test/zl-engine-choice";
 
-/* switchEngine persists fire-and-forget; yield until the put lands. */
 const settle = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
 };

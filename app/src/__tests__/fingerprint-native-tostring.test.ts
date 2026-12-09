@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { DEFAULT_PROFILE, fingerprintScript, workerFingerprintScript } from "../fingerprint";
 
-
-
 class UADataStub {
   get brands() { return []; }
   get mobile() { return false; }

@@ -123,11 +123,11 @@ describe("applyFindLoad", () => {
     e.fire(e.ctl, ctlMsg);
     expect(e.evals).toEqual(["..."]);
     expect(e.forwarded.length).toBe(1);
-    
+
     e.fire(e.ctl, { ...ctlMsg });
     expect(e.evals.length).toBe(1);
     expect(e.forwarded.length).toBe(1);
-    
+
     e.fire(e.ctl, { type: "zl:domInspectCtl", on: false });
     expect(e.evals.length).toBe(1);
     expect(e.forwarded.length).toBe(1);

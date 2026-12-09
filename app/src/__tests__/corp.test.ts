@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import swSource from "../sw.ts?raw";
 import { withCorp } from "../corp";
 
-
-
 describe("withCorp", () => {
   it("adds the CORP header and preserves status, reason and body", async () => {
     const out = withCorp(new Response("body", { status: 200 }));
@@ -38,10 +36,9 @@ describe("withCorp", () => {
   });
 });
 
-
 describe("sw fetch wiring", () => {
   it("routes the fetch listener through withCorp", () => {
-    
+
     expect(swSource).toContain("withCorp(resp, corpPath)");
     expect(swSource).toContain('addEventListener("fetch"');
     expect(swSource.indexOf("withCorp")).toBeLessThan(

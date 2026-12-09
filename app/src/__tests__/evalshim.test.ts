@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyEvalShim } from "../bootstrap/evalshim";
 
-
 function makeWin(src?: string) {
   const calls: unknown[][] = [];
   const native = vi.fn((...a: unknown[]) => {
@@ -97,7 +96,7 @@ describe("applyEvalShim (#726)", () => {
   });
 
   it("passes TrustedScript-wrapped programs through native, unrenamed (#726 live-source survey)", () => {
-    
+
     const w: Record<string, unknown> = {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
@@ -116,12 +115,12 @@ describe("applyEvalShim (#726)", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     applyEvalShim(w, "virtual", "on", "on", vi.fn(() => Promise.resolve()));
     expect((w.eval as { name?: string }).name).toBe(native.name);
-    
+
     expect(String(w.eval)).toBe("function () { [native code] }");
   });
 
   it("propagates a runtime throw from the renamed program without re-running the original (#726 run 16)", () => {
-    
+
     const w: Record<string, unknown> = {
       eval: (s: unknown) => (0, eval)(s as string),
       document: { currentScript: { src: "https://engine.host/zlsw/bootstrap.js" } },
@@ -165,11 +164,11 @@ describe("applyEvalShim (#726)", () => {
       (w.eval as (s: string) => unknown)("top.location");
       return rg.mock.calls[0];
     };
-    
+
     expect(probe((w) => w)).toEqual(["top.location", false, false]);
-    
+
     expect(probe(() => ({}))).toEqual(["top.location", true, false]);
-    
+
     expect(probe(() => undefined)).toEqual(["top.location", false, false]);
   });
 
@@ -182,9 +181,8 @@ describe("applyEvalShim (#726)", () => {
   });
 });
 
-
 describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
-  
+
   function makeTTWin() {
     const minted: unknown[][] = [];
     const policy = {
@@ -194,7 +192,7 @@ describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
         return { __trusted: a[0] };
       },
     };
-    
+
     const htmlPolicy = { createHTML: (s: unknown) => ({ __html: s }) };
     const w: Record<string, unknown> = {
       eval: vi.fn((...a: unknown[]) => a[0]),
@@ -291,10 +289,8 @@ describe("applyEvalShim TrustedScript seam (#726 run 19)", () => {
   });
 });
 
-
-
 describe("applyEvalShim Function seam and renamer preload (#726 run 20)", () => {
-  
+
   function makeFunWin() {
     const built: unknown[][] = [];
     const nativeFun = vi.fn(function zlNat(...a: unknown[]) {
@@ -502,11 +498,9 @@ describe("applyEvalShim per-seam split (#708 run 28)", () => {
     w.Function = natF;
     applyEvalShim(w, "virtual", "on", "off", vi.fn(() => Promise.resolve()));
     expect(w.Function).not.toBe(natF);
-    expect(w.eval).toBe(native); /* proxy needs the sentinel mark */
+    expect(w.eval).toBe(native);
   });
 });
-
-
 
 function makeBscWin() {
   const calls: unknown[][] = [];
@@ -558,11 +552,11 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     const load = vi.fn(() => Promise.resolve());
     applyEvalShim(w, "virtual", "off", "on", load, "on");
     const anc = w.__zlAnc as Record<string, unknown>;
-    
+
     expect(anc.location).not.toBe(w.location);
     expect(anc.location).not.toBe(w.__zl);
     expect(anc).not.toBe(w);
-    
+
     expect(anc.top).toBe(anc.parent);
   });
 
@@ -604,7 +598,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
   it("installs nothing outside the sentinel mark (page realm has no __zlAnc)", () => {
     const { w } = makeBscWin();
     const load = vi.fn(() => Promise.resolve());
-    applyEvalShim(w, "virtual", "on", "off", load, "on"); /* doc scope off */
+    applyEvalShim(w, "virtual", "on", "off", load, "on");
     w.__zlVO = "https://accounts.google.com";
     expect(w.__zlAnc).toBeUndefined();
   });
@@ -643,7 +637,6 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     (w.eval as (s: string) => unknown)("top.location.hostname");
     expect(seen).toEqual([true]);
     expect(native).toHaveBeenCalledWith("__zlAnc.location.hostname");
-    /* fail-closed: no stand-in, no sentinel renames (frame mode) */
     delete w.__zlAnc;
     (w.eval as (s: string) => unknown)("top.location.hostname");
     expect(native).toHaveBeenLastCalledWith("top.location.hostname");
@@ -658,7 +651,6 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     expect(w.__zlAnc).toBe(first);
   });
 
-  
   it("reports the parent virtual view path when __zl is present (no /j/ route leak)", () => {
     const { w, natParent, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/AbCdEf_route_token";
@@ -684,9 +676,8 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
     w.__zlVO = "https://accounts.google.com";
     const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
-    /* no __zl yet: native parent path (fail-closed, pre-view) */
     expect(loc.pathname).toBe("/j/route_token");
-    
+
     natParent.__zl = { href: "https://accounts.google.com/v3/signin/identifier", pathname: "/v3/signin/identifier", search: "", hash: "" };
     expect(loc.pathname).toBe("/v3/signin/identifier");
     expect(loc.href).toBe("https://accounts.google.com/v3/signin/identifier");
@@ -696,7 +687,7 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     const { w, natParent, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/route_token";
     parentLoc.search = "?native=1";
-    natParent.__zl = { pathname: 42 }; /* no string href: not a view */
+    natParent.__zl = { pathname: 42 };
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
     w.__zlVO = "https://accounts.google.com";
     const loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
@@ -705,7 +696,6 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     expect(loc.href).toBe("https://accounts.google.com/j/route_token?native=1");
   });
 
-  
   it("reports the SW-delivered parent virtual path (ancPath) over the native /j/ route (#714 b8)", () => {
     const { w, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/AbCdEf_route_token";
@@ -736,13 +726,12 @@ describe("applyEvalShim ancestor stand-in (#714, sentinel mode)", () => {
     const { w, parentLoc } = makeBscWin();
     parentLoc.pathname = "/j/route_token";
     parentLoc.search = "?t=1";
-    /* absent ancPath: the b7 fail-closed behavior */
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
     w.__zlVO = "https://accounts.google.com";
     let loc = (w.__zlAnc as Record<string, unknown>).location as Record<string, unknown>;
     expect(loc.pathname).toBe("/j/route_token");
     expect(loc.href).toBe("https://accounts.google.com/j/route_token?t=1");
-    
+
     const { w: w3, parentLoc: pl3 } = makeBscWin();
     pl3.pathname = "/j/tok2";
     applyEvalShim(w3, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on", undefined, undefined, "https://evil.example/x");
@@ -802,20 +791,18 @@ describe("applyEvalShim bluetooth lane (#714)", () => {
   });
 });
 
-
 describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
   it("publishes the fail-closed __zlRG stub synchronously when armed", () => {
     const { w, native } = makeWin("https://engine.host/zlsw/bootstrap.js");
     const load = vi.fn(() => Promise.resolve());
     applyEvalShim(w, "virtual", "off", "off", load, "off", "on");
-    
+
     const rg = w.__zlRG as (a: unknown) => unknown;
     expect(typeof rg).toBe("function");
-    /* identity: every input passes through unchanged */
     const obj = { program: "location.origin" };
     expect(rg(obj)).toBe(obj);
     expect(rg("location.origin")).toBe("location.origin");
-    
+
     expect(w.eval).toBe(native);
     expect(load).toHaveBeenCalledWith("https://engine.host/zlsw/evalrw.js");
   });
@@ -833,18 +820,16 @@ describe("applyEvalShim eval-rewrite lane (#726/#708)", () => {
   });
 
   it("installs the __zlAnc stand-in on the sentinel mark without the Proxy", () => {
-    
+
     const { w, native } = makeBscWin();
     applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "off", "on", "on");
     expect(w.__zlAnc).toBeDefined();
-    /* the scope-breaking Proxy stays disarmed */
     expect(w.eval).toBe(native);
   });
 });
 
-
 describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => {
-  
+
   const indirect = globalThis.eval as (s: string) => unknown;
   let savedZl: unknown;
   beforeEach(() => {
@@ -860,7 +845,7 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
     else (globalThis as Record<string, unknown>).__zl = savedZl;
     vi.unstubAllGlobals();
   });
-  
+
   function makeRealWin() {
     const seen: string[] = [];
     const rec = (s: string) => {
@@ -878,20 +863,20 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
   it("eval of a bare-location string in the gated sentinel realm reports accounts.google.com", () => {
     const { w, seen, rec } = makeRealWin();
     applyEvalShim(w, "virtual", "off", "on", vi.fn(() => Promise.resolve()), "on");
-    expect(w.eval).not.toBe(rec); /* the Proxy is installed */
+    expect(w.eval).not.toBe(rec);
     w.__zlRG = renamer;
     const out = (w.eval as (s: string) => unknown)("location.origin");
-    expect(seen).toEqual(["__zl.origin"]); /* renamed before native eval */
+    expect(seen).toEqual(["__zl.origin"]);
     expect(out).toBe("https://accounts.google.com");
   });
 
   it("proxy key off keeps native behavior in the same realm shape", () => {
     const { w, seen, rec } = makeRealWin();
     applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on");
-    expect(w.eval).toBe(rec); /* never wrapped */
+    expect(w.eval).toBe(rec);
     w.__zlRG = renamer;
     const out = (w.eval as (s: string) => unknown)("location.origin");
-    expect(seen).toEqual(["location.origin"]); /* bytes untouched */
+    expect(seen).toEqual(["location.origin"]);
     expect(out).toBe("https://engine.example");
   });
 
@@ -906,13 +891,12 @@ describe("sentinel-realm runtime eval virtualization (#726 armed Proxy)", () => 
   });
 });
 
-
 function setRG(w: Record<string, unknown>, rg: (js: string) => string): void {
   Object.defineProperty(w, "__zlRG", { value: rg, configurable: true });
 }
 
 describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
-  
+
   function makeTTWin() {
     const minted: unknown[][] = [];
     const policy = {
@@ -932,7 +916,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     };
     return { w, minted, policy, htmlPolicy };
   }
-  
+
   const sentinel = (w: Record<string, unknown>) =>
     applyEvalShim(w, "virtual", "off", "on", () => Promise.resolve(), "on", "on", "on");
 
@@ -992,10 +976,10 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
     const out = (w.eval as (...a: unknown[]) => unknown)(ts("location.origin"));
     expect(out).toBe("native-result");
-    expect(policies.length).toBe(1); /* one cached identity policy */
+    expect(policies.length).toBe(1);
     const got = calls[0][0] as { __ts?: boolean; src?: string };
-    expect(got.__ts).toBe(true); /* eval still receives a TrustedScript */
-    expect(got.src).toBe("__zl.origin"); /* carrying the RENAMED source */
+    expect(got.__ts).toBe(true);
+    expect(got.src).toBe("__zl.origin");
   });
 
   it("reuses the cached identity policy across evals", () => {
@@ -1023,7 +1007,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     setRG(w, (js: string) => js.replace(/\blocation\b/g, "__zl"));
     const arg = ts("location.origin");
     (w.eval as (...a: unknown[]) => unknown)(arg);
-    expect(calls[0][0]).toBe(arg); /* original bytes, unchanged */
+    expect(calls[0][0]).toBe(arg);
   });
 
   it("passes non-TrustedScript non-string args through untouched", () => {
@@ -1038,7 +1022,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
   it("keeps the parse-only fallback for a renamed mint that fails to parse", () => {
     const { w, calls, native } = makeTSWin();
     sentinel(w);
-    setRG(w, () => "((("); /* renamer output that cannot parse */
+    setRG(w, () => "(((");
     native.mockImplementation((...a: unknown[]) => {
       if (a[0] && typeof a[0] === "object" && (a[0] as { src?: string }).src === "(((") {
         throw new SyntaxError("bad parse");
@@ -1048,7 +1032,7 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     });
     const arg = ts("location.origin");
     (w.eval as (...a: unknown[]) => unknown)(arg);
-    
+
     expect(calls.length).toBe(1);
     expect(calls[0][0]).toBe(arg);
   });

@@ -4,7 +4,6 @@ import { applyEmbedSync, embedPopup } from "../bootstrap/embedsync";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -29,7 +28,6 @@ function makeWin(href: string) {
       state.href = new URL(u, state.href).href;
     },
     reload() {
-      /* no-op */
     },
   };
   const hist = {
@@ -83,7 +81,7 @@ describe("embedder handshake retry (#491)", () => {
       },
     });
     applyEmbedSync(w);
-    
+
     await tick();
     expect(calls.length).toBe(2);
     expect(calls[0][0]).toEqual({ type: "zl:getEmbedder" });
@@ -114,10 +112,10 @@ describe("embedder handshake retry (#491)", () => {
       },
     });
     applyEmbedSync(w);
-    
+
     await tick();
     expect(n).toBe(4);
-    
+
     const fallback = vi.fn();
     expect(embedPopup(w, "https://x.example/", fallback)).toBe(true);
     expect(fallback).not.toHaveBeenCalled();
@@ -135,13 +133,13 @@ describe("embedder handshake retry (#491)", () => {
     };
     vi.stubGlobal("navigator", { serviceWorker: swState });
     applyEmbedSync(w);
-    
+
     expect(parent.postMessage).not.toHaveBeenCalled();
     const calls: Array<[unknown, unknown[]]> = [];
     swState.controller = {
       postMessage: (m: unknown, tr?: unknown[]) => calls.push([m, tr ?? []]),
     };
-    handlers[0](); /* controllerchange */
+    handlers[0]();
     expect(calls.length).toBe(1);
     expect(calls[0][0]).toEqual({ type: "zl:getEmbedder" });
     const port2 = (calls[0][1] as Array<{ postMessage: (m: unknown) => void }>)[0];

@@ -8,8 +8,6 @@ import { relayWsFactory } from "../ws-relay";
 
 import { WsBridge, type PortLike, type WsFactory, type WsHooks } from "../wsbridge";
 
-
-
 function fakePort(): PortLike & { posted: unknown[]; closed: boolean; deliver(m: unknown): void } {
   const p: PortLike & { posted: unknown[]; closed: boolean; deliver(m: unknown): void } = {
     posted: [],
@@ -58,7 +56,6 @@ function fakeFactory(): { factory: WsFactory; handlers: FakeHandlers[] } {
   return { factory, handlers };
 }
 
-/** DIAG events added after the cursor. */
 function since(cursor: number) {
   return DIAG.snapshot(cursor).events;
 }
@@ -80,7 +77,7 @@ describe("ws bridge DIAG stage events (#664)", () => {
     expect(opens[0]!.severity).toBe("info");
     expect(opens[0]!.url).toBe("wss://game.example/socket");
     expect(opens[0]!.traceId).toBeTruthy();
-    
+
     expect(evs.filter((e) => e.stage === "WS_OPEN").length).toBe(1);
   });
 

@@ -97,7 +97,7 @@ describe("DownloadTracker", () => {
     const reader = wrapped.getReader();
     await reader.read();
     expect(t.cancel(id)).toBe(true);
-    
+
     let severed = false;
     for (let i = 0; i < 4 && !severed; i++) {
       try {
@@ -151,7 +151,7 @@ describe("DownloadTracker", () => {
     });
     const liveId = t.begin("https://x.test/live", headers({ "content-disposition": "attachment" }), "a", -1);
     const reader = t.wrap(liveId, live).getReader();
-    await reader.read(); /* one chunk in, stream still open */
+    await reader.read();
     for (let i = 1; i < 200; i++) {
       t.begin("https://x.test/idle" + i, headers({ "content-disposition": "attachment" }), "a", -1);
     }
@@ -159,9 +159,9 @@ describe("DownloadTracker", () => {
     const snap = t.snapshot();
     expect(snap).toHaveLength(200);
     expect(snap.some((e) => e.id === liveId)).toBe(true);
-    expect(snap.some((e) => e.id === "dl2")).toBe(false); /* oldest idle evicted */
+    expect(snap.some((e) => e.id === "dl2")).toBe(false);
     expect(snap.some((e) => e.id === lastId)).toBe(true);
-    t.cancel(liveId); /* sever so pipeTo settles */
+    t.cancel(liveId);
     await new Promise((r) => setTimeout(r, 0));
     t.reset();
   });
@@ -173,7 +173,6 @@ describe("download registry persistence (2.2)", () => {
       const db = await openDb();
       await idbClear(db, STORE_DOWNLOADS);
     } catch {
-      /* storage unavailable: the persistence tests then fail honestly */
     }
   });
 
@@ -189,7 +188,7 @@ describe("download registry persistence (2.2)", () => {
     expect(snap[0].status).toBe("done");
     expect(snap[0].filename).toBe("a.bin");
     expect(snap[0].received).toBe(5);
-    a.reset(); /* drop the pending debounce timer: no straggler writes */
+    a.reset();
   });
 
   it("honestly marks an active entry interrupted on load", async () => {
@@ -250,11 +249,11 @@ describe("download registry persistence (2.2)", () => {
 
   it("purges persisted ad artefact rows on load (beta report 2026-11-14)", async () => {
     const db = await openDb();
-    
+
     await idbPut(db, STORE_DOWNLOADS, "site:https://googleads.g.doubleclick.net", [
       { id: "dl1", filename: "f.txt", mime: "text/plain", size: 5, received: 5, startedAt: Date.now(), endedAt: Date.now(), status: "done", source: "https://googleads.g.doubleclick.net/pagead/x", speed: 0 },
     ]);
-    
+
     await idbPut(db, STORE_DOWNLOADS, "site:https://x.test", [
       { id: "dl2", filename: "f.txt", mime: "text/plain", size: 5, received: 5, startedAt: Date.now(), endedAt: Date.now(), status: "done", source: "https://x.test/f.txt", speed: 0 },
     ]);
@@ -263,7 +262,7 @@ describe("download registry persistence (2.2)", () => {
     const snap = t.snapshot();
     expect(snap).toHaveLength(1);
     expect(snap[0].source).toBe("https://x.test/f.txt");
-    
+
     await t.persist();
     const rec = await idbGet(db, STORE_DOWNLOADS, "site:https://googleads.g.doubleclick.net");
     expect(rec).toBeUndefined();
@@ -308,7 +307,7 @@ describe("adoptResponse seam (#90)", () => {
 
   it("streams a large download chunk-by-chunk with live progress and headers intact", async () => {
     DL.reset();
-    
+
     const chunk = new Uint8Array(64 * 1024).fill(7);
     const chunks: Uint8Array[] = [];
     for (let i = 0; i < 64; i++) chunks.push(chunk);
@@ -333,7 +332,7 @@ describe("adoptResponse seam (#90)", () => {
       if (done) break;
       n += value.byteLength;
       const snap = DL.snapshot();
-      
+
       expect(snap[0].received).toBeGreaterThanOrEqual(n);
       if (snap[0].status === "active") sawActive = true;
     }
@@ -363,7 +362,7 @@ describe("adoptResponse seam (#90)", () => {
     await reader.read();
     const id = DL.snapshot()[0].id;
     expect(DL.cancel(id)).toBe(true);
-    
+
     let severed = false;
     for (let i = 0; i < 4 && !severed; i++) {
       try {
@@ -377,7 +376,6 @@ describe("adoptResponse seam (#90)", () => {
     DL.reset();
   });
 });
-
 
 describe("ad artefact filter (f.txt)", () => {
   it("matches f.txt from doubleclick.net and its subdomains only", () => {
@@ -417,7 +415,6 @@ describe("ad artefact filter (f.txt)", () => {
     DL.reset();
   });
 });
-
 
 describe("adoptResponse destination gate", () => {
   function attachmentPair(): { resp: Response; outHeaders: Headers } {
@@ -471,7 +468,6 @@ describe("adoptResponse destination gate", () => {
   });
 });
 
-
 describe("download resume (#118)", () => {
   let t: DownloadTracker;
 
@@ -481,7 +477,6 @@ describe("download resume (#118)", () => {
       await idbClear(db, STORE_DOWNLOADS);
       await idbClear(db, STORE_PARTIALS);
     } catch {
-      /* storage unavailable: the resume tests then fail honestly */
     }
     t = new DownloadTracker();
   });
@@ -510,7 +505,7 @@ describe("download resume (#118)", () => {
   it("pause severs mid-flight and keeps the entry resumable", async () => {
     const id = t.begin("https://x.test/big.bin", headers({ "content-disposition": 'attachment; filename="big.bin"' }), "application/octet-stream", 10);
     const reader = t.wrap(id, endlessBody()).getReader();
-    await reader.read(); /* 4 of 10 bytes */
+    await reader.read();
     expect(t.pause(id)).toBe(true);
     const snap = t.snapshot();
     expect(snap[0].status).toBe("paused");
@@ -638,7 +633,6 @@ describe("download resume (#118)", () => {
   });
 });
 
-
 describe("download eviction and buffer budget (#192)", () => {
   beforeEach(async () => {
     try {
@@ -646,7 +640,6 @@ describe("download eviction and buffer budget (#192)", () => {
       await idbClear(db, STORE_DOWNLOADS);
       await idbClear(db, STORE_PARTIALS);
     } catch {
-      /* storage unavailable: the persistence assertions then fail honestly */
     }
   });
 
@@ -674,7 +667,7 @@ describe("download eviction and buffer budget (#192)", () => {
     expect(t.bufferedBytes()).toBe(4);
     expect(await idbGetAllKeys((await openDb()), STORE_PARTIALS)).toContain(id);
 
-    fillIdle(t, 200); 
+    fillIdle(t, 200);
     expect(t.snapshot().some((e) => e.id === id)).toBe(false);
     expect(t.bufferedBytes()).toBe(0);
     await new Promise((r) => setTimeout(r, 20));
@@ -700,9 +693,9 @@ describe("download eviction and buffer budget (#192)", () => {
     });
     t.setResumeFetch(async () => new Response(body, { status: 206, headers: { "content-range": "bytes 4-9/10" } }));
     const pending = t.resume(id);
-    await new Promise((r) => setTimeout(r, 5)); /* pump is now draining */
+    await new Promise((r) => setTimeout(r, 5));
 
-    fillIdle(t, 200); 
+    fillIdle(t, 200);
     expect(t.snapshot().some((e) => e.id === id)).toBe(true);
 
     release();
@@ -720,12 +713,12 @@ describe("download eviction and buffer budget (#192)", () => {
     const ra = t.wrap(a, endless(1024)).getReader();
     await ra.read();
     await ra.read();
-    t.pause(a); /* 2 KiB held by a paused entry */
+    t.pause(a);
     expect(t.bufferedBytes()).toBe(2048);
 
     const b = t.begin("https://x.test/b.bin", headers({ "content-disposition": "attachment" }), "application/octet-stream", -1);
     const rb = t.wrap(b, endless(1024)).getReader();
-    for (let i = 0; i < 4; i++) await rb.read(); /* 4 KiB through a live entry */
+    for (let i = 0; i < 4; i++) await rb.read();
 
     expect(t.bufferedBytes()).toBeLessThanOrEqual(budget);
     const snapA = t.snapshot().find((e) => e.id === a)!;
@@ -742,7 +735,7 @@ describe("DownloadTracker.clearHistory (#593)", () => {
     const done = t.begin("https://x.test/a.bin", headers({ "content-disposition": 'attachment; filename="a.bin"' }), "application/octet-stream", 5);
     await drain(t.wrap(done, streamOf([new Uint8Array(5)])));
     const active = t.begin("https://x.test/b.bin", headers({ "content-disposition": "attachment" }), "application/octet-stream", 5);
-    t.wrap(active, streamOf([new Uint8Array(5)])); /* never drained: stays active */
+    t.wrap(active, streamOf([new Uint8Array(5)]));
     const cancelled = t.begin("https://y.test/c.bin", headers({ "content-disposition": "attachment" }), "application/octet-stream", 5);
     t.cancel(cancelled);
     expect(t.clearHistory()).toBe(2);
@@ -758,7 +751,7 @@ describe("DownloadTracker.clearHistory (#593)", () => {
     await drain(t.wrap(a, streamOf([new Uint8Array(5)])));
     const b = t.begin("https://y.test/b", headers({ "content-disposition": "attachment" }), "application/octet-stream", 5);
     await drain(t.wrap(b, streamOf([new Uint8Array(5)])));
-    
+
     expect(t.clearHistory({ since: Date.now() + 60_000 })).toBe(0);
     expect(t.clearHistory({ origins: ["https://other.example"] })).toBe(0);
     expect(t.clearHistory({ origins: ["https://x.test"] })).toBe(1);
@@ -782,7 +775,6 @@ describe("DownloadTracker.clearHistory (#593)", () => {
   });
 });
 
-/* #541: the a[download] anchor intent seam. */
 describe("anchor download intents (#541)", () => {
   it("registerIntent/takeIntent are single-use, TTL-etched and client-bound", () => {
     DL.reset();

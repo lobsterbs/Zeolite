@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ZeoliteEngine } from "../engine";
 
-
-
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -28,7 +26,7 @@ describe("ZeoliteEngine.init() control verdict", () => {
     const pending = new ZeoliteEngine().init().then((v) => {
       verdict = v;
     });
-    
+
     await vi.advanceTimersByTimeAsync(5200);
     await pending;
     expect(verdict).toBe(false);

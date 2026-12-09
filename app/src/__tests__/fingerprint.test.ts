@@ -251,7 +251,6 @@ describe("bug-scout 2026-10-16 (#223, #224, #225)", () => {
   });
 });
 
-
 describe("fixed-offset timezone identity (#540)", () => {
   const UA = DEFAULT_PROFILE.userAgent;
 
@@ -266,7 +265,7 @@ describe("fixed-offset timezone identity (#540)", () => {
   it("falls back to Intl offset strings where IANA defines no Etc zone", () => {
     expect(canonicalZoneForOffset(330)).toEqual({ zone: "+05:30", kind: "offset" });
     expect(canonicalZoneForOffset(-330)).toEqual({ zone: "-05:30", kind: "offset" });
-    
+
     expect(canonicalZoneForOffset(-780)).toEqual({ zone: "-13:00", kind: "offset" });
     expect(canonicalZoneForOffset(-840)).toEqual({ zone: "-14:00", kind: "offset" });
     expect(offsetZoneString(45)).toBe("+00:45");
@@ -297,15 +296,13 @@ describe("fixed-offset timezone identity (#540)", () => {
     expect(agree.timezoneInconsistent).toBeUndefined();
     const zero = resolveProfile({ userAgent: UA, timezoneName: "Etc/GMT", utcOffsetMin: 0 });
     expect(zero.timezoneInconsistent).toBeUndefined();
-    
+
     const ny = resolveProfile({ userAgent: UA, timezoneName: "America/New_York", utcOffsetMin: 300 });
     expect(ny.timezoneInconsistent).toBeUndefined();
-    /* an offset alone never carries the flag */
     const off = resolveProfile({ userAgent: UA, utcOffsetMin: 300 });
     expect(off.timezoneInconsistent).toBeUndefined();
   });
 
-  
   function tzRealm(worker: boolean, fields: Record<string, unknown>) {
     class Navigator {}
     const global = { navigator: new Navigator() };
@@ -316,7 +313,7 @@ describe("fixed-offset timezone identity (#540)", () => {
     new Function("Navigator", "globalThis", "Date", "Intl", code)(Navigator, global, FakeDate, intlBox);
     return { FakeDate, FakeIntl: intlBox, profile: p };
   }
-  const TS = Date.UTC(2027, 10, 1, 10, 0, 0); /* 2027-11-01T10:00Z, a Monday */
+  const TS = Date.UTC(2027, 10, 1, 10, 0, 0);
 
   it("Date.toString/toTimeString zone text is the Chromium Etc shape, stable across reads", () => {
     for (const worker of [false, true]) {
@@ -326,10 +323,9 @@ describe("fixed-offset timezone identity (#540)", () => {
       expect(d.getHours()).toBe(12);
       expect(d.getMinutes()).toBe(0);
       expect(d.toString()).toBe("Mon Nov 01 2027 12:00:00 GMT+0200 (GMT+02:00)");
-      /* determinism: repeated reads are byte-identical */
       expect(d.toString()).toBe(d.toString());
       expect(d.toTimeString()).toBe("12:00:00 GMT+0200 (GMT+02:00)");
-      
+
       const neg = new (tzRealm(worker, { utcOffsetMin: -300 }).FakeDate)(TS);
       expect(neg.toString()).toBe("Mon Nov 01 2027 05:00:00 GMT-0500 (GMT-05:00)");
       expect(neg.toTimeString()).toBe("05:00:00 GMT-0500 (GMT-05:00)");
@@ -358,15 +354,14 @@ describe("fixed-offset timezone identity (#540)", () => {
   it("the Etc path does NOT shift across a real America/New_York DST boundary (the narrowed contract)", () => {
     for (const worker of [false, true]) {
       const { FakeDate, FakeIntl } = tzRealm(worker, { utcOffsetMin: 0 });
-      
+
       const before = Date.UTC(2027, 2, 14, 6, 0, 0);
       const after = Date.UTC(2027, 2, 14, 8, 0, 0);
       const nyHour = (t: number) =>
         Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date(t)));
-      
+
       expect(nyHour(before)).toBe(1);
       expect(nyHour(after)).toBe(4);
-      /* the fixed-offset identity deliberately does not follow it */
       expect(new FakeDate(before).getHours()).toBe(6);
       expect(new FakeDate(after).getHours()).toBe(8);
       const fmt = new FakeIntl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23" });
@@ -390,7 +385,7 @@ describe("fixed-offset timezone identity (#540)", () => {
     for (const worker of [false, true]) {
       const { FakeDate, FakeIntl, profile } = tzRealm(worker, { utcOffsetMin: 300, timezoneName: "America/New_York" });
       expect(new FakeIntl.DateTimeFormat("en-US").resolvedOptions().timeZone).toBe("America/New_York");
-      
+
       expect(new FakeDate(TS).getTimezoneOffset()).toBe(-300);
       expect(profile.timezoneName).toBe("America/New_York");
     }

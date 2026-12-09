@@ -1,13 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/* #714 gsign-b11: a script request whose owning client is a nested frame
-   (frameType "nested") must arm the frame globals mode on the rewriter -
-   top/parent location receivers stay native. Proven at the wasm layer
-   (frame_globals_keeps_top_parent_native); this pins the request-layer
-   plumbing: context rehydration stamps subframe, the seam passes
-   frame=true into rewriteJsBody, the pooled job carries frameGlobals. */
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   queue: [] as Response[],

@@ -22,8 +22,6 @@ import {
   cookieStoreOp,
 } from "../cookies";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -39,12 +37,7 @@ function ours(url: string, ctx?: { initiator?: string; navigation?: boolean }): 
   return cookieHeaderFor(url, ctx) ?? "";
 }
 
-/* ------------------------------------------------------------------ */
-/* deterministic: cookie identity across origin buckets                */
-/* ------------------------------------------------------------------ */
-
 describe("cookie identity across origin buckets (RFC 6265 5.3 step 11)", () => {
-  
 
   it("replaces the same identity set via http and https", () => {
     admit("https://a.example/", "b=1");
@@ -103,19 +96,15 @@ describe("cookie identity across origin buckets (RFC 6265 5.3 step 11)", () => {
   it("the jar change event fires once per deletion, not once per bucket", () => {
     admit("https://a.example/", "e=1");
     admit("http://a.example/", "dup=1");
-    admit("https://a.example/", "dup=2"); /* collapses the two buckets */
+    admit("https://a.example/", "dup=2");
     const events: string[] = [];
     const off = onCookieJarChange((c) => events.push(c.result.name + ":" + (c.result.deleted ? "del" : "set")));
     admit("http://a.example/", "e=; Max-Age=0");
-    admit("https://a.example/", "e=; Max-Age=0"); /* second delete is a no-op */
+    admit("https://a.example/", "e=; Max-Age=0");
     off();
     expect(events).toEqual(["e:del"]);
   });
 });
-
-/* ------------------------------------------------------------------ */
-/* deterministic: expiry precedence                                    */
-/* ------------------------------------------------------------------ */
 
 describe("expiry precedence (RFC 6265 5.3: Max-Age wins)", () => {
   it("a live Max-Age with a stale Expires is stored, not deleted", () => {
@@ -151,10 +140,6 @@ describe("expiry precedence (RFC 6265 5.3: Max-Age wins)", () => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* deterministic: persistence resilience                                */
-/* ------------------------------------------------------------------ */
-
 describe("persistence torture", () => {
   beforeEach(async () => {
     const db = await openDb();
@@ -181,7 +166,7 @@ describe("persistence torture", () => {
     ]);
     cookiesResetForTests();
     await jarLoad();
-    
+
     expect(ours("https://good.example/")).toBe("seed=1");
   });
 
@@ -223,10 +208,6 @@ describe("persistence torture", () => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* deterministic: import seam hardening                                 */
-/* ------------------------------------------------------------------ */
-
 describe("import seam torture (zl:importSession keys)", () => {
   const SEP = "\u0000";
   const evilKey = "client:evil" + SEP + "abc123";
@@ -235,7 +216,6 @@ describe("import seam torture (zl:importSession keys)", () => {
 
   it("jarReplace refuses keys carrying the profile separator", () => {
     jarReplace([[evilKey, [cookie]]]);
-    /* no phantom profile in enumeration, nothing reachable */
     expect(jarEnumeration().map((v) => v.profile)).toEqual(["default"]);
     expect(jarSnapshot().size).toBe(0);
     expect(ours("https://a.example/")).toBe("");
@@ -259,10 +239,6 @@ describe("import seam torture (zl:importSession keys)", () => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* deterministic: capacity policy + boundary behavior                   */
-/* ------------------------------------------------------------------ */
-
 describe("capacity and boundary pins", () => {
   it("per-domain cap: the 181st admission evicts the oldest of that domain, siblings untouched", () => {
     admit("https://a.example/", "old=1");
@@ -273,7 +249,6 @@ describe("capacity and boundary pins", () => {
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
     expect(total).toBe(180);
-    /* a.example's overflow never drops another domain's cookies */
     admit("https://b.example/", "sib=1");
     expect(ours("https://b.example/")).toBe("sib=1");
   });
@@ -283,12 +258,11 @@ describe("capacity and boundary pins", () => {
     headers.push("soon=1; Max-Age=60");
     for (let i = 0; i < 179; i++) headers.push(`s${i}=v`);
     applySetCookie("https://a.example/", resp(headers));
-    
+
     admit("https://a.example/", "extra=1");
     expect(ours("https://a.example/")).not.toContain("soon=1");
     expect(ours("https://a.example/")).toContain("s0=");
     expect(ours("https://a.example/")).toContain("extra=1");
-    /* one more admission evicts the oldest session cookie */
     admit("https://a.example/", "extra2=1");
     expect(ours("https://a.example/")).not.toContain("s0=");
     expect(ours("https://a.example/")).toContain("s1=");
@@ -323,13 +297,13 @@ describe("capacity and boundary pins", () => {
       entries.push([id, list]);
     }
     jarReplace(entries);
-    
+
     admit("https://h19.example/", "trigger=1");
     let total = 0;
     for (const [, l] of jarSnapshot()) total += l.length;
     expect(total).toBe(3300);
     expect(ours("https://h0.example/")).toBe("");
-    
+
     expect(ours("https://h19.example/")).toContain("trigger=1");
     expect(ours("https://h19.example/")).not.toContain("d19c0=");
   });
@@ -362,7 +336,7 @@ describe("capacity and boundary pins", () => {
   });
 
   it("control characters are refused in names and values (page seam)", () => {
-    
+
     for (const bad of ["a\x00b=1", "a=1\x7f", "a=1\r\nb", "a\tb=1", "=\x01"]) {
       const r = documentCookieWrite("https://a.example/", bad);
       expect(r.stored).toBe(false);
@@ -393,7 +367,7 @@ describe("capacity and boundary pins", () => {
     expect(ours("https://a.example/b/q")).toBe("x=1");
     expect(ours("https://a.example/a/q")).toBe("");
     admit("https://a.example/d/p", "y=1; Path=");
-    
+
     expect(ours("https://a.example/d/q")).toBe("y=1");
   });
 
@@ -406,7 +380,6 @@ describe("capacity and boundary pins", () => {
   it("IP hosts: a Domain equal to the IP host is host-only in effect", () => {
     admit("https://127.0.0.1/", "ipd=1; Domain=127.0.0.1");
     expect(ours("https://127.0.0.1/")).toBe("ipd=1");
-    /* no suffix games on IPs */
     admit("https://1.2.3.4/", "ips=1; Domain=3.4");
     expect(ours("https://1.2.3.4/")).toBe("");
   });
@@ -431,7 +404,7 @@ describe("capacity and boundary pins", () => {
   });
 
   it("cookieStore.set rejects names/values that could smuggle attributes (#599)", () => {
-    
+
     expect(() =>
       cookieStoreOp("set", { name: "inj", value: "1; Domain=example.com; Secure" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
@@ -439,28 +412,26 @@ describe("capacity and boundary pins", () => {
     expect(() =>
       cookieStoreOp("set", { name: "sn", value: "1; SameSite=None" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
-    
+
     for (const bad of ["1; Domain=x", "1; Secure", "a,b", 'q"q', "a\\b", " v", "v ", "x\x00y", "x\x7f"]) {
       expect(() => cookieStoreOp("set", { name: "n", value: bad }, "https://a.example/")).toThrow(TypeError);
     }
     for (const badName of ["k; Path=/wrong", "a b", "k=v", "", "x\x00y", "(k)", "k@l"]) {
       expect(() => cookieStoreOp("set", { name: badName, value: "1" }, "https://a.example/")).toThrow(TypeError);
     }
-    
+
     expect(() =>
       cookieStoreOp("set", { name: "p", value: "1", path: "/x; Domain=example.com" }, "https://sub.example.com/"),
     ).toThrow(TypeError);
-    /* legal cookie-octets still round-trip, including '=' */
     cookieStoreOp("set", { name: "ok", value: "a=b?c[d]e{f}g:h" }, "https://a.example/");
     expect(ours("https://a.example/")).toContain("ok=a=b?c[d]e{f}g:h");
   });
 
   it("cookieStore.delete with an unround-trippable name rejects loudly (#599)", () => {
     cookieStoreOp("set", { name: "k", value: "1", path: "/d" }, "https://a.example/d/p");
-    
+
     expect(() => cookieStoreOp("delete", { name: "k; Path=/wrong" }, "https://a.example/d/p")).toThrow(TypeError);
     expect(ours("https://a.example/d/q")).toBe("k=1");
-    /* a valid delete still deletes */
     cookieStoreOp("delete", { name: "k", path: "/d" }, "https://a.example/d/p");
     expect(ours("https://a.example/d/q")).toBe("");
   });
@@ -476,12 +447,8 @@ describe("capacity and boundary pins", () => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* fuzz: date parser vs tough-cookie                                    */
-/* ------------------------------------------------------------------ */
-
 describe("parseCookieDate fuzz (tough-cookie differential)", () => {
-  
+
   let seed = 0x600d1e;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
@@ -512,7 +479,7 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
 
   const DELIM = /[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/;
   const toks = (s: string): string[] => s.split(DELIM).filter(Boolean);
-  
+
   const SHORT_MONTHS = /^(feb|apr|jun|sep|nov)$/i;
   const divergentShape = (s: string): boolean => {
     const t = toks(s);
@@ -531,7 +498,7 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
       const t = parseDate(s);
       const tv = t === undefined ? null : t.getTime();
       if (o === tv) continue;
-      if (o !== null && tv === null && divergentShape(s)) continue; /* documented divergence on garbage dates */
+      if (o !== null && tv === null && divergentShape(s)) continue;
       if (o === null && tv !== null) { unexplained.push(`ours=null tough=${tv} ${JSON.stringify(s)}`); continue; }
       unexplained.push(`ours=${o} tough=${tv} ${JSON.stringify(s)}`);
     }
@@ -553,7 +520,7 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
       ["Sun, 06 Nov 9999 08:49:37 GMT", 253397494177000],
       ["Wed, 21 Oct 2015 07:28 GMT", 1445412480000],
       ["Sun, 94 Nov 06 08:49:37 1994", 784111777000],
-      
+
       ["31 Sep 06 07:28:00", Date.UTC(2006, 8, 31, 7, 28)],
       ["Feb 30 2015 00:00:00 GMT", Date.UTC(2015, 1, 30)],
       ["Sun, 42 May 06 07:28:00 06", Date.UTC(2042, 4, 6, 7, 28)],
@@ -581,10 +548,6 @@ describe("parseCookieDate fuzz (tough-cookie differential)", () => {
   });
 });
 
-/* ------------------------------------------------------------------ */
-/* fuzz: admission + assembly vs tough-cookie                           */
-/* ------------------------------------------------------------------ */
-
 describe("admission/assembly fuzz (tough-cookie differential)", () => {
   const NAMES = ["a", "b", "sid", "A", "x y", "__Host-x", "__Secure-y"];
   const VALUES = ["1", "2", "", "café", "v w", "1;2", "x".repeat(30)];
@@ -611,7 +574,6 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
     return last <= 0 ? "/" : p.slice(0, last);
   }
 
-  
   function gateFires(header: string, url: string): boolean {
     const semi = header.indexOf(";");
     const pair = (semi < 0 ? header : header.slice(0, semi)).trim();
@@ -665,14 +627,14 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
       const om = tokens(o).slice().sort();
       const rm = tokens(r).slice().sort();
       const sameMultiset = om.length === rm.length && om.every((x, j) => x === rm[j]);
-      if (sameMultiset) continue; /* creation-time ms tie: order unspecified */
+      if (sameMultiset) continue;
 
       const headerName = (h: string): string => {
         const pair = h.split(";")[0].trim();
         const eq = pair.indexOf("=");
         return eq > 0 ? pair.slice(0, eq).trim() : "";
       };
-      
+
       const count = (xs: string[]): Map<string, number> => {
         const m = new Map<string, number>();
         for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
@@ -685,30 +647,26 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
       for (const [n, c] of oc) for (let i = 0; i < c - (rc.get(n) ?? 0); i++) oursOnly.push(n);
       for (const [n, c] of rc) for (let i = 0; i < c - (oc.get(n) ?? 0); i++) refOnly.push(n);
       const involved = new Set<string>([...oursOnly, ...refOnly]);
-      
+
       for (const n of new Set([...oc.keys(), ...rc.keys()])) {
         const ov = om.filter((t) => t.split("=")[0] === n);
         const rv = rm.filter((t) => t.split("=")[0] === n);
         if (ov.length === rv.length && ov.some((t, j) => t !== rv[j])) involved.add(n);
       }
 
-      
       const gatedNames = new Set(seq.filter(([h, u]) => gateFires(h, u)).map(([h]) => headerName(h)));
       if (gatedNames.size > 0 && involved.size > 0 && [...involved].every((nm) => gatedNames.has(nm))) continue;
 
-      
       const shadowNames = new Set(
         seq.filter((_, i) => rejections[i] === "secure shadow").map(([h]) => headerName(h)),
       );
       if (shadowNames.size > 0 && involved.size > 0 && [...involved].every((nm) => shadowNames.has(nm))) continue;
 
-      
       const emptyPathNames = new Set(
         seq.filter(([h]) => /;\s*path\s*=\s*(;|$)/i.test(h)).map(([h]) => headerName(h)),
       );
       if (emptyPathNames.size > 0 && involved.size > 0 && [...involved].every((nm) => emptyPathNames.has(nm))) continue;
 
-      
       const collapseLegit = oursOnly.length > 0 && refOnly.length === 0 && oursOnly.every((nm) =>
         seq.some(([h]) => headerName(h) === nm && /;\s*domain\s*=/i.test(h)) &&
         seq.some(([h]) => headerName(h) === nm && !/;\s*domain\s*=/i.test(h)));
@@ -719,10 +677,6 @@ describe("admission/assembly fuzz (tough-cookie differential)", () => {
     expect(unexplained.slice(0, 10), "seed 0xc0ffee").toEqual([]);
   });
 });
-
-/* ------------------------------------------------------------------ */
-/* SameSite knob under torture                                          */
-/* ------------------------------------------------------------------ */
 
 describe("SameSite knob torture", () => {
   beforeEach(() => setSameSitePolicy("approx"));

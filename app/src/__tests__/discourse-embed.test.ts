@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, buildNavHandleUrl, encodeDest, setRouteKey, setScheme } from "../codec";
 import { virtualDiscourseEmbed } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const FORUM = "https://forum.example.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -64,7 +63,7 @@ describe("virtualDiscourseEmbed (#640 discourse class)", () => {
     setRouteKey(KEY);
     const inUrl = embed(ENGINE + encodeDest(PAGE));
     expect(virtualDiscourseEmbed(inUrl, "", ENGINE)).toBe(inUrl);
-    
+
     const href = ENGINE + buildNavHandleUrl(PAGE)!;
     setRouteKey(null);
     expect(virtualDiscourseEmbed(inUrl, href, ENGINE)).toBe(inUrl);

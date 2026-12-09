@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-
-
 import { isErrorBeaconUrl } from "../request";
 
 describe("isErrorBeaconUrl (#580)", () => {
@@ -14,7 +12,7 @@ describe("isErrorBeaconUrl (#580)", () => {
   it("matches gen_204 only when a non-empty err parameter rides along", () => {
     expect(isErrorBeaconUrl("https://www.google.com/gen_204?err=x&rs=1")).toBe(true);
     expect(isErrorBeaconUrl("https://www.google.com/gen_204?atyp=csi&err=TypeError")).toBe(true);
-    
+
     expect(isErrorBeaconUrl("https://www.google.com/gen_204?atyp=csi")).toBe(false);
     expect(isErrorBeaconUrl("https://www.google.com/gen_204?err=")).toBe(false);
     expect(isErrorBeaconUrl("https://www.google.com/gen_204")).toBe(false);

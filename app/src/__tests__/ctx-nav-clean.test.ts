@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -59,7 +57,7 @@ const mkEvent = (routeUrl: string, mode: string, destination: string, method = "
 };
 
 beforeEach(async () => { navLoopResetForTests();
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(KEY);
@@ -89,11 +87,10 @@ describe("bare-path context navigation redirects to the visible query-shape form
     const served = await armed[0]!;
     expect(served.status).toBe(302);
     const loc = served.headers.get("location")!;
-    
+
     expect(loc.startsWith("/zlsw/navset?h=")).toBe(true);
     const h = new URL(loc, ORIGIN).searchParams.get("h")!;
     expect(decodeNavHandle(h)).toBe(HOME);
-    /* nothing went upstream on the bare-path request itself */
     expect(transportMock.calls).toBe(0);
   });
 
@@ -132,7 +129,7 @@ describe("bare-path context navigation redirects to the visible query-shape form
   });
 
   it("serves the committed clean form through the nav-store branch on the next hop", async () => {
-    
+
     const ns = buildNavSetUrl(HOME + PATH)!;
     const first = mkEvent(ORIGIN + ns.url, "navigate", "document");
     handleFetch(first.ev);
@@ -147,7 +144,7 @@ describe("bare-path context navigation redirects to the visible query-shape form
   });
 
   it("rehydrates a clean-URL pane's context from the nav-store record after a worker restart (#313)", async () => {
-    
+
     VCTX.clear();
     const token = encodeNavHandle(HOME, NAVH_TTL_MS, undefined);
     expect(token).toBeTruthy();
@@ -169,4 +166,3 @@ describe("bare-path context navigation redirects to the visible query-shape form
     expect(transportMock.urls[0]).toBe(HOME + "/api/thing");
   });
 });
-

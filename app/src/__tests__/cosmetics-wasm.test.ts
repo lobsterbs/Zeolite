@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cap = vi.hoisted(() => {
@@ -59,7 +57,7 @@ describe("cosmetics wasm arm (#613)", () => {
     expect(row[0].message).toContain("for document");
     expect(row[0].message).toContain("1 applied");
     expect(row[0].message).toContain("2 unsupported");
-    
+
     expect(row[0].message).not.toContain("+base stylesheet");
     expect(row[0].message).not.toContain(".ad");
   });

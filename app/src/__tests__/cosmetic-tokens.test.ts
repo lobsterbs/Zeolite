@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const h = vi.hoisted(() => ({
   enabled: true,
   allowlisted: false,
@@ -11,7 +9,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../codec", () => ({
-  
+
   decodeClientUrl: (u: URL) => (u.pathname === "/r/page" ? "https://page.example/page.html" : null),
 }));
 
@@ -114,7 +112,7 @@ describe("handleCosmeticTokens (#551)", () => {
     const c = fakeEvent({ classes: ["a"], ids: [] });
     await handleCosmeticTokens(c.ev);
     expect(c.replies[0]).toEqual({ ok: true, off: true });
-    
+
     const d = fakeEvent({ classes: ["a"], ids: [] });
     await handleCosmeticTokens(d.ev);
     await handleCosmeticTokens(d.ev);

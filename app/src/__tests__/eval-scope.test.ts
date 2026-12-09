@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 beforeEach(() => {
-  
+
   vi.stubGlobal("location", { origin: "https://engine.example" });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -11,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("direct-eval scope semantics (#726/#708)", () => {
   it("keeps local scope and reads the virtual origin through the wrap", () => {
     const renamer = (js: string): string => js.replace(/\blocation\b/g, "__zl");
-    
+
     const wrapped = new Function(
       "__zlRG",
       "__zl",

@@ -1,4 +1,3 @@
-
 import { afterEach, describe, expect, it } from "vitest";
 import {
   effectiveEpoxyIdentity,
@@ -41,7 +40,7 @@ describe("epoxyIdentityForUa (UA-synced TLS hello)", () => {
   });
 
   it("does not fire on substrings that lack the version slash", () => {
-    
+
     expect(epoxyIdentityForUa("Mozilla/5.0 (compatible; FirefoxBot/0.1)")).toBe(0);
     expect(epoxyIdentityForUa("Mozilla/5.0 (compatible; Chromebot)")).toBe(0);
   });
@@ -67,7 +66,7 @@ describe("effectiveEpoxyIdentity (#719: unpinned default stays native)", () => {
   });
 
   it("an unpinned voice resolves to the native hello even under a Chrome UA", () => {
-    
+
     setEpoxyUserAgent(CROS_CHROME_158);
     setEpoxyIdentityVoice(null);
     expect(effectiveEpoxyIdentity()).toBe(0);

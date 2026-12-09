@@ -75,7 +75,7 @@ describe("embedsync favicon bytes (shell icon)", () => {
     expect(last.data.faviconMime).toBe("image/x-icon");
     expect(last.data.faviconBytes).toBe(bytes);
     expect(last.data.faviconBytes instanceof ArrayBuffer).toBe(true);
-    
+
     expect(navs[0].data.faviconBytes).toBeUndefined();
   });
 
