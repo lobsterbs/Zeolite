@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { b64uDecode, b64uEncode } from "../codec";
 
-
-
 describe("b64uDecode canonical-only (#423)", () => {
   it("rejects impossible lengths and non-zero trailing bits", () => {
     expect(b64uDecode("Y")).toBeNull();

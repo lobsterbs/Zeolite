@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hideInitMark } from "../bootstrap/siteid";
 
-
-
 describe("hideInitMark (#812)", () => {
   it("re-installs an enumerable mark non-enumerable", () => {
     const w: Record<string, unknown> = {};

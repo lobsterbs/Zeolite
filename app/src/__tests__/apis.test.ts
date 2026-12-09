@@ -11,8 +11,6 @@ import { cookiesRemove, cookiesSet, onCookieChanged } from "../extensions/cookie
 import { ExtensionStorageArea } from "../extensions/storage";
 import { MESSENGER } from "../extensions/context";
 
-
-
 const mkExt = (permissions: string[]): ExtensionRecord =>
   ({
     id: "a1b2c3d4e5f60718293a4b5c6d7e8f90",

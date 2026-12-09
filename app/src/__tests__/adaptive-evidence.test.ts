@@ -1,8 +1,5 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 
 const transformMock = vi.hoisted(() => ({
   rewriteCalls: 0,
@@ -62,7 +59,7 @@ describe("planJsServeOutcome (#487 phase 2)", () => {
       literalSkipped: false,
       provenUnchanged: true,
     });
-    
+
     const spec = planJsServeOutcome("s", "s1", "s1");
     expect(spec.specifierChanged).toBe(true);
     expect(spec.provenUnchanged).toBe(false);
@@ -133,7 +130,7 @@ describe("learned literal-pass demotion (#487 phase 4)", () => {
     recordBodyPassFailure("https://c.example/a.js", "t1");
     recordBodyPassFailure("https://c.example/a.js", "t1");
     recordBodyPassFailure("https://c.example/a.js", "t1");
-    
+
     expect(literalPassDemotion("https://c.example/a.js")).toBe(false);
     recordBodyPassFailure("https://c.example/a.js", "t2");
     expect(literalPassDemotion("https://c.example/a.js")).toBe(true);
@@ -231,7 +228,7 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
   });
 
   it("corroborated failures demote only when opted in; the kill switch restores the pass", async () => {
-    
+
     transformMock.fail = true;
     for (let i = 0; i < 3; i++) {
       const served = await serve("c-f" + i);
@@ -240,12 +237,10 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
     expect(transformMock.rewriteCalls).toBe(3);
     expect(literalPassDemotion("https://js.example/app.js")).toBe(true);
 
-    
     transformMock.fail = false;
     await (await serve("c-f3")).text();
     expect(transformMock.rewriteCalls).toBe(4);
 
-    
     setAdaptiveTransit(true);
     const demoted = await serve("c-f4");
     expect((await demoted).status).toBe(200);
@@ -253,13 +248,11 @@ describe("serve path records outcomes and gates the learned skip (#487)", () => 
     const e = adaptiveEvidenceSnapshot().entries.find((x) => x.origin === "js.example")!;
     expect(e.demotionsServed).toBe(1);
 
-    
     setAdaptiveTransit(false);
     await (await serve("c-f5")).text();
     expect(transformMock.rewriteCalls).toBe(5);
   });
 });
-
 
 describe("failure-source classification and version invalidation (#539)", () => {
   beforeEach(() => {
@@ -300,7 +293,7 @@ describe("failure-source classification and version invalidation (#539)", () => 
     expect(e!.challengePages).toBe(50);
     expect(e!.transportErrors).toBe(50);
     expect(e!.rewriteStageErrors).toBe(50);
-    
+
     recordBodyPassFailure("https://n.example/app.js", "t0");
     recordBodyPassFailure("https://n.example/app.js", "t1");
     recordBodyPassFailure("https://n.example/app.js", "t1");

@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -57,7 +55,7 @@ let rootRecoveryStartedWhileLegacyCleanupPending = false;
 beforeEach(async () => {
   legacyCacheDeleteStarted = false;
   rootRecoveryStartedWhileLegacyCleanupPending = false;
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i + 32)));
@@ -91,7 +89,7 @@ describe("pre-deadline awaits are bounded (wave-32 wedge class)", () => {
     async () => {
       const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(DEST));
       handleFetch(ev);
-      
+
       const served = await armed[0]!;
 
       expect(legacyCacheDeleteStarted).toBe(true);
@@ -112,7 +110,7 @@ describe("pre-deadline awaits are bounded (wave-32 wedge class)", () => {
       });
       const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(DEST));
       handleFetch(ev);
-      
+
       const served = await armed[0]!;
 
       expect(served.status).toBe(200);

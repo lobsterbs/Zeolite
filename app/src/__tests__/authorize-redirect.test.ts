@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { isAuthorizeTokenEndpoint, virtualAuthorizeRedirect, virtualAuthorizeTokenBody, dedupeMsAuthorizeIframeRequestId } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-content-ocbg.onrender.com";
 const PAGE = "https://outlook.office.com/mail/";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
@@ -74,7 +73,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/mail/";
     expect(virtualAuthorizeRedirect(auth(ENGINE + "/mail/"), ref, ENGINE))
       .toBe(auth("https://outlook.office.com/mail/"));
@@ -103,7 +102,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
 
   it("rewrites through an expired nav-handle path referrer (#634 arm A)", () => {
     setRouteKey(KEY);
-    
+
     const token = encodeNavHandle(PAGE, -1)!;
     const ref = ENGINE + "/__zl_navh__/" + token + "/mail/";
     expect(virtualAuthorizeRedirect(auth(ENGINE + "/mail/"), ref, ENGINE))
@@ -121,7 +120,7 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
 
   it("passes through when the parent is a Microsoft login host (#634 arm B replay)", () => {
     setRouteKey(KEY);
-    
+
     const h = buildQueryHandleUrl(
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=abc",
     );
@@ -186,7 +185,6 @@ describe("virtualAuthorizeRedirect (#431 MSAL class)", () => {
   });
 
 });
-
 
 describe("virtualAuthorizeTokenBody (#634 token half of #431)", () => {
   beforeEach(() => {
@@ -258,7 +256,7 @@ describe("virtualAuthorizeTokenBody (#634 token half of #431)", () => {
 
   it("passes through when the parent is a Microsoft login host (#634 arm B replay)", () => {
     setRouteKey(KEY);
-    
+
     const h = buildQueryHandleUrl(
       "https://login.live.com/oauth20_authorize.srf?client_id=abc",
     );
@@ -283,7 +281,6 @@ describe("isAuthorizeTokenEndpoint (#634 shape gate)", () => {
     expect(isAuthorizeTokenEndpoint("not a url")).toBe(false);
   });
 });
-
 
 describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
   beforeEach(() => {
@@ -360,7 +357,6 @@ describe("authorize rootHome recovery (#706 ssoReload replay)", () => {
 
 });
 
-
 describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
   const base =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20-a13f-4107-85dc-02114787ef48&response_mode=fragment";
@@ -371,7 +367,6 @@ describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
       "&iframe-request-id=id-1&iframe-request-id=id-2&iframe-request-id=id-3&iframe-request-id=id-4&iframe-request-id=id-5";
     const out = new URL(dedupeMsAuthorizeIframeRequestId(acc));
     expect(out.searchParams.getAll("iframe-request-id")).toEqual(["id-5"]);
-    /* the surrounding params survive */
     expect(out.searchParams.get("client_id")).toBe("9199bf20-a13f-4107-85dc-02114787ef48");
     expect(out.searchParams.get("response_mode")).toBe("fragment");
   });
@@ -385,7 +380,7 @@ describe("dedupeMsAuthorizeIframeRequestId (#706 AADSTS9000411)", () => {
   });
 
   it("cuts only the duplicated ids and preserves every other byte (%20, bare tails, state)", () => {
-    
+
     const acc =
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=9199bf20" +
       "&scope=https%3A%2F%2Foutlook.office.com%2F.default%20openid%20profile%20offline_access" +

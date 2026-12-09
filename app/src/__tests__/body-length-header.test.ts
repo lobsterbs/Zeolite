@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contentLengthHeader, emptyBodyLengthHeader, libcurlRequest, orderWireHeaders } from "../libcurl-transport-vendored";
 
-
-
 describe("emptyBodyLengthHeader (#736)", () => {
   const CL: [string, string] = ["content-length", "0"];
 

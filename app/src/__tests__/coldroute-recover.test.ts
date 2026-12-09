@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { b64uEncode, decodeLegacyRoute, encodeDest, setRouteKey, setRouteKeys, setScheme } from "../codec";
 
-
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
 
@@ -23,7 +22,7 @@ describe("decodeLegacyRoute (#113)", () => {
   });
 
   it("decodes a keyed tail minted under /zl/ while configured elsewhere (#428)", () => {
-    
+
     setRouteKey(KEY);
     setScheme("/zl/");
     const route = encodeDest("https://example.com/page");

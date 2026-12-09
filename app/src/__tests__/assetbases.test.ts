@@ -5,7 +5,6 @@ import { DIAG } from "../diag";
 const mkResp = (status: number, ct: string) =>
   new Response("body", { status, headers: { "content-type": ct } });
 
-
 const RECOVERY_TEST_ADVANCE = 8_100;
 
 describe("asset base registry (#134)", () => {
@@ -87,7 +86,7 @@ describe("asset base registry (#134)", () => {
   });
 
   it("retries a same-origin flat miss against recorded script directories (beta report 2026-11-14, play.xbox.com)", async () => {
-    
+
     recordScriptUrl("https://play.example/", "https://play.example/assets/main-Q1w2e3r4.js");
     const seen: string[] = [];
     const rec = await recoverFlatAsset(
@@ -138,12 +137,12 @@ describe("asset base registry (#134)", () => {
         return mkResp(404, "text/plain");
       },
     );
-    
+
     expect(order[0]).toContain("https://cdn4.example/assets/flat.css");
     expect(order[1]).toContain("https://cdn5.example/assets/flat.css");
     expect(order[2]).toContain("https://cdn3.example/assets/flat.css");
     expect(order[3]).toContain("https://cdn2.example/assets/flat.css");
-    
+
     expect(order.length).toBe(4);
   });
 
@@ -255,7 +254,7 @@ describe("asset base registry (#134)", () => {
   it("bounds each recovery candidate and continues to the next base (BUG-13)", async () => {
     vi.useFakeTimers();
     try {
-      
+
       recordAssetBase("https://p.example/", "https://fast.example/assets/x.js");
       recordAssetBase("https://p.example/", "https://slow.example/assets/x.js");
       const seen: string[] = [];
@@ -465,7 +464,7 @@ describe("flag-surgery script recovery (#296)", () => {
     const seen: string[] = [];
     const fetchUpstream = async (u: string) => {
       seen.push(u);
-      
+
       if (u === "https://www.google.com/sorry/bg/sorry/httpd=1/cb=loaded_undefined_9/m=ipDJ1")
         return mkResp(404, "text/plain");
       return mkResp(200, "text/javascript");
@@ -488,7 +487,7 @@ describe("flag-surgery script recovery (#296)", () => {
       throw new Error("must not fetch");
     };
     recordScriptUrl("https://www.google.com/search?q=dfgh", "https://www.google.com/xjs/s/20261015/mm/x.js");
-    
+
     expect(
       await recoverFlagSurgeryScript(
         "https://www.google.com/search?q=dfgh",
@@ -497,7 +496,7 @@ describe("flag-surgery script recovery (#296)", () => {
         boom,
       ),
     ).toBeNull();
-    
+
     expect(
       await recoverFlagSurgeryScript(
         "https://other.example/",
@@ -506,7 +505,7 @@ describe("flag-surgery script recovery (#296)", () => {
         boom,
       ),
     ).toBeNull();
-    
+
     expect(
       await recoverFlagSurgeryScript(
         "https://www.google.com/search?q=dfgh",
@@ -515,7 +514,6 @@ describe("flag-surgery script recovery (#296)", () => {
         async () => mkResp(200, "text/html"),
       ),
     ).toBeNull();
-    /* the reset seam clears the script registry too */
     resetAssetBases();
     expect(
       await recoverFlagSurgeryScript(
@@ -535,9 +533,9 @@ describe("script URL registry keeps the hottest origin under churn (#358)", () =
     const jsUrl = "https://a.example/x/httpd=1/cb=1/m=x.js";
     recordScriptUrl("https://a.example/p", jsUrl);
     for (let i = 0; i < 63; i++) recordScriptUrl(`https://o${i}.example/`, "https://o.example/x.js");
-    
+
     recordScriptUrl("https://a.example/p", jsUrl);
-    
+
     recordScriptUrl("https://new.example/", "https://new.example/y.js");
     const rec = await recoverFlagSurgeryScript(
       "https://a.example/p",
@@ -548,4 +546,3 @@ describe("script URL registry keeps the hottest origin under churn (#358)", () =
     expect(rec?.url).toBe("https://a.example/x/httpd=1/cb=1/m=x.js");
   });
 });
-

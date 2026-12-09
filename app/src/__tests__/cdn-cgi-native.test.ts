@@ -1,7 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-
-
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
     process(s: string) {

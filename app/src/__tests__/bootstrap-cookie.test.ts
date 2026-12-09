@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { applyCookie, deletionShaped } from "../bootstrap/cookie";
 
-
-
 type PortLike = { onmessage: ((ev: { data: unknown }) => void) | null; postMessage(d: unknown): void };
 
 function installRealm(): { jarPort: PortLike | null; doc: Record<string, unknown> } {
@@ -28,7 +26,6 @@ function installRealm(): { jarPort: PortLike | null; doc: Record<string, unknown
 }
 
 const settle = () => new Promise<void>((res) => setTimeout(res, 0));
-
 
 async function ticks(until?: () => boolean, max = 200): Promise<void> {
   for (let i = 0; i < max && !(until && until()); i++) await settle();
@@ -66,7 +63,7 @@ describe("document.cookie optimistic copy (#534)", () => {
     jarPort!.postMessage({ cookie: "a=1; b=2" });
     await ticks(() => (doc as unknown as Document).cookie === "a=1; b=2");
     (doc as unknown as Document).cookie = "b=; Max-Age=0";
-    
+
     expect((doc as unknown as Document).cookie).toBe("a=1");
   });
 

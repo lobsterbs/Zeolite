@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: { ready: async () => {} },
@@ -10,7 +8,6 @@ vi.mock("../transport", () => ({
   altConfigured: () => false,
 }));
 
-/* #279: capture wsBridge.open destinations for the retarget tests. */
 const wsOpenUrls = vi.hoisted(() => [] as string[]);
 vi.mock("../ws-runtime", () => ({
   wsBridge: {
@@ -20,7 +17,6 @@ vi.mock("../ws-runtime", () => ({
     closeAll: () => {},
   },
 }));
-
 
 const cacheClears = vi.hoisted(() => ({ count: 0 }));
 vi.mock("../request", async (importOriginal) => {
@@ -51,7 +47,6 @@ import { establishContext } from "../vctx";
 import { b64uEncode, encodeNavHandle, NAVH_TTL_MS, setRouteKey } from "../codec";
 import { navPut, navStoreReset } from "../navstore";
 import { routeReady } from "../request";
-
 
 const labelsOf = (fn: (...args: any[]) => unknown): string[] =>
   [...`${fn}`.matchAll(/case "(zl:[^"]+)":/g)].map((m) => m[1]);
@@ -90,7 +85,7 @@ describe("control-plane registries (#90)", () => {
 
 describe("sender gate preserved by the extraction (#41/#48)", () => {
   beforeEach(() => {
-    
+
     vi.stubGlobal("self", { location: { origin: "https://w.example.org" } });
   });
   afterEach(() => {
@@ -347,16 +342,16 @@ describe("dispatch seams", () => {
       { type: "zl:fingerprint", profile: { persona: "a" } } as unknown as ControlMessage,
       ctx,
     );
-    expect(cacheClears.count).toBe(1); /* null -> profile: persona change */
+    expect(cacheClears.count).toBe(1);
     await dispatchCore(
       { type: "zl:fingerprint", profile: { persona: "a" } } as unknown as ControlMessage,
       ctx,
     );
-    expect(cacheClears.count).toBe(1); /* same profile: no clear */
+    expect(cacheClears.count).toBe(1);
     await dispatchCore({ type: "zl:rules", rules: [], ua: "UA/1" } as unknown as ControlMessage, ctx);
-    expect(cacheClears.count).toBe(2); /* UA change */
+    expect(cacheClears.count).toBe(2);
     await dispatchCore({ type: "zl:rules", rules: [], ua: "UA/1" } as unknown as ControlMessage, ctx);
-    expect(cacheClears.count).toBe(2); /* same UA: no clear */
+    expect(cacheClears.count).toBe(2);
   });
 
   it("dispatchExtControl serves zl:listExt with the installed summary", async () => {
@@ -395,7 +390,7 @@ describe("zl:teardown clears engine state (#87)", () => {
     await handleControlEvent(ev, deps);
     for (const p of waits) await p;
     expect(posted).toContainEqual({ ok: true });
-    
+
     expect(documentCookieRead("https://x.example/")).toBe("");
   });
 });
@@ -458,7 +453,7 @@ describe("realm-origin registry (#725)", () => {
     expect(realmOriginFor("c1")).toBe(null);
     recordRealmOrigin("c1", "https://accounts.google.com/_/bscframe");
     expect(realmOriginFor("c1")).toBe("https://accounts.google.com");
-    
+
     for (let i = 0; i < 300; i++) recordRealmOrigin("k" + i, "https://b.example/x");
     expect(realmOriginFor("c1")).toBe(null);
     expect(realmOriginFor("k299")).toBe("https://b.example");
@@ -666,7 +661,7 @@ describe("zl:getEmbedder clean-URL fallback (#739)", () => {
   });
 
   it("answers the serve-time vctx URL when the client sits at a clean URL no route decodes", async () => {
-    
+
     establishContext(VCTX, "c1", "https://discord.com/login");
     const { ev, posted } = mkEvent("https://w.example.org/", { type: "zl:getEmbedder" });
     await handleControlEvent(ev, deps);
@@ -682,7 +677,7 @@ describe("zl:getEmbedder clean-URL fallback (#739)", () => {
   });
 
   it("answers the nav-store record after a worker replacement wiped the context (clean URL, #313)", async () => {
-    
+
     await routeReady;
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     navStoreReset();

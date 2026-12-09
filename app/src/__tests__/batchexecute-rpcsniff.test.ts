@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,7 +47,6 @@ const mkEvent = (routeUrl: string) => {
   } as unknown as FetchEvent;
   return { ev, armed };
 };
-
 
 const waitRefusedRows = async (before: number, ms = 3000): Promise<ReturnType<typeof netLogSince>> => {
   const t0 = Date.now();

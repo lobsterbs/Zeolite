@@ -19,23 +19,19 @@ function resp(headers: string[]): Headers {
   return h;
 }
 
-
 function admit(url: string, header: string): ReturnType<typeof applySetCookie> {
   return applySetCookie(url, resp([header]));
 }
-
 
 function ours(url: string, ctx?: { initiator?: string; navigation?: boolean }): string {
   return cookieHeaderFor(url, ctx) ?? "";
 }
 
-/** tough-cookie's Cookie header value for the same sequence. */
 function ref(set: Array<[string, string]>, url: string): string {
   const jar = new CookieJar();
   for (const [header, from] of set) jar.setCookieSync(header, from, { http: true });
   return jar.getCookieStringSync(url, { http: true });
 }
-
 
 const DATES: Array<[string, number]> = [
   ["Wed, 21 Oct 2015 07:28:00 GMT", Date.UTC(2015, 9, 21, 7, 28, 0)],
@@ -65,7 +61,6 @@ describe("parseCookieDate oracle (tough-cookie)", () => {
     expect(parseDate("Wed Oct 21 2015")).toBeUndefined();
   });
 
-  
   it("accepts RFC-optional seconds, where tough-cookie is stricter", () => {
     expect(parseCookieDate("Wed, 21 Oct 2015 07:28 GMT")).toBe(Date.UTC(2015, 9, 21, 7, 28, 0));
     expect(parseDate("Wed, 21 Oct 2015 07:28 GMT")).toBeUndefined();
@@ -193,7 +188,6 @@ describe("cookie jar oracle (tough-cookie reference)", () => {
     expect(ours("https://example.com/")).toBe("");
   });
 
-  
   it("rejects SameSite=None without Secure (reference still admits)", () => {
     const r = admit("https://example.com/", "a=1; SameSite=None");
     expect(r[0].stored).toBe(false);
@@ -209,18 +203,15 @@ describe("SameSite site boundary (PSL via tldts)", () => {
   it("distinguishes sites under a multi-label public suffix (co.uk)", () => {
     admit("https://x.site.co.uk/", "st=1; SameSite=Strict");
     admit("https://x.site.co.uk/", "lx=1; SameSite=Lax");
-    /* same registrable domain: same site */
     expect(ours("https://x.site.co.uk/a", { initiator: "https://y.site.co.uk/b" })).toBe("st=1; lx=1");
-    
+
     expect(ours("https://x.site.co.uk/a", { initiator: "https://other.co.uk/b" })).toBe("");
     expect(ours("https://x.site.co.uk/a", { initiator: "https://other.co.uk/b", navigation: true })).toBe("lx=1");
   });
 
   it("treats private-section suffixes as site boundaries (github.io)", () => {
     admit("https://a.b.github.io/", "st=1; SameSite=Strict");
-    /* same project domain: same site */
     expect(ours("https://a.b.github.io/p", { initiator: "https://c.b.github.io/q" })).toBe("st=1");
-    /* sibling project: cross-site, so strict is blocked */
     expect(ours("https://a.b.github.io/p", { initiator: "https://d.github.io/q" })).toBe("");
   });
 

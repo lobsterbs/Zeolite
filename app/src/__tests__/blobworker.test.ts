@@ -1,5 +1,3 @@
-
-
 import { describe, expect, it } from "vitest";
 import {
   applyRelay,
@@ -15,8 +13,6 @@ import {
 import { zlBwHead, zlBwTokenParse } from "../request";
 import { encodeDest, setScheme } from "../codec";
 import { installWorkerPrelude } from "../worker-prelude";
-
-/* ---- request.ts: the /zl-bw/ token ------------------------------- */
 
 describe("zlBwTokenParse (#537)", () => {
   const tok = encodeURIComponent(
@@ -53,8 +49,6 @@ describe("zlBwHead (#537)", () => {
   });
 });
 
-/* ---- relay.ts: the wrapper helpers -------------------------------- */
-
 describe("blob worker wrapper helpers (#537)", () => {
   it("zlBwUrl round-trips through zlBwTokenParse", () => {
     const u = zlBwUrl("https://engine.host", "tok", "https://v.example/dir/page.html");
@@ -82,8 +76,6 @@ describe("blob worker wrapper helpers (#537)", () => {
   });
 });
 
-
-
 type Fn = (...a: unknown[]) => unknown;
 
 class FakeWorkerCtor {
@@ -104,7 +96,7 @@ class FakeSharedWorkerCtor {
 
 describe("applyRelay blob worker wrapping (#537)", () => {
   const G = globalThis as unknown as Record<string, unknown>;
-  
+
   function withFakes(fn: (log: {
     blobs: { parts: unknown[]; opts?: { type: string } }[];
     objectUrls: string[];
@@ -145,7 +137,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       }
       send() {}
     }
-    
+
     const BaseURL = (typeof savedURL === "function"
       ? savedURL
       : class {
@@ -190,7 +182,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       throw e;
     }
     if (r && typeof (r as Promise<void>).then === "function") {
-      
+
       return (r as Promise<void>).finally(restore);
     }
     restore();
@@ -217,12 +209,12 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       expect(log.blobs.length).toBe(1);
       expect(log.blobs[0].opts?.type).toBe("text/javascript");
       const src = String((log.blobs[0].parts as string[])[0]);
-      
+
       expect(src).toBe("PRELUDE self.__zlPreludeInit=1;\nWK-SRC");
-      
+
       const c = decodeURIComponent(log.xhrUrls[1].split("?c=")[1]);
       expect(JSON.parse(c)).toEqual({ s: "tok", b: "https://engine.host/j/page" });
-      
+
       expect(log.revoked).toEqual(["blob:wrapped-1"]);
     });
   });
@@ -269,7 +261,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
 
   it("fills the prelude cache via async fetch when sync XHR bypasses the SW (#745 pin 290)", async () => {
     await withFakes(async (log) => {
-      log.preludeFails = true; 
+      log.preludeFails = true;
       zlBwPreludeClearForTests();
       const fetchUrls: string[] = [];
       G.fetch = ((u: string) => {
@@ -284,12 +276,12 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       applyRelay(w, "tok", "https://engine.host/j/page");
       const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
       new W("blob:https://engine.host/a");
-      
+
       const first = String((log.blobs[0].parts as string[])[0]);
       expect(first.startsWith('importScripts("https://engine.host/zl-bw/?c=')).toBe(true);
       await new Promise((r) => setTimeout(r, 25));
       expect(fetchUrls.some((u) => u.indexOf("/zl-bw/") >= 0)).toBe(true);
-      
+
       new W("blob:https://engine.host/b");
       expect(String((log.blobs[1].parts as string[])[0])).toBe("PRELUDE-ASYNC self.__zlPreludeInit=1;\nWK-SRC");
     });
@@ -325,7 +317,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
 
   it("serves the first wrap from the apply-time page-URL warm key once the virtual base lands (#745 pin 291)", async () => {
     await withFakes(async (log) => {
-      log.preludeFails = true; 
+      log.preludeFails = true;
       zlBwPreludeClearForTests();
       G.fetch = (() =>
         Promise.resolve(new Response("PRELUDE-WARM self.__zlPreludeInit=1;", { status: 200 }))
@@ -335,10 +327,10 @@ describe("applyRelay blob worker wrapping (#537)", () => {
         SharedWorker: FakeSharedWorkerCtor,
       };
       FakeWorkerCtor.built = [];
-      
+
       applyRelay(w, "tok", "https://engine.host/j/page");
       await new Promise((res) => setTimeout(res, 25));
-      
+
       w.__zlVO = "https://v.example";
       w.__ZL = { vpath: "/dir/page" };
       const W = w.Worker as unknown as new (u: string, o?: unknown) => unknown;
@@ -363,7 +355,7 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       new W("blob:https://engine.host/mod", { type: "module" });
       const src = String((log.blobs[0].parts as string[])[0]);
       expect(src.startsWith("PRELUDE self.__zlPreludeInit=1;\nWK-SRC")).toBe(true);
-      
+
       expect(src.endsWith('\n;try{URL.revokeObjectURL(self.location.href)}catch{}')).toBe(true);
       expect(log.revoked).toEqual([]);
     });
@@ -406,7 +398,6 @@ describe("applyRelay blob worker wrapping (#537)", () => {
         SharedWorker: FakeSharedWorkerCtor,
       };
       FakeWorkerCtor.built = [];
-      /* remove the controller: the wrap must fail closed */
       const ns = (globalThis as unknown as { navigator?: { serviceWorker?: { controller?: unknown } } })
         .navigator;
       const savedCtl = ns?.serviceWorker?.controller;
@@ -434,20 +425,16 @@ describe("applyRelay blob worker wrapping (#537)", () => {
       const S = w.SharedWorker as unknown as new (u: string, o?: unknown) => unknown;
       new S("blob:https://engine.host/sw1", { name: "n" });
       new S("blob:https://engine.host/sw1", { name: "n" });
-      
+
       expect(log.objectUrls.length).toBe(1);
       expect(FakeSharedWorkerCtor.built[0].u).toBe("blob:wrapped-1");
       expect(FakeSharedWorkerCtor.built[1].u).toBe("blob:wrapped-1");
-      /* cached wrappers are never revoked */
       expect(log.revoked).toEqual([]);
-      /* the scoped name still carries the site suffix */
       const o0 = FakeSharedWorkerCtor.built[0].o as { name?: string };
       expect(String(o0.name).includes("zl:tok:")).toBe(true);
     });
   });
 });
-
-/* ---- zlWrapWorkerUrl direct contract ------------------------------- */
 
 describe("zlWrapWorkerUrl (#537 direct)", () => {
   const G = globalThis as unknown as Record<string, unknown>;
@@ -455,8 +442,6 @@ describe("zlWrapWorkerUrl (#537 direct)", () => {
     expect(zlWrapWorkerUrl({}, "tok", "https://engine.host/j/page", "https://x/w.js")).toBeNull();
   });
 });
-
-
 
 describe("nested blob workers in a worker realm (#537)", () => {
   it("wraps, inherits the site and base, forwards relay shapes only", () => {
@@ -530,7 +515,6 @@ describe("nested blob workers in a worker realm (#537)", () => {
       setScheme("/j/");
       installWorkerPrelude(encodeDest("https://api.site/worker.js"));
 
-      /* the nested ctor is wrapped */
       const W = G.Worker as unknown as new (u: string, o?: unknown) => unknown;
       expect(W).not.toBe(FakeNestedWorker);
       const wk = new W("blob:https://engine.host/orig");
@@ -540,17 +524,15 @@ describe("nested blob workers in a worker realm (#537)", () => {
       expect(xhrUrls[0]).toBe("blob:https://engine.host/orig");
       expect(xhrUrls[1].startsWith("https://engine.host/zl-bw/?c=")).toBe(true);
       const src = String((blobParts[0].parts as string[])[0]);
-      
+
       expect(src).toBe("PRELUDE-CHILD self.__zlPreludeInit=1;\nCHILD-SRC");
       const c = decodeURIComponent(xhrUrls[1].split("?c=")[1]);
       expect(JSON.parse(c)).toEqual({ s: "tok", b: "https://v.example/dir/page.html" });
       expect(revoked).toEqual(["blob:child-1"]);
 
-      
       new W("https://up.example/w.js");
       expect(built[1].u).toBe("https://up.example/w.js");
 
-      
       new W("blob:https://engine.host/orig-mod", { type: "module" });
       expect(built[2].u).toBe("blob:child-2");
       const msrc = String((blobParts[1].parts as string[])[0]);
@@ -558,7 +540,6 @@ describe("nested blob workers in a worker realm (#537)", () => {
       expect(msrc.endsWith('\n;try{URL.revokeObjectURL(self.location.href)}catch{}')).toBe(true);
       expect(revoked).toEqual(["blob:child-1"]);
 
-      /* the nested relay forwarder moves only wrapper shapes */
       const fwd = listeners.find((x) => x.t === "message")?.l as
         | ((ev: { data: unknown; ports?: unknown[] }) => void)
         | undefined;

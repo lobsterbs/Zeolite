@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
 const ENGINE = "https://engine.example";
 class Port {
   onmessage: ((event: MessageEvent) => void) | null = null;

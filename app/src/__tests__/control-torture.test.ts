@@ -2,19 +2,17 @@ import "fake-indexeddb/auto";
 import { getEmbedderOrigin, setEmbedderOrigin } from "../swstate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   engineReady: async () => {},
-  
+
   setPrimaryWisp: (u: unknown) =>
     u === "" || (typeof u === "string" && (u.startsWith("ws://") || u.startsWith("wss://"))),
   altRegister: () => {},
   altConfigured: () => false,
-  
+
   setEpoxyUserAgent: () => {},
-  
+
   setEpoxyIdentityVoice: () => {},
   epoxyIdentityVoiceOf: (v: unknown) => null,
   wispTransport: {
@@ -29,7 +27,6 @@ const transportState = vi.hoisted(() => ({
   readyImpl: async (): Promise<void> => {},
   switched: [] as string[],
 }));
-
 
 const wsState = vi.hoisted(() => ({
   opens: [] as Array<{ port: unknown; url: string; protocols: unknown[]; headers: unknown }>,
@@ -65,12 +62,11 @@ vi.mock("../request", async (importOriginal) => {
     pageCacheClear: async () => {
       reqState.cacheClears++;
     },
-    
+
     ghosteryListFetch: async () =>
       new Response(reqState.ghosteryBody, { status: reqState.ghosteryStatus }),
   };
 });
-
 
 const extState = vi.hoisted(() => ({ dispatched: [] as unknown[] }));
 vi.mock("../extensions/control", async (importOriginal) => {
@@ -94,8 +90,6 @@ import { establishContext } from "../vctx";
 import { VCTX, recordRealmOrigin, realmOriginReset } from "../swstate";
 
 const ORIGIN = "https://w.example.org";
-
-/* ---- harness -------------------------------------------------------- */
 
 let clientSeq = 0;
 const mkPort = () => {
@@ -139,7 +133,6 @@ const mkEvent = (
 
 const fetchState = { status: 200, body: "/* finder stub */" };
 
-
 const stubGlobals = (
   selfOver: Record<string, unknown> = {},
   globalOver: { caches?: unknown } = {},
@@ -168,9 +161,7 @@ const hostEvent = (msg: unknown, opts?: Parameters<typeof mkEvent>[2]) =>
 const pageEvent = (destOrigin: string, msg: unknown) =>
   mkEvent(ORIGIN + encodeDest(destOrigin + "/"), msg);
 
-
 const WS_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,255}$/;
-
 
 const SCHEME_PREFIX = /^\/[A-Za-z0-9_-]{1,32}\/$/;
 const RESERVED_SEGMENTS = new Set(["__zl_nav__", "__zl_navh__", "zl-ext", "zl-cs", "zlsw-register"]);
@@ -179,7 +170,6 @@ const schemePrefixValid = (p: unknown): p is string => {
   const seg = p.slice(1, -1);
   return !seg.startsWith("__zl") && !RESERVED_SEGMENTS.has(seg);
 };
-
 
 const mulberry32 = (seed: number) => () => {
   seed |= 0;
@@ -197,8 +187,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
-
 
 describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   it.each([
@@ -245,7 +233,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   it("a poisoned empty prefix must not lock the host out of its own control plane", async () => {
     const bad = hostEvent({ type: "zl:config", prefix: "" });
     await handleControlEvent(bad.ev, mkDeps());
-    
+
     const doc = hostEvent({ type: "zl:doctor" });
     await handleControlEvent(doc.ev, mkDeps());
     const reply = doc.posted[0] as { ok: boolean; error?: string };
@@ -256,7 +244,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   });
 
   it("a refused config changes no other knob (atomic refusal)", async () => {
-    
+
     const ev = hostEvent({ type: "zl:config", prefix: "", httpsUpgrade: false, imageLazy: false });
     await handleControlEvent(ev.ev, mkDeps());
     expect((ev.posted[0] as { ok: boolean }).ok).toBe(false);
@@ -268,7 +256,7 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
   });
 
   it("the restore arms fall back to the default shape for a poisoned persisted value", () => {
-    
+
     expect(setScheme("")).toBe(false);
     expect(setScheme("/")).toBe(false);
     expect(setScheme("/__zl_navh__/")).toBe(false);
@@ -277,8 +265,6 @@ describe("A. zl:config prefix validation (the engine-path collapse)", () => {
     expect(isEnginePath("/devtools.html")).toBe(false);
   });
 });
-
-
 
 describe("B. zl:wsOpen protocol token validation", () => {
   const wsOpen = (protocols: unknown) =>
@@ -326,8 +312,6 @@ describe("B. zl:wsOpen protocol token validation", () => {
   });
 });
 
-/* ---- C. zl:teardown honesty ----------------------------------------- */
-
 describe("C. zl:teardown", () => {
   it("an unregister rejection stays a bounded diagnostic, never an escaping rejection", async () => {
     stubGlobals(
@@ -348,7 +332,7 @@ describe("C. zl:teardown", () => {
       await Promise.resolve(w).catch((e) => {
         escaped = e;
       });
-      
+
       expect(escaped).toBeNull();
     }
     expect(ev.posted).toContainEqual({ ok: true });
@@ -398,8 +382,6 @@ describe("C. zl:teardown", () => {
     expect(ev.posted).toContainEqual({ ok: true });
   });
 });
-
-/* ---- D. dark-region honest-answer battery --------------------------- */
 
 describe("D1. embedder handshake (#107 phase 2)", () => {
   it("getEmbedder fails closed (null origin) before any registration", async () => {
@@ -469,7 +451,7 @@ describe("D1. embedder handshake (#107 phase 2)", () => {
 
 describe("D2. zl:fingerprint cache-drop (#377)", () => {
   it("a profile-key change drops the page cache; a repeat does not", async () => {
-    
+
     const before = reqState.cacheClears;
     const first = hostEvent({ type: "zl:fingerprint", profile: { userAgent: "A/1" } });
     await handleControlEvent(first.ev, mkDeps());
@@ -485,12 +467,11 @@ describe("D2. zl:fingerprint cache-drop (#377)", () => {
 
 describe("D3. session recording (#29/1.9)", () => {
   afterEach(async () => {
-    
+
     const stop = hostEvent({ type: "zl:recordStop" });
     try {
       await handleControlEvent(stop.ev, mkDeps());
     } catch {
-      /* already stopped */
     }
     setTracing(false);
   });
@@ -583,7 +564,7 @@ describe("D5. encrypted session export/import (#599-class honesty)", () => {
     for (const w of ev.waits) await w;
     const reply = ev.posted[0] as { ok: boolean; blob: { zlSession: number } };
     expect(reply.ok).toBe(true);
-    
+
     expect(reply.blob.zlSession).toBe(1);
     expect(JSON.stringify(ev.posted)).not.toContain(PASS);
   });
@@ -696,7 +677,7 @@ describe("D7. guest kernel registration arms (#477)", () => {
     ["zl:guestHost", "guest host registration needs a port"],
     ["zl:relayRegister", "relay registration needs a port"],
   ])("%s without a port is refused silently (nothing to answer on)", async (type) => {
-    
+
     const ev = {
       data: { type },
       ports: [],
@@ -719,7 +700,6 @@ describe("D7. guest kernel registration arms (#477)", () => {
   });
 
   it("zl:guestUnregister refuses an unverifiable page and answers ok for its own origin", async () => {
-    /* An undecodable sender has no verified page: refusal. */
     const undecodable = mkEvent(ORIGIN + "/j/abc", {
       type: "zl:guestUnregister",
       scriptURL: "https://g.example/sw.js",
@@ -727,7 +707,7 @@ describe("D7. guest kernel registration arms (#477)", () => {
     });
     await handleControlEvent(undecodable.ev, mkDeps());
     expect(undecodable.posted[0]).toMatchObject({ ok: false });
-    
+
     const own = pageEvent("https://g.example", {
       type: "zl:guestUnregister",
       scriptURL: "https://g.example/sw.js",
@@ -873,7 +853,7 @@ describe("D10. zl:docCookie port (#35/#534)", () => {
       recordRealmOrigin(cid, "https://accounts.google.com/_/bscframe");
       const ev = mkEvent(ORIGIN + "/_/bscframe", { type: "zl:docCookie", set: "a=1" }, { sourceId: cid });
       await handleControlEvent(ev.ev, mkDeps());
-      
+
       expect(ev.posted[0]).toMatchObject({ ok: true, cookie: "a=1" });
     } finally {
       realmOriginReset();
@@ -916,7 +896,6 @@ describe("D11. zl:wsOpen dark branches", () => {
     expect(ev.portState.closed).toBe(true);
   });
 
-  
   it.each([
     ["bad message", () => hostEvent({ type: "zl:wsOpen", url: "wss://ws.example.org/s", protocols: ["bad\r\ntoken"] }), "bad zl:wsOpen"],
     ["transport unavailable", () => {
@@ -943,7 +922,7 @@ describe("D11. zl:wsOpen dark branches", () => {
   it("an engine-local ws URL retargets to the sender's own virtual origin", async () => {
     wsState.opens.length = 0;
     wsState.relayOpens.length = 0;
-    
+
     const ev = mkEvent(ORIGIN + encodeDest("https://page.example/"), {
       type: "zl:wsOpen",
       url: "wss://w.example.org" + encodeDest("https://page.example/socket"),
@@ -992,7 +971,7 @@ describe("D13. zl:domInspect validation (#550)", () => {
 
 describe("D14. zl:decodeRoutes bounds (#180)", () => {
   it("truncates to 64 routes, nulls oversized ones, and closes the port after the reply", async () => {
-    
+
     const routes = ["x".repeat(3000), ...[...Array(70).keys()].map((i) => ORIGIN + encodeDest("https://t.example/" + i))];
     const ev = pageEvent("https://t.example", { type: "zl:decodeRoutes", routes });
     await handleControlEvent(ev.ev, mkDeps());
@@ -1048,8 +1027,6 @@ describe("D15b. zl:pageError", () => {
   });
 });
 
-
-
 describe("E. zl:find", () => {
   it.each([
     ["bogus cmd", { cmd: "bogus", dest: "https://t.example/", pattern: "x" }],
@@ -1090,7 +1067,7 @@ describe("E. zl:find", () => {
     const ev = hostEvent({ type: "zl:find", cmd: "find", dest, pattern: "needle" });
     await handleControlEvent(ev.ev, mkDeps());
     for (const w of ev.waits) await w;
-    
+
     expect(targetPosted).toHaveLength(1);
     const load = targetPosted[0]!.msg as { type: string; cmd: string; pattern: string; code: string };
     expect(load.type).toBe("zl:findLoad");
@@ -1132,7 +1109,7 @@ describe("E. zl:find", () => {
 });
 
 describe("E2. zl:find with an unavailable finder bundle", () => {
-  
+
   it("answers 'finder bundle unavailable' instead of pretending", async () => {
     vi.resetModules();
     fetchState.status = 404;
@@ -1147,8 +1124,6 @@ describe("E2. zl:find with an unavailable finder bundle", () => {
     }
   });
 });
-
-
 
 describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
   const rand = mulberry32(0x5ee17c);
@@ -1165,7 +1140,6 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
     "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:loadState",
     "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary",
     "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister",
-    /* garbage labels */
     "zl:", "zl:nop", "", "ZL:PING", "zl:config ", "ping", undefined, 42, null,
   ];
   const SENDERS = [
@@ -1247,22 +1221,22 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
         } catch (err) {
           escaped = err;
         }
-        
+
         if (escaped !== null) {
           expect(escaped).toBeInstanceOf(Error);
         }
-        
+
         const bridged =
           wsState.opens.some((o) => o.port === (ev.ev.ports[0] ?? null)) ||
           wsState.relayOpens.some((o) => o.port === (ev.ev.ports[0] ?? null));
         const observable =
           ev.posted.length > 0 || bridged || escaped !== null || msg.type === "zl:spa404" || msg.type === "zl:dlIntent";
         expect(observable).toBe(true);
-        
+
         for (const o of [...wsState.opens, ...wsState.relayOpens]) {
           expect(o.protocols.every((pr) => typeof pr === "string" && WS_TOKEN.test(pr))).toBe(true);
         }
-        
+
         expect(isEnginePath("/devtools.html")).toBe(false);
         expect(senderIsHostPage("/devtools.html", ORIGIN)).toBe(true);
       }
@@ -1274,7 +1248,7 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
   }, 60_000);
 
   it("100 seeded messages over the risky types: the defect classes cannot slip through unclassified", async () => {
-    
+
     const RISKY = [
       "zl:wsOpen", "zl:config", "zl:find", "zl:importSession", "zl:exportSession",
       "zl:guestRegister", "zl:exportDiagnostics", "zl:docCookie", "zl:decodeRoutes",
@@ -1346,13 +1320,11 @@ describe("F. seeded message-soup fuzz (seed 0x5ee17c)", () => {
         expect(currentPrefix()).toBe(before);
         expect(deps.persistRoute).not.toHaveBeenCalled();
       }
-      /* The no-lockout invariant holds after every config attempt. */
       expect(isEnginePath("/devtools.html")).toBe(false);
       expect(senderIsHostPage("/devtools.html", ORIGIN)).toBe(true);
     }
   });
 });
-
 
 describe("#745 guest seams derive the page from serve-time truth", () => {
   it("zl:guestRegister passes page verification for a clean-path client via its VCTX context", async () => {
@@ -1365,7 +1337,7 @@ describe("#745 guest seams derive the page from serve-time truth", () => {
     }, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
     const reply = ev.posted[0] as { ok: boolean; error?: string };
-    
+
     expect(reply.ok).toBe(false);
     expect(reply.error).not.toMatch(/verified page/);
     expect(reply.error).toMatch(/script fetch failed/);
@@ -1393,7 +1365,7 @@ describe("#745 guest seams derive the page from serve-time truth", () => {
     }, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
     const reply = ev.posted[0] as { ok: boolean; error?: string };
-    
+
     expect(reply.error ?? "").not.toMatch(/verified page/);
   });
 

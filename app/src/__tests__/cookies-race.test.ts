@@ -10,8 +10,6 @@ import {
   withJarChain,
 } from "../cookies";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -40,10 +38,10 @@ describe("#834: cross-origin jar isolation under concurrent admissions", () => {
     expect(bView).toContain("b2=8");
     expect(bView).not.toContain("a1=1");
     expect(bView).not.toContain("a2");
-    
+
     expect(bView).toContain("a1=evil");
     expect(aView).not.toContain("evil");
-    
+
     const snap = jarSnapshot();
     const aId = registerOrigin("https://a.example").id;
     const bId = registerOrigin("https://b.example").id;
@@ -87,7 +85,7 @@ describe("#834: cross-origin jar isolation under concurrent admissions", () => {
 
   it("jarLoad preserves cookies admitted while the restore was reading storage", async () => {
     applySetCookie("https://live.example/", resp(["fresh=1; Path=/"]));
-    
+
     await jarLoad();
     expect(cookieHeaderFor("https://live.example/")).toBe("fresh=1");
   });

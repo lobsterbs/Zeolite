@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: { ready: async () => {} },
@@ -36,9 +34,7 @@ const mkEvent = (sourceUrl: string, msg: unknown) => {
   return { ev, posted };
 };
 
-
 const tok = (dest: string) => b64uEncode(new TextEncoder().encode(dest));
-
 
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
@@ -119,7 +115,7 @@ describe("applyAnchorShim wiring (#180)", () => {
         return (this._attrs ?? {})[n] ?? null;
       },
     };
-    
+
     const el = anchor.make();
     anchor.set(el, abs);
     el._attrs = { href: attr };
@@ -152,22 +148,19 @@ describe("applyAnchorShim wiring (#180)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    
+
     expect(el.href).toBe(abs);
     for (let i = 0; i < 300 && sent.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(sent.length).toBe(1);
     expect(sent[0].type).toBe("zl:decodeRoutes");
-    
+
     expect(sent[0].routes).toEqual([attr, abs]);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
-    /* property getter seam (through the nav guard) */
     expect(el.href).toBe(dest);
-    /* getAttribute seam on an A element */
     expect(aEl.getAttribute("href")).toBe(dest);
-    /* a non-anchor href stays native */
     expect(divEl.getAttribute("href")).toBe(attr);
   });
 
@@ -189,7 +182,7 @@ describe("applyAnchorShim wiring (#180)", () => {
     applyNavGuard(w, LOC, "https://engine.host");
     applyAnchorShim(w);
     expect(el.href).toBe(abs);
-    
+
     await new Promise((r) => setTimeout(r, 280));
     expect(el.href).toBe(abs);
   });
@@ -244,7 +237,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    
+
     for (let round = 0; round < 16; round++) {
       for (let i = 0; i < 60 && sent.length === 0; i++) {
         await new Promise((r) => setTimeout(r, 25));
@@ -255,9 +248,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
       await new Promise((r) => setTimeout(r, 5));
     }
     await new Promise((r) => setTimeout(r, 260));
-    /* coverage converged: nothing left to decode */
     expect(sent.length).toBe(0);
-    /* deep anchors virtualize through the property getter */
     expect(els[64].href).toBe("https://real.site/p64");
     expect(els[99].href).toBe("https://real.site/p99");
   });
@@ -303,7 +294,6 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
       Element: { prototype: svgProto },
     };
     applyAnchorShim(w);
-    /* pending read: the native animated string object stands */
     expect(svgEl.href).toBe(svgAnim);
     expect(svgEl.href.baseVal).toBe(attr);
     for (let i = 0; i < 60 && sent.length === 0; i++) {
@@ -312,10 +302,9 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     expect(sent.length).toBe(1);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     await new Promise((r) => setTimeout(r, 10));
-    
+
     expect(svgEl.href.baseVal).toBe(dest);
     expect(svgEl.href.animVal).toBe(dest);
-    /* a baseVal write forwards to the native object */
     svgEl.href.baseVal = "https://w.example/x";
     expect(svgAnim.baseVal).toBe("https://w.example/x");
   });
@@ -352,7 +341,7 @@ describe("deep-document coverage and the SVG/AREA seams (#387/#388)", () => {
     };
     applyNavGuard(w, LOC, ENGINE);
     applyAnchorShim(w);
-    
+
     expect(el.href).toBe(abs);
     for (let i = 0; i < 60 && sent.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 25));

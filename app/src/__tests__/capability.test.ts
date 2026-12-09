@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: { ready: async () => {} },
@@ -14,7 +12,6 @@ vi.mock("../ws-runtime", () => ({
   wsBridge: { open: () => {}, closeAll: () => {} },
   wsRelayBridge: { open: () => {}, closeAll: () => {} },
 }));
-
 
 vi.mock("../request", () => ({
   ghosteryListFetch: async () => null,
@@ -74,7 +71,7 @@ describe("zl:ping capability report (#544)", () => {
   });
 
   it("names the relay arm once an embedder channel is registered", async () => {
-    
+
     relayRegister({ onmessage: null } as unknown as MessagePort);
     const reply = await ping();
     expect(reply.capabilities.websocket).toBe("relay");
@@ -87,7 +84,7 @@ describe("zl:ping capability report (#544)", () => {
     setSpoolUploads(true);
     const after = await ping();
     expect(after.capabilities.replaySpool).toBe(true);
-    
+
     expect(["native-bridge", "relay"]).toContain(after.capabilities.websocket);
     expect(after.capabilities.webrtc).toBe("unavailable");
     expect(after.capabilities.websocketPlaintext).toBe(true);

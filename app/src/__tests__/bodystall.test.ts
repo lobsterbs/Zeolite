@@ -6,16 +6,13 @@ function stalledBody(): ReadableStream<Uint8Array> {
   return new ReadableStream({
     start(controller) {
       controller.enqueue(new Uint8Array([1, 2, 3]));
-      /* never enqueues again, never closes */
     },
   });
 }
 
 function silentBody(): ReadableStream<Uint8Array> {
-  /* never enqueues, never closes: a dead upstream */
   return new ReadableStream<Uint8Array>({
     start() {
-      /* nothing */
     },
   });
 }
@@ -65,14 +62,13 @@ describe("withBodyStallDeadline (#140)", () => {
     expect(wrapped.rawHeaders).toEqual([["set-cookie", "a=b; Path=/"]]);
   });
 
-  
   it("gives a silent long-poll the longer post-first-byte bound (#647)", async () => {
     const resp = new Response(stalledBody(), { status: 200, headers: { "content-type": "application/json" } });
     const wrapped = withBodyStallDeadline(resp, 40, "t9", "https://x.example/poll", 120);
     const reader = wrapped.body!.getReader();
     expect((await reader.read()).done).toBe(false);
     const second = reader.read();
-    
+
     await new Promise((r) => setTimeout(r, 70));
     const settledEarly = await Promise.race([second.then(() => true, () => true), new Promise<boolean>((r) => setTimeout(() => r(false), 0))]);
     expect(settledEarly).toBe(false);
@@ -85,7 +81,6 @@ describe("withBodyStallDeadline (#140)", () => {
     await expect(wrapped.body!.getReader().read()).rejects.toThrow(/body stall/);
   });
 });
-
 
 describe("document stall bound and consumer cancel (#200/#201)", () => {
   it("applies the idle bound to document bodies too (#200)", async () => {
@@ -115,7 +110,6 @@ describe("document stall bound and consumer cancel (#200/#201)", () => {
     expect(cancelled).toBe(true);
   });
 
-  
   it("preserves the upstream error through the wrapper", async () => {
     const boom = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -127,7 +121,6 @@ describe("document stall bound and consumer cancel (#200/#201)", () => {
     await expect(wrapped.text()).rejects.toThrow(/relay response queue limit exceeded/);
   });
 });
-
 
 describe("page-cancel vs upstream-error labeling (#745 pin 285)", () => {
   it("labels a consumer cancel as a page cancel, not an upstream error", async () => {

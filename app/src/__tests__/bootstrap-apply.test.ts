@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runShim } from "../bootstrap/apply";
 
-
-
 const posted: any[] = [];
 const ctl = () => {
   (globalThis as any).__zlSwCtl = { postMessage: (m: any) => posted.push(m) };

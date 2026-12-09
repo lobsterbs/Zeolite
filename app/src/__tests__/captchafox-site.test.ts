@@ -13,7 +13,6 @@ import {
   virtualCaptchafoxSite,
 } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const config = (site: string) =>
   "https://api.captchafox.com/captcha/sk_fixture0000000000000000/config?site=" +
@@ -60,7 +59,7 @@ describe("virtualCaptchafoxSite (#672 captchafox class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/account?next=%2Fmail&x=1";
     expect(virtualCaptchafoxSite(config(ENGINE + encodeDest(PAGE)), ref, ENGINE)).toBe(config(PAGE));
   });

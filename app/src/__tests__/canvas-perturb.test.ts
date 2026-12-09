@@ -1,8 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { fingerprintScript, workerFingerprintScript, resolveProfile } from "../fingerprint";
 
-
-
 const profile = resolveProfile({
   userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   canvasSeed: "canvas-test",
@@ -63,7 +61,6 @@ function removeStubs() {
 
 afterEach(removeStubs);
 
-
 const norm = (v: string) => v.replace(/canvas-\d+/g, "copy");
 
 describe("canvas perturbation (#98)", () => {
@@ -73,7 +70,7 @@ describe("canvas perturbation (#98)", () => {
     (0, eval)(fingerprintScript(profile));
     const live = new FakeCanvas("live");
     const out = (live as unknown as { toDataURL: (t: string) => string }).toDataURL("image/png");
-    
+
     expect(out.startsWith("encoded:")).toBe(true);
     expect(out).not.toContain("live");
     // The live canvas was never mutated.
@@ -107,7 +104,7 @@ describe("canvas perturbation (#98)", () => {
     const a = ctx.getImageData(0, 0, 2, 2);
     const b = ctx.getImageData(0, 0, 2, 2);
     expect(Array.from(a.data)).toEqual(Array.from(b.data));
-    
+
     const changed = Array.from(a.data).filter((v) => v !== 100).length;
     expect(changed).toBeGreaterThan(0);
     expect(changed).toBeLessThanOrEqual(4);
@@ -115,14 +112,14 @@ describe("canvas perturbation (#98)", () => {
 
   it("worker prelude perturbs a fresh OffscreenCanvas copy, never the source", () => {
     // String-level contract for the worker prelude: the perturbation
-    
+
     // source canvas.
     const s = workerFingerprintScript(profile);
     expect(s).toContain("var copy = new OOC(c.width, c.height)");
-    
+
     expect(s).toContain("origBlob.apply(cp || this, arguments)");
     expect(s).toContain("origTIB.apply(cp || this, arguments)");
-    
+
     expect(s).not.toContain("ctx.putImageData");
   });
 });

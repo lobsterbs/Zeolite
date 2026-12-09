@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
   wispTransport: { ready: async () => {} },
@@ -25,9 +23,7 @@ import { b64uEncode } from "../codec";
 const ENGINE = "https://engine.host";
 const LOC = ENGINE + "/j/abc";
 
-
 const tok = (dest: string) => b64uEncode(new TextEncoder().encode(dest));
-
 
 function makeClass(prop: string) {
   const store = new WeakMap<object, string>();
@@ -59,7 +55,6 @@ function makeClass(prop: string) {
   };
 }
 
-
 function makeElemProto() {
   const proto: Record<string, any> = {
     getAttribute(this: any, n: string) {
@@ -68,7 +63,6 @@ function makeElemProto() {
   };
   return proto;
 }
-
 
 function stubController(reply?: (routes: string[]) => unknown[]) {
   const calls: Array<{ m: any; port: any }> = [];
@@ -85,7 +79,6 @@ function stubController(reply?: (routes: string[]) => unknown[]) {
   });
   return { calls };
 }
-
 
 function instrumentChannels() {
   const recs: Array<Record<string, any>> = [];
@@ -119,7 +112,6 @@ async function poll(cond: () => boolean, ms: number): Promise<boolean> {
   return cond();
 }
 
-
 function makeDoc(n: number, tag: string) {
   const anchor = makeClass("href");
   const elemProto = makeElemProto();
@@ -148,7 +140,7 @@ function makeDoc(n: number, tag: string) {
     e._attrs = { href: attrs[i] };
     return e;
   };
-  
+
   const gEvict = mkElem(0);
   const gLast = mkElem(n - 1);
   nodes.unshift(gEvict);
@@ -179,7 +171,7 @@ describe("scan convergence and eviction (#488)", () => {
       const { calls } = stubController((routes: string[]) =>
         routes.map((r) => doc.byRoute.get(r) ?? null),
       );
-      
+
       const ok = await poll(
         () =>
           doc.anchors[599].href === doc.dests[599] &&
@@ -187,12 +179,10 @@ describe("scan convergence and eviction (#488)", () => {
         25000,
       );
       expect(ok).toBe(true);
-      /* every batch respects the decode bound */
       for (const c of calls) expect(c.m.routes.length).toBeLessThanOrEqual(64);
-      
+
       expect(calls.length).toBeGreaterThan(0);
       expect(calls.length).toBeLessThanOrEqual(30);
-      /* quiet after convergence: no further decode rounds */
       const quiet = calls.length;
       await sleep(700);
       expect(calls.length).toBe(quiet);
@@ -208,18 +198,17 @@ describe("scan convergence and eviction (#488)", () => {
       const { calls } = stubController((routes: string[]) =>
         routes.map((r) => doc.byRoute.get(r) ?? null),
       );
-      
+
       expect(doc.gEvict.getAttribute("href")).toBe(doc.dests[0]);
       expect(calls.length).toBe(0);
-      
+
       const first = doc.anchors[0].href;
       expect(first).toBe(ENGINE + doc.attrs[0]);
       expect(first).not.toBe(doc.dests[0]);
-      
+
       const ok = await poll(() => doc.anchors[0].href === doc.dests[0], 5000);
       expect(ok).toBe(true);
       expect(doc.gEvict.getAttribute("href")).toBe(doc.dests[0]);
-      /* one refresh, not a storm */
       const after = calls.length;
       expect(after).toBeGreaterThanOrEqual(1);
       expect(after).toBeLessThanOrEqual(2);
@@ -298,9 +287,7 @@ describe("decode channel teardown (#489)", () => {
       expect(await poll(() => ports.length === 1, 3000)).toBe(true);
       ports[0].postMessage({ ok: false });
       expect(await poll(() => recs[0].c1 && recs[0].detached(), 2000)).toBe(true);
-      /* honest degrade: the read stays native and retryable */
       expect(s.el.href).toBe(s.abs);
-      /* the read miss re-asks on a fresh channel */
       expect(await poll(() => ports.length === 2, 4000)).toBe(true);
       ports[1].postMessage({ ok: true, dests: [s.dest, s.dest] });
       expect(await poll(() => s.el.href === s.dest, 3000)).toBe(true);
@@ -341,7 +328,7 @@ describe("decode channel teardown (#489)", () => {
           3000,
         ),
       ).toBe(true);
-      
+
       expect(s.el.href).toBe(s.abs);
       expect(ge.getAttribute("href")).toBe(s.attr);
     },
@@ -393,7 +380,7 @@ describe("component getters and stringifier (#490)", () => {
           },
         });
       }
-      
+
       Object.defineProperty(proto, "pathname", {
         configurable: true,
         enumerable: true,
@@ -410,7 +397,6 @@ describe("component getters and stringifier (#490)", () => {
             u.pathname = v;
             store.set(this, u.href);
           } catch {
-            /* unparseable: no-op */
           }
         },
       });
@@ -448,12 +434,11 @@ describe("component getters and stringifier (#490)", () => {
       };
       applyNavGuard(w, LOC, ENGINE);
       applyAnchorShim(w);
-      
+
       expect(el.hostname).toBe("engine.host");
       expect(await poll(() => ports.length === 1, 3000)).toBe(true);
       ports[0].postMessage({ ok: true, dests: [dest, dest] });
       expect(await poll(() => el.href === dest, 3000)).toBe(true);
-      /* every component now derives from the virtual href */
       expect(el.protocol).toBe("https:");
       expect(el.host).toBe("real2.site:8443");
       expect(el.hostname).toBe("real2.site");
@@ -463,7 +448,6 @@ describe("component getters and stringifier (#490)", () => {
       expect(el.hash).toBe("#f");
       expect(el.origin).toBe("https://real2.site:8443");
       expect(String(el)).toBe(dest);
-      /* the component setter keeps the browser's own mutation */
       el.pathname = "/native-write";
       expect(raw(el)).toBe("https://engine.host/native-write");
     },

@@ -20,7 +20,6 @@ import {
   unwrapDest,
 } from "../codec";
 
-
 beforeEach(() => {
   setScheme("/j/");
   setRouteKey(null);
@@ -39,7 +38,7 @@ describe("unwrapDest", () => {
   });
 
   it("peels a multi-layer nested chain down to the real destination", () => {
-    
+
     let cur = "https://www.google.com/search?q=test";
     for (let i = 0; i < 4; i++) {
       cur = "https://www.google.com" + encodeDest(cur);
@@ -53,10 +52,10 @@ describe("unwrapDest", () => {
   });
 
   it("stops at the last decodable layer", () => {
-    
+
     const bad = "https://example.com" + encodeDest("hello");
     expect(unwrapDest(bad)).toBe(bad);
-    
+
     const undecodable = "https://example.com/j/aGVsbG8~~~~~~";
     expect(unwrapDest(undecodable)).toBe(undecodable);
   });
@@ -65,12 +64,12 @@ describe("unwrapDest", () => {
     expect(decodePath(encodeDestLegacy("file:///etc/passwd"))).toBeNull();
     expect(decodePath(encodeDestLegacy("javascript:alert(1)"))).toBeNull();
     expect(decodePath(encodeDestLegacy("wss://attacker/"))).toBeNull();
-    
+
     expect(decodePath("/j/-A")).toBeNull();
   });
 
   it("a mid-path prefix never decodes as a route", () => {
-    
+
     setScheme("/j/");
     expect(decodePath("/assets" + encodeDestLegacy("https://example.com/"))).toBeNull();
   });
@@ -89,7 +88,7 @@ describe("referrerDest", () => {
   });
 
   it("resolves a directory-relative tail against the referrer's page URL", () => {
-    
+
     const page = "https://engine.dev" + encodeDest("https://target.dev/some/dir/page.html");
     expect(referrerDest(page, "img/logo.png")).toBe("https://target.dev/some/dir/img/logo.png");
   });
@@ -128,7 +127,7 @@ describe("isEngineAsset", () => {
     expect(isEngineAsset("/")).toBe(false);
     expect(isEngineAsset("/rules.json")).toBe(false);
     expect(isEngineAsset("/sw.js.bak")).toBe(false);
-    
+
     expect(isEngineAsset("/wisp_wasm.js")).toBe(false);
     expect(isEngineAsset("/wisp_wasm_bg.wasm")).toBe(false);
   });
@@ -171,7 +170,7 @@ describe("mirror scheme removal (issue #32)", () => {
 });
 
 describe("keyed opaque routes (issue #55)", () => {
-  
+
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
   const DEST = "https://example.com/path?q=1";
   const PINNED = "/j/AfhHzGwm0S7HzQm7oCo2BuN_M9rWothiobfdMNe-Tw2pTYP-gQpzwm3EC7Hy";
@@ -193,16 +192,16 @@ describe("keyed opaque routes (issue #55)", () => {
     const wrong = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
     setRouteKey(wrong);
     expect(decodePath(PINNED)).toBeNull();
-    
+
     const junk = "/j/" + b64uEncode(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 65, 66]));
     expect(decodePath(junk)).toBeNull();
-    
+
     setRouteKey(b64uEncode(new Uint8Array(8)));
     expect(encodeDest(DEST)).toBe(encodeDestLegacy(DEST));
   });
 
   it("still rejects a token whose last MAC byte differs (#203 fold, not early exit)", () => {
-    
+
     setRouteKey(KEY);
     const raw = b64uDecode(PINNED.slice(3));
     expect(raw).not.toBeNull();
@@ -229,7 +228,7 @@ describe("keyed opaque routes (issue #55)", () => {
   });
 
   it("roundtrips a >512-byte destination (#100 long-dest interop vector)", () => {
-    
+
     const LONG = "https://example.com/long/destination?q=" + "x".repeat(600);
     setRouteKey(KEY);
     const route = encodeDest(LONG);
@@ -244,8 +243,7 @@ describe("keyed opaque routes (issue #55)", () => {
     expect(looksKeyedToken(encodeDest(DEST))).toBe(true);
     expect(looksKeyedToken(encodeDestLegacy(DEST))).toBe(false);
     setRouteKey(null);
-    
-    
+
     expect(looksKeyedToken(PINNED)).toBe(true);
     expect(looksKeyedToken("/j/aGVsbG8")).toBe(false);
     expect(looksKeyedToken("/j/AQ")).toBe(false);
@@ -254,7 +252,7 @@ describe("keyed opaque routes (issue #55)", () => {
 });
 
 describe("recoverPath (concatenated tails)", () => {
-  
+
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
   const R = "/zl/";
 
@@ -303,17 +301,17 @@ describe("recoverPath (concatenated tails)", () => {
   });
 
   it("rejects a hostile token-shaped tail fast, not quadratic", () => {
-    
+
     setScheme(R);
     setRouteKeys([KEY]);
     const t0 = Date.now();
-    
+
     expect(recoverPath(R + "AQ" + "A".repeat(2000))).toBeNull();
     expect(Date.now() - t0).toBeLessThan(500);
   });
 
   it("rejects a hostile tail when the plaintext carries non-b64u chars", () => {
-    
+
     setScheme(R);
     setRouteKeys([KEY]);
     const token = encodeDest("https://example.com/a/b.png").slice(R.length);
@@ -321,7 +319,7 @@ describe("recoverPath (concatenated tails)", () => {
   });
 
   it("decodes the script-src split route (origin token + visible path, #296 class)", () => {
-    
+
     setScheme(R);
     setRouteKeys([KEY]);
     const token = encodeDest("https://www.youtube.com").slice(R.length);
@@ -329,13 +327,12 @@ describe("recoverPath (concatenated tails)", () => {
     const route = R + token + path;
     expect(decodePath(route)).toBeNull();
     expect(recoverPath(route)).toBe("https://www.youtube.com" + path);
-    
+
     expect(recoverPath(route) + "?cb=42").toBe(
       "https://www.youtube.com" + path + "?cb=42",
     );
   });
 });
-
 
 describe("legacyRouteShaped (#389)", () => {
   it("accepts the reserved zl segment without decoding", () => {
@@ -357,7 +354,7 @@ describe("legacyRouteShaped (#389)", () => {
 });
 
 describe("decodeClientUrl split-route recovery (#732)", () => {
-  
+
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 5 + 1));
 
   it("decodes a file-shaped literal split route to its destination", () => {
@@ -392,7 +389,7 @@ describe("decodeClientUrl split-route recovery (#732)", () => {
 });
 
 describe("recoverJoinedPath (origin-joined routes, #751)", () => {
-  
+
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 7 + 3));
   const R = "/zl/";
 
@@ -448,7 +445,7 @@ describe("recoverJoinedPath (origin-joined routes, #751)", () => {
 });
 
 describe("recoverSchemeGlued (scheme-glued origin-joins, #755)", () => {
-  
+
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 11 + 5));
   const R = "/zl/";
 

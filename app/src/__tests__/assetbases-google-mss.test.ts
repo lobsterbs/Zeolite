@@ -102,7 +102,6 @@ describe("Google AI Mode mss module recovery", () => {
   });
 });
 
-
 const GSTATIC_SPINE =
   "https://www.gstatic.com/_/mss/search-next/_/js/k=search-next.aim.en_US.DrEvmsWGmck.2019.O/ck=search-next.aim.gHrEy2CO0Sc.L.B1.O/exm=AIvLTe/ed=1/cb=loaded_g_0/m=b,dpf";
 const GSTATIC_BRIDGED =

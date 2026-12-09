@@ -9,14 +9,11 @@ import {
   type SpoolRoot,
 } from "../bodyspool";
 
-
-
 const enc = (s: string): Uint8Array => {
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 255;
   return out;
 };
-
 
 const streamOf = (
   chunks: Uint8Array[],
@@ -32,7 +29,6 @@ const streamOf = (
       if (record) record.cancelled = true;
     },
   });
-
 
 function fakeRoot(opts: { stale?: string[]; failWritesAfter?: number } = {}) {
   const files = new Map<string, Uint8Array[]>();
@@ -162,7 +158,7 @@ describe("spoolBody (#556 replay spool)", () => {
   });
 
   it("a source dying mid-spool cleans up and frees the live budget", async () => {
-    
+
     const fake = fakeRoot();
     setSpoolRootForTests(fake.root);
     const dying = new ReadableStream<Uint8Array>({
@@ -173,7 +169,7 @@ describe("spoolBody (#556 replay spool)", () => {
     });
     await expect(spoolBody(dying, { cap: 100, totalBudget: 20 })).rejects.toThrow("source died");
     expect(fake.removed.length).toBe(1);
-    
+
     const h = await spoolBody(streamOf([enc("0123456789abcdef")]), { cap: 100, totalBudget: 20 });
     await h.release();
   });
@@ -220,11 +216,11 @@ describe("concurrent in-flight budget visibility (#628)", () => {
       },
     };
     setSpoolRootForTests({ async getDirectoryHandle() { return dir; } });
-    
+
     const a = spoolBody(streamOf([enc("0123456789")]), { cap: 100, totalBudget: 100 });
     await new Promise((r) => setTimeout(r, 30));
     await expect(spoolBody(streamOf([enc("x".repeat(95))]), { cap: 100, totalBudget: 100 })).rejects.toBeInstanceOf(SpoolCapError);
-    
+
     const c1 = spoolBody(streamOf([enc("y".repeat(90))]), { cap: 100, totalBudget: 100 });
     release();
     const ha = await a;

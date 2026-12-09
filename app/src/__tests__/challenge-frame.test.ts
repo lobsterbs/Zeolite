@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -53,7 +51,7 @@ describe("isChallengeFrameUrl (#120 shapes)", () => {
 });
 
 describe("challenge frame navigation routing (#129)", () => {
-  
+
   const mkEvent = (routeUrl: string, mode: string, destination: string, referrer: string) => {
     const armed: Promise<Response>[] = [];
     const ev = {
@@ -109,10 +107,10 @@ describe("challenge frame navigation routing (#129)", () => {
     expect(armed.length).toBe(1);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    
+
     expect(transportMock.calls).toBe(1);
     expect(served.headers.get("location")).toBeNull();
-    
+
     expect(transportMock.urls[0]).toContain("co=" + b64("https://www.google.com:443"));
   });
 

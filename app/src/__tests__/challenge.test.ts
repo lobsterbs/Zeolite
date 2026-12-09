@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { isPassChallenge } from "../cookies";
 import { b64uEncode, encodeDest, encodeDestLegacy, encodeNavHandle, NAVH, passChallengeRedirFixed, setRouteKey } from "../codec";
 
-
 describe("isPassChallenge (#52)", () => {
   it("recognizes the pass-challenge endpoint on any host", () => {
     expect(isPassChallenge("https://startpage.com/.within.website/x/cmd/anubis/api/pass-challenge")).toBe(true);
@@ -22,7 +21,6 @@ describe("isPassChallenge (#52)", () => {
     expect(isPassChallenge("not a url")).toBe(false);
   });
 });
-
 
 describe("passChallengeRedirFixed (#52 handoff)", () => {
   const ORIGIN = "https://proxy.example";
@@ -62,7 +60,6 @@ describe("passChallengeRedirFixed (#52 handoff)", () => {
   });
 });
 
-
 describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
   const ORIGIN = "https://proxy.example";
   const pcAbs = (route: string) =>
@@ -94,14 +91,12 @@ describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
     expect(passChallengeRedirFixed(foreign, ORIGIN)).toBeNull();
   });
 
-  
   it("rewrites an absolute navh handle redir to the upstream URL", () => {
     setRouteKey(b64uEncode(crypto.getRandomValues(new Uint8Array(16))));
     const token = encodeNavHandle("https://www.startpage.com/");
     expect(token).not.toBeNull();
     const fixed = passChallengeRedirFixed(pcAbs(NAVH + "/" + token!), ORIGIN);
     expect(fixed).not.toBeNull();
-    /* #144: the token carries the origin only */
     expect(new URL(fixed!).searchParams.get("redir")).toBe("https://www.startpage.com");
     setRouteKey(null);
   });
@@ -125,7 +120,6 @@ describe("passChallengeRedirFixed (absolute engine URL, anubis 1.26+)", () => {
     setRouteKey(null);
   });
 });
-
 
 describe("passChallengeRedirFixed (#258 bare engine-origin redir)", () => {
   const ORIGIN = "https://proxy.example";

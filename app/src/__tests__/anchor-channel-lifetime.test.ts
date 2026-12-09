@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
 const ROUTE = "/j/abcdefghijklmnopqrstuv";
 const DEST = "https://real.example/page";
 
@@ -75,7 +74,7 @@ describe("anchor decoding channel cleanup (#489)", () => {
       expect(ch.port1.closes).toBe(1);
       expect(ch.port2.closes).toBe(1);
       expect(ch.port1.onmessage).toBeNull();
-      
+
       ch.port2.postMessage({ ok: true, dests: [DEST, DEST] });
       expect(ch.port1.closes).toBe(1);
     });

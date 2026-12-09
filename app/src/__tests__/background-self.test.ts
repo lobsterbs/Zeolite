@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildBackgroundDocument, buildBackgroundSelf } from "../extensions/background";
 
-
-
 const LOC = {
   origin: "https://engine.example",
   href: "https://engine.example/zlsw/sw.js",
@@ -59,8 +57,6 @@ describe("background sandbox self (#560)", () => {
     expect(sandbox[Symbol.iterator]).toBeUndefined();
   });
 });
-
-
 
 type BgDoc = {
   readyState: string;

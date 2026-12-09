@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyCookieStore } from "../bootstrap/cookiestore";
 
-
-
 type PortLike = {
   onmessage: ((ev: { data: unknown }) => void) | null;
   postMessage(d: unknown): void;
@@ -28,7 +26,6 @@ function install(): { store: Record<string, unknown>; jarPort: PortLike | null }
 }
 
 const settle = () => new Promise<void>((res) => setTimeout(res, 0));
-
 
 async function ticks(until?: () => boolean, max = 200): Promise<void> {
   for (let i = 0; i < max && !(until && until()); i++) await settle();
@@ -99,7 +96,7 @@ describe("cookieStore facade (#534)", () => {
     const { store, jarPort } = install();
     jarPort!.onmessage = (ev) => {
       const d = ev.data as { cs?: { op?: string; rid?: number }; rid?: number };
-      
+
       jarPort!.postMessage({
         ok: false,
         error: "cookieStore.set: invalid cookie value",
@@ -108,7 +105,7 @@ describe("cookieStore facade (#534)", () => {
     };
     await expect((store.set as (a: unknown, b?: unknown) => Promise<void>)("n", "1; Domain=x")).rejects.toThrow(TypeError);
     await expect((store.delete as (a: unknown) => Promise<void>)("k; Path=/wrong")).rejects.toThrow(TypeError);
-    
+
     jarPort!.onmessage = (ev) => {
       const d = ev.data as { cs?: { rid?: number }; rid?: number };
       jarPort!.postMessage({ ok: true, cookie: "", items: [], rid: d.cs?.rid });

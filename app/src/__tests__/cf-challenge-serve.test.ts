@@ -3,13 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 import { challengeLoopResetForTests } from "../challengeloop";
 
-
 beforeEach(() => {
   navLoopResetForTests();
   challengeLoopResetForTests();
 });
-
-
 
 const transportMock = vi.hoisted(() => ({
   calls: 0,
@@ -205,7 +202,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(403);
     const body = await served.text();
-    
+
     expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML, "site.example"));
     expect(body).toContain(CHALLENGE_FIREWALL_SCRIPT);
     expect(body).toContain(challengeZoneLabelScript("site.example"));
@@ -242,14 +239,13 @@ describe("D1/D2: handleFetch serving (integration)", () => {
   });
 
   it("D2: resolves a context-less child realm's root-relative /cdn-cgi/ script against the open proxied page", async () => {
-    
+
     transportMock.queue.push(new Response("<!DOCTYPE html><html><head></head><body>ok</body></html>", { status: 200, headers: { "content-type": "text/html" } }));
     const nav = mkEvent(ORIGIN + encodeDestLegacy("https://site.example/"), "navigate", "document", "", "doc-1", "doc-1");
     handleFetch(nav.ev);
     await nav.armed[0]!;
     expect(VCTX.has("doc-1")).toBe(true);
 
-    
     clientsMap["blob-1"] = { type: "window", url: "blob:" + ORIGIN + "/9f2c-uuid", frameType: "nested" };
     transportMock.queue.push(new Response("window._cf_chl_opt={};", { status: 200, headers: { "content-type": "application/javascript" } }));
     const scriptUrl = ORIGIN + "/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1";
@@ -259,7 +255,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const served = await sub.armed[0]!;
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("window._cf_chl_opt={};");
-    
+
     expect(transportMock.urls.some((u) => u === "https://site.example/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=r1")).toBe(true);
   });
 
@@ -273,7 +269,7 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     const sub = mkEvent(ORIGIN + "/main.js", "no-cors", "script", ORIGIN + "/?url=https%3A%2F%2Fsite.example%2F", "shell-1");
     handleFetch(sub.ev);
     const served = await sub.armed[0]!;
-    
+
     expect(await served.text()).toBe("shell-asset");
     expect(transportMock.urls.some((u) => u.includes("site.example/main.js"))).toBe(false);
   });
@@ -287,8 +283,6 @@ describe("D1/D2: handleFetch serving (integration)", () => {
     expect(transportMock.urls.some((u) => u.includes("/cdn-cgi/"))).toBe(false);
   });
 });
-
-
 
 describe("D3: relabelChallengeZone (unit)", () => {
   it("relabels a single-quoted inline cZone and leaves every other byte alone", () => {
@@ -387,10 +381,10 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     const body = await served.text();
     expect(body).toContain("cZone: location.hostname");
     expect(body).not.toContain("cZone: 'site.example'");
-    
+
     expect(body).toBe(spliceChallengeFirewall(CHALLENGE_HTML_ZONE.replace("cZone: 'site.example'", "cZone: location.hostname"), "site.example"));
     expect(body).not.toContain("__ZL");
-    
+
     expect(served.headers.get("content-length")).toBeNull();
   });
 
@@ -413,11 +407,10 @@ describe("D3: handleFetch relabels the cZone literal in cf-mitigated docs only",
     handleFetch(ev);
     const served = await armed[0]!;
     const body = await served.text();
-    
+
     expect(body).not.toContain("cZone: location.hostname");
   });
 });
-
 
 describe("#694: the challenge storage firewall denies engine-own names in the doc realm", () => {
   const run = (w: unknown) => void new Function("window", CHALLENGE_FIREWALL_SCRIPT)(w);
@@ -498,7 +491,6 @@ describe("spliceChallengeFirewall tag matching", () => {
     expect(performance.now() - t).toBeLessThan(1000);
   });
 });
-
 
 describe("D4: challenge zone label (#809)", () => {
   const LABEL = challengeZoneLabelScript("site.example");

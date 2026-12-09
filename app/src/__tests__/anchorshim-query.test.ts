@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { anchorVirtual, applyAnchorShim } from "../bootstrap/anchorshim";
 
-
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -44,14 +42,13 @@ describe("anchor shim query-shape routes (#418)", () => {
       location: { href: LOC },
     };
     applyAnchorShim(w);
-    /* pending read: the memo is empty */
     expect(anchorVirtual(attr)).toBeUndefined();
     for (let i = 0; i < 300 && sent.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(sent.length).toBe(1);
     expect(sent[0].type).toBe("zl:decodeRoutes");
-    
+
     expect(sent[0].routes).toEqual([attr, abs]);
     ports[0].postMessage({ ok: true, dests: [dest, dest] });
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockedPageNotice } from "../request";
 
-
-
 describe("blockedPageNotice (#643)", () => {
   it("delivers once per (client, destination), with the honest message shape", () => {
     const sent: Array<{ id: string; msg: unknown }> = [];
@@ -42,7 +40,7 @@ describe("blockedPageNotice (#643)", () => {
       expect(blockedPageNotice("bn-cap", "https://cap.test/" + i, "rules", deliver)).toBe(true);
     }
     expect(emitted).toBe(300);
-    
+
     expect(blockedPageNotice("bn-cap", "https://cap.test/0", "rules", deliver)).toBe(true);
     expect(emitted).toBe(301);
   });

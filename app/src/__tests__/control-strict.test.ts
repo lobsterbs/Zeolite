@@ -20,8 +20,6 @@ import { persistRoute } from "../request";
 import { b64uEncode, looksKeyedToken, routeCodec, setRouteKey } from "../codec";
 import { setStrictOpacity, strictOpacityEnabled } from "../swstate";
 
-
-
 const mkEvent = (sourceUrl: string, msg: ControlMessage) => {
   const posted: unknown[] = [];
   const ev = {

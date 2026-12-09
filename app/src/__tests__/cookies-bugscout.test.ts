@@ -1,5 +1,3 @@
-
-
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -42,7 +40,6 @@ function rec(over: Partial<Record<string, unknown>> = {}): Record<string, unknow
   };
 }
 
-
 const AGE_LIMIT_MS = 34560000 * 1000;
 
 function expectCapped(expires: number, before: number): void {
@@ -55,10 +52,9 @@ describe("cookie jar bug-scout (#614)", () => {
     const r1 = applySetCookie("https://a.example/", resp(["__secure-k=1"]));
     expect(r1[0].stored).toBe(false);
     expect(r1[0].rejected).toBe("prefix requires secure");
-    /* A case-variant spelling that satisfies every invariant stores. */
     const r2 = applySetCookie("https://a.example/", resp(["__HOST-k=1; Secure; Path=/"]));
     expect(r2[0].stored).toBe(true);
-    
+
     const r3 = applySetCookie("https://a.example/", resp(["__host-k=1; Secure; Domain=a.example"]));
     expect(r3[0].stored).toBe(false);
     expect(r3[0].rejected).toBe("__Host- requires host-only and path /");
@@ -67,17 +63,17 @@ describe("cookie jar bug-scout (#614)", () => {
   });
 
   it("ignores attribute values carrying control characters", () => {
-    
+
     const r = applySetCookie("https://a.example/x/y", resp(["k=1; Path=/evil\u001dpath"]));
     expect(r[0].stored).toBe(true);
-    
+
     expect(cookieHeaderFor("https://a.example/x/other")).toBe("k=1");
   });
 });
 
 describe("bugscout2: 5.1.1 year windowing applies to the year-value (RFC 6265 5.1.1 steps 3-4)", () => {
   it("zero-padded 3- and 4-digit years window like 2-digit ones", () => {
-    
+
     expect(parseCookieDate("Wed, 09 Jun 069 10:18:14 GMT")).toBe(Date.UTC(2069, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Wed, 09 Jun 0069 10:18:14 GMT")).toBe(Date.UTC(2069, 5, 9, 10, 18, 14));
     expect(parseCookieDate("Thu, 01 Jan 0070 00:00:00 GMT")).toBe(Date.UTC(1970, 0, 1));
@@ -87,24 +83,23 @@ describe("bugscout2: 5.1.1 year windowing applies to the year-value (RFC 6265 5.
   it("non-padded years outside the window fail closed (unchanged)", () => {
     expect(parseCookieDate("Wed, 09 Jun 999 10:18:14 GMT")).toBeNull();
     expect(parseCookieDate("Wed, 09 Jun 1500 10:18:14 GMT")).toBeNull();
-    
+
     expect(parseCookieDate("Sun, 32 Jun 2021 10:18:14 GMT")).toBeNull();
     expect(parseCookieDate("Sun, 99 Jun 2021 10:18:14 GMT")).toBeNull();
-    /* leap seconds cannot be represented */
     expect(parseCookieDate("Wed, 09 Jun 2021 10:18:60 GMT")).toBeNull();
   });
 });
 
 describe("bugscout2: Domain=. degrades to host-only (bis 5.6 steps 7+10)", () => {
   it("a Domain value that is empty after the leading-dot strip is ignored", () => {
-    
+
     const r = applySetCookie("https://accounts.example.com/", resp(["k=1; Domain=."]));
     expect(r[0].stored).toBe(true);
     const list = [...jarSnapshot().values()][0];
     expect(list[0].hostOnly).toBe(true);
     expect(list[0].domain).toBe("accounts.example.com");
     expect(cookieHeaderFor("https://accounts.example.com/")).toBe("k=1");
-    
+
     expect(cookieHeaderFor("https://x.accounts.example.com/")).toBeNull();
     expect(documentCookieRead("https://x.accounts.example.com/")).toBe("");
   });
@@ -218,12 +213,11 @@ describe("bugscout3: a scope clear spans buckets (the #337/#49 cross-bucket clas
   it("clears a sibling-stored Domain cookie of the cleared origin", () => {
     applySetCookie("https://sub.example.com/", resp(["sid=1; Domain=example.com; Path=/"]));
     applySetCookie("https://example.com/", resp(["own=2"]));
-    
+
     const r = jarClearScope(undefined, "https://example.com/");
     expect(r.ok).toBe(true);
     expect(r.cookies).toBe(2);
     expect(cookieHeaderFor("https://example.com/")).toBeNull();
-    /* record-level semantics: the Domain cookie is gone everywhere */
     expect(cookieHeaderFor("https://sub.example.com/")).toBeNull();
   });
 

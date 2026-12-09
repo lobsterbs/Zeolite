@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
 }));
@@ -27,10 +25,8 @@ const MODULE = "https://site.example/assets/app.js";
 const RAW_BODY =
   'const Bg={en:()=>pt(()=>import("./index-BynxPbO3.js"),[])};';
 
-
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const ROUTE_TAIL = new RegExp(esc(currentPrefix()) + "([A-Za-z0-9_-]+)");
-
 
 const mkEvent = (routeUrl: string, destination: string) => {
   const armed: Promise<Response>[] = [];
@@ -100,7 +96,7 @@ describe("cache-hit JS transform parity (#134)", () => {
     expect(served.status).toBe(200);
     expect(served.headers.get("content-type")).toContain("application/javascript");
     const body = await served.text();
-    
+
     expect(body).not.toContain('import("./index-BynxPbO3.js")');
     const m = ROUTE_TAIL.exec(body);
     expect(m).toBeTruthy();
@@ -108,7 +104,6 @@ describe("cache-hit JS transform parity (#134)", () => {
       "https://site.example/assets/index-BynxPbO3.js",
     );
     expect(transportMock.calls).toBe(0);
-    /* the repaired copy heals the stored entry once */
     for (let i = 0; i < 100 && puts.length === 0; i++)
       await new Promise((r) => setTimeout(r, 10));
     expect(puts.length).toBe(1);

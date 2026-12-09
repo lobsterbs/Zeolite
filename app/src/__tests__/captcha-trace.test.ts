@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   queue: [] as Response[],
@@ -37,7 +35,6 @@ vi.mock("../ws-runtime", () => ({
     closeAll: () => {},
   },
 }));
-
 
 vi.mock("../transform", () => ({
   initTransform: () => {},
@@ -98,7 +95,7 @@ describe("provider classification (#451)", () => {
     expect(classifyProvider("https://challenges.cloudflare.com/turnstile/v0/g/x")).toBe("turnstile");
     expect(classifyProvider("https://hcaptcha.com/getcaptcha/abc")).toBe("hcaptcha");
     expect(classifyProvider("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html")).toBe("hcaptcha");
-    
+
     expect(classifyProvider("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe("recaptcha");
     expect(classifyProvider("https://www.gstatic.com/angular/x.js")).toBe("unknown");
     expect(classifyProvider("https://www.google.com/maps/embed/v1?key=k")).toBe("unknown");
@@ -122,12 +119,11 @@ describe("provider classification (#451)", () => {
     for (const u of corpus) {
       expect(classifyProvider(u) !== "unknown").toBe(isChallengeFrameUrl(u));
     }
-    
+
     expect(classifyProvider("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe("recaptcha");
     expect(isChallengeFrameUrl("https://www.gstatic.com/recaptcha/releases/abc/api.js")).toBe(false);
   });
 
-  /* #451 follow-up: the request/response seam classifications */
   it("classifies challenge traffic hosts, narrow on the shared hosts", () => {
     expect(challengeHostHint("https://www.google.com/recaptcha/api.js")).toBe("recaptcha");
     expect(challengeHostHint("https://www.gstatic.com/recaptcha/releases/x/api.js")).toBe("recaptcha");
@@ -192,19 +188,17 @@ describe("per-attempt stage records (#451)", () => {
     const s = snap();
     expect(s.attempts.length).toBe(3);
     const byId = new Map(s.attempts.map((x) => [x.attemptId, x]));
-    
+
     expect(byId.get("zl-t-a-1")!.stages).toEqual([
       { stage: "ASSET_LOAD", ts: T0, outcome: "other-status", url: "https://newassets.hcaptcha.com/captcha/v1/config", note: "widget asset" },
     ]);
     expect(byId.get("zl-t-a-1")!.closed).toBe(false);
     expect(byId.get("zl-t-a-1")!.provider).toBe("hcaptcha");
-    /* the verify-403 flow: submission then outcome, closed, timed */
     const b = byId.get("zl-t-b-1")!;
     expect(b.stages.map((x) => [x.stage, x.outcome])).toEqual([["SUBMISSION", undefined], ["VERIFY_OUTCOME", "403"]]);
     expect(b.closed).toBe(true);
     expect(b.stages[1]!.ms).toBe(30);
     expect(b.stages[1]!.transport).toBe("wisp");
-    /* the verify-429 flow: same shape, different outcome class */
     const c = byId.get("zl-t-c-1")!;
     expect(c.stages[1]!.outcome).toBe("429");
     expect(c.closed).toBe(true);
@@ -213,7 +207,7 @@ describe("per-attempt stage records (#451)", () => {
   it("two concurrent clientIds never mix attempts (cross-session isolation)", () => {
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-x-1", clientId: "sess-x", ts: T0, stage: "FRAME_HANDSHAKE", url: "https://www.google.com/recaptcha/api2/anchor?k=A" });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-y-1", clientId: "sess-y", ts: T0 + 1, stage: "FRAME_HANDSHAKE", url: "https://challenges.cloudflare.com/cf-turnstile-challenge" });
-    
+
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-x-2", clientId: "sess-x", ts: T0 + 5, stage: "ASSET_LOAD", outcome: "200", url: "https://www.google.com/recaptcha/api.js" });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-y-2", clientId: "sess-y", ts: T0 + 6, stage: "SUBMISSION", url: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/flow/ov1/x" });
     const s = snap();
@@ -224,7 +218,7 @@ describe("per-attempt stage records (#451)", () => {
     expect(y.length).toBe(1);
     expect(x[0]!.provider).toBe("recaptcha");
     expect(y[0]!.provider).toBe("turnstile");
-    
+
     expect(x[0]!.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "ASSET_LOAD"]);
     expect(y[0]!.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "SUBMISSION"]);
     expect(x[0]!.attemptId).toBe("zl-t-x-1");
@@ -274,7 +268,6 @@ describe("per-attempt stage records (#451)", () => {
     const stages = s.attempts[0]!.stages;
     expect(stages.length).toBe(16);
     expect(s.droppedStages).toBe(4);
-    /* the OLDEST records were evicted, the newest survive */
     expect(stages[0]!.url).toBe("https://newassets.hcaptcha.com/4");
     expect(stages[15]!.url).toBe("https://newassets.hcaptcha.com/19");
   });
@@ -298,7 +291,6 @@ describe("per-attempt stage records (#451)", () => {
     expect(raw).not.toContain("LEAK6");
     expect(raw).not.toContain("g-recaptcha-response=LEAK");
     expect(raw).toContain("[redacted]");
-    /* non-secret query parts survive redactSecrets untouched */
     expect(raw).toContain("reason=q");
   });
 
@@ -314,7 +306,7 @@ describe("per-attempt stage records (#451)", () => {
   });
 
   it("an engine that never sees a challenge holds no trace state", () => {
-    
+
     expect(snap()).toEqual({ attempts: [], droppedAttempts: 0, droppedStages: 0 });
     CAPTCHA_TRACE.observe({ attemptId: "zl-t-n-1", ts: T0, stage: "FRAME_HANDSHAKE", url: "https://challenges.cloudflare.com/x" });
     expect(snap().attempts.length).toBe(1);
@@ -322,7 +314,6 @@ describe("per-attempt stage records (#451)", () => {
     expect(snap()).toEqual({ attempts: [], droppedAttempts: 0, droppedStages: 0 });
   });
 });
-
 
 describe("challenge emit points feed the trace (#451)", () => {
   const mkEvent = (routeUrl: string, mode: string, destination: string, referrer: string) => {
@@ -380,7 +371,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     const a = s.attempts[0]!;
     expect(a.provider).toBe("turnstile");
     expect(a.clientId).toBe("chal-1-new");
-    
+
     expect(a.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "FRAME_HANDSHAKE"]);
     expect(a.stages[0]!.url).not.toContain("token=LEAK8");
     expect(a.stages[0]!.url).toContain("[redacted]");
@@ -398,14 +389,14 @@ describe("challenge emit points feed the trace (#451)", () => {
     const served = await armed[0]!;
     expect(served.status).toBe(200);
     const s = snap();
-    
+
     expect(s.attempts.length).toBe(1);
     const a = s.attempts[0]!;
     expect(a.provider).toBe("recaptcha");
     expect(a.attemptId).not.toBe("");
     expect(a.stages.map((r) => r.stage)).toEqual(["FRAME_HANDSHAKE", "FRAME_HANDSHAKE", "FRAME_HANDSHAKE"]);
     expect(a.stages[2]!.outcome).toBe("200");
-    
+
     for (const r of a.stages) expect(r.url).toContain("https://www.google.com/recaptcha/");
   });
 
@@ -418,7 +409,7 @@ describe("challenge emit points feed the trace (#451)", () => {
     await armed[0]!;
     const s = snap();
     expect(s.attempts.length).toBe(1);
-    
+
     expect(s.attempts[0]!.stages.map((r) => r.stage)).toEqual([
       "ASSET_LOAD",
       "ASSET_LOAD",
@@ -428,7 +419,6 @@ describe("challenge emit points feed the trace (#451)", () => {
     expect(s.attempts[0]!.stages[2]!.outcome).toBe("200");
   });
 
-  
   it("a verify-family request records SUBMISSION then closes on the response outcome", async () => {
     const verify = "https://www.google.com/recaptcha/api2/userverify?k=KEY&v=V";
     const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(verify), "cors", "empty", "");
@@ -439,13 +429,11 @@ describe("challenge emit points feed the trace (#451)", () => {
     const a = s.attempts[0]!;
     expect(a.provider).toBe("recaptcha");
     expect(a.stages.map((r) => r.stage)).toEqual(["SUBMISSION", "VERIFY_OUTCOME"]);
-    /* verify-family records stay URL-less */
     expect(a.stages.every((r) => r.url === undefined)).toBe(true);
     expect(a.stages[1]!.outcome).toBe("200");
     expect(a.closed).toBe(true);
   });
 
-  
   it("an asset-host script load records ASSET_LOAD with its response outcome", async () => {
     const js = "https://www.gstatic.com/recaptcha/releases/abc/api.js";
     const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(js), "no-cors", "script", "");
@@ -460,7 +448,6 @@ describe("challenge emit points feed the trace (#451)", () => {
     expect(a.stages[1]!.outcome).toBe("200");
   });
 });
-
 
 describe("zl:captchaTrace control message (#451)", () => {
   const mkMsgEvent = (sourceUrl: string, msg: ControlMessage) => {
