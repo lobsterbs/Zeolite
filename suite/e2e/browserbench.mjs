@@ -12,6 +12,8 @@ import { chromium } from "playwright";
 // errors to JSON: scores measure performance, page errors and failed
 // tests gate on bugs.
 // Usage: node suite/e2e/browserbench.mjs [--mode full|smoke] [--suites jetstream,speedometer,motionmark] [--out suite/browserbench.json]
+// Set BB_CHANNEL (e.g. "chrome") to launch that browser channel instead of the
+// bundled Chromium; CI installs the latest stable Google Chrome.
 
 const ENGINE_PORT = Number(process.env.ZL_E2E_PORT ?? 6002);
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
@@ -84,7 +86,11 @@ const SUITES = {
       ? "https://" + HOST + "/JetStream3.0/?test=sqlite3-wasm&startAutomatically=true&iterationCount=1"
       : "https://" + HOST + "/JetStream3.0/?startAutomatically=true",
     start: null,
-    timeoutMs: 25 * 60 * 1000,
+    // Full suite through the engine needs far more than the bundled-browser
+    // 25-minute cap on a shared runner (the pre-fix runs were still mid-suite
+    // at 25 min); 55 min fits the observed pace with the stability check ending
+    // it early once the score settles.
+    timeoutMs: 55 * 60 * 1000,
     state: jetstreamState,
     extract: jetstreamExtract,
   },
@@ -218,7 +224,10 @@ async function runSuite(context, cfg) {
 
 async function main() {
   await startEngine();
-  const browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
+  const browser = await chromium.launch({
+    args: ["--disable-dev-shm-usage"],
+    ...(process.env.BB_CHANNEL ? { channel: process.env.BB_CHANNEL } : {}),
+  });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   // Default full set is jetstream + speedometer: both expose a text results
 // DOM. motionmark renders to canvas and is opt-in via --suites motionmark.

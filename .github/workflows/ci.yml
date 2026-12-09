@@ -1014,7 +1014,9 @@ jobs:
 
   browserbench:
     # Browserbench.org suites (JetStream 3.0, Speedometer 3.1) driven
-    # through the engine in headless Chromium by suite/e2e/browserbench.mjs.
+    # through the engine in headless Google Chrome (latest stable, installed
+    # via BB_CHANNEL=chrome; the bundled Chromium 131 predates RegExp.escape
+    # that JetStream 3.0 uses) by suite/e2e/browserbench.mjs.
     # Scores measure performance; page errors and unfinished suites are a
     # hard gate on bugs. Full suites on push/nightly/dispatch, a single-test
     # JetStream smoke on PRs to keep merge latency low. Scores are
@@ -1023,10 +1025,11 @@ jobs:
     # MotionMark renders to canvas and is opt-in:
     #   node suite/e2e/browserbench.mjs --suites jetstream,speedometer,motionmark
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     needs: wasm
     env:
       BB_MODE: ${{ github.event_name == 'pull_request' && 'smoke' || 'full' }}
+      BB_CHANNEL: chrome
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -1059,11 +1062,11 @@ jobs:
           npm run build
       - name: Build zeolite-server
         run: cargo build -p zeolite-server --release --locked
-      - name: Install Playwright Chromium
+      - name: Install latest Google Chrome
         run: |
           cd suite/e2e
           npm install
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chrome
       - name: Browserbench suites through the engine
         run: node suite/e2e/browserbench.mjs --mode "$BB_MODE"
       - uses: actions/upload-artifact@v4
