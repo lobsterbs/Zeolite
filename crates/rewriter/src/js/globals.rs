@@ -361,6 +361,15 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
             return None;
         }
     };
+    // Most parseable bundles hold nothing to rename (corpus: 55% of
+    // bytes). Every edit arm below keys on a syntactic trigger first and
+    // only then consults scopes, so a body with no trigger skips the
+    // semantic build and both walks (the build costs about as much as
+    // the parse itself).
+    // shortcut: a bare top/parent reference (often a local) still forces the build in page mode, scope-free analysis cannot tell it from the global; upgrade by tracking declarations if page-mode profiles justify it.
+    if !has_trigger(&program, frame, sentinel) {
+        return Some(Vec::new());
+    }
     let built = SemanticBuilder::new().build(&program);
     let semantic = built.semantic;
 
@@ -383,6 +392,89 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
     w.visit_program(&program);
     w.edits.sort_by_key(|(s, _, _)| *s);
     Some(w.edits)
+}
+
+/// Scope-free superset of every node the Walker can edit: one arm per
+/// Walker arm, with the scope and native-target checks left out (they
+/// only ever suppress an edit). Keep in step with Walker::enter_node:
+/// a new arm needs its trigger here, and the corpus differential in
+/// tests (`gate_is_a_superset_of_the_walker`) is the net.
+struct TriggerScan {
+    frame: bool,
+    sentinel: bool,
+    hit: bool,
+}
+
+/// Mirrors the Walker's outer shape for a member read: the property
+/// name and the receiver's identifier name decide whether an arm can
+/// fire at all (scope checks come later). `location` fires for any
+/// receiver (the bracket rewrite), the rest need a named receiver.
+fn member_trigger(prop: &str, obj: &Expression, frame: bool, sentinel: bool) -> bool {
+    if prop == "location" {
+        return true;
+    }
+    let Expression::Identifier(id) = obj else {
+        return false;
+    };
+    let o = id.name.as_str();
+    match prop {
+        "URL" | "documentURI" | "baseURI" => o == "document",
+        "origin" => WINDOW_CLASS.contains(&o),
+        "domain" => WINDOW_CLASS.contains(&o) || o == "document",
+        "top" | "parent" => (sentinel || !frame) && WINDOW_CLASS.contains(&o),
+        _ => false,
+    }
+}
+
+fn syn_framing_side(e: &Expression) -> bool {
+    match e {
+        Expression::Identifier(id) => WINDOW_IDENTS.contains(&id.name.as_str()),
+        Expression::StaticMemberExpression(m) => {
+            WINDOW_IDENTS.contains(&m.property.name.as_str())
+                && matches!(&m.object, Expression::Identifier(_))
+        }
+        Expression::ParenthesizedExpression(p) => syn_framing_side(&p.expression),
+        _ => false,
+    }
+}
+
+impl<'a> Visit<'a> for TriggerScan {
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        if self.hit {
+            return;
+        }
+        self.hit = match kind {
+            AstKind::IdentifierReference(id) => {
+                let n = id.name.as_str();
+                n == "location" || (matches!(n, "top" | "parent") && (self.sentinel || !self.frame))
+            }
+            AstKind::StaticMemberExpression(m) => member_trigger(
+                m.property.name.as_str(),
+                &m.object,
+                self.frame,
+                self.sentinel,
+            ),
+            AstKind::ComputedMemberExpression(m) => fold_computed_key(&m.expression)
+                .is_some_and(|k| member_trigger(&k, &m.object, self.frame, self.sentinel)),
+            AstKind::BinaryExpression(b) => {
+                !self.frame
+                    && matches!(b.operator.as_str(), "==" | "===" | "!=" | "!==")
+                    && syn_framing_side(&b.left)
+                    && syn_framing_side(&b.right)
+            }
+            _ => false,
+        };
+    }
+}
+
+fn has_trigger(program: &oxc_ast::ast::Program, frame: bool, sentinel: bool) -> bool {
+    let mut t = TriggerScan {
+        frame,
+        sentinel,
+        hit: false,
+    };
+    t.visit_program(program);
+    t.hit
 }
 
 impl Walker<'_, '_> {
@@ -2215,5 +2307,32 @@ mod origin_tests {
             rewrite_eval_calls(&out),
             out.replace("eval(x)", "eval(__zlRG(x))")
         );
+    }
+
+    /// The semantic-free gate must never hide a rename: bodies whose
+    /// only trigger shape is guarded by scope still rename (or not)
+    /// exactly as before, and trigger-free bodies come back verbatim.
+    #[test]
+    fn trigger_gate_matches_the_walker() {
+        // No trigger shape at all: verbatim (and no parse-failure noise).
+        let plain = "var a = 1; function f(x){ return x.top + y.origin + z.URL; } f(a);";
+        assert_eq!(rewrite_globals(plain), plain);
+        // Each trigger family still reaches the walker.
+        assert_eq!(
+            rewrite_globals("var u = document.URL;"),
+            "var u = __zlDocURL;".replace("__zlDocURL", DOC_URL)
+        );
+        assert!(rewrite_globals("var o = self.origin;").contains(VLOC_ORIGIN));
+        assert!(rewrite_globals("var d = window['domain'];").contains(DOC_DOMAIN));
+        assert!(
+            rewrite_globals("x.location.href = 1; var q = a.location;").contains("__zlLocation")
+        );
+        assert_eq!(
+            rewrite_globals("if (window === top) go();"),
+            "if (self === self) go();"
+        );
+        // A shadowed receiver passes the gate and stays native.
+        let shadow = "function f(document){ return document.URL; }";
+        assert_eq!(rewrite_globals(shadow), shadow);
     }
 }
