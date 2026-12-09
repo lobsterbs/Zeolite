@@ -1,13 +1,9 @@
-
-
 export interface NavRec {
   token: string;
-  /** Absolute expiry of the minted token (ms epoch). */
   exp: number;
   root?: string;
-  /** Target origin the token names. */
   origin: string;
-  
+
   at: number;
 }
 
@@ -59,13 +55,11 @@ function readRec(v: NavRec | GlobalRec | undefined): NavRec | null {
   return v;
 }
 
-
 export function navGetSync(clientId: string, u: URL): NavRec | null {
   const hit = readRec(mem.get(ckey(clientId, u)));
   if (hit) return hit;
   return readRec(mem.get(pkey(u)));
 }
-
 
 export async function navGet(clientId: string, u: URL): Promise<NavRec | null> {
   const hit = navGetSync(clientId, u);
@@ -91,7 +85,6 @@ export async function navGet(clientId: string, u: URL): Promise<NavRec | null> {
   }
 }
 
-
 export async function navGetPath(u: URL): Promise<NavRec | null> {
   const k = ppkey(u);
   const hit = readRec(mem.get(k));
@@ -112,7 +105,6 @@ export async function navGetPath(u: URL): Promise<NavRec | null> {
   }
 }
 
-
 export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
   const ck = ckey(clientId, u);
   const pk = pkey(u);
@@ -128,7 +120,7 @@ export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
     g = { rec, ambiguous: false };
   }
   mem.set(pk, g);
-  
+
   const ppk = ppkey(u);
   const ppPrev = mem.get(ppk);
   let ppg: GlobalRec;
@@ -156,10 +148,8 @@ export function navPut(clientId: string, u: URL, rec: NavRec): Promise<void> {
         }),
     )
     .catch(() => {
-      /* persistence is best-effort; the live worker still serves */
     });
 }
-
 
 export async function navHydrate(): Promise<void> {
   if (typeof indexedDB === "undefined") return;
@@ -197,10 +187,8 @@ export async function navHydrate(): Promise<void> {
       });
     }
   } catch {
-    /* hydration is best-effort */
   }
 }
-
 
 export function navStoreReset(): void {
   mem.clear();

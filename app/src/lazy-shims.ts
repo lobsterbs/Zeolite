@@ -1,10 +1,6 @@
-
 import { pageErrHandler } from "./bootstrap/pageerr";
 import { updateNoticeHandler } from "./bootstrap/update";
 
-/* #821: on-demand shim payload. Fetched by the SW and eval'd in the page by
-   bootstrap/lazy.ts on first use; each installer takes the stashed events
-   that fired before the payload arrived and replays them. */
 const w = window as unknown as Record<string, unknown>;
 
 w.__zlLazyShims = {
@@ -17,7 +13,6 @@ w.__zlLazyShims = {
       try {
         h(ev as MessageEvent);
       } catch {
-        /* one bad replayed event must not block the rest */
       }
     }
   },
@@ -32,7 +27,6 @@ w.__zlLazyShims = {
       try {
         h(ev as Event);
       } catch {
-        /* one bad replayed event must not block the rest */
       }
     }
   },

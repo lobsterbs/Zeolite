@@ -1,68 +1,55 @@
-
-
 import { redactSecrets, traceClient } from "./diag";
-
-/* ---- Network inspector log (Phase 4) -------------------------------- */
-
 
 export interface NetEntry {
   clientId?: string;
   seq: number;
   ts: number;
   method: string;
-  
+
   path: string;
-  /** Real destination URL. */
   dest: string;
   status: number;
-  
+
   ms: number;
-  /** Response body size: content-length when present, else -1. */
   bytes: number;
-  
+
   verdict?: string;
-  
+
   rtype: string;
-  
+
   rewritten?: string;
   err?: string;
-  /** Diagnostics trace identifier, joinable with zl:getDiag events. */
   traceId?: string;
-  
+
   transport?: "NativeTransit" | "RewriteFallback" | "Blocked" | "browser" | "engine" | "Relay" | "policy";
-  /** Machine-readable reason when the decision was RewriteFallback. */
   fallbackReason?: string;
-  
+
   finalDest?: string;
-  
+
   detail?: NetDetail;
 }
 
-
 export interface NetDetail {
-  
+
   internalUrl: string;
-  /** Time until response headers, ms. */
   ttfb: number;
-  
+
   foldSource?: string;
-  
+
   initiator?: string;
-  
+
   initiatorType?: string;
-  /** Stored raw; redacted at the pull path (#822). */
   reqHeaders?: Record<string, string>;
-  
+
   wireHeaders?: Record<string, string>;
-  
+
   requestBody?: string;
-  
+
   stages?: Record<string, number>;
-  /** Stored raw; redacted at the pull path (#822). */
   respHeaders?: Record<string, string>;
-  
+
   cookies?: string[];
-  
+
   crossOrigin?: boolean;
 }
 
@@ -80,8 +67,6 @@ function redactHeaders(v?: Record<string, string>): Record<string, string> | und
   return v && Object.fromEntries(Object.entries(v).map(([k, value]) => [k, redactHeaderValue(k, value)]));
 }
 
-/* #822: the ring stores raw entries; every pull path redacts through
-   redactNetEntry, so no export shape can carry a secret. */
 export function redactNetEntry(e: NetEntry): NetEntry {
   const d = e.detail;
   return {
@@ -110,7 +95,6 @@ export function netLogPush(entry: Omit<NetEntry, "seq" | "ts">): void {
   if (netLog.length > NET_LIMIT) netLog.shift();
 }
 
-
 export function netLogAnnotateRewrite(traceId: string, reason: string): void {
   for (let i = netLog.length - 1; i >= 0; i--) {
     if (netLog[i].traceId === traceId) {
@@ -120,8 +104,6 @@ export function netLogAnnotateRewrite(traceId: string, reason: string): void {
   }
 }
 
-
-/* #822: stores the raw value; redaction happens at the pull path. */
 export function flatRed(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   headers.forEach((v, k) => {
@@ -131,19 +113,15 @@ export function flatRed(headers: Headers): Record<string, string> {
   return out;
 }
 
-
 let netGeneration = Date.now();
-
 
 export function stampNetGeneration(): void {
   netGeneration = Date.now();
 }
 
-/** Current generation, for delta-poll replies (zl:getNetLog/zl:getTracing). */
 export function netLogGeneration(): number {
   return netGeneration;
 }
-
 
 export function netLogSince(since: number, clientId?: string): NetEntry[] {
   return netLog
@@ -151,8 +129,6 @@ export function netLogSince(since: number, clientId?: string): NetEntry[] {
     .map(redactNetEntry);
 }
 
-/** Current ring cursor (zl:recordStart captures it). */
 export function netLogCursor(): number {
   return netSeq;
 }
-

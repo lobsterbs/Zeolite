@@ -1,5 +1,3 @@
-
-
 const ALG = "AES-256-GCM/PBKDF2-SHA256";
 export const SESSION_ITERATIONS = 120_000;
 
@@ -16,7 +14,6 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 
 export function b64encode(bytes: Uint8Array): string {
   let out = "";
@@ -35,7 +32,7 @@ export function b64encode(bytes: Uint8Array): string {
 export function b64decode(s: string): Uint8Array {
   const stripped = s.replace(/=+$/, "");
   if (/[^A-Za-z0-9+/]/.test(stripped)) throw new Error("bad base64");
-  
+
   // trailing 6-bit group used to be silently dropped.
   if (stripped.length % 4 === 1) throw new Error("bad base64");
   const out = new Uint8Array(Math.floor((stripped.length * 3) / 4));
@@ -66,7 +63,6 @@ async function deriveKey(pass: string, salt: Uint8Array, iter: number): Promise<
   );
 }
 
-/** Encrypt any JSON-serializable payload into a session blob. */
 export async function encryptSession(passphrase: string, payload: unknown): Promise<SessionBlob> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -86,11 +82,10 @@ export async function encryptSession(passphrase: string, payload: unknown): Prom
   };
 }
 
-
 export async function decryptSession(passphrase: string, blob: unknown): Promise<unknown> {
   if (typeof blob !== "object" || blob === null) throw new Error("not a session blob");
   const b = blob as Partial<SessionBlob>;
-  
+
   if (b.zlSession !== 1 || b.alg !== ALG || typeof b.iter !== "number" || b.iter < 1 || b.iter > 1_000_000) {
     throw new Error("not a Zeolite session blob");
   }

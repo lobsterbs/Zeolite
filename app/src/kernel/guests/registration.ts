@@ -1,5 +1,3 @@
-
-
 export interface GuestRegistrationIdentity {
   readonly origin: string;
   readonly scope: string;
@@ -26,7 +24,7 @@ export function canonicalGuestRegistration(
       !/^https?:$/.test(script.protocol) || !/^https?:$/.test(scope.protocol)) {
     throw new TypeError("Service Worker script and scope must share the verified page origin");
   }
-  
+
   const badPath = /%(?:2f|5c)/i;
   if (badPath.test(script.pathname) || badPath.test(scope.pathname) ||
       script.hash || scope.hash || scope.search || script.username || script.password) {
@@ -34,7 +32,6 @@ export function canonicalGuestRegistration(
   }
   return { origin: page.origin, scriptURL: script.href, scope: scope.href };
 }
-
 
 export function validateStoredGuestRegistration(
   pageUrl: string,
@@ -52,7 +49,6 @@ export function validateStoredGuestRegistration(
   }
 }
 
-
 export function guestScopeMatches(scopeUrl: string, requestUrl: string): boolean {
   try {
     const scope = new URL(scopeUrl);
@@ -63,7 +59,6 @@ export function guestScopeMatches(scopeUrl: string, requestUrl: string): boolean
     return false;
   }
 }
-
 
 export class GuestRegistrationRegistry {
   private readonly byKey = new Map<string, GuestRegistrationIdentity>();

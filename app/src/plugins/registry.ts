@@ -1,5 +1,3 @@
-
-
 import type { PluginHooks } from "../plugins";
 import { register as sampleObserver } from "./sample-observer";
 

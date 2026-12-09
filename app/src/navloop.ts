@@ -1,10 +1,8 @@
-
 import { DIAG, type DiagEvent } from "./diag";
 
 export const NAVLOOP_WINDOW_MS = 30_000;
 export const NAVLOOP_THRESHOLD = 3;
 const NAVLOOP_CAP = 128;
-/* Unanswered-upstream sampling: bounded, only recent rows count. */
 const UNANSWERED_WINDOW_MS = 60_000;
 const UNANSWERED_SAMPLES = 4;
 const UNANSWERED_SAMPLE_URL_MAX = 120;
@@ -15,12 +13,11 @@ export interface NavLoopHit {
   clientId: string;
   destination: string;
   traceId?: string;
-  
+
   user?: boolean;
 }
 
 let hits: NavLoopHit[] = [];
-
 
 export function navLoopVerdict(
   windowHits: NavLoopHit[],
@@ -31,7 +28,6 @@ export function navLoopVerdict(
   if (same.length < NAVLOOP_THRESHOLD) return null;
   return { count: same.length, spanMs: now - same[0].ts };
 }
-
 
 export function unansweredUpstreams(now: number): { total: number; samples: string[] } {
   const all = DIAG.eventsSince(0);
@@ -106,7 +102,6 @@ export function recordNavigation(
   recordNavigationAt(dest, clientId, Date.now(), destination ?? "", traceId, user);
 }
 
-
 const NAVLOOP_BYPASS_CAP = 64;
 const bypasses = new Set<string>();
 
@@ -119,7 +114,6 @@ export function armNavLoopBypass(dest: string): void {
   }
 }
 
-
 export function navLoopBlockedAt(dest: string, now: number): boolean {
   if (bypasses.has(dest)) {
     bypasses.delete(dest);
@@ -127,7 +121,7 @@ export function navLoopBlockedAt(dest: string, now: number): boolean {
   }
   const same = hits.filter((h) => h.url === dest && now - h.ts <= NAVLOOP_WINDOW_MS);
   if (same.length < NAVLOOP_THRESHOLD) return false;
-  
+
   const perClient = new Map<string, number>();
   for (const h of same) {
     if (h.clientId === "") continue;
@@ -154,7 +148,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-
 export function navLoopBreakHtml(dest: string): string {
   const safe = JSON.stringify(dest);
   return "<!doctype html><meta charset=utf-8><title>Reload loop paused</title>" +
@@ -169,7 +162,6 @@ export function navLoopBreakHtml(dest: string): string {
     "else{location.reload();}};})();</scr" + "ipt></body>";
 }
 
-/* Test seam: reset the window between tests. */
 export function navLoopResetForTests(): void {
   hits = [];
   bypasses.clear();

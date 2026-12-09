@@ -1,5 +1,3 @@
-
-
 import { deliverySuccess, deliveryFailure, TransportDeliveryError, type DeliveryResult } from "./delivery";
 import { DIAG } from "./diag";
 import { decodeTransportResponse } from "./transport-body";
@@ -16,7 +14,7 @@ type RelayMsg =
     }
   | { type: "zl:relayChunk"; rid: number; bytes: Uint8Array }
   | { type: "zl:relayEnd"; rid: number }
-  
+
   | { type: "zl:relayError"; rid: number; error: string; delivery?: "definitely-not-delivered" };
 
 let hostPort: MessagePort | null = null;
@@ -32,7 +30,6 @@ export function relaySubscribe(fn: (m: unknown) => void): void {
   wsSubscribers.push(fn);
 }
 
-
 export function relaySendWs(msg: unknown): boolean {
   if (!hostPort) return false;
   try {
@@ -43,10 +40,8 @@ export function relaySendWs(msg: unknown): boolean {
   }
 }
 
-
 let reRegisterWaiters: Array<() => void> = [];
 let reRegisterBackoffUntil = 0;
-
 
 export async function requestRelayReRegister(deadlineMs: number, traceId: string, dest: string): Promise<boolean> {
   if (hostPort) return true;
@@ -66,19 +61,18 @@ export async function requestRelayReRegister(deadlineMs: number, traceId: string
       clients?: { matchAll(o: { type: string }): Promise<Array<{ url?: string; postMessage(m: unknown): void }>> };
     } = typeof self !== "undefined" ? (self as unknown as typeof scope) : (globalThis as unknown as typeof scope);
     const cs = (await scope.clients?.matchAll({ type: "window" })) ?? [];
-    
+
     for (const c of cs) {
       try {
         if (isHostClient(c as unknown as WinClient)) c.postMessage({ type: "zl:relayLost" });
       } catch {
-        /* unparseable client URL: not a host */
       }
     }
   } catch {
-    
+
   }
   const got = await new Promise<boolean>((resolve) => {
-    
+
     const waiter = () => {
       if (t !== undefined) clearTimeout(t);
       resolve(true);
@@ -94,11 +88,9 @@ export async function requestRelayReRegister(deadlineMs: number, traceId: string
   return got;
 }
 
-/** Test seam: retained re-registration waiters (#463). */
 export function reRegisterWaiterCount(): number {
   return reRegisterWaiters.length;
 }
-
 
 export async function relayColdWake(): Promise<void> {
   try {
@@ -106,24 +98,20 @@ export async function relayColdWake(): Promise<void> {
       clients?: { matchAll(o: { type: string }): Promise<Array<{ url?: string; postMessage(m: unknown): void }>> };
     } = typeof self !== "undefined" ? (self as unknown as typeof scope) : (globalThis as unknown as typeof scope);
     const cs = (await scope.clients?.matchAll({ type: "window" })) ?? [];
-    
+
     for (const c of cs) {
       try {
         if (isHostClient(c as unknown as WinClient)) c.postMessage({ type: "zl:relayLost" });
       } catch {
-        /* unparseable client URL: not a host */
       }
     }
   } catch {
-    /* no clients API in this realm */
   }
 }
 
 if (typeof self !== "undefined") void relayColdWake();
 
-
 let hostCredits = false;
-
 
 const reRegisterSubscribers: Array<() => void> = [];
 
@@ -133,12 +121,12 @@ export function relayOnReRegister(fn: () => void): void {
 
 export function relayRegister(port: MessagePort, credits?: unknown): void {
   hostPort = port;
-  
+
   pinnedPorts.push(port);
   if (pinnedPorts.length > PINNED_PORT_LIMIT) pinnedPorts.shift();
-  
+
   hostCredits = credits === 1;
-  
+
   const ws = reRegisterWaiters;
   reRegisterWaiters = [];
   ws.forEach((w) => w());
@@ -146,7 +134,7 @@ export function relayRegister(port: MessagePort, credits?: unknown): void {
   port.onmessage = (ev: MessageEvent) => {
     const m = ev.data as RelayMsg;
     if (!m || typeof m.rid !== "number") return;
-    
+
     if (typeof (m as { type?: string }).type === "string" && (m as { type: string }).type.startsWith("zl:ws")) {
       for (const d of [...wsSubscribers]) d(m);
       return;
@@ -159,13 +147,10 @@ export function relayAvailable(): boolean {
   return hostPort !== null;
 }
 
-
 export function relayUnregisterForTests(): void {
   hostPort = null;
   hostCredits = false;
 }
-
-
 
 export const RELAY_HEADER_DEADLINE_MS = 60_000;
 
@@ -191,7 +176,6 @@ export function relayHeaderDeadlineMs(init: { headers: Headers; body?: BodyInit 
 export const RELAY_STALE_PROBE_MS = 6_000;
 const STALE_LOOKUP_BOUND_MS = 1_500;
 
-
 async function anyHostClientAlive(): Promise<boolean> {
   const scope: {
     clients?: { matchAll(o: { type: string }): Promise<Array<{ url?: string }>> };
@@ -206,7 +190,7 @@ async function anyHostClientAlive(): Promise<boolean> {
         for (const c of cs) {
           try {
             if (isHostClient(c as unknown as WinClient)) { clearTimeout(t); resolve(true); return; }
-          } catch { /* unparseable client URL: not a host */ }
+          } catch {  }
         }
         clearTimeout(t);
         resolve(false);
@@ -218,12 +202,10 @@ async function anyHostClientAlive(): Promise<boolean> {
   });
 }
 
-
 export class RelayDeliveryUnknownError extends TransportDeliveryError {
   override name = "RelayDeliveryUnknownError";
   constructor(reason: string) { super("delivery-unknown", "relay", reason); }
 }
-
 
 export const RELAY_RIDE_MAX_CONCURRENT = 40;
 export const RELAY_RIDE_TOKENS = 480;
@@ -264,7 +246,6 @@ function ridePump(): void {
   }
 }
 
-
 function rideTryAcquire(): boolean {
   rideRefill(Date.now());
   if (rideInflight < RELAY_RIDE_MAX_CONCURRENT && rideTokens >= 1) {
@@ -274,7 +255,6 @@ function rideTryAcquire(): boolean {
   }
   return false;
 }
-
 
 function rideAcquire(signal: AbortSignal | undefined, traceId: string, dest: string): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
@@ -312,18 +292,15 @@ function rideAcquire(signal: AbortSignal | undefined, traceId: string, dest: str
   });
 }
 
-
 function rideRelease(): void {
   rideInflight -= 1;
   ridePump();
 }
 
-/** Test seam: the #730 pacing state. */
 export function relayRideStats(): { queued: number; inflight: number; tokens: number } {
   rideRefill(Date.now());
   return { queued: rideQueue.length, inflight: rideInflight, tokens: rideTokens };
 }
-
 
 export function relayRideResetForTests(): void {
   rideInflight = 0;
@@ -353,10 +330,10 @@ async function relayFetchRaw(
     !(body instanceof ArrayBuffer) &&
     !(body instanceof Blob)
   ) {
-    
+
     return null;
   }
-  
+
   const mayFallback = /^(GET|HEAD|OPTIONS|PUT|DELETE|TRACE)$/i.test(init.method);
   const failedAfterDispatch = (reason: string): null => {
     if (!mayFallback) throw new RelayDeliveryUnknownError("relay delivery outcome unknown; request not retried: " + reason);
@@ -369,7 +346,7 @@ async function relayFetchRaw(
     return e;
   };
   if (signal?.aborted) throw abortErr();
-  
+
   if (!rideTryAcquire() && !(await rideAcquire(signal, traceId, dest))) {
     if (signal?.aborted) throw abortErr();
     return null;
@@ -380,18 +357,16 @@ async function relayFetchRaw(
   let terminal = false;
   let wake: (() => void) | null = null;
   let aborted = false;
-  
+
   let drainedChunks = 0;
   const RETAIN_BYTES = 32 * 1024 * 1024;
   const cancelUpstream = () => {
-    try { port.postMessage({ type: "zl:relayCancel", rid }); } catch { /* dead port: local teardown must still run */ }
+    try { port.postMessage({ type: "zl:relayCancel", rid }); } catch {  }
   };
   waiters.set(rid, (m) => {
     if (terminal) return;
     const invalidChunk = m.type === "zl:relayChunk" && !(m.bytes instanceof Uint8Array);
     const bytes = m.type === "zl:relayChunk" && !invalidChunk ? m.bytes.byteLength : 0;
-    // Bound both payload memory and zero-byte/control frame floods, including
-    // legacy peers that cannot participate in the credit protocol.
     const liveDrain = drainedChunks > 0;
     const byteCeiling = liveDrain ? RETAIN_BYTES : RELAY_CREDIT_BYTES * 2;
     const frameCeiling = liveDrain ? Infinity : 4096;
@@ -401,7 +376,7 @@ async function relayFetchRaw(
       queue.length = 0;
       queuedBytes = 0;
       queue.push({ type: "zl:relayError", rid, error: invalidChunk ? "invalid relay chunk" : "relay response queue limit exceeded" });
-      try { cancelUpstream(); } catch { /* local failure still wakes the reader */ }
+      try { cancelUpstream(); } catch {  }
     } else {
       queuedBytes += bytes;
       queue.push(m);
@@ -432,7 +407,7 @@ async function relayFetchRaw(
     const m = queue.shift()!;
     if (m?.type === "zl:relayChunk") {
       queuedBytes -= m.bytes.byteLength;
-      
+
       drainedChunks++;
     }
     return m;
@@ -457,7 +432,7 @@ async function relayFetchRaw(
       headers: Array.from(init.headers.entries()),
       body,
     });
-    
+
     if (crediting) port.postMessage({ type: "zl:relayCredit", rid, bytes: RELAY_CREDIT_BYTES });
   } catch (error) {
     rideRelease();
@@ -466,11 +441,11 @@ async function relayFetchRaw(
     cancelUpstream();
     throw error;
   }
-  
+
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const headerDeadline = new Promise<null>((resolve) => {
     deadline = setTimeout(() => {
-      
+
       resolve(null);
       onAbort();
       DIAG.emit({
@@ -486,13 +461,12 @@ async function relayFetchRaw(
       });
     }, relayHeaderDeadlineMs(init));
   });
-  /* #558/#561: stale-channel probe. */
   let staleTimer: ReturnType<typeof setTimeout> | undefined;
   const staleProbe = new Promise<null>((resolve) => {
     staleTimer = setTimeout(async () => {
-      if (hostPort !== null && hostPort !== port) return; /* newer registration owns the channel */
+      if (hostPort !== null && hostPort !== port) return;
       if (await anyHostClientAlive()) return;
-      if (hostPort !== port) return; /* re-registered while looking */
+      if (hostPort !== port) return;
       DIAG.emit({
         requestId: traceId,
         traceId,
@@ -535,7 +509,7 @@ async function relayFetchRaw(
       url: dest,
     });
     if (first.delivery === "definitely-not-delivered") {
-      
+
       dispatched.value = false;
       return null;
     }
@@ -569,7 +543,7 @@ async function relayFetchRaw(
     }
     const stream = nullBody ? null : new ReadableStream<Uint8Array>({
       async pull(controller) {
-        
+
         let idleTimer: ReturnType<typeof setTimeout> | undefined;
         const idle = new Promise<"relay-body-idle">((resolve) => {
           idleTimer = setTimeout(() => resolve("relay-body-idle"), RELAY_BODY_IDLE_MS);
@@ -603,7 +577,7 @@ async function relayFetchRaw(
         }
         if (m.type === "zl:relayChunk") {
           controller.enqueue(m.bytes);
-          
+
           if (crediting) {
             try { port.postMessage({ type: "zl:relayCredit", rid, bytes: m.bytes.byteLength }); }
             catch (error) { cleanup(); cancelUpstream(); controller.error(error); }
@@ -624,7 +598,7 @@ async function relayFetchRaw(
       statusText: first.statusText,
       headers: h,
     });
-    
+
     (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = [
       ...first.headers,
       ...(first.setCookies ?? []).map((c): [string, string] => ["set-cookie", c]),
@@ -654,7 +628,6 @@ export async function relayFetchResult(
   }
 }
 
-
 export async function relayFetch(
   dest: string,
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -668,6 +641,5 @@ export async function relayFetch(
   if (result.cause instanceof RelayDeliveryUnknownError) throw result.cause;
   throw new RelayDeliveryUnknownError("relay delivery outcome unknown; request not retried");
 }
-
 
 export function relayPendingCount(): number { return waiters.size; }

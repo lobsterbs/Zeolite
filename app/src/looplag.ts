@@ -1,4 +1,3 @@
-
 const PERIOD = 200;
 const CAP = 512;
 
@@ -24,7 +23,6 @@ function tick() {
   }
   last = now;
 }
-
 
 export function startLoopLag() {
   if (timer) return;

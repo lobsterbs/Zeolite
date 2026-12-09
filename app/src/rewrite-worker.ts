@@ -55,7 +55,7 @@ async function run(job: Job): Promise<void> {
     let events = "";
     let globalsFailed = -1;
     try {
-      
+
       const hasPolicy = typeof rw.set_location_policy === "function" && typeof rw.rewrite_script === "function";
       if (hasPolicy) {
         rw.set_location_policy(f.locationMode, f.locationMaxBytes);

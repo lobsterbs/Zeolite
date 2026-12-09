@@ -1,4 +1,3 @@
-
 import type { PluginHooks } from "../../plugins";
 
 export const seen: { urls: string[]; statuses: number[] } = { urls: [], statuses: [] };

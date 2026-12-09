@@ -1,12 +1,9 @@
-
-
 import { canonicalManifest } from "./schema";
 
 export interface SignerKey {
   id: string;
   publicHex: string;
 }
-
 
 export const SIGNER_KEYS: readonly SignerKey[] = [
   { id: "sample-1", publicHex: "2d3d29b13c777507626bc238e7a38a77c2b243b67ff88f94c91e33f15aa12ded" },
@@ -23,7 +20,6 @@ export function hexToBytes(hex: string): Uint8Array | null {
   }
   return out;
 }
-
 
 export async function verifyWithKeys(
   keys: readonly SignerKey[],
@@ -49,12 +45,10 @@ export async function verifyWithKeys(
       const ok = await subtle.verify({ name: "Ed25519" } as AlgorithmIdentifier, imported, sig as unknown as ArrayBuffer, text);
       if (ok) return key.id;
     } catch {
-      /* Ed25519 unavailable on this runtime: stay fail-closed. */
     }
   }
   return null;
 }
-
 
 export async function verifyManifest(manifest: unknown, sigHex: string): Promise<string | null> {
   return verifyWithKeys(SIGNER_KEYS, canonicalManifest(manifest), sigHex);

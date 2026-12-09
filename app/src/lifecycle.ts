@@ -1,5 +1,3 @@
-
-
 /// <reference lib="webworker" />
 declare const self: ServiceWorkerGlobalScope;
 
@@ -13,24 +11,20 @@ import type { DevtoolsOp } from "./extensions/devtools";
 import type { ScriptingMessage } from "./extensions/scripting";
 import type { TabMessage, TabsOp } from "./extensions/tabs";
 
-
 export interface WinClient {
   url: string;
   postMessage(msg: unknown, transfer?: Transferable[]): void;
 }
 
-/** Every window client of this worker. */
 export async function windowClients(): Promise<WinClient[]> {
   return (await self.clients.matchAll({ type: "window" })) as unknown as WinClient[];
 }
 
-
 export function isHostClient(c: WinClient): boolean {
-  
+
   if (isProxiedClientId((c as { id?: string }).id)) return false;
   return senderIsHostPage(c.url, self.location.origin);
 }
-
 
 export function clientDest(c: WinClient): string | null {
   try {
@@ -39,7 +33,6 @@ export function clientDest(c: WinClient): string | null {
     return null;
   }
 }
-
 
 export function raceBoot<T>(p: Promise<T>, label: string, ms = 10000): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,9 +51,7 @@ export function raceBoot<T>(p: Promise<T>, label: string, ms = 10000): Promise<T
   });
 }
 
-/** The boot deadline every gate shares (#249). */
 export const BOOT_DEADLINE_MS = 10000;
-
 
 export function installLifecycle(
   e: ExtendableEvent,
@@ -68,12 +59,12 @@ export function installLifecycle(
   ms = BOOT_DEADLINE_MS,
 ): void {
   void self.skipWaiting();
-  
+
   const start = (): Promise<void> => {
     try {
       return prewarm();
     } catch {
-      
+
       return Promise.resolve();
     }
   };
@@ -86,7 +77,6 @@ export function installLifecycle(
   );
 }
 
-/** The four independent extension boot phases (#245). */
 export interface BootPhases {
   startup(): Promise<void> | void;
   boot(): Promise<void> | void;
@@ -94,9 +84,8 @@ export interface BootPhases {
   wireMgmt(): void;
 }
 
-
 export async function bootExtensionSubsystem(p: BootPhases, ms = BOOT_DEADLINE_MS): Promise<void> {
-  
+
   const phase = (fail: string, run: () => Promise<void> | void): Promise<void> =>
     raceBoot(Promise.resolve().then(run), fail, ms)
       .catch((err: unknown) => {
@@ -112,7 +101,6 @@ export async function bootExtensionSubsystem(p: BootPhases, ms = BOOT_DEADLINE_M
   await phase("management wiring failed", p.wireMgmt);
 }
 
-/** The registries whose dispatch seams get wired (#243). */
 export interface DispatchHosts {
   tabs: {
     setDispatch(fn: ((op: TabsOp) => void) | null): void;
@@ -126,7 +114,6 @@ export interface DispatchHosts {
   action: { setDispatch(fn: ((op: ActionOp) => void) | null): void };
   devtools: { setDispatch(fn: ((op: DevtoolsOp) => void) | null): void };
 }
-
 
 export function wireDispatchers(
   hosts: DispatchHosts,
@@ -149,7 +136,7 @@ export function wireDispatchers(
       }
     }),
   );
-  
+
   hosts.scripting.setDispatch((msg, reply) => {
     if (reply) {
       void getClients().then((cs) => {
@@ -162,7 +149,6 @@ export function wireDispatchers(
         try {
           reply.close();
         } catch {
-          /* already closed */
         }
       });
       return;

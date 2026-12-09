@@ -60,7 +60,6 @@ let inFlightBytes = 0;
 let rr = 0;
 let nextId = 1;
 
-
 export function governorAllows(workers: number, retainedBytes: number): boolean {
   return (workers + 1) * WORKER_WASM_MEM + retainedBytes <= POOL_MEMORY_BUDGET;
 }
@@ -90,7 +89,7 @@ function failRec(rec: Rec, why: string): void {
   if (rec.dead) return;
   rec.dead = true;
   DIAG.emit({ category: "REWRITE", severity: "warning", message: "rewrite worker failed; jobs fall back in-SW", technicalReason: why });
-  try { rec.worker.terminate(); } catch { /* already gone */ }
+  try { rec.worker.terminate(); } catch {  }
   const i = recs.indexOf(rec);
   if (i >= 0) recs.splice(i, 1);
   for (const [id, p] of jobs) {
@@ -127,7 +126,7 @@ function acquire(): Rec | null {
   if ((recs.length === 0 || inFlight >= recs.length * POOL_SPAWN_RATIO) && recs.length < POOL_MAX_WORKERS && governorAllows(recs.length, inFlightBytes)) {
     spawnWorker();
   }
-  
+
   let best: Rec | null = null;
   for (let k = 0; k < recs.length; k++) {
     const rec = recs[(rr + k) % recs.length];
@@ -137,7 +136,6 @@ function acquire(): Rec | null {
   if (best !== null && recs.length > 0) rr = (recs.indexOf(best) + 1) % recs.length;
   return best;
 }
-
 
 export function poolRewrite(job: PoolJob): Promise<PoolResult | null> {
   const rec = acquire();
@@ -162,10 +160,9 @@ export function poolRewrite(job: PoolJob): Promise<PoolResult | null> {
   });
 }
 
-/* Test seam: drop every worker and pending job. */
 export function resetPoolForTests(): void {
   for (const rec of recs) {
-    try { rec.worker.terminate(); } catch { /* already gone */ }
+    try { rec.worker.terminate(); } catch {  }
   }
   recs = [];
   for (const [, p] of jobs) clearTimeout(p.timer);

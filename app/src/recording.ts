@@ -1,5 +1,3 @@
-
-
 import { redactSecrets } from "./diag";
 
 export interface RecordingState {
@@ -13,7 +11,6 @@ export interface RecordingState {
 export interface RecordedRequest {
   seq: number;
   method: string;
-  /** Upstream destination URL, secret-redacted. */
   dest: string;
   status: number;
   rtype: string;
@@ -33,7 +30,7 @@ export interface RecordedDecision {
 
 export interface RecordedWs {
   seq: number;
-  
+
   kind: string;
   url: string;
 }
@@ -58,7 +55,6 @@ export interface SessionRecord {
   cookies: RecordedCookie[];
 }
 
-
 export function beginRecording(opts: {
   id?: unknown;
   now: number;
@@ -75,7 +71,6 @@ export function beginRecording(opts: {
     tracingWasEnabled: opts.tracingWasEnabled,
   };
 }
-
 
 export function finishRecording(
   state: RecordingState,
@@ -135,7 +130,7 @@ export function finishRecording(
     .slice()
     .sort((a, b) => a.seq - b.seq)
     .map((e) => {
-      
+
       let kind = e.original;
       let url = e.result;
       if (e.result === "open" || e.result === "error") {

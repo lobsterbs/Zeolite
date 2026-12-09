@@ -1,15 +1,9 @@
-
-
 import { DIAG } from "./diag";
 import { REGISTRY } from "./plugins/registry";
 import { boundModuleHooks } from "./modules/bind";
 
-
-
 export interface RequestCtx {
-  /** Real destination URL. */
   url: string;
-  /** Mutable header map (applied only if returned). */
   headers: Record<string, string>;
 }
 
@@ -24,7 +18,6 @@ export interface PluginHooks {
   onResponse?: (ctx: ResponseCtx) => void;
 }
 
-/** Siteconfig plugin names use a narrow identifier grammar. */
 export function pluginNameOk(name: string): boolean {
   return /^[A-Za-z0-9_-]+$/.test(name);
 }
@@ -32,10 +25,9 @@ export function pluginNameOk(name: string): boolean {
 const hooksByName = new Map<string, PluginHooks | null>();
 const warnedUnknown = new Set<string>();
 
-
 export function loadPlugin(name: string): Promise<PluginHooks | null> {
   if (!pluginNameOk(name)) return Promise.resolve(null);
-  
+
   const moduleHooks = boundModuleHooks(name);
   if (moduleHooks !== undefined) return Promise.resolve(moduleHooks);
   if (hooksByName.has(name)) return Promise.resolve(hooksByName.get(name) ?? null);
@@ -69,13 +61,11 @@ export function loadPlugin(name: string): Promise<PluginHooks | null> {
   return Promise.resolve(hooks);
 }
 
-
 async function hooksFor(names: string[] | undefined): Promise<PluginHooks[]> {
   if (!names?.length) return [];
   const hooks = await Promise.all(names.map(loadPlugin));
   return hooks.filter((h): h is PluginHooks => h !== null);
 }
-
 
 export async function applyOnRequest(
   names: string[] | undefined,
@@ -92,10 +82,9 @@ export async function applyOnRequest(
       if (out?.headers) {
         for (const [k, v] of Object.entries(out.headers)) headers.set(k, v);
       }
-    } catch { /* plugin errors are non-fatal */ }
+    } catch {  }
   }
 }
-
 
 export async function applyOnResponse(
   names: string[] | undefined,
@@ -111,6 +100,6 @@ export async function applyOnResponse(
     if (!h.onResponse) continue;
     try {
       h.onResponse({ url, status, headers: flat });
-    } catch { /* plugin errors are non-fatal */ }
+    } catch {  }
   }
 }

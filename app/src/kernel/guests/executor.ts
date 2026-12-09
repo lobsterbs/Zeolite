@@ -1,38 +1,27 @@
-
-
 import { canonicalGuestRegistration, guestScopeMatches } from "./registration";
 import { DIAG } from "../../diag";
 
 const guestKey = (origin: string, scope: string): string => origin + "\0" + scope;
 
-
 export const GUEST_SCRIPT_MAX = 256 * 1024;
 export const GUEST_REGISTRATIONS_MAX_PER_ORIGIN = 64;
 
-
 export const GUEST_HANDSHAKE_MS = 10000;
-
 
 export const GUEST_FETCH_BUDGET_MS = 250;
 
-
 export const GUEST_FETCH_BODY_MAX = 2 * 1024 * 1024;
-
 
 export const GUEST_NETFETCH_BUDGET_MS = 30000;
 
-
 export const GUEST_WAITUNTIL_MS = 5000;
-
 
 export const GUEST_CACHE_MAX_CACHES = 8;
 export const GUEST_CACHE_MAX_ENTRIES = 64;
 export const GUEST_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 export const GUEST_CACHE_NAME_MAX = 128;
 
-
 const GUEST_NETFETCH_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
-
 
 export interface GuestFetchRequest {
   url: string;
@@ -43,11 +32,9 @@ export interface GuestFetchRequest {
   clientId?: string;
 }
 
-
 export type GuestFetchOutcome =
   | { handled: false }
   | { handled: true; status: number; headers: Record<string, string>; body: string | null };
-
 
 export type GuestNetFetchBridge = (r: {
   url: string;
@@ -55,7 +42,6 @@ export type GuestNetFetchBridge = (r: {
   headers: Record<string, string>;
   body: string | null;
 }) => Promise<{ status: number; statusText?: string; headers: Record<string, string>; body: string | null }>;
-
 
 interface GuestCacheEntry {
   url: string;
@@ -66,7 +52,6 @@ interface GuestCacheEntry {
   bytes: number;
   seq: number;
 }
-
 
 function validGuestFetchResponse(
   r: unknown,
@@ -85,14 +70,11 @@ function validGuestFetchResponse(
   return true;
 }
 
-
-
 export interface GuestClientInfo {
   id: string;
   url: string;
   kind: "window" | "worker" | "sharedworker";
 }
-
 
 export type GuestClientsProvider = () => GuestClientInfo[];
 
@@ -107,7 +89,7 @@ export interface GuestSpawnMessage {
   scriptURL: string;
   scope?: string;
   script: string;
-  
+
   confirm?: boolean;
 }
 
@@ -129,12 +111,11 @@ interface GuestRecord {
   host: GuestPortLike;
   guest: GuestPortLike | null;
   deadlineAt: number;
-  
+
   pendingReply: GuestReplyFn[];
 }
 
 export type GuestListener = (origin: string, data: unknown) => void;
-
 
 export function guestHarness(scope: string, scriptURL: string): string {
   const meta = JSON.stringify({ scope, scriptURL });
@@ -233,14 +214,10 @@ export class GuestKernel {
     number,
     { key: string; timer: ReturnType<typeof setTimeout>; done: (o: GuestFetchOutcome) => void }
   >();
-  /** #538: engine bridge over upstreamFetch, wired by request.ts. */
   private netFetch: GuestNetFetchBridge | null = null;
-  /** #596: virtual-client enumeration provider, wired by request.ts. */
   private clientsProvider: GuestClientsProvider | null = null;
   private netPending = new Map<string, ReturnType<typeof setTimeout>>();
-  /** #538: bounded waitUntil tracking, keyed origin#wid. */
   private waitPending = new Map<string, ReturnType<typeof setTimeout>>();
-  /** #538: per-origin cache storage and byte accounting. */
   private cacheStores = new Map<string, Map<string, GuestCacheEntry[]>>();
   private cacheBytes = new Map<string, number>();
   private cacheSeq = 0;
@@ -249,27 +226,22 @@ export class GuestKernel {
     this.now = now;
   }
 
-  /** Optional sink for guest-originated messages. */
   listener(fn: GuestListener): void {
     this.onMessage = fn;
   }
 
-  /** #538: register (or clear) the engine network bridge. */
   wireFetch(b: GuestNetFetchBridge | null): void {
     this.netFetch = b;
   }
 
-  
   wireClients(p: GuestClientsProvider | null): void {
     this.clientsProvider = p;
   }
 
-  
   hasHost(): boolean {
     return this.hosts.length > 0;
   }
 
-  
   registerHost(port: GuestPortLike): void {
     port.onmessage = (ev) => this.hostMessage(ev.data, port);
     this.hosts.push(port);
@@ -281,13 +253,12 @@ export class GuestKernel {
     });
   }
 
-  
   tick(): void {
     const t = this.now();
     for (const [key, g] of this.guests) {
       if (t > g.deadlineAt && g.state !== "running") {
         this.guests.delete(key);
-        
+
         for (const pr of g.pendingReply.splice(0)) pr({ ok: false, error: "guest spawn handshake timed out" });
         DIAG.emit({
           category: "SERVICE_WORKER",
@@ -327,7 +298,6 @@ export class GuestKernel {
       return;
     }
 
-    
     const host = existing?.host ?? this.hosts[this.hosts.length - 1];
     if (!host) {
       reply({ ok: false, error: "no guest host page connected" });
@@ -366,7 +336,6 @@ export class GuestKernel {
     if (msg.confirm !== true) reply({ ok: true, origin: identity.origin });
   }
 
-  
   terminate(origin: string, reply?: GuestReplyFn): void {
     this.tick();
     const keys = [...this.guests].filter(([, g]) => g.origin === origin).map(([key]) => key);
@@ -378,7 +347,6 @@ export class GuestKernel {
     if (reply) reply({ ok: true });
   }
 
-  
   unregisterScope(origin: string, scope: string, scriptURL: string, reply?: GuestReplyFn): void {
     this.tick();
     const key = guestKey(origin, scope);
@@ -438,7 +406,7 @@ export class GuestKernel {
     const origin = typeof m.origin === "string" ? m.origin : "";
     let key = typeof m.scope === "string" ? guestKey(origin, m.scope) : "";
     if (!key) {
-      
+
       const matches = [...this.guests].filter(([, g]) => g.origin === origin);
       if (matches.length !== 1) return;
       key = matches[0][0];
@@ -508,7 +476,7 @@ export class GuestKernel {
         try {
           this.onMessage(origin, d.data);
         } catch {
-          
+
         }
       }
     } else if (d.zl === "guestError") {
@@ -525,7 +493,6 @@ export class GuestKernel {
       if (!p) return;
       const resp = fr.response;
       if (typeof fr.error === "string" || !validGuestFetchResponse(resp)) {
-        /* Malformed, oversize or errored guest answers fail closed. */
         p.done({ handled: false });
         return;
       }
@@ -549,7 +516,6 @@ export class GuestKernel {
     }
   }
 
-  
   private guestMatchAll(key: string, d: { id?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -558,7 +524,6 @@ export class GuestKernel {
     g.guest.postMessage({ zl: "guestClientsResult", id, clients });
   }
 
-  
   private guestWait(key: string, d: { zl?: unknown; wid?: unknown; ok?: unknown; error?: unknown }): void {
     const wid = typeof d.wid === "number" ? d.wid : -1;
     if (wid < 0) return;
@@ -593,7 +558,6 @@ export class GuestKernel {
     }
   }
 
-  
   private guestNetFetch(
     key: string,
     d: { id?: unknown; url?: unknown; method?: unknown; headers?: unknown; body?: unknown },
@@ -649,7 +613,7 @@ export class GuestKernel {
           return;
         }
         const lk = k.toLowerCase();
-        
+
         if (lk === "cookie" || lk === "host") continue;
         headers[k] = v;
       }
@@ -719,7 +683,6 @@ export class GuestKernel {
     );
   }
 
-  
   private guestCaches(key: string, d: { id?: unknown; op?: unknown; payload?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -860,7 +823,6 @@ export class GuestKernel {
           reply(false, undefined, "cache entry above the origin byte quota");
           return;
         }
-        /* Same-URL put replaces; the replaced entry's bytes die. */
         const at = arr.findIndex((x) => x.url === url);
         if (at >= 0) {
           const old = arr[at];
@@ -939,7 +901,6 @@ export class GuestKernel {
     }
   }
 
-  
   private guestUpdate(key: string, d: { id?: unknown }): void {
     const g = this.guests.get(key);
     const id = typeof d.id === "number" ? d.id : -1;
@@ -991,7 +952,7 @@ export class GuestKernel {
           bad("updated script empty or above the size cap");
           return;
         }
-        
+
         guest.postMessage({ zl: "guestUpdateResult", id, ok: true, changed: true });
         DIAG.emit({
           category: "SERVICE_WORKER",
@@ -1009,7 +970,6 @@ export class GuestKernel {
     );
   }
 
-  
   private replaceGuest(key: string, script: string): void {
     const g = this.guests.get(key);
     if (!g || g.state !== "running") return;
@@ -1028,7 +988,6 @@ export class GuestKernel {
     });
   }
 
-  
   dispatchFetch(keyOrOrigin: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
     this.tick();
     let key = keyOrOrigin;
@@ -1075,7 +1034,6 @@ export class GuestKernel {
     });
   }
 
-  
   dispatchFetchForUrl(url: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
     this.tick();
     let best: GuestRecord | null = null;
@@ -1088,36 +1046,29 @@ export class GuestKernel {
       : Promise.resolve({ handled: false });
   }
 
-  /** Test and diagnostic view of live guest state. */
   active(): { origin: string; state: string }[] {
     return [...this.guests.values()].map((g) => ({ origin: g.origin, state: g.state }));
   }
 
-  /** #538: diagnostic view of open waitUntil trackers. */
   pendingWaits(): number {
     return this.waitPending.size;
   }
 
-  /** #538: diagnostic view of in-flight guest bridge calls. */
   pendingNetFetches(): number {
     return this.netPending.size;
   }
 }
 
-
 const kernel = new GuestKernel(() => Date.now());
-
 
 let hostWaiters: Array<() => void> = [];
 let hostBackoffUntil = 0;
 
 export const GUEST_HOST_RECONNECT_MS = 3000;
 
-
 export function guestHostConnected(): boolean {
   return kernel.hasHost();
 }
-
 
 async function broadcastGuestHostLost(): Promise<boolean> {
   try {
@@ -1133,7 +1084,6 @@ async function broadcastGuestHostLost(): Promise<boolean> {
           reached = true;
         }
       } catch {
-        /* unparseable client URL: not a guest host page */
       }
     }
     return reached;
@@ -1141,7 +1091,6 @@ async function broadcastGuestHostLost(): Promise<boolean> {
     return false;
   }
 }
-
 
 export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT_MS): Promise<boolean> {
   if (kernel.hasHost()) return true;
@@ -1153,10 +1102,10 @@ export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT
     message: "guest host lost (worker restart?): asking the guest host page to reconnect",
   });
   if (!(await broadcastGuestHostLost())) return false;
-  
+
   if (kernel.hasHost()) return true;
   const got = await new Promise<boolean>((resolve) => {
-    
+
     const waiter = () => {
       if (t !== undefined) clearTimeout(t);
       resolve(true);
@@ -1172,7 +1121,6 @@ export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT
   return got;
 }
 
-
 export async function guestHostColdWake(): Promise<void> {
   await broadcastGuestHostLost();
 }
@@ -1180,7 +1128,7 @@ if (typeof self !== "undefined") void guestHostColdWake();
 
 export function guestRegisterHost(port: GuestPortLike): void {
   kernel.registerHost(port);
-  
+
   const ws = hostWaiters;
   hostWaiters = [];
   for (const w of ws) w();
@@ -1198,24 +1146,20 @@ export function guestUnregister(origin: string, scope: string, scriptURL: string
   kernel.unregisterScope(origin, scope, scriptURL, reply);
 }
 
-
 export function guestTerminateAll(): number {
   const origins = [...new Set(kernel.active().map((g) => g.origin))];
   for (const origin of origins) kernel.terminate(origin);
   return origins.length;
 }
 
-
 export function guestWireFetch(b: GuestNetFetchBridge | null): void {
   kernel.wireFetch(b);
 }
-
 
 export function guestWireClients(p: GuestClientsProvider | null): void {
   kernel.wireClients(p);
 }
 
-  
 export function guestDispatchFetchForUrl(url: string, request: GuestFetchRequest): Promise<GuestFetchOutcome> {
   return kernel.dispatchFetchForUrl(url, request);
 }

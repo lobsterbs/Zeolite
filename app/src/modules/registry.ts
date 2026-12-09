@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "../diag";
 import { idbGet, idbGetAllKeys, idbPut, openDb, STORE_MODULES } from "../extensions/idb";
 import { ZEOLITE_VERSION } from "../swstate";
@@ -23,7 +21,6 @@ export interface ModuleRecord {
 
 type KeyRevocation = { keyRevoked: true };
 
-
 function isKeyRevocation(r: ModuleRecord | KeyRevocation): r is KeyRevocation {
   return (r as KeyRevocation).keyRevoked === true;
 }
@@ -39,7 +36,6 @@ export type InstallResult =
   | { ok: true; record: ModuleRecord; updated: boolean }
   | { ok: false; reason: string };
 
-
 export async function install(input: {
   manifest: unknown;
   sig?: unknown;
@@ -51,7 +47,7 @@ export async function install(input: {
   if (typeof input.sig !== "string" || !SIG_RE.test(input.sig)) {
     return { ok: false, reason: "bad signature encoding" };
   }
-  
+
   if (!engineAccepts(manifest.engine, engineVersionTriple())) {
     return { ok: false, reason: "engine range rejects module" };
   }
@@ -88,7 +84,7 @@ export async function install(input: {
   const prior = existing && !isKeyRevocation(existing) ? existing : undefined;
   if (prior) {
     if (prior.keyId !== record.keyId) {
-      
+
       return { ok: false, reason: "module id already held by another signer" };
     }
     if (prior.sigHex === record.sigHex) return { ok: true, record, updated: false };
@@ -112,7 +108,6 @@ async function isKeyRevoked(db: IDBDatabase, keyId: string): Promise<boolean> {
   return rec !== undefined;
 }
 
-
 export async function revoke(id: string): Promise<{ ok: boolean; reason?: string }> {
   if (typeof id !== "string" || id.length === 0 || id.startsWith("signer-key:")) {
     return { ok: false, reason: "bad module id" };
@@ -131,7 +126,6 @@ export async function revoke(id: string): Promise<{ ok: boolean; reason?: string
   });
   return { ok: true };
 }
-
 
 export async function revokeKey(keyId: string): Promise<{ ok: boolean; count: number }> {
   if (typeof keyId !== "string" || keyId.length === 0) return { ok: false, count: 0 };
@@ -159,7 +153,6 @@ export async function revokeKey(keyId: string): Promise<{ ok: boolean; count: nu
   return { ok: true, count };
 }
 
-/** Boot input for bind.ts: the installed (non-revoked) records. */
 export async function installedRecords(): Promise<ModuleRecord[]> {
   const db = await openDb();
   const keys = await idbGetAllKeys(db, STORE_MODULES);
@@ -174,7 +167,6 @@ export async function installedRecords(): Promise<ModuleRecord[]> {
   return out;
 }
 
-/** Host display surface: summaries only, no signatures. */
 export async function list(): Promise<
   Array<{ id: string; version: string; keyId: string; granted: string[]; state: string }>
 > {

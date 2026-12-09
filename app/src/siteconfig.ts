@@ -1,5 +1,3 @@
-
-
 import { engineBindingError, resolveProfile, type FingerprintProfile } from "./fingerprint";
 import { parseKdl, type KdlNode } from "./kdl";
 import { activeSeam } from "./seam";
@@ -12,36 +10,36 @@ export function locationPolicy(rule: SiteRule): LocationPolicy {
 
 export interface SiteRule {
   locationRewrite?: LocationPolicy;
-  
+
   locationOrigin?: "native" | "virtual";
-  
+
   evalShim?: "on" | "off";
-  
+
   evalShimRenamer?: "on" | "off";
   evalShimProxy?: "on" | "off";
-  
+
   evalRewrite?: "on" | "off";
-  
+
   importMetaOrigin?: "virtual" | "native";
-  
+
   perfStack?: "on" | "off";
-  
+
   literalUnescape?: "on" | "off";
-  
+
   literalSplit?: "on" | "off";
-  
+
   antiframeComputed?: "on" | "off";
-  
+
   literalRewrite?: "on" | "off";
-  
+
   rawFrame?: "on" | "off";
-  
+
   inject?: string[];
-  
+
   block?: string[];
-  
+
   plugins?: string[];
-  
+
   fingerprint?: unknown;
 }
 
@@ -51,14 +49,13 @@ let cached: Promise<SiteRules> | null = null;
 let doctorState: "not-loaded" | "loaded" | "missing" | "invalid" | "unavailable" = "not-loaded";
 export function siteconfigDoctorState(): typeof doctorState { return doctorState; }
 
-
 export function siteRules(): Promise<SiteRules> {
   if (!cached) {
     cached = (async () => {
       let parsing = false;
       try {
         const resp = await fetch("/siteconfig.kdl", { cache: "no-cache" });
-        
+
         if (resp.status >= 500) cached = null;
         if (!resp.ok) { doctorState = resp.status === 404 ? "missing" : "unavailable"; return {}; }
         const body = await resp.text();
@@ -69,7 +66,7 @@ export function siteRules(): Promise<SiteRules> {
           const j = w.parseSiteconfigKdl(body);
           if (j === null) throw new Error("siteconfig kdl parse failed");
           result = JSON.parse(j) as SiteRules;
-          
+
           const tsRules = rulesFromNodes(parseKdl(body));
           for (const k of Object.keys(tsRules)) {
             const t = tsRules[k];
@@ -93,7 +90,6 @@ export function siteRules(): Promise<SiteRules> {
   return cached;
 }
 
-
 export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
   const rules: SiteRules = {};
   for (const node of nodes) {
@@ -108,7 +104,7 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
       const strs = child.args.filter((a): a is string => typeof a === "string");
       if (child.name === "location-rewrite") {
         const mode = child.args[0];
-        
+
         const maxBytes = child.props["max-bytes"] ?? (mode === "hybrid" ? 4 * 1024 * 1024 : 2 * 1024 * 1024);
         if ((mode === "legacy" || mode === "hybrid" || mode === "off") &&
             typeof maxBytes === "number" && Number.isInteger(maxBytes) && maxBytes > 0 && maxBytes <= 4 * 1024 * 1024)
@@ -177,7 +173,6 @@ export function rulesFromNodes(nodes: KdlNode[]): SiteRules {
   return rules;
 }
 
-
 function hostOf(target: string): string | null {
   try {
     return new URL(target).hostname.toLowerCase();
@@ -186,11 +181,9 @@ function hostOf(target: string): string | null {
   }
 }
 
-
 function undotHost(h: string): string {
   return h.endsWith(".") ? h.slice(0, -1) : h;
 }
-
 
 export function ruleFor(rules: SiteRules, target: string): SiteRule {
   const hostRaw = hostOf(target);
@@ -206,7 +199,6 @@ export function ruleFor(rules: SiteRules, target: string): SiteRule {
   return best ? rules[best] : {};
 }
 
-
 export function ruleProfile(rule: SiteRule, engine: string): FingerprintProfile | null {
   if (!rule.fingerprint) return null;
   try {
@@ -216,7 +208,6 @@ export function ruleProfile(rule: SiteRule, engine: string): FingerprintProfile 
     return null;
   }
 }
-
 
 function kdlNodeValue(node: KdlNode): unknown {
   const keys = Object.keys(node.props);
@@ -228,4 +219,3 @@ function kdlNodeValue(node: KdlNode): unknown {
   if (node.args.length === 1) return node.args[0] ?? null;
   return node.args.length > 0 ? node.args : null;
 }
-

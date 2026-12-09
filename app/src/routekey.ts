@@ -1,4 +1,3 @@
-
 const DB_NAME = "zl-route";
 const STORE = "keys";
 const KEY_ID = "route";
@@ -35,7 +34,6 @@ function putBytes(db: IDBDatabase, id: string, value: unknown): Promise<void> {
   });
 }
 
-
 async function getBytesRetry(db: IDBDatabase, id: string): Promise<unknown> {
   try {
     return await getBytes(db, id);
@@ -43,7 +41,6 @@ async function getBytesRetry(db: IDBDatabase, id: string): Promise<unknown> {
     return await getBytes(db, id);
   }
 }
-
 
 export async function loadRouteKey(): Promise<Uint8Array | null> {
   try {
@@ -55,7 +52,6 @@ export async function loadRouteKey(): Promise<Uint8Array | null> {
   }
 }
 
-
 export async function loadRouteHistory(): Promise<Uint8Array[] | null> {
   try {
     const db = await openDb();
@@ -66,11 +62,10 @@ export async function loadRouteHistory(): Promise<Uint8Array[] | null> {
     const cur = await getBytesRetry(db, KEY_ID);
     return cur instanceof Uint8Array && cur.byteLength === 16 ? [cur] : [];
   } catch {
-    
+
     return null;
   }
 }
-
 
 export async function saveRouteKey(bytes: Uint8Array): Promise<void> {
   const db = await openDb();

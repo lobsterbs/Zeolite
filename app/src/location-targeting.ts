@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "./diag";
 import { experimentalEnabled } from "./experimental-flags";
 import { locationPolicy, type LocationPolicy, type SiteRule } from "./siteconfig";
@@ -14,7 +12,6 @@ export interface LocationTargetEvidence {
   firstSeen: number;
   lastSeen: number;
 }
-
 
 const MAX_ORIGINS = 512;
 const MAX_CLIENTS = 8;
@@ -49,13 +46,11 @@ function entry(origin: string): LocationTargetEvidence {
   return e;
 }
 
-
 export function recordDocumentLocationReads(target: string): void {
   const h = hostOf(target);
   if (!h) return;
   entry(h).locationReads++;
 }
-
 
 export function recordSpa404Report(target: string, clientId: string | undefined): void {
   const h = hostOf(target);
@@ -89,7 +84,6 @@ function marked(target: string): boolean {
   return true;
 }
 
-
 export function resolveLocationPolicy(target: string | null | undefined, rule: SiteRule): LocationPolicy {
   if (rule.locationRewrite) return rule.locationRewrite;
   if (experimentalEnabled("hybridLocation")) {
@@ -100,7 +94,6 @@ export function resolveLocationPolicy(target: string | null | undefined, rule: S
   }
   return locationPolicy(rule);
 }
-
 
 export function locationTargetSnapshot(): {
   version: string;
@@ -115,7 +108,6 @@ export function locationTargetSnapshot(): {
   return { version: ZEOLITE_VERSION, origins: evidence.size, dropped, entries: Array.from(evidence.values()) };
 }
 
-/** Tests and the kill switch reset. */
 export function locationTargetReset(): void {
   evidence.clear();
   dropped = 0;

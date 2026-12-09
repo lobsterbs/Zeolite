@@ -1,24 +1,19 @@
-
-
 import { decodeClientUrl, recoverPath, unwrapDest } from "./codec";
 import { chromeFullVersionOf, clientHintsForUa, formatUaBrands, type UaIdentity } from "./useragent";
 
 export interface VirtualOriginHeaders {
-  /** Origin value to send; absent = send none. */
   origin?: string;
-  
+
   secFetchSite?: "same-origin" | "same-site" | "cross-site";
 }
 
-
 function sameSite(a: string, b: string): boolean {
-  
+
   a = a.endsWith(".") ? a.slice(0, -1) : a;
   b = b.endsWith(".") ? b.slice(0, -1) : b;
   if (a === b) return true;
   return a.endsWith("." + b) || b.endsWith("." + a);
 }
-
 
 function engineOriginOf(): string {
   try {
@@ -29,7 +24,6 @@ function engineOriginOf(): string {
     return "";
   }
 }
-
 
 export function virtualOriginHeaders(
   initiator: string | null | undefined,
@@ -50,7 +44,7 @@ export function virtualOriginHeaders(
   if ((ti.protocol !== "https:" && ti.protocol !== "http:") || (ii.protocol !== "https:" && ii.protocol !== "http:")) {
     return {};
   }
-  
+
   let voOrigin = ii.origin;
   if (engineOrigin !== "" && ii.origin === engineOrigin) {
     const dec = unwrapDest(decodeClientUrl(ii) ?? recoverPath(ii.pathname) ?? "");
@@ -63,7 +57,7 @@ export function virtualOriginHeaders(
     voOrigin = du !== null && (du.protocol === "https:" || du.protocol === "http:") ? du.origin : ti.origin;
   }
   const out: VirtualOriginHeaders = {};
-  
+
   const sendOrigin = (method !== "GET" && method !== "HEAD") || mode === "cors";
   if (sendOrigin) out.origin = voOrigin;
   out.secFetchSite =
@@ -74,7 +68,6 @@ export function virtualOriginHeaders(
         : "cross-site";
   return out;
 }
-
 
 export function senderVirtualOrigin(
   clientUrl: string | null | undefined,
@@ -88,8 +81,7 @@ export function senderVirtualOrigin(
     return null;
   }
   if (cu.origin !== engineOrigin) return null;
-  
-  
+
   const raw = decodeClientUrl(cu) ?? recoverPath(cu.pathname);
   if (!raw) return null;
   const dest = unwrapDest(raw);
@@ -103,7 +95,6 @@ export function senderVirtualOrigin(
   return du.origin;
 }
 
-
 export function virtualRefererFallback(initiator: string | null | undefined): string | null {
   if (!initiator) return null;
   let ii: URL;
@@ -115,7 +106,6 @@ export function virtualRefererFallback(initiator: string | null | undefined): st
   if (ii.protocol !== "https:" && ii.protocol !== "http:") return null;
   return ii.origin + "/";
 }
-
 
 export interface SecFetchHeaderSet {
   site?: "same-origin" | "same-site" | "cross-site" | "none";
@@ -136,7 +126,7 @@ export function secFetchHeaders(
   const vo = virtualOriginHeaders(initiator, target, method, mode);
   const dest = destination ? destination.toLowerCase() : "empty";
   if (mode === "navigate") {
-    
+
     if (!vo.secFetchSite) {
       return {
         site: "none",
@@ -146,7 +136,7 @@ export function secFetchHeaders(
         upgradeInsecureRequests: true,
       };
     }
-    
+
     if (mainSurface) {
       return {
         site: vo.secFetchSite,
@@ -155,7 +145,7 @@ export function secFetchHeaders(
         upgradeInsecureRequests: true,
       };
     }
-    
+
     return {
       site: vo.secFetchSite,
       mode: "navigate",
@@ -163,11 +153,9 @@ export function secFetchHeaders(
       upgradeInsecureRequests: true,
     };
   }
-  
+
   return { site: vo.secFetchSite, mode, dest };
 }
-
-
 
 export const PROXY_INJECTED_HEADERS = [
   "x-forwarded-for",
@@ -179,7 +167,6 @@ export const PROXY_INJECTED_HEADERS = [
   "x-real-ip",
 ];
 
-
 function runtimeFullVersionHint(): string | null {
   try {
     const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
@@ -188,7 +175,6 @@ function runtimeFullVersionHint(): string | null {
     return null;
   }
 }
-
 
 function chUaHeaderValues(data: UaIdentity): Record<string, string | undefined> {
   return {
@@ -205,11 +191,10 @@ function chUaHeaderValues(data: UaIdentity): Record<string, string | undefined> 
   };
 }
 
-
 const LOW_ENTROPY_CH_UA = new Set(["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]);
 
 export function applyChUa(headers: Headers, userAgent: string, preserveNativeHighEntropy = false): void {
-  
+
   if (preserveNativeHighEntropy) return;
   const requested = new Set<string>();
   for (const key of [...headers.keys()]) {
@@ -219,13 +204,12 @@ export function applyChUa(headers: Headers, userAgent: string, preserveNativeHig
   }
   const data = clientHintsForUa(userAgent, runtimeFullVersionHint());
   if (!data) return;
-  
+
   const values = chUaHeaderValues(data);
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && (requested.has(key) || LOW_ENTROPY_CH_UA.has(key))) headers.set(key, value);
   }
 }
-
 
 const acceptChHosts = new Map<string, Set<string>>();
 
@@ -236,7 +220,6 @@ function hostOfUrl(dest: string): string | null {
     return null;
   }
 }
-
 
 export function noteUpstreamAcceptCh(dest: string, headers: Headers): void {
   const acceptCh = headers.get("accept-ch");
@@ -254,7 +237,6 @@ export function noteUpstreamAcceptCh(dest: string, headers: Headers): void {
   }
 }
 
-
 export function acceptChHintsFor(dest: string): string[] {
   const host = hostOfUrl(dest);
   if (!host) return [];
@@ -264,7 +246,6 @@ export function acceptChHintsFor(dest: string): string[] {
   return [];
 }
 
-
 export function applyGlifFlowHeader(headers: Headers, target: string): void {
   try {
     const u = new URL(target);
@@ -273,7 +254,6 @@ export function applyGlifFlowHeader(headers: Headers, target: string): void {
     }
   } catch {}
 }
-
 
 const CH_UA_DATA_KEY: Record<string, string> = {
   "sec-ch-ua": "brands",
@@ -289,21 +269,19 @@ const CH_UA_DATA_KEY: Record<string, string> = {
   "sec-ch-ua-form-factors": "formFactors",
 };
 
-
 function physicalChValue(header: string, value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (header === "sec-ch-ua" || header === "sec-ch-ua-full-version-list") {
     return Array.isArray(value) ? formatUaBrands(value as { brand: string; version: string }[]) : undefined;
   }
   if (header === "sec-ch-ua-mobile" || header === "sec-ch-ua-wow64") return value ? "?1" : "?0";
-  
+
   if (header === "sec-ch-ua-form-factors" && Array.isArray(value)) {
     return value.length === 1 ? JSON.stringify(value[0]) : JSON.stringify(value);
   }
   return JSON.stringify(value);
 }
 
-/* Test seam: the physical userAgentData read, injectable. */
 export type HighEntropyReader = (hints: string[]) => Promise<Record<string, unknown>>;
 
 function nativeHighEntropyReader(): HighEntropyReader | null {
@@ -315,7 +293,6 @@ function nativeHighEntropyReader(): HighEntropyReader | null {
     return null;
   }
 }
-
 
 export async function applyAcceptedChUa(
   headers: Headers,
@@ -342,11 +319,11 @@ export async function applyAcceptedChUa(
         }
         return;
       } catch {
-        
+
       }
     }
   }
-  
+
   const data = clientHintsForUa(wireUa, runtimeFullVersionHint());
   if (!data) return;
   const values = chUaHeaderValues(data);
@@ -355,7 +332,6 @@ export async function applyAcceptedChUa(
     if (value !== undefined) headers.set(header, value);
   }
 }
-
 
 const CHROME_NAV_ACCEPT =
   "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
@@ -369,7 +345,6 @@ export function navigationAccept(userAgent: string): string | null {
     ? CHROME_NAV_ACCEPT.replace("image/avif", "image/jxl,image/avif")
     : CHROME_NAV_ACCEPT;
 }
-
 
 export function acceptLanguageValue(languages: string[]): string {
   return languages

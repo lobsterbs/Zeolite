@@ -1,21 +1,14 @@
-
-
-
 const SRI_ALGS: Record<string, string> = {
   sha256: "SHA-256",
   sha384: "SHA-384",
   sha512: "SHA-512",
 };
 
-
 export const SRI_VERIFY_BYTE_CAP = 4 * 1024 * 1024;
 
-/** Document scan bounds. */
 export const SRI_SCAN_TEXT_MAX = 256 * 1024;
 export const SRI_ENTRIES_CAP = 128;
 export const SRI_CLIENTS_CAP = 256;
-
-
 
 const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -33,17 +26,13 @@ export function bytesToB64(bytes: Uint8Array): string {
   return out;
 }
 
-/* ---- integrity metadata parsing ---- */
-
 export interface SriCandidates {
-  /** Supported candidates in metadata order. */
   supported: Array<{ alg: string; b64: string }>;
-  
+
   unsupported: boolean;
-  
+
   malformed: boolean;
 }
-
 
 export function parseSri(value: string): SriCandidates {
   const out: SriCandidates = { supported: [], unsupported: false, malformed: false };
@@ -74,7 +63,6 @@ export type SriDecision =
   | "skipped:malformed"
   | "skipped:no-candidates";
 
-
 export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: boolean): Promise<SriDecision> {
   if (tooLarge) return "skipped:body-too-large";
   const c = parseSri(value);
@@ -90,7 +78,7 @@ export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: 
       byAlg.set(cand.alg, new Uint8Array(d));
     }
   } catch {
-    
+
     return "skipped:malformed";
   }
   for (const cand of c.supported) {
@@ -98,8 +86,6 @@ export async function sriVerifyBytes(raw: ArrayBuffer, value: string, tooLarge: 
   }
   return "blocked";
 }
-
-
 
 const NAMED: Record<string, string> = {
   amp: "&",
@@ -123,19 +109,15 @@ export function decodeEntities(v: string): string {
       const cp = parseInt(ent.slice(1), 10);
       return Number.isFinite(cp) && cp > 0 && cp < 0x110000 ? String.fromCodePoint(cp) : m;
     }
-    /* Unknown or malformed entity: keep the source text. */
     return m;
   });
 }
-
-/* ---- incremental document scanner ---- */
 
 export interface SriScanner {
   feed(text: string): void;
 }
 
 const TAG_HOLD_MAX = 64 * 1024;
-
 
 function attrOf(tag: string, name: string): string | null {
   const re = new RegExp("(?:^|\\s)" + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', "i");
@@ -147,7 +129,6 @@ function attrOf(tag: string, name: string): string | null {
   return null;
 }
 
-
 export function sriScanner(base: string, note: (abs: string, integrity: string) => void): SriScanner {
   let pending = "";
   let fed = 0;
@@ -158,7 +139,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
       done = true;
       return;
     }
-    
+
     if (!/\bintegrity\b/i.test(tag)) return;
     const m = tag.match(/^<\s*(script|link)\b/i);
     if (!m) return;
@@ -167,7 +148,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
     if (!integrity) return;
     if (kind === "script") {
       const src = attrOf(tag, "src");
-      if (!src) return; /* inline script: no subresource */
+      if (!src) return;
       const abs = resolveUrl(src, base);
       if (!abs) return;
       note(abs, integrity);
@@ -205,7 +186,7 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
         }
         const gt = pending.indexOf(">", lt);
         if (gt === -1) {
-          
+
           pending = pending.slice(lt);
           if (pending.length > TAG_HOLD_MAX) pending = "";
           break;
@@ -222,8 +203,6 @@ export function sriScanner(base: string, note: (abs: string, integrity: string) 
   };
 }
 
-
-
 export interface SriRegistry {
   clients: Map<string, Map<string, string>>;
 }
@@ -231,7 +210,6 @@ export interface SriRegistry {
 export function newSriRegistry(): SriRegistry {
   return { clients: new Map() };
 }
-
 
 export function sriNote(reg: SriRegistry, clientId: string, abs: string, integrity: string): void {
   let m = reg.clients.get(clientId);
@@ -250,19 +228,14 @@ export function sriNote(reg: SriRegistry, clientId: string, abs: string, integri
   m.set(abs, integrity);
 }
 
-
 export function sriExpectation(reg: SriRegistry, clientId: string | undefined, abs: string): string | undefined {
   if (!clientId) return undefined;
   return reg.clients.get(clientId)?.get(abs);
 }
 
-
 export function sriClearClient(reg: SriRegistry, clientId: string | undefined): void {
   if (clientId) reg.clients.delete(clientId);
 }
-
-/* ---- served responses ---- */
-
 
 export function sriBlockedResponse(dest: string, status: number): Response {
   const kind = dest === "style" ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8";

@@ -1,9 +1,6 @@
-
-
 export interface WrbRefusal {
-  
+
   rpc: string;
-  /** The status carried by the item (e.g. 13). */
   status: number;
 }
 
@@ -14,7 +11,6 @@ export function isBatchexecuteUrl(url: string): boolean {
     return false;
   }
 }
-
 
 const WRB_REFUSAL_RE = /"wrb\.fr","([^"]{1,48})",null,null,null,\[(\d{1,3})\]/g;
 

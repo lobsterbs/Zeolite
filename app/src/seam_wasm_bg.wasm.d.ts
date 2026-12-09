@@ -1,5 +1,3 @@
-/* tslint:disable */
-/* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const parseRulesKdl: (a: number, b: number) => [number, number];
 export const parseSiteconfigKdl: (a: number, b: number) => [number, number];

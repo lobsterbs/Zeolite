@@ -6,18 +6,15 @@ function hostOf(dest: string): string {
   try {
     return new URL(dest).host;
   } catch {
-    /* not an absolute URL: nothing to attribute */
     return "";
   }
 }
-
 
 export function loadEnter(dest: string): void {
   const host = hostOf(dest);
   if (!host) return;
   byHost.set(host, (byHost.get(host) ?? 0) + 1);
 }
-
 
 export function loadLeave(dest: string): void {
   const host = hostOf(dest);
@@ -27,7 +24,6 @@ export function loadLeave(dest: string): void {
   else byHost.delete(host);
 }
 
-
 export function loadInflight(host?: string): number {
   if (host) return byHost.get(host) ?? 0;
   let total = 0;
@@ -35,7 +31,6 @@ export function loadInflight(host?: string): number {
   return total;
 }
 
-/** Test seam: drop all accounting. */
 export function loadResetForTests(): void {
   byHost = new Map();
 }

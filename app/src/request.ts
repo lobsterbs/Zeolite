@@ -1,4 +1,3 @@
-
 /// <reference lib="webworker" />
 import { b64uDecode, b64uDecodeText, b64uEncode, buildNavHandleUrl, buildNavSetUrl, buildQueryHandleUrl, decodeClientUrl, decodeCommittedHandle, decodeExpiredNavHandle, decodeLegacyRoute, decodeNavHandle, decodeNavHandlePath, decodeNavHandleRoot, decodePath, decodeQueryHandle, handleRouteShaped, encodeDest, encodeDestLegacy, encodeNavHandle, isEngineAsset, isEnginePath, isOpaqueUrl, isWorkerDestination, legacyRouteShaped, looksKeyedToken, NAVSET_PATH, NAVH, NAVH_TTL_MS, NAVQ_PARAM, passChallengeRedirFixed, queryHandlePathShaped, queryHandleToken, rawQueryParam, recoverJoinedPath, recoverPath, referrerDest, setRouteKeys, setScheme, unwrapDest, currentPrefix, restoreLeadingSlashes } from "./codec";
 import { navGet, navGetPath, navGetSync, navPut, type NavRec } from "./navstore";
@@ -47,8 +46,6 @@ import { altConfigured, altEndpoint, altRegister, altWispFetch, canReplayAfterFa
 import { normalizeWispUrl, primaryWispOverrideValue, setPrimaryWispOverride } from "./config";
 import { raceBoot } from "./lifecycle";
 
-
-
 import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
 import {
   capContexts,
@@ -70,7 +67,6 @@ import { bodyCaptureEnabled, coiEnabled, destUpgraded, getFpProfile, getFpWorker
 import { newSriRegistry, SRI_VERIFY_BYTE_CAP, sriBlockedResponse, sriClearClient, sriExpectation, sriNote, sriVerifyBytes } from "./sri";
 import { newImportmapRegistry, importmapNote, importmapReset, resolveBareImportFor, pageKeyOf } from "./importmaps";
 
-
 const SRI = newSriRegistry();
 
 const CSPREG = newCspRegistry();
@@ -81,9 +77,7 @@ import { spoolBody, spoolFromReader, SpoolHandle, SpoolUnavailableError } from "
 
 import { CS_ROUTE, EXT_ROUTE, WEBNAV, WEBREQ, wrTabFor, wrType, extensions, resolveContentScripts, rootedPageGrant, serveExtensionAsset, serveRootedExtPage, DNR, HISTORY } from "./extensions";
 
-
 declare const self: ServiceWorkerGlobalScope;
-
 
 let engineReady: Promise<void> | null = null;
 let coldStartTimingRecorded = false;
@@ -91,8 +85,6 @@ let coldStartTimingRecorded = false;
 export function initEngine(ready: Promise<void>): void {
   engineReady = ready;
 }
-
-
 
 const MAX_REDIRECT_HOPS = 10;
 
@@ -102,15 +94,11 @@ const DNR_REDIRECT_HOPS = 5;
 
 const NAV_TTFB_DEADLINE_MS = 30_000;
 
-
 const PRE_DEADLINE_BOUND_MS = 1_500;
-
 
 const PRUNE_DEAD_CTX_BUDGET_MS = 150;
 
-
 const VOUCH_SURFACE_BUDGET_MS = 150;
-
 
 const BODY_STALL_DEADLINE_MS = 20_000;
 
@@ -128,10 +116,7 @@ export function withBodyStallDeadline(
   if (ct.includes("text/event-stream")) return resp;
   const reader = resp.body.getReader();
   let seenByte = false;
-  
-  
-  
-  
+
   let cancelled = false;
   const stream = new ReadableStream({
     async pull(controller) {
@@ -145,7 +130,7 @@ export function withBodyStallDeadline(
         });
       } catch (err) {
         clearTimeout(timer);
-        
+
         const stalled = err instanceof Error && err.message.startsWith("body stall: no bytes");
         DIAG.emit({
           traceId,
@@ -165,23 +150,19 @@ export function withBodyStallDeadline(
         try {
           await reader.cancel();
         } catch {
-          /* already gone */
         }
         try {
           controller.error(err);
         } catch {
-          /* already cancelled */
         }
         return;
       }
       clearTimeout(timer);
-      
-      
+
       if (chunk.done) {
         try {
           controller.close();
         } catch {
-          /* page-side cancel */
         }
         return;
       }
@@ -189,7 +170,6 @@ export function withBodyStallDeadline(
       try {
         controller.enqueue(chunk.value);
       } catch {
-        /* page-side cancel */
       }
     },
     cancel() {
@@ -208,7 +188,7 @@ export function withBodyStallDeadline(
     },
   });
   const out = new Response(stream, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
-  
+
   const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
   if (Array.isArray(raw)) {
     (out as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders = raw;
@@ -216,17 +196,14 @@ export function withBodyStallDeadline(
   return out;
 }
 
-
 const MIDBODY_RETRY_BACKOFF_MS = 500;
 const MIDBODY_RETRY_JITTER_MS = 500;
-
 
 export function midbodyBackoffMsFor(traceId: string): number {
   let h = 0;
   for (let i = 0; i < traceId.length; i++) h = (h * 31 + traceId.charCodeAt(i)) >>> 0;
   return MIDBODY_RETRY_BACKOFF_MS + (h % MIDBODY_RETRY_JITTER_MS);
 }
-
 
 export async function boundedBodyWithMidbodyRetry(
   resp: Response,
@@ -252,7 +229,7 @@ export async function boundedBodyWithMidbodyRetry(
     try {
       second = await refetch();
     } catch {
-      throw err; 
+      throw err;
     }
     if (second.status !== resp.status) throw err;
     try {
@@ -267,7 +244,6 @@ const LARGE_BODY_BYTES = 200 * 1024;
 const LARGE_BODY_CONCURRENCY = 2;
 const LARGE_BODY_WAIT_BUDGET_MS = 6_000;
 
-
 export function makeLargeBodyGate(
   maxConcurrent: number,
   minBytes: number,
@@ -280,7 +256,7 @@ export function makeLargeBodyGate(
     while (active < maxConcurrent) {
       const w = waiters.shift();
       if (!w) return;
-      if (!w.alive) continue; /* a budget-expired waiter takes no slot */
+      if (!w.alive) continue;
       w.alive = false;
       active++;
       w.fire();
@@ -289,7 +265,7 @@ export function makeLargeBodyGate(
   const ticket = (): (() => void) => {
     let released = false;
     return () => {
-      if (released) return; /* a double release is a no-op */
+      if (released) return;
       released = true;
       active--;
       settle();
@@ -317,7 +293,7 @@ export function makeLargeBodyGate(
       waiters.push(entry);
       await Promise.race([slot, sleep(waitBudgetMs)]);
       if (!taken) {
-        entry.alive = false; /* settle() skips it: no slot leaks */
+        entry.alive = false;
         return () => undefined;
       }
       return ticket();
@@ -339,7 +315,6 @@ function contentLengthOf(resp: Response): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-
 export async function withLargeBodyGate<T>(resp: Response, read: () => Promise<T>): Promise<T> {
   const release = await largeBodyGate.acquire(contentLengthOf(resp));
   try {
@@ -348,9 +323,6 @@ export async function withLargeBodyGate<T>(resp: Response, read: () => Promise<T
     release();
   }
 }
-
-
-
 
 const VBASE_CLIENT_CAP = 256;
 const vbaseOfClient = new Map<string, string>();
@@ -364,7 +336,6 @@ function rememberVbase(clientId: string, resultingClientId: string, vbase: strin
   vbaseOfClient.set(id, vbase);
 }
 
-/* Exported for the prel subframe-navigation regression test only. */
 export function setVbaseForTest(clientId: string, vbase: string): void {
   rememberVbase(clientId, "", vbase);
 }
@@ -378,11 +349,9 @@ function pushVbase(clientId: string, resultingClientId: string, vbase: string): 
       const client = await raceBoot(self.clients.get(id), "vbase client lookup", PRE_DEADLINE_BOUND_MS);
       client?.postMessage({ type: "zl:vbase", vbase });
     } catch {
-      /* no client: the page keeps the fallback view */
     }
   })();
 }
-
 
 export type BlockedNoticeBy = "rules" | "intercept" | "csp";
 
@@ -399,7 +368,7 @@ function deliverBlockedNotice(clientId: string, msg: unknown): void {
       );
       client?.postMessage(msg);
     } catch {
-      
+
     }
   })();
 }
@@ -431,7 +400,7 @@ export function withDeadline<T>(
   if (!(ms > 0)) return p;
   return new Promise<T>((resolve, reject) => {
     const t = setTimeout(() => {
-      
+
       abort?.abort(new Error(msg));
       reject(new Error(msg));
     }, ms);
@@ -448,10 +417,6 @@ export function withDeadline<T>(
   });
 }
 
-
-
-
-
 const ZL_PAGES = "zeolite-pages-v2";
 const ZL_PAGE_INDEX = "zeolite-pages-index-v1";
 
@@ -459,7 +424,7 @@ const ZL_PAGES_PRE_CLIENT_ISOLATION = "zeolite-pages-v1";
 let legacyPageCacheCleanup: Promise<void> | null = null;
 
 function discardLegacyPageCache(): Promise<void> {
-  
+
   legacyPageCacheCleanup ??= Promise.resolve()
     .then(() => caches?.delete?.(ZL_PAGES_PRE_CLIENT_ISOLATION))
     .then(() => undefined)
@@ -505,8 +470,6 @@ function cacheBucketFor(req: Request): ZlBucket {
   return req.mode === "navigate" ? PAGE_BUCKET : ASSET_BUCKET;
 }
 
-/* ---- Cache generation (#730 lane hardening) --------------------- */
-
 const ZL_CACHE_GEN = "zeolite-cache-gen-v1";
 const ZL_GEN_KEY = "zl-generation";
 export async function syncCacheGeneration(): Promise<void> {
@@ -520,7 +483,7 @@ export async function syncCacheGeneration(): Promise<void> {
     await caches.delete(ZL_ASSET_INDEX);
     await gen.put(ZL_GEN_KEY, new Response(ZEOLITE_BASE_VERSION));
   } catch {
-    
+
   }
 }
 
@@ -533,14 +496,12 @@ const staleRefreshInFlight = new Map<string, Promise<void>>();
 
 export function cacheTtl(headers: Headers, capMs = 24 * 60 * 60 * 1000): number {
   const cc = (headers.get("cache-control") ?? "").toLowerCase();
-  
+
   if (/\bno-store\b|\bno-cache\b/.test(cc)) return 0;
   const m = /(?:^|[,\s])max-age=(\d+)/.exec(cc);
   if (m) return Math.min(Number(m[1]) * 1000, capMs);
   return ZL_DEFAULT_TTL;
 }
-
-
 
 export function varyFields(headers: Headers): string[] {
   return (headers.get("vary") ?? "")
@@ -549,13 +510,11 @@ export function varyFields(headers: Headers): string[] {
     .filter((f) => f !== "");
 }
 
-
 export function storeVaryMeta(h: Headers, fields: string[], reqHeaders: Headers): void {
   if (!fields.length) return;
   h.set(ZL_VARY, fields.join(","));
   h.set(ZL_VARY_VALUES, JSON.stringify(fields.map((f) => reqHeaders.get(f))));
 }
-
 
 export function varyMatches(hit: Headers, reqHeaders: Headers): boolean {
   const raw = hit.get(ZL_VARY);
@@ -573,10 +532,10 @@ export function varyMatches(hit: Headers, reqHeaders: Headers): boolean {
 
 export function cacheStorable(headers: Headers): boolean {
   const cc = (headers.get("cache-control") ?? "").toLowerCase();
-  
+
   if (/\bno-store\b/.test(cc)) return false;
   if (/\bprivate\b/.test(cc)) return false;
-  
+
   if (varyFields(headers).includes("*")) return false;
   return true;
 }
@@ -586,7 +545,7 @@ function storedVaryFields(headers?: Headers): string[] {
 }
 
 function pageCacheIdentity(req: Request, fields: string[], bk: ZlBucket): string {
-  
+
   return JSON.stringify([bk.cache, req.url, fields, fields.map((field) => req.headers.get(field))]);
 }
 
@@ -598,7 +557,7 @@ function withPageCacheMutation<T>(work: () => Promise<T>): Promise<T> {
 
 async function pageCacheIndex(pageCache: Cache, indexName = ZL_PAGE_INDEX): Promise<Cache | null> {
   try {
-    
+
     if (typeof caches.keys !== "function") return null;
     const index = await caches.open(indexName);
     return index === pageCache ? null : index;
@@ -617,7 +576,7 @@ function validPageCacheUsage(value: unknown, storeMax = ZL_PAGE_STORE_MAX): valu
 }
 
 async function writePageCacheUsage(req: Request, index: Cache | null, fields: string[], usage: PageCacheUsage, bk: ZlBucket): Promise<void> {
-  
+
   pageCacheUsage.set(pageCacheIdentity(req, fields, bk), usage);
   if (!index) return;
   const headers = new Headers({ "content-type": "application/json" });
@@ -625,12 +584,12 @@ async function writePageCacheUsage(req: Request, index: Cache | null, fields: st
   try {
     await index.put(req, new Response(JSON.stringify(usage), { headers }));
   } catch {
-    
+
   }
 }
 
 async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null, bk: ZlBucket, knownEntry?: Response): Promise<{ identity: string; fields: string[]; usage: PageCacheUsage }> {
-  
+
   const bareIdentity = pageCacheIdentity(req, [], bk);
   const bareMemory = pageCacheUsage.get(bareIdentity);
   if (bareMemory && !knownEntry) {
@@ -638,7 +597,7 @@ async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null
   }
   let entry = knownEntry;
   if (!entry) {
-    try { entry = await cache.match(req) ?? undefined; } catch { /* account conservatively */ }
+    try { entry = await cache.match(req) ?? undefined; } catch {  }
   }
   const fields = (entry?.headers.get(ZL_VARY) ?? "").split(",").map((field) => field.trim().toLowerCase()).filter(Boolean);
   const identity = pageCacheIdentity(req, fields, bk);
@@ -655,7 +614,7 @@ async function pageCacheUsageFor(req: Request, cache: Cache, index: Cache | null
         }
       }
     } catch {
-      
+
     }
   }
   const rawBytes = entry?.headers.get(ZL_PAGE_BYTES) ?? entry?.headers.get("content-length");
@@ -691,7 +650,7 @@ function disablePageCacheAfterEvictionFailure(): void {
 async function deletePageCacheEntry(req: Request, cache: Cache, index: Cache | null, identity: string): Promise<void> {
   await withPageCacheMutation(async () => {
     let removed = false;
-    try { removed = await cache.delete(req); } catch { /* fail closed below */ }
+    try { removed = await cache.delete(req); } catch {  }
     if (!removed) {
       disablePageCacheAfterEvictionFailure();
       return;
@@ -722,7 +681,7 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
       .sort((a, b) => a.usage.lastUsed - b.usage.lastUsed || a.key.url.localeCompare(b.key.url));
     const evict = async (victim: (typeof candidates)[number]): Promise<boolean> => {
       let removed = false;
-      try { removed = await cache.delete(victim.key); } catch { /* fail closed below */ }
+      try { removed = await cache.delete(victim.key); } catch {  }
       if (!removed) {
         disablePageCacheAfterEvictionFailure();
         return false;
@@ -744,7 +703,7 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
       if (at >= 0) candidates.splice(at, 1);
       return true;
     };
-    
+
     if (clientId) {
       const clientCap = Math.ceil(bk.totalMax / ZL_CLIENT_SHARE);
       const own = candidates.filter((row) => row.usage.client === clientId)
@@ -770,7 +729,6 @@ async function reservePageCacheSpace(req: Request, cache: Cache, index: Cache | 
   });
 }
 
-
 function cacheRefreshSkipsEntry(req: Request, hit: Response): boolean {
   return (
     isWorkerDestination(req.destination) ||
@@ -793,19 +751,19 @@ export async function pageCacheMatch(
     return null;
   }
   if (!hit) return null;
-  
+
   if (!varyMatches(hit.headers, req.headers)) return null;
   touchPageCache(req, hit, cache, bk);
   const at = Number(hit.headers.get(ZL_CACHED_AT) ?? 0);
   const ttl = cacheTtl(hit.headers, bk.ttlCap);
-  
+
   const cc = (hit.headers.get("cache-control") ?? "").toLowerCase();
   if (/\bno-store\b/.test(cc)) return null;
   const rangeHeader = req.headers.get("range");
-  
+
   if (/\bno-cache\b/.test(cc)) {
     if (rangeHeader) return null;
-    
+
     if (cacheRefreshSkipsEntry(req, hit)) {
       const index = await pageCacheIndex(cache, bk.index);
       await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers), bk));
@@ -815,20 +773,19 @@ export async function pageCacheMatch(
   }
   if (!ttl) return null;
   if (Date.now() - at >= ttl) {
-    
+
     const refreshKey = JSON.stringify([req.url, context.clientId ?? "", req.credentials, context.initiator ?? ""]);
     let refresh = staleRefreshInFlight.get(refreshKey);
     if (!refresh) {
       refresh = (async () => {
         try {
-          
-          
+
           const jsServe = cacheRefreshSkipsEntry(req, hit);
           if (jsServe) {
             const index = await pageCacheIndex(cache, bk.index);
             await deletePageCacheEntry(req, cache, index, pageCacheIdentity(req, storedVaryFields(hit.headers), bk));
           } else {
-            
+
             const { resp: fresh, finalUrl: freshUrl } = await cacheRefreshFetch(
               req,
               {
@@ -845,20 +802,18 @@ export async function pageCacheMatch(
             }
           }
         } catch {
-          /* offline: the stale copy stays served */
         }
       })();
       staleRefreshInFlight.set(refreshKey, refresh);
-      
+
       void refresh.then(() => staleRefreshInFlight.delete(refreshKey));
     }
     keepAlive(refresh);
   }
-  
-  
+
   if (rangeHeader) {
     if (isHtml(hit) || isCss(hit) || isJs(hit, req.destination)) return null;
-    
+
     const ifRange = req.headers.get("if-range");
     if (ifRange) {
       const etag = hit.headers.get("etag");
@@ -869,7 +824,6 @@ export async function pageCacheMatch(
   }
   return hit;
 }
-
 
 export function ifRangeAccepts(
   ifRange: string,
@@ -884,22 +838,20 @@ export function ifRangeAccepts(
   );
 }
 
-
 export async function rangeFromEntry(hit: Response, rangeHeader: string): Promise<Response | null> {
-  
+
   if (hit.headers.get("content-encoding")) return null;
-  
+
   const announced = Number(hit.headers.get("content-length") ?? "");
   if (Number.isFinite(announced) && announced > ZL_RANGE_MAX) return null;
   const body = new Uint8Array(await hit.arrayBuffer());
   if (body.byteLength > ZL_RANGE_MAX) return null;
   const plan = planRange(rangeHeader, body.byteLength);
   if (plan.kind === "bypass") return null;
-  /* #338: the slice view serves without internal headers. */
   const headers = stripInternalHeaders(hit.headers);
   if (plan.kind === "unsatisfiable") {
     headers.set("content-range", `bytes */${body.byteLength}`);
-    
+
     headers.delete("content-length");
     return new Response(null, { status: 416, headers });
   }
@@ -910,19 +862,16 @@ export async function rangeFromEntry(hit: Response, rangeHeader: string): Promis
   return new Response(slice, { status: 206, headers });
 }
 
-
 let pageCacheTrimWarned = false;
 let pageCacheStoreWarned = false;
 
 let pageCacheDisabled = false;
-
 
 function requestHasCredentials(req: Request, dest: string, clientId?: string): boolean {
   if (clientId && jarProfileState(clientId) !== "default") return true;
   if (req.headers.has("authorization")) return true;
   return !!cookieHeaderFor(dest, { clientId });
 }
-
 
 export function mergeRouteSearch(dest: string, search: string): string {
   if (!search) return dest;
@@ -945,7 +894,6 @@ export function mergeRouteSearch(dest: string, search: string): string {
   return dest.slice(0, qi) + "?" + innerP.toString();
 }
 
-
 export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: string, virtualDest?: string): string {
   if (!committedUrl || !virtualDest) return dest;
   let iu: URL;
@@ -953,7 +901,7 @@ export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: str
     try { iu = new URL(committedUrl, self.location.origin); } catch { return dest; }
   }
   const committed = iu.pathname;
-  
+
   if (!decodeClientUrl(iu)) return dest;
   let vPath: string;
   try { vPath = new URL(virtualDest).pathname; } catch { return dest; }
@@ -970,11 +918,9 @@ export function virtualizeCommittedPathInSearch(dest: string, committedUrl?: str
   return changed ? dest.slice(0, qi + 1) + sp.toString() : dest;
 }
 
-
 export function cacheRewriteBase(hit: Response, target: string): string {
   return hit.headers.get(ZL_FINAL_URL) ?? target;
 }
-
 
 export async function pageCacheStore(
   req: Request,
@@ -984,16 +930,15 @@ export async function pageCacheStore(
   clientId?: string,
 ): Promise<Response | null> {
   const bk = cacheBucketFor(req);
-  
+
   if (pageCacheDisabled) return null;
-  
-  
+
   if (!cacheStorable(resp.headers) || resp.status !== 200) return null;
-  
+
   {
     const su = new URL(req.url);
     let sroute = decodePath(su.pathname);
-    
+
     if (!sroute) sroute = recoverPath(su.pathname);
     if (requestHasCredentials(req, sroute ? mergeRouteSearch(sroute, su.search) : su.href, clientId)) return null;
   }
@@ -1015,7 +960,7 @@ export async function pageCacheStore(
     storeVaryMeta(storedHeaders, fields, req.headers);
     if (!(await reservePageCacheSpace(req, cache, index, fields, reserveBytes, bk, clientId))) return null;
     reserved = true;
-    
+
     const cacheSource = keepView ? resp.clone() : resp;
     let bodyBytes = 0;
     const body = cacheSource.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -1034,7 +979,7 @@ export async function pageCacheStore(
     if (finalUrl) stored.headers.set(ZL_FINAL_URL, finalUrl);
     await cache.put(req, stored);
     await writePageCacheUsage(req, index, fields, { bytes: bodyBytes, lastUsed: Date.now(), ...(clientId ? { client: clientId } : {}) }, bk);
-    
+
     return keepView ? new Response(resp.body, { status: 200, headers: stripInternalHeaders(storedHeaders) }) : stored;
   } catch {
     if (oversized) return null;
@@ -1046,36 +991,27 @@ export async function pageCacheStore(
         message: "page cache store failed (storage full or unavailable); caching skipped",
       });
     }
-    /* storage full or unavailable: skip caching */
     return null;
   } finally {
     if (reserved) pageCacheReservedBytes = Math.max(0, pageCacheReservedBytes - reserveBytes);
   }
 }
 
-
 export function surfaceNotModified(h: Headers): Response {
-  
+
   const out = stripInternalHeaders(h);
   out.set("x-zl-not-modified", "1");
   return new Response(null, { status: 200, headers: out });
 }
 
-
-
-
-
 const replayBodyCap = (): number => replayBodyCapBytes();
 
-
 const RELAY_RE_REGISTER_MS = 3_000;
-
 
 let replayCapTripCount = 0;
 export function replayCapTrips(): number {
   return replayCapTripCount;
 }
-
 
 export async function replayableInit(
   init: { method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal },
@@ -1089,7 +1025,7 @@ export async function replayableInit(
 ): Promise<{ method: string; headers: Headers; body?: BodyInit | null; signal?: AbortSignal; spool?: SpoolHandle }> {
   const body = init.body;
   if (body == null || typeof (body as ReadableStream).getReader !== "function") return init;
-  
+
   const hopSpoolable = opts.spoolAuthorized === true && opts.hopReplay === true;
   const relaySpoolable = opts.spoolAuthorized === true && opts.relayFilePossible === true;
   const trySpool = async (eligible: boolean): Promise<SpoolHandle | null> => {
@@ -1098,7 +1034,7 @@ export async function replayableInit(
       return await spoolBody(body as ReadableStream<Uint8Array>);
     } catch (err) {
       if (err instanceof SpoolUnavailableError) {
-        
+
         DIAG.emit({
           category: "TRANSPORT",
           severity: "warning",
@@ -1106,21 +1042,21 @@ export async function replayableInit(
         });
         return null;
       }
-      
+
       throw err;
     }
   };
   const clRaw = init.headers?.get("content-length") ?? "";
   if (/^\d+$/.test(clRaw)) {
     if (Number(clRaw) > replayBodyCap()) {
-      
+
       const spool = await trySpool(hopSpoolable || relaySpoolable);
       if (spool) {
-        
+
         init.headers.set("content-length", String(spool.bytes));
         return { ...init, body: spool.file, spool };
       }
-      
+
       replayCapTripCount++;
       DIAG.emit({
         category: "TRANSPORT",
@@ -1132,7 +1068,7 @@ export async function replayableInit(
   } else if (!opts.relayPossible && !opts.hopReplay) {
     return init;
   }
-  
+
   const reader = (body as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -1141,7 +1077,7 @@ export async function replayableInit(
     if (done) break;
     total += value.byteLength;
     if (total > replayBodyCap()) {
-      
+
       if (hopSpoolable || relaySpoolable) {
         try {
           const spool = await spoolFromReader(reader, { prefix: [...parts, value] });
@@ -1159,7 +1095,6 @@ export async function replayableInit(
       try {
         await reader.cancel();
       } catch {
-        /* the stream is already gone */
       }
       throw new Error("zeolite: request body exceeds the replay buffer cap");
     }
@@ -1171,7 +1106,7 @@ export async function replayableInit(
     buf.set(part, off);
     off += part.byteLength;
   }
-  
+
   init.headers?.set("content-length", String(total));
   if (opts.traceId) {
     DIAG.emit({
@@ -1183,9 +1118,6 @@ export async function replayableInit(
   }
   return { ...init, body: buf.buffer };
 }
-
-
-
 
 export function singleFlightKey(
   method: string,
@@ -1205,7 +1137,6 @@ export function singleFlightKey(
     headers.get("range") ?? "",
   ]);
 }
-
 
 export function makeSingleFlight() {
   interface Entry {
@@ -1229,7 +1160,7 @@ export function makeSingleFlight() {
       const ctl = new AbortController();
       const created: Entry = { done: null as unknown as Promise<Response[]>, count: 0, aborted: 0, ctl };
       created.done = run(ctl.signal).then((resp) => {
-        
+
         const raw = (resp as Response & { rawHeaders?: Array<[string, string]> }).rawHeaders;
         const mk = (body: ReadableStream<Uint8Array> | null): Response => {
           const out = new Response(body, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
@@ -1254,7 +1185,7 @@ export function makeSingleFlight() {
       });
       entry = created;
       inflight.set(key, entry);
-      
+
       void entry.done.then(
         () => { if (inflight.get(key) === entry) inflight.delete(key); },
         () => { if (inflight.get(key) === entry) inflight.delete(key); },
@@ -1262,7 +1193,7 @@ export function makeSingleFlight() {
     }
     const e = entry;
     const myIndex = e.count++;
-    
+
     const onAbort = () => {
       e.aborted++;
       if (e.aborted >= e.count) e.ctl.abort();
@@ -1293,13 +1224,13 @@ async function upstreamFetch(
   policy: CompiledPolicy,
   rtype: ResourceType,
   traceId: string,
-  
+
   isolated = false,
 ): Promise<Response> {
   if (init.signal?.aborted) {
     throw init.signal.reason ?? new DOMException("request aborted", "AbortError");
   }
-  
+
   if (!isolated) {
     const sfKey = singleFlightKey(init.method, dest, init.headers, init.body);
     if (sfKey !== null) {
@@ -1322,23 +1253,22 @@ async function upstreamFetchDirect(
   if (init.signal?.aborted) {
     throw init.signal.reason ?? new DOMException("request aborted", "AbortError");
   }
-  
+
   const rule = transportMatch(policy, dest, rtype);
-  
-  
+
   if (rule && rule.route === "relay" && !relayAvailable()) {
     await requestRelayReRegister(RELAY_RE_REGISTER_MS, traceId, dest);
   }
   const relayPossible = !!rule && rule.route === "relay" && relayAvailable();
-  
+
   const wispPossible = !!rule && rule.route === "wisp" && altConfigured();
-  
+
   init = await replayableInit(init, {
     relayPossible: relayPossible || wispPossible,
     relayFilePossible: relayPossible,
     spoolAuthorized: spoolUploadsEnabled(),
   });
-  
+
   const reqSpool = (init as { spool?: SpoolHandle }).spool;
   try {
     if (rule && rule.route === "relay") {
@@ -1359,7 +1289,7 @@ async function upstreamFetchDirect(
         url: dest,
       });
     }
-    
+
     if (rule && rule.route === "wisp") {
       if (!wispPossible) {
         DIAG.emit({
@@ -1379,7 +1309,7 @@ async function upstreamFetchDirect(
           wispRecord();
           return wr;
         } catch (err) {
-          
+
           if (
             init.signal?.aborted ||
             (err instanceof Error && err.name === "AbortError") ||
@@ -1407,7 +1337,7 @@ async function upstreamFetchDirect(
         }
       }
     }
-    
+
     const priority: "high" | "normal" =
       rtype === "document" || rtype === "script" || rtype === "style" ? "high" : "normal";
     return wispTransport.fetch(dest, init, traceId, { isolated, priority });
@@ -1415,7 +1345,6 @@ async function upstreamFetchDirect(
     if (reqSpool) void reqSpool.release().catch(() => {});
   }
 }
-
 
 export function recoveryUpstream(
   policy: CompiledPolicy,
@@ -1425,7 +1354,6 @@ export function recoveryUpstream(
   return (u, init) => upstreamFetch(u, init, policy, rtype, traceId);
 }
 
-
 export function ghosteryListFetch(dest: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   const method = init?.method ?? "GET";
@@ -1433,7 +1361,6 @@ export function ghosteryListFetch(dest: string, init?: RequestInit): Promise<Res
     upstreamFetch(dest, { method, headers }, policy, "fetch", DIAG.trace(), true),
   );
 }
-
 
 guestWireFetch(async (r) => {
   const traceId = DIAG.trace();
@@ -1448,7 +1375,7 @@ guestWireFetch(async (r) => {
     "fetch",
     traceId,
   );
-  
+
   const jh = jarHeaders(resp);
   const gsc = (jh as Headers & { getSetCookie?: () => string[] }).getSetCookie;
   const setCookies = typeof gsc === "function" ? gsc.call(jh) : [];
@@ -1472,11 +1399,9 @@ guestWireFetch(async (r) => {
   return { status: resp.status, statusText: resp.statusText, headers: outHeaders, body };
 });
 
-
 guestWireClients(() =>
   [...VCTX.values()].map((c) => ({ id: c.id, url: c.currentUrl, kind: c.clientKind ?? "window" })),
 );
-
 
 async function guestBridgeBody(resp: Response): Promise<string> {
   const cl = resp.headers.get("content-length");
@@ -1501,11 +1426,10 @@ async function guestBridgeBody(resp: Response): Promise<string> {
   return out + dec.decode();
 }
 
-
 export async function pageCacheClear(): Promise<void> {
   try {
     await discardLegacyPageCache();
-    
+
     await withPageCacheMutation(async () => {
       for (const bk of [PAGE_BUCKET, ASSET_BUCKET]) {
         const cache = await caches.open(bk.cache);
@@ -1516,7 +1440,6 @@ export async function pageCacheClear(): Promise<void> {
       pageCacheUsage.clear();
     });
   } catch {
-    /* no storage: nothing to clear */
   }
 }
 
@@ -1526,10 +1449,10 @@ async function cacheRefreshFetch(
   destOverride?: string,
   context: CookieRequestContext = {},
 ): Promise<{ resp: Response; finalUrl: string }> {
-  
+
   const u = new URL(req.url);
   let route = decodePath(u.pathname);
-  
+
   if (!route) route = recoverPath(u.pathname);
   let dest = destOverride ?? (route ? mergeRouteSearch(route, u.search) : u.href);
   let finalUrl = dest;
@@ -1542,13 +1465,13 @@ async function cacheRefreshFetch(
     try { return new URL(target).origin === new URL(context.initiator).origin; }
     catch { return false; }
   };
-  
+
   for (let hop = 0; ; hop++) {
     const headers = new Headers();
-    
+
     const jarCookie = eligible(dest) ? cookieHeaderFor(dest, context) : null;
     if (jarCookie) headers.set("cookie", jarCookie);
-    
+
     if (hop === 0) {
       if (validators?.etag) headers.set("if-none-match", validators.etag);
       if (validators?.lastModified) headers.set("if-modified-since", validators.lastModified);
@@ -1563,9 +1486,9 @@ async function cacheRefreshFetch(
     }
     const loc = resp.headers.get("location");
     if (REDIRECT_STATUSES.has(resp.status) && loc && hop < 5) {
-      
+
       if (resp.body) void resp.body.cancel().catch(() => {});
-      
+
       const next = destUpgraded(new URL(loc, dest).href);
       const hopRule = applyRules(await loadRules(), next, classifyRtype(next, "").toLowerCase() as ResourceType);
       if (siteDisabled(next) || hopRule.action === "block") {
@@ -1578,7 +1501,6 @@ async function cacheRefreshFetch(
     return { resp, finalUrl };
   }
 }
-
 
 async function bumpStoredEntry(req: Request, notModified: Response): Promise<void> {
   try {
@@ -1593,14 +1515,13 @@ async function bumpStoredEntry(req: Request, notModified: Response): Promise<voi
     h.set(ZL_CACHED_AT, String(Date.now()));
     await cache.put(req, new Response(cur.body, { status: 200, headers: h }));
   } catch {
-    
+
   }
 }
 
-
 async function revalidateBeforeUse(req: Request, hit: Response, context: CookieRequestContext): Promise<Response | null> {
   try {
-    
+
     const { resp: probe, finalUrl: probeUrl } = await cacheRefreshFetch(
       req,
       {
@@ -1621,11 +1542,7 @@ async function revalidateBeforeUse(req: Request, hit: Response, context: CookieR
   }
 }
 
-/* ---- Fetch interception -------------------------------------------- */
-
-
 export const REQUEST_INITIATOR_HEADER = "x-zl-i";
-
 
 export function requestInitiator(req: Request): string {
   const marked = req.headers.get(REQUEST_INITIATOR_HEADER);
@@ -1639,7 +1556,6 @@ export function requestInitiator(req: Request): string {
   return "UNKNOWN";
 }
 
-
 export function extensionRequestHeaders(headers: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   headers.forEach((value, name) => {
@@ -1648,18 +1564,16 @@ export function extensionRequestHeaders(headers: Headers): Record<string, string
   return out;
 }
 
-
 export function reqDest(req: Request): string {
   if (req.destination) return req.destination;
   return (req.headers.get("sec-fetch-dest") ?? "").toLowerCase() || "empty";
 }
 
-
 export function classifyRtype(destHeader: string, contentType: string): string {
   const d = destHeader.toLowerCase();
   const ct = contentType.toLowerCase();
   if (d === "document") return "DOCUMENT";
-  
+
   if (DOC_DESTS.has(d)) return "DOCUMENT";
   if (d === "style" || ct.includes("text/css")) return "STYLE";
   if (d === "script" || /javascript|ecmascript/.test(ct)) return "SCRIPT";
@@ -1676,13 +1590,12 @@ export function classifyRtype(destHeader: string, contentType: string): string {
   return "OTHER";
 }
 
-
 export function csInjectUrls(target: string, req: Request, parentUrl?: string): string[] {
   const exts = extensions.list();
   if (exts.length === 0) return [];
   const dest = reqDest(req);
   let subframe = dest === "iframe" || dest === "object";
-  
+
   if (subframe && parentUrl) {
     try {
       const pu = new URL(parentUrl);
@@ -1690,11 +1603,10 @@ export function csInjectUrls(target: string, req: Request, parentUrl?: string): 
         pu.protocol !== "about:" &&
         !pu.pathname.startsWith(NAVH + "/") &&
         !isEnginePath(pu.pathname) &&
-        
+
         queryHandleToken(pu.search) === null;
       if (hostParent) subframe = false;
     } catch {
-      /* ponytail: unparseable parent keeps subframe semantics */
     }
   }
   const urls: string[] = [];
@@ -1715,9 +1627,6 @@ export function csInjectUrls(target: string, req: Request, parentUrl?: string): 
   return urls;
 }
 
-/* ---- Route-shape persistence (issue #17) -------------------------- */
-
-
 const ZL_ROUTE_CACHE = "zeolite-route-v1";
 
 const routeKeyUrl = () => new URL("route-config.kdl", self.registration.scope).href;
@@ -1728,10 +1637,10 @@ const routeRestore: Promise<void> = (async () => {
     const cache = await caches.open(ZL_ROUTE_CACHE);
     const hit = await cache.match(routeKeyUrl());
     if (hit) {
-      
+
       const [node] = parseKdl(await hit.text());
       if (node && node.name === "route-config") {
-        
+
         if (
           !setScheme(
             typeof node.props.prefix === "string" ? node.props.prefix : "/j/",
@@ -1741,17 +1650,17 @@ const routeRestore: Promise<void> = (async () => {
         }
         if (typeof node.props["https-upgrade"] === "boolean") setHttpsUpgrade(node.props["https-upgrade"]);
         if (typeof node.props["nav-handles"] === "boolean") setNavHandles(node.props["nav-handles"]);
-        
+
         if (typeof node.props["query-routes"] === "boolean") setQueryRoutes(node.props["query-routes"]);
-        
+
         if (typeof node.props["adaptive-transit"] === "boolean") setAdaptiveTransit(node.props["adaptive-transit"]);
-        
+
         if (typeof node.props["strict-opacity"] === "boolean") setStrictOpacity(node.props["strict-opacity"]);
-        
+
         if (typeof node.props["coi"] === "boolean") setCoi(node.props["coi"]);
-        
+
         if (typeof node.props["wisp-endpoint"] === "string") altRegister(node.props["wisp-endpoint"]);
-        
+
         if (typeof node.props["wisp-primary"] === "string") {
           const p = normalizeWispUrl(node.props["wisp-primary"]);
           if (p) setPrimaryWispOverride(p);
@@ -1761,37 +1670,35 @@ const routeRestore: Promise<void> = (async () => {
       const legacy = await cache.match(routeKeyUrlLegacy());
       if (legacy) {
         const cfg = (await legacy.json()) as { prefix?: string; httpsUpgrade?: boolean; navHandles?: boolean };
-        
+
         if (!setScheme(cfg.prefix ?? "/j/")) setScheme("/j/");
         if (typeof cfg.httpsUpgrade === "boolean") setHttpsUpgrade(cfg.httpsUpgrade);
         if (typeof cfg.navHandles === "boolean") setNavHandles(cfg.navHandles);
       }
     }
   } catch {
-    /* storage unavailable: defaults stay until the next zl:config */
   }
-  
+
   try {
     let history = await loadRouteHistory();
     if (history === null) {
-      
+
       await new Promise((r) => setTimeout(r, 150));
       history = await loadRouteHistory();
     }
     if (history === null) {
-      
+
       return;
     }
     if (history.length === 0) {
       const fresh = crypto.getRandomValues(new Uint8Array(16));
       await saveRouteKey(fresh);
-      
+
       history = (await loadRouteHistory()) ?? [fresh];
     }
     setRouteKey(b64uEncode(history[0]!));
     setRouteKeys(history.map(b64uEncode));
   } catch {
-    /* storage unavailable: keyed codec stays off */
   }
 })();
 
@@ -1821,10 +1728,8 @@ export async function persistRoute(prefix: string): Promise<void> {
       ),
     );
   } catch {
-    /* storage unavailable: the in-memory rotation still works */
   }
 }
-
 
 const opacityDowngrades = new Set<string>();
 function opacityDowngrade(e: FetchEvent, seam: string, dest: string): void {
@@ -1832,7 +1737,6 @@ function opacityDowngrade(e: FetchEvent, seam: string, dest: string): void {
   try {
     site = new URL(dest).origin;
   } catch {
-    /* keep the raw string */
   }
   const key = seam + " " + site;
   if (opacityDowngrades.has(key)) return;
@@ -1849,8 +1753,6 @@ function opacityDowngrade(e: FetchEvent, seam: string, dest: string): void {
   });
 }
 
-
-
 export function challengeReanchorUrl(fixed: string, rootBinding?: string): string | null {
   let d: string | null = null;
   try {
@@ -1860,14 +1762,13 @@ export function challengeReanchorUrl(fixed: string, rootBinding?: string): strin
     return null;
   }
   if (!d) return null;
-  
+
   const ns = queryRoutesEnabled() ? buildNavSetUrl(d, NAVH_TTL_MS, rootBinding) : null;
   if (ns) return ns.url;
   const h = buildNavHandleUrl(d, NAVH_TTL_MS, rootBinding);
   if (h) return h;
   return encodeDest(d);
 }
-
 
 export function markerPathDest(dest: string): string | null {
   let resolved: string | null = null;
@@ -1899,9 +1800,8 @@ export function markerPathDest(dest: string): string | null {
   return resolved;
 }
 
-
 export function navpResolve(pathname: string, engineOrigin?: string, baseFallback?: string | null, effectiveBase?: string | null, parentSearch?: string | null): string | null {
-  
+
   const eo = engineOrigin ?? (typeof self !== "undefined" && self.location ? self.location.origin : "");
   const cut = pathname.indexOf(NAVP);
   if (cut < 0) return null;
@@ -1917,21 +1817,21 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     }
   } else {
     try {
-      
+
       base = decodeClientUrl(
         new URL(parent + (parentSearch === undefined ? "" : parentSearch ?? ""), "https://engine.invalid"),
       );
     } catch {
       base = null;
     }
-    
+
     if (!base && parent.startsWith(NAVH + "/")) {
       base =
         decodeExpiredNavHandle(parent.slice(NAVH.length + 1).split("/")[0])
           ?.destination ?? null;
     }
   }
-  
+
   if (!base) {
     if (baseFallback && /^https?:\/\//i.test(baseFallback)) {
       base = baseFallback;
@@ -1942,20 +1842,20 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
   let rel: string | null = null;
   try {
     const after = pathname.slice(cut + NAVP.length);
-    
+
     rel = decodeURIComponent((after.startsWith("/") ? after.slice(1) : after).split(/[?#]/)[0]);
   } catch {
     return null;
   }
-  
+
   if (rel.startsWith(currentPrefix())) {
     const r = decodePath(rel) ?? recoverPath(rel);
     if (r && (r.startsWith("http://") || r.startsWith("https://"))) return r;
   }
   try {
-    
+
     const dest = new URL(rel, effectiveBase ?? base);
-    
+
     if (eo && dest.origin === eo && (dest.protocol === "https:" || dest.protocol === "http:")) {
       const re = new URL(dest.pathname + dest.search, base);
       return re.protocol === "https:" || re.protocol === "http:" ? re.href : null;
@@ -1965,7 +1865,6 @@ export function navpResolve(pathname: string, engineOrigin?: string, baseFallbac
     return null;
   }
 }
-
 
 async function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
   const bad = (): Response =>
@@ -1998,14 +1897,13 @@ async function navsetRedirect(e: FetchEvent, url: URL): Promise<Response> {
   };
   const puts = [navPut(cid, tailUrl, rec)];
   if (e.resultingClientId && e.resultingClientId !== cid) puts.push(navPut(e.resultingClientId, tailUrl, rec));
-  
+
   await Promise.all(puts);
   return new Response(null, {
     status: 302,
     headers: { location: tailUrl.pathname + tailUrl.search + tailUrl.hash },
   });
 }
-
 
 function navCommitLocation(dest: string, rootClientId?: string): string | null {
   const ns = buildNavSetUrl(dest, NAVH_TTL_MS, rootClientId);
@@ -2016,7 +1914,7 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
   const cut = pathname.indexOf(NAVP);
   if (cut < 0) return null;
   const parent = pathname.slice(0, cut);
-  
+
   const token = parent.startsWith(NAVH + "/")
     ? parent.slice(NAVH.length + 1).split("/")[0] || null
     : null;
@@ -2026,8 +1924,7 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
   } catch {
     return null;
   }
-  
-  
+
   if (queryRoutesEnabled()) {
     const ns = navCommitLocation(
       dest,
@@ -2036,21 +1933,20 @@ export function navhCleanFromPrel(pathname: string, dest: string): string | null
     if (ns !== null) return ns;
   }
 
-  
   const fresh = encodeNavHandle(
     dest,
     NAVH_TTL_MS,
     token ? decodeNavHandleRoot(token) ?? undefined : undefined,
   );
   const use = fresh ?? token;
-  
+
   if (!use) return null;
-    
+
   const path =
     u.pathname === "/"
       ? ""
       : u.pathname.replace(/^\/(\/+)/, (_s: string, run: string) => "/" + "%2F".repeat(run.length));
-  
+
   return NAVH + "/" + use + path + u.search + u.hash;
 }
 
@@ -2068,20 +1964,20 @@ export async function rehydrateClientContext(
       PRE_DEADLINE_BOUND_MS,
     );
   } catch {
-    
+
     return undefined;
   }
   if (!client || !client.url) return undefined;
-  
+
   let surface = false;
   try {
     surface = handleRouteShaped(new URL(client.url));
   } catch {
     surface = false;
   }
-  
+
   const subframe = (client as unknown as { frameType?: string }).frameType === "nested";
-  
+
   let rehydrateVouched = false;
   if (surface) {
     try {
@@ -2098,7 +1994,7 @@ export async function rehydrateClientContext(
     }
   }
   let ctx = establishFromClientUrl(VCTX, clientId, client.url, decodeClientUrl, surface, subframe, rehydrateVouched);
-  
+
   let viaNavStore = false;
   if (!ctx) {
     try {
@@ -2106,7 +2002,7 @@ export async function rehydrateClientContext(
       const rec = await navGet(clientId, cu);
       const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
       if (committed) {
-        
+
         let rootVouched = false;
         try {
           rootVouched = await vouchesBrowsingSurface(
@@ -2124,10 +2020,9 @@ export async function rehydrateClientContext(
         viaNavStore = ctx !== null;
       }
     } catch {
-      /* fail closed: a broken record installs nothing */
     }
   }
-  
+
   settleVctxPending(clientId, ctx);
   if (!ctx) return undefined;
   capContexts(VCTX, VCTX_CAP);
@@ -2146,7 +2041,6 @@ export async function rehydrateClientContext(
   return ctx;
 }
 
-
 async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
   try {
     const direct = contextOf(VCTX, e.clientId)?.currentUrl;
@@ -2160,18 +2054,16 @@ async function sentinelAncPath(e: FetchEvent): Promise<string | undefined> {
       }
     }
   } catch {
-    /* fail closed: no parent context, no payload */
   }
   return undefined;
 }
-
 
 async function fallbackRealmDest(
   clientId: string | undefined,
   url: URL,
   method: string,
 ): Promise<string | null> {
-  
+
   if (method !== "GET") return null;
   if (!url.pathname.startsWith("/cdn-cgi/")) return null;
   if (!clientId) return null;
@@ -2191,9 +2083,9 @@ async function fallbackRealmDest(
       const cu = new URL(client.url, self.location.origin);
       const frameType = (client as unknown as { frameType?: string }).frameType;
       if (frameType === "top-level" && cu.origin === self.location.origin && !isEnginePath(cu.pathname))
-        return null; /* the host shell: passthrough stays */
+        return null;
     }
-    
+
     const last = unambiguousWindowContext(VCTX);
     if (!last) return null;
     const dest = new URL(url.pathname + url.search, last.currentUrl).href;
@@ -2212,10 +2104,8 @@ const errDetail = (err: unknown): string => {
   return head ? String(err) + " | " + head : String(err);
 };
 
-
 const passthroughFetch = (req: Request): Promise<Response> =>
   fetch(req).catch(() => Response.error());
-
 
 function rowPreDispatchFail(
   e: FetchEvent,
@@ -2297,12 +2187,8 @@ function ghosteryRedirectResponse(
   return new Response(method === "HEAD" ? null : redirect.body, { status: 200, headers });
 }
 
-
 let jarPruneTicks = 0;
 let jarPruneInFlight = false;
-
-/* Exported for the #366 prune-options regression test only. */
-
 
 export function isErrorBeaconUrl(url: string): boolean {
   let u: URL;
@@ -2345,7 +2231,6 @@ export function zlBwHead(prefix: string, site: string, base: string): string {
   );
 }
 
-
 export interface ZlStreamGuards {
   upstream: TransformStream<Uint8Array, Uint8Array>;
   downstream: TransformStream<Uint8Array, Uint8Array>;
@@ -2368,7 +2253,6 @@ export function zlStreamGuards(
     try {
       downstreamController?.error(new Error(message));
     } catch {
-      /* already closed: nothing to fail */
     }
   };
   const upstream = new TransformStream<Uint8Array, Uint8Array>({
@@ -2418,13 +2302,12 @@ export function scheduleJarClientPrune(): void {
   if (++jarPruneTicks % 128 !== 0 || jarPruneInFlight) return;
   jarPruneInFlight = true;
   void self.clients
-    
+
     .matchAll({ includeUncontrolled: true, type: "all" })
     .then((clients) => pruneJarClients(new Set(clients.map((client) => client.id))))
     .catch(() => undefined)
     .finally(() => { jarPruneInFlight = false; });
 }
-
 
 function prefetchDispatch(ctx: {
   clientId?: string;
@@ -2438,7 +2321,7 @@ function prefetchDispatch(ctx: {
       };
       let u: URL;
       try { u = new URL(routeUrl, self.location.origin); } catch { return; }
-      
+
       const route = decodePath(u.pathname) ?? recoverPath(u.pathname);
       const dest = route ? mergeRouteSearch(route, u.search) : "";
       if (!route || !/^https?:\/\//i.test(dest)) { verdict("skip:engine-route", dest); return; }
@@ -2447,11 +2330,11 @@ function prefetchDispatch(ctx: {
         verdict("skip:blocked", dest);
         return;
       }
-      
+
       if (requestHasCredentials(new Request(u.href), dest, ctx.clientId)) { verdict("skip:credentials", dest); return; }
       if (sink.full()) { verdict("skip:full", dest); return; }
       verdict("prefetch", dest);
-      
+
       const req = new Request(u.href, {
         method: "GET",
         destination: destKind,
@@ -2470,7 +2353,7 @@ function prefetchDispatch(ctx: {
           void p.then((resp) => {
             const len = Number(resp.headers.get("content-length") ?? NaN);
             if (Number.isFinite(len)) sink.reportBytes(len);
-            
+
             void resp.arrayBuffer().catch(() => {});
           }, () => {});
         },
@@ -2482,7 +2365,6 @@ function prefetchDispatch(ctx: {
   };
 }
 
-/* #819: one prefetch sink per served document. */
 function prefetchSinkFor(e: FetchEvent, initiator?: string): PrefetchSink {
   return makePrefetchSink(e.request.url, prefetchDispatch({
     clientId: e.clientId,
@@ -2493,16 +2375,16 @@ function prefetchSinkFor(e: FetchEvent, initiator?: string): PrefetchSink {
 
 export function handleFetch(e: FetchEvent): void {
   const url = new URL(e.request.url);
-  
+
   if (url.pathname === NAVSET_PATH) {
     e.respondWith(navsetRedirect(e, url));
     return;
   }
-  
+
   if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
     armVctxPending(e.resultingClientId || e.clientId);
   }
-  
+
   let stTok = navGetSync(e.clientId || e.resultingClientId || "", url)?.token ?? null;
   let cookieClientId = inheritJarClient(
     e.clientId || undefined,
@@ -2525,15 +2407,14 @@ export function handleFetch(e: FetchEvent): void {
             !jarClientHasRoot(e.clientId) &&
             (isEnginePath(sourceUrl.pathname) ||
               sourceUrl.pathname.startsWith(NAVH + "/") ||
-              /* Injector phase 2: a query-shape client is proxied. */
               queryHandleToken(sourceUrl.search) !== null ||
-              
+
               stTok !== null)
           ) markJarClientUnbound(e.clientId);
         } catch {
-          
+
         }
-        
+
         const ctype = (sourceClient as { type?: string }).type;
         if (
           (ctype === "worker" || ctype === "sharedworker") &&
@@ -2544,14 +2425,13 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
     } catch {
-      
+
     }
   }
   scheduleJarClientPrune();
-  
+
   if (isOpaqueUrl(url)) {
 
-    
     if (!isWorkerDestination(e.request.destination) || e.request.method !== "GET") return;
     e.respondWith(
       (async () => {
@@ -2562,7 +2442,7 @@ export function handleFetch(e: FetchEvent): void {
             const cu = new URL(client.url);
             site = siteToken(decodeClientUrl(cu) ?? recoverPath(cu.pathname) ?? "");
           }
-        } catch { /* honest fallback: an empty token still isolates */ }
+        } catch {  }
         const resp = await fetch(e.request);
         const ct = resp.headers.get("content-type") ?? "";
         const bb = await withLargeBodyGate(resp, () => boundedBody(resp.body));
@@ -2571,7 +2451,7 @@ export function handleFetch(e: FetchEvent): void {
           "self.__ZL_SITE__=" + JSON.stringify(site) + ";\n" +
           (await workerPrelude()) +
           "\nself.__zlPreludeInit&&self.__zlPreludeInit(" + JSON.stringify(encodeDestLegacy(e.request.url) ?? "") + ");\n";
-        
+
         if (bb.over) {
           return new Response(passthroughStream(new TextEncoder().encode(head), bb.head, bb.rest), {
             status: resp.status,
@@ -2584,7 +2464,7 @@ export function handleFetch(e: FetchEvent): void {
         });
       })().catch(
         (err: unknown) => {
-          
+
           rowPreDispatchFail(e, url, "worker prelude", 502, err);
           return new Response("zeolite: worker prelude failed: " + String(err), {
             status: 502,
@@ -2595,11 +2475,11 @@ export function handleFetch(e: FetchEvent): void {
     );
     return;
   }
-  
+
   const foreign = url.origin !== self.location.origin;
   if (!foreign) {
     if (url.pathname.startsWith("/wisp/")) return; // transport endpoint: passthrough
-    
+
     if (url.pathname === "/zl-bw/") {
       const tok = zlBwTokenParse(url.search);
       if (!tok) {
@@ -2610,12 +2490,12 @@ export function handleFetch(e: FetchEvent): void {
       e.respondWith(
         (async () => {
           if (engineReady) await raceBoot(engineReady, "blob-worker prelude");
-          
+
           let base = tok.b;
           try {
             const bu = new URL(tok.b, self.location.origin);
             if (bu.origin === self.location.origin) base = decodeClientUrl(bu) ?? tok.b;
-          } catch { /* keep the token base as-is */ }
+          } catch {  }
           return new Response(
             zlBwHead(currentPrefix(), tok.s, base) +
               (await workerPrelude()) +
@@ -2626,7 +2506,7 @@ export function handleFetch(e: FetchEvent): void {
           );
         })().catch(
           (err: unknown) => {
-            
+
             rowPreDispatchFail(e, url, "blob-worker prelude", 502, err);
             return new Response("zeolite: blob-worker prelude failed: " + String(err), {
               status: 502,
@@ -2637,13 +2517,13 @@ export function handleFetch(e: FetchEvent): void {
       );
       return;
     }
-        
+
     if (url.pathname.startsWith(EXT_ROUTE) || url.pathname.startsWith(CS_ROUTE)) {
       e.respondWith(
         (async () => {
-          
+
           if (engineReady) await raceBoot(engineReady, "extension subsystem boot");
-          
+
           let pageUrl: string | null = null;
           try {
             const vctx = contextOf(VCTX, e.clientId);
@@ -2661,9 +2541,9 @@ export function handleFetch(e: FetchEvent): void {
           return serveExtensionAsset(
             e.request,
             url,
-            
+
             {
-              
+
               nav:
                 e.request.mode === "navigate" ||
                 reqDest(e.request) === "document",
@@ -2685,13 +2565,13 @@ export function handleFetch(e: FetchEvent): void {
       );
       return;
     }
-    
+
     if (e.request.mode === "navigate" || reqDest(e.request) === "document") {
       const rooted = rootedPageGrant(e.request, url, e.clientId || undefined);
       if (rooted) {
         e.respondWith(
           (async () => {
-            
+
             if (engineReady) await raceBoot(engineReady, "extension subsystem boot");
             return serveRootedExtPage(rooted, e.resultingClientId || undefined);
           })().catch(
@@ -2708,12 +2588,12 @@ export function handleFetch(e: FetchEvent): void {
       }
     }
   }
-  
+
   let releaseGhosteryHold!: () => void;
   const ghosteryHold = new Promise<void>((resolve) => {
     releaseGhosteryHold = resolve;
   });
-  
+
   e.waitUntil(ghosteryHold);
   const finishGhosteryHold = () => {
     const pending = ghosteryLoadInProgress();
@@ -2730,7 +2610,7 @@ export function handleFetch(e: FetchEvent): void {
           bootTimes.push(name + "=" + (Date.now() - started) + "ms");
         }
       };
-      
+
       const legacyCacheReady = timeBoot(
         "legacy-cache",
         raceBoot(discardLegacyPageCache(), "legacy page cache discard", PRE_DEADLINE_BOUND_MS),
@@ -2740,7 +2620,7 @@ export function handleFetch(e: FetchEvent): void {
         : Promise.resolve(undefined);
       await Promise.all([
         timeBoot("route", routeReady),
-        
+
         timeBoot(
           "jar-profiles",
           raceBoot(jarProfilesReady(), "jar profile restore", PRE_DEADLINE_BOUND_MS),
@@ -2751,7 +2631,7 @@ export function handleFetch(e: FetchEvent): void {
         e.resultingClientId || undefined,
         url.href,
       );
-      
+
       await Promise.all([
         timeBoot(
           "jar-root",
@@ -2768,12 +2648,11 @@ export function handleFetch(e: FetchEvent): void {
           message: "cold request startup: " + bootTimes.join(", "),
         });
       }
-      
+
       let dest0: string | null;
-      
+
       let routeCarriesQuery = false;
-      
-      
+
       if (stTok === null) {
         stTok = (await navGet(e.clientId || e.resultingClientId || "", url))?.token ?? null;
       }
@@ -2790,11 +2669,11 @@ export function handleFetch(e: FetchEvent): void {
       }
       const qHandle =
         decodeQueryHandle(url) ?? (stTok !== null ? decodeCommittedHandle(url, stTok) : null);
-      
+
       const reqMintedHandle = qHandle !== null || stTok !== null || url.pathname.startsWith(NAVH + "/");
-      
+
       let surfaceVouched = false;
-      
+
       const qTok =
         qHandle !== null || queryHandlePathShaped(url.pathname)
           ? null
@@ -2804,15 +2683,15 @@ export function handleFetch(e: FetchEvent): void {
           ? decodeExpiredNavHandle(qTok)
           : null;
       if (qExp !== null) {
-        
+
         const qRaw = url.search.startsWith("?") ? url.search.slice(1) : "";
         const qRest = qRaw.split("&").filter((p) => p !== NAVQ_PARAM + "=" + qTok);
-        
+
         const qFull =
           qExp.destination +
           restoreLeadingSlashes(url.pathname) +
           (qRest.length > 0 ? "?" + qRest.join("&") : "");
-        
+
         const qFresh =
           navCommitLocation(qFull, qExp.rootClientId) ?? buildNavHandleUrl(qFull, NAVH_TTL_MS);
         if (qFresh) {
@@ -2832,15 +2711,15 @@ export function handleFetch(e: FetchEvent): void {
           });
           return new Response(null, { status: 302, headers: { location: qFresh } });
         }
-        
+
         return navOutcome(e, url, 404, "route", "zeolite: bad or expired query handle");
       }
-      
+
       const shellHijack = async (destUrl: string): Promise<Response | null> => {
-        
+
         const replacesRaw = (e as FetchEvent & { replacesClientId?: string })
           .replacesClientId;
-        
+
         const gateLog = (dec: string): void => {
           const rid =
             typeof replacesRaw !== "string"
@@ -2896,7 +2775,6 @@ export function handleFetch(e: FetchEvent): void {
             PRE_DEADLINE_BOUND_MS,
           )) as WindowClient | null | undefined;
         } catch {
-          /* lookup unavailable: the navigation serves as today */
           lookupFailed = true;
           shellWin = null;
         }
@@ -2958,10 +2836,10 @@ export function handleFetch(e: FetchEvent): void {
         return Response.error();
       };
       if (foreign) {
-        
+
         const foreignEsc = await shellHijack(url.href);
         if (foreignEsc) return foreignEsc;
-        
+
         let clientUrl: string | undefined;
         try {
           if (e.clientId) {
@@ -2969,7 +2847,6 @@ export function handleFetch(e: FetchEvent): void {
             if (client) clientUrl = client.url;
           }
         } catch {
-          /* lookup unavailable: the classifier fails closed */
         }
         const policy = classifyForeign({
           requestUrl: e.request.url,
@@ -2980,12 +2857,11 @@ export function handleFetch(e: FetchEvent): void {
           hasContext: !!contextOf(VCTX, e.clientId),
         });
         if (policy === "passthrough") {
-          
+
           let initiator: string | undefined;
           try {
             if (e.request.referrer) initiator = decodeClientUrl(new URL(e.request.referrer, self.location.origin)) ?? undefined;
           } catch {
-            /* initiator stays unknown */
           }
           netLogPush({
             method: e.request.method,
@@ -3003,7 +2879,7 @@ export function handleFetch(e: FetchEvent): void {
           return passthroughFetch(e.request);
         }
         if (policy === "preflight") {
-          
+
           const h = preflightHeaders({
             requestMethod: e.request.headers.get("access-control-request-method"),
             requestHeaders: e.request.headers.get("access-control-request-headers"),
@@ -3014,7 +2890,6 @@ export function handleFetch(e: FetchEvent): void {
           try {
             if (clientUrl) pfInitiator = decodePath(new URL(clientUrl, self.location.origin).pathname) || undefined;
           } catch {
-            /* initiator stays unknown */
           }
           netLogPush({
             method: "OPTIONS",
@@ -3031,7 +2906,7 @@ export function handleFetch(e: FetchEvent): void {
           });
           return new Response(null, { status: 204, headers: h });
         }
-        
+
         const joinedForeign = recoverJoinedPath(url.pathname);
         if (joinedForeign !== null) {
           const jtid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3047,27 +2922,23 @@ export function handleFetch(e: FetchEvent): void {
           dest0 = unwrapDest(mergeRouteSearch(joinedForeign, url.search));
         } else {
           dest0 = url.href;
-          
+
           if (strictOpacityEnabled()) opacityDowngrade(e, "plaintext cross-origin request", url.href);
         }
       } else if (qHandle !== null && url.pathname !== "/widget/app/so") {
-        
-        
+
         dest0 = qHandle.destination;
-        
+
         if (decodeClientUrl(url) === null) {
           recordRealmOrigin(e.resultingClientId || e.clientId || "", dest0);
         }
       } else if (url.pathname.includes(NAVP)) {
-        
-        
-        
-        
+
         const nestedNav =
           e.request.mode === "navigate" && reqDest(e.request) !== "document";
         const navpTok = queryHandleToken(url.search) ?? stTok;
         let navpBase = navpTok ? decodeNavHandle(navpTok) : null;
-        
+
         if (!navpBase) {
           let refTok: string | null = null;
           try {
@@ -3079,7 +2950,7 @@ export function handleFetch(e: FetchEvent): void {
           navpBase = refTok ? decodeNavHandle(refTok) : null;
           if (!navpBase && !nestedNav) {
             const ctx = contextOf(VCTX, e.clientId);
-            
+
             navpBase =
               ctx && /^https?:/i.test(ctx.currentUrl)
                 ? ctx.currentUrl
@@ -3088,7 +2959,7 @@ export function handleFetch(e: FetchEvent): void {
                   : null;
           }
         }
-        
+
         if (!navpBase) {
           const pcut = url.pathname.indexOf(NAVP);
           if (pcut > 0) {
@@ -3098,17 +2969,16 @@ export function handleFetch(e: FetchEvent): void {
               const ref = new URL(e.request.referrer);
               if (ref.origin === self.location.origin && ref.pathname === parentPath) pu.push(ref);
             } catch {
-              /* no usable referrer: the pathname-only candidate stands */
             }
             try {
               pu.push(new URL(parentPath, self.location.origin));
             } catch {
-              
+
             }
             for (const cand of pu) {
               try {
                 const rec = await navGet(e.clientId || e.resultingClientId || "", cand);
-                
+
                 const dest = rec
                   ? (decodeCommittedHandle(cand, rec.token)?.destination ??
                     decodeNavHandle(rec.token) ??
@@ -3120,10 +2990,9 @@ export function handleFetch(e: FetchEvent): void {
                   break;
                 }
               } catch {
-                /* next candidate; a store failure keeps the 404 */
               }
             }
-            
+
             if (!navpBase) {
               try {
                 const prec = await navGetPath(new URL(parentPath, self.location.origin));
@@ -3135,12 +3004,11 @@ export function handleFetch(e: FetchEvent): void {
                   : null;
                 if (pdest && /^https?:/i.test(pdest)) navpBase = pdest;
               } catch {
-                /* no pathname record: the 404 stands */
               }
             }
           }
         }
-        
+
         if (!navpBase && nestedNav) {
           const ctx7 = contextOf(VCTX, e.clientId);
           navpBase =
@@ -3150,9 +3018,9 @@ export function handleFetch(e: FetchEvent): void {
                 ? ctx7.targetOrigin
                 : null;
         }
-        
+
         let effBase7: string | null = null;
-        
+
         const vbCid7 = nestedNav ? "" : e.resultingClientId || e.clientId || "";
         const vb7 = vbCid7 ? vbaseOfClient.get(vbCid7) : undefined;
         if (vb7) {
@@ -3173,9 +3041,9 @@ export function handleFetch(e: FetchEvent): void {
         }
         const navpDest = navpResolve(url.pathname, undefined, navpBase, effBase7, url.search);
         if (!navpDest) return navOutcome(e, url, 404, "route", "zeolite: bad route");
-        
+
         if (e.request.method === "GET" && e.request.mode === "navigate") {
-          
+
           const navc = queryRoutesEnabled()
             ? navCommitLocation(navpDest, navpTok ? decodeNavHandleRoot(navpTok) ?? undefined : undefined)
             : null;
@@ -3200,16 +3068,14 @@ export function handleFetch(e: FetchEvent): void {
         }
         dest0 = navpDest;
       } else if (url.pathname.startsWith(NAV + "/")) {
-        
+
         const navBytes = b64uDecode(url.pathname.slice(NAV.length + 1).split(/[?#]/)[0]);
         const nav = navBytes ? new TextDecoder().decode(navBytes) : null;
-        
+
         if (!nav || !/^https?:\/\//.test(nav)) return navOutcome(e, url, 404, "route", "zeolite: bad route");
-        
-        
+
         const navFull = url.search ? mergeRouteSearch(nav, url.search) : nav;
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
-          /* Stored-handle transport: redirect through the navset mint route. */
           const navLoc =
             (queryRoutesEnabled() ? navCommitLocation(navFull) : null) ??
             buildNavHandleUrl(navFull, NAVH_TTL_MS);
@@ -3232,19 +3098,19 @@ export function handleFetch(e: FetchEvent): void {
           }
         }
         dest0 = nav;
-        
+
         routeCarriesQuery = true;
       } else if (url.pathname.startsWith(NAVH + "/")) {
-        
+
         const navhTail = url.pathname.slice(NAVH.length + 1).split(/[?#]/)[0];
-        
+
         const handleDest = navhTail.includes("/") ? null : decodeNavHandle(navhTail);
         if (handleDest) {
           dest0 = handleDest;
-          
+
           routeCarriesQuery = true;
         } else if (e.request.mode === "navigate") {
-          
+
           const navhNavSlash = navhTail.indexOf("/");
           const navhNavCtx = navhNavSlash >= 0 ? contextOf(VCTX, e.clientId) : null;
           const navhNavRec =
@@ -3257,7 +3123,7 @@ export function handleFetch(e: FetchEvent): void {
                 )
               : null;
           if (!navhNavRec) {
-            
+
             if (e.request.method === "GET") {
               const navhExpHead = navhNavSlash >= 0 ? navhTail.slice(0, navhNavSlash) : navhTail;
               const navhExpired = decodeExpiredNavHandle(navhExpHead);
@@ -3291,12 +3157,12 @@ export function handleFetch(e: FetchEvent): void {
             return navOutcome(e, url, 404, "route", "zeolite: bad or expired navigation handle");
           }
           dest0 = navhNavRec;
-          
+
           routeCarriesQuery = true;
         } else {
-          
+
           const navhCtx = contextOf(VCTX, e.clientId);
-          
+
           const navhSlash = navhTail.indexOf("/");
           const navhHead = navhSlash >= 0 ? navhTail.slice(0, navhSlash) : navhTail;
           const navhRec = navhTailDest(
@@ -3307,43 +3173,43 @@ export function handleFetch(e: FetchEvent): void {
           );
           if (!navhRec) return navOutcome(e, url, 404, "route", "zeolite: bad or expired navigation handle");
           dest0 = navhRec;
-          routeCarriesQuery = true; 
+          routeCarriesQuery = true;
         }
       } else if (isEnginePath(url.pathname)) {
         let raw = decodePath(url.pathname);
-        
+
         if (raw && strictOpacityEnabled() && !looksKeyedToken(url.pathname))
           opacityDowngrade(e, "legacy route", raw);
         let carriesQuery = true;
-        
+
         if (!raw) raw = recoverPath(url.pathname);
-        
+
         if (
           !raw &&
           e.request.mode !== "navigate" &&
           !looksKeyedToken(url.pathname)
         ) {
-          
+
           const stripped = url.pathname.slice(currentPrefix().length);
           const relTail = (stripped === "" ? "/" : stripped) + url.search;
           raw = resolveRelative(VCTX, e.clientId, relTail);
-          
+
           if (!raw) {
             await awaitVctxPending(e.clientId, VCTX_PENDING_BUDGET_MS);
             raw = resolveRelative(VCTX, e.clientId, relTail);
           }
-          
+
           if (!raw && (await rehydrateClientContext(e.clientId)))
             raw = resolveRelative(VCTX, e.clientId, relTail);
           if (!raw && e.request.referrer)
             raw = referrerDest(e.request.referrer, relTail);
           if (raw) carriesQuery = false;
         }
-        
+
         if (!raw) {
-          
+
           if (looksKeyedToken(url.pathname)) {
-            
+
             const pageCtx = contextOf(VCTX, e.clientId);
             DIAG.emit({
               category: "REWRITE",
@@ -3371,7 +3237,7 @@ export function handleFetch(e: FetchEvent): void {
         dest0 = unwrapDest(raw);
         routeCarriesQuery = carriesQuery;
       } else if (
-        
+
         url.pathname === "/widget/app/so" &&
         (contextOf(VCTX, e.clientId) ||
           referrerOrigin(e.request.referrer) !== null ||
@@ -3390,7 +3256,7 @@ export function handleFetch(e: FetchEvent): void {
         });
       } else {
         if (isEngineAsset(url.pathname)) return fetch(e.request); // engine asset: passthrough
-        
+
         if (
           navHandlesEnabled() &&
           e.request.mode === "navigate" &&
@@ -3399,7 +3265,7 @@ export function handleFetch(e: FetchEvent): void {
         ) {
           return navOutcome(e, url, 403, "blocked", "zeolite: plaintext ?url= embed refused (navHandles opt-in; use zl:navHandle)");
         }
-        
+
         if (
           strictOpacityEnabled() &&
           e.request.mode === "navigate" &&
@@ -3407,19 +3273,19 @@ export function handleFetch(e: FetchEvent): void {
           url.searchParams.get("url")
         )
           opacityDowngrade(e, "plaintext ?url= embed", url.href);
-        
+
         const legacyFirst = decodeLegacyRoute(url.pathname);
-        
+
         const joinedFirst = legacyFirst ? null : recoverJoinedPath(url.pathname);
         let ctxDest = legacyFirst || joinedFirst !== null
           ? null
           : resolveRelative(VCTX, e.clientId, url.pathname + url.search);
-        
+
         if (!legacyFirst && joinedFirst === null && !ctxDest) {
           await awaitVctxPending(e.clientId, VCTX_PENDING_BUDGET_MS);
           ctxDest = resolveRelative(VCTX, e.clientId, url.pathname + url.search);
         }
-        
+
         if (!legacyFirst && joinedFirst === null && !ctxDest) {
           const rehydrated = await rehydrateClientContext(e.clientId);
           if (rehydrated)
@@ -3452,13 +3318,12 @@ export function handleFetch(e: FetchEvent): void {
           });
           dest0 = unwrapDest(mergeRouteSearch(joinedFirst, url.search));
         } else if (ctxDest) {
-          
+
           if (
             e.request.method === "GET" &&
             e.request.mode === "navigate" &&
             !queryHandleToken(url.search)
           ) {
-            /* Stored-handle transport: redirect through the navset mint route. */
             const ctxLoc = queryRoutesEnabled() ? navCommitLocation(ctxDest) : null;
             if (ctxLoc) {
               const traceId = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3484,7 +3349,7 @@ export function handleFetch(e: FetchEvent): void {
             ? referrerDest(e.request.referrer, url.pathname + url.search)
             : null;
           if (!refDest) {
-            
+
             const legacy = decodeLegacyRoute(url.pathname);
             if (legacy) {
               const ltid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3501,7 +3366,7 @@ export function handleFetch(e: FetchEvent): void {
               routeCarriesQuery = true;
               if (strictOpacityEnabled()) opacityDowngrade(e, "legacy route", legacy);
             } else if (legacyRouteShaped(url.pathname)) {
-              
+
               return navOutcome(
                 e,
                 url,
@@ -3510,7 +3375,7 @@ export function handleFetch(e: FetchEvent): void {
                 "zeolite: undecodable legacy route",
               );
             } else {
-              
+
               const cdnRealmDest = await fallbackRealmDest(
                 e.clientId,
                 url,
@@ -3518,7 +3383,7 @@ export function handleFetch(e: FetchEvent): void {
               );
               let realmDest = cdnRealmDest;
               if (!realmDest) {
-                
+
                 await pruneDeadWindowContexts(
                   VCTX,
                   self.clients,
@@ -3537,10 +3402,10 @@ export function handleFetch(e: FetchEvent): void {
               }
               if (realmDest) {
                 dest0 = realmDest;
-                
+
                 recordRealmOrigin(e.resultingClientId || e.clientId || "", realmDest);
               } else {
-                
+
                 netLogPush({
                   method: e.request.method,
                   traceId: DIAG.trace(e.resultingClientId || e.clientId),
@@ -3562,20 +3427,14 @@ export function handleFetch(e: FetchEvent): void {
           }
         }
       }
-      
-      
-      
-      
+
       const bareDest = dest0.startsWith("http")
         ? dest0.split("#", 1)[0] || dest0
         : dest0;
-      // Query string travels outside the encoded destination - engine
-      // routes only (see routeCarriesQuery above). A token-encoded
-      
+
       // key (see mergeRouteSearch for the live-strand reasoning).
       let target = routeCarriesQuery && url.search ? mergeRouteSearch(bareDest, url.search) : bareDest;
-      
-      
+
       if (url.searchParams.get("zlHttpOk") === "1") {
         httpExemptAdd(target);
         if (routeCarriesQuery && url.search) {
@@ -3585,7 +3444,7 @@ export function handleFetch(e: FetchEvent): void {
           target = qs ? mergeRouteSearch(bareDest, "?" + qs) : bareDest;
         }
       }
-      
+
       const navPath = markerPathDest(target);
       if (navPath !== null && navPath !== target) {
         if (e.request.method === "GET" && e.request.mode === "navigate" && e.request.destination === "document") {
@@ -3614,11 +3473,10 @@ export function handleFetch(e: FetchEvent): void {
         target = navPath;
       }
       target = destUpgraded(target);
-      
-      
+
       let challengeReanchor: string | null = null;
       if (isPassChallenge(target)) {
-        
+
         const homeCtx =
           contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
         const homeOrigin =
@@ -3636,10 +3494,10 @@ export function handleFetch(e: FetchEvent): void {
             message: "pass-challenge redir rewritten to the upstream page URL",
             url: target,
           });
-          
+
           CAPTCHA_TRACE.observe({ attemptId: ctid, clientId: e.resultingClientId || e.clientId, stage: "BOOTSTRAP_SEEN", url: target, note: "pass-challenge redir rewritten" });
           target = fixed;
-          
+
           if (e.request.mode === "navigate" && e.request.method === "GET") {
             const navhTok = queryHandleToken(url.search) ?? stTok;
             const root = navhTok ? decodeNavHandleRoot(navhTok) ?? undefined : undefined;
@@ -3648,7 +3506,6 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
-      
       const deref = derefSelfRoute(target, self.location.origin);
       if (deref !== target) {
         const dtid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3664,16 +3521,15 @@ export function handleFetch(e: FetchEvent): void {
         target = deref;
       }
 
-      
       let initiator: string | undefined;
-      
+
       let rawClientUrl: string | undefined;
       try {
         if (e.clientId) {
           const rawClient = await raceBoot(self.clients.get(e.clientId), "raw client url lookup", PRE_DEADLINE_BOUND_MS);
           if (rawClient) rawClientUrl = new URL(rawClient.url, self.location.origin).href;
         }
-      } catch { /* rawClientUrl stays unknown */ }
+      } catch {  }
       const ctx =
         contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
       if (ctx) initiator = ctx.currentUrl;
@@ -3685,7 +3541,7 @@ export function handleFetch(e: FetchEvent): void {
               const cu = new URL(client.url, self.location.origin);
               rawClientUrl = cu.href;
               initiator = decodeClientUrl(cu) ?? undefined;
-              
+
               if (initiator === undefined && cu.pathname.startsWith(NAVH + "/")) {
                 const expired = decodeNavHandlePath(cu.pathname.slice(NAVH.length + 1), {expired: true});
                 if (expired !== null) initiator = expired + cu.search;
@@ -3693,11 +3549,9 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
         } catch {
-          /* initiator stays unknown */
         }
       }
 
-      
       if (
         initiator === undefined &&
         e.request.mode === "navigate" &&
@@ -3713,21 +3567,17 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
         } catch {
-          /* initiator stays unknown */
         }
       }
 
-      
       const mainSurfaceNav =
         e.request.mode === "navigate" &&
         reqMintedHandle &&
         ctx?.mainSurface === true;
 
-      
       const committedUrl = rawClientUrl ?? (e.request.referrer || undefined);
       if (committedUrl) target = virtualizeCommittedPathInSearch(target, committedUrl, initiator);
 
-      
       if (e.request.mode === "navigate") {
         const navQFixed = virtualNavQueryEngineOrigins(target, e.request.referrer, self.location.origin, initiator);
         if (navQFixed !== target) {
@@ -3745,7 +3595,6 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
-      
       const coFixed = virtualRecaptchaCo(target, e.request.referrer, self.location.origin, initiator);
       if (coFixed !== target) {
         const ctid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3759,12 +3608,11 @@ export function handleFetch(e: FetchEvent): void {
           message: "recaptcha co= virtualized to the page origin",
           url: target,
         });
-        
+
         CAPTCHA_TRACE.observe({ attemptId: ctid, clientId: e.resultingClientId || e.clientId, stage: e.request.destination === "iframe" || e.request.destination === "frame" ? "FRAME_HANDSHAKE" : "ASSET_LOAD", url: target, note: "recaptcha co= virtualized" });
         target = coFixed;
       }
 
-      
       const ogsFixed = virtualOgsOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (ogsFixed !== target) {
         const otid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3780,7 +3628,6 @@ export function handleFetch(e: FetchEvent): void {
         target = ogsFixed;
       }
 
-      
       const gsiFixed = virtualGsiOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (gsiFixed !== target) {
         const gtid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3796,7 +3643,6 @@ export function handleFetch(e: FetchEvent): void {
         target = gsiFixed;
       }
 
-      
       const gframeFixed = virtualGoogleFrameOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (gframeFixed !== target) {
         const gftid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3812,7 +3658,6 @@ export function handleFetch(e: FetchEvent): void {
         target = gframeFixed;
       }
 
-      
       const hcFixed = virtualHcaptchaHost(target, e.request.referrer, self.location.origin, initiator);
       if (hcFixed !== target) {
         const htid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3826,12 +3671,11 @@ export function handleFetch(e: FetchEvent): void {
           message: "hcaptcha host= virtualized to the page origin",
           url: target,
         });
-        
+
         CAPTCHA_TRACE.observe({ attemptId: htid, clientId: e.resultingClientId || e.clientId, stage: e.request.destination === "iframe" || e.request.destination === "frame" ? "FRAME_HANDSHAKE" : "ASSET_LOAD", url: target, note: "hcaptcha host= virtualized" });
         target = hcFixed;
       }
 
-      
       const twFixed = virtualTwitchParent(target, e.request.referrer, self.location.origin, initiator);
       if (twFixed !== target) {
         const ttid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3847,7 +3691,6 @@ export function handleFetch(e: FetchEvent): void {
         target = twFixed;
       }
 
-      
       const nmFixed = virtualNeverminedParentOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (nmFixed !== target) {
         const nmid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3863,7 +3706,6 @@ export function handleFetch(e: FetchEvent): void {
         target = nmFixed;
       }
 
-      
       const ytFixed = virtualYouTubeEmbedDomain(target, e.request.referrer, self.location.origin, initiator);
       if (ytFixed !== target) {
         const tid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3879,8 +3721,6 @@ export function handleFetch(e: FetchEvent): void {
         target = ytFixed;
       }
 
-      
-      
       let navRootHome: string | null = null;
       const navRootTok = queryHandleToken(url.search);
       if (navRootTok) {
@@ -3910,7 +3750,6 @@ export function handleFetch(e: FetchEvent): void {
         target = arFixed;
       }
 
-      
       const irDup = dedupeMsAuthorizeIframeRequestId(target);
       if (irDup !== target) {
         const itid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -3926,7 +3765,6 @@ export function handleFetch(e: FetchEvent): void {
         target = irDup;
       }
 
-      
       let tokenBodyOverride: string | undefined;
       if (
         e.request.method === "POST" &&
@@ -3950,11 +3788,10 @@ export function handleFetch(e: FetchEvent): void {
             });
           }
         } catch {
-          
+
         }
       }
 
-      
       let cfxBodyOverride: string | undefined;
       if (
         e.request.method === "POST" &&
@@ -3980,11 +3817,10 @@ export function handleFetch(e: FetchEvent): void {
             });
           }
         } catch {
-          
+
         }
       }
 
-      
       let telBodyOverride: string | undefined;
       if (
         e.request.method === "POST" &&
@@ -4017,11 +3853,10 @@ export function handleFetch(e: FetchEvent): void {
             });
           }
         } catch {
-          
+
         }
       }
 
-      
       const dqFixed = virtualDisqusPageUrl(target, e.request.referrer, self.location.origin, initiator);
       if (dqFixed !== target) {
         const dqid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4037,7 +3872,6 @@ export function handleFetch(e: FetchEvent): void {
         target = dqFixed;
       }
 
-      
       const deFixed = virtualDiscourseEmbed(target, e.request.referrer, self.location.origin, initiator);
       if (deFixed !== target) {
         const deid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4053,7 +3887,6 @@ export function handleFetch(e: FetchEvent): void {
         target = deFixed;
       }
 
-      
       const gcFixed = virtualGiscusOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (gcFixed !== target) {
         const gtid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4069,7 +3902,6 @@ export function handleFetch(e: FetchEvent): void {
         target = gcFixed;
       }
 
-      
       const utFixed = virtualUtterancesOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (utFixed !== target) {
         const utid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4085,7 +3917,6 @@ export function handleFetch(e: FetchEvent): void {
         target = utFixed;
       }
 
-      
       const tgFixed = virtualTelegramOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (tgFixed !== target) {
         const tgid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4101,7 +3932,6 @@ export function handleFetch(e: FetchEvent): void {
         target = tgFixed;
       }
 
-      
       const poFixed = virtualPersonaIframeOrigin(target, e.request.referrer, self.location.origin, initiator);
       if (poFixed !== target) {
         const poid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4117,7 +3947,6 @@ export function handleFetch(e: FetchEvent): void {
         target = poFixed;
       }
 
-      
       const cfxFixed = virtualCaptchafoxSite(target, e.request.referrer, self.location.origin, initiator);
       if (cfxFixed !== target) {
         const cfxid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4134,7 +3963,6 @@ export function handleFetch(e: FetchEvent): void {
         target = cfxFixed;
       }
 
-      
       const vkFixed = virtualVkWidgetUrl(target, e.request.referrer, self.location.origin, initiator);
       if (vkFixed !== target) {
         const vkid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4150,7 +3978,6 @@ export function handleFetch(e: FetchEvent): void {
         target = vkFixed;
       }
 
-      
       const ynxFixed = virtualYandexCaptchaUrl(target, e.request.referrer, self.location.origin, initiator);
       if (ynxFixed !== target) {
         const ynxid = DIAG.trace(e.resultingClientId || e.clientId);
@@ -4167,7 +3994,6 @@ export function handleFetch(e: FetchEvent): void {
         target = ynxFixed;
       }
 
-      
       if (isTelemetryBeaconUrl(target)) {
         const telPage = referrerPageUrl(e.request.referrer, initiator);
         let telOrigin: string | null = null;
@@ -4193,7 +4019,6 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
-      
       if (
         e.request.mode === "navigate" &&
         (e.request.destination === "iframe" || e.request.destination === "frame") &&
@@ -4210,10 +4035,9 @@ export function handleFetch(e: FetchEvent): void {
           message: "challenge widget frame engine-routed (#129)",
           url: target,
         });
-        /* #451: the challenge iframe/frame navigation was observed. */
         CAPTCHA_TRACE.observe({ attemptId: rtid, clientId: e.resultingClientId || e.clientId, stage: "FRAME_HANDSHAKE", url: target, note: "challenge widget frame engine-routed" });
       }
-      
+
       if (e.request.mode !== "navigate") {
         const provider = challengeHostHint(target);
         if (provider) {
@@ -4228,22 +4052,19 @@ export function handleFetch(e: FetchEvent): void {
         }
       }
 
-      
       const shellEsc = await shellHijack(target);
       if (shellEsc) return shellEsc;
 
       if (siteDisabled(target)) {
-        
+
         return navOutcome(e, url, 403, "blocked", "zeolite: site disabled for this engine");
       }
 
-      
-      
       const docSri = (abs: string, integrity: string): void => {
         const c = e.resultingClientId || e.clientId;
         if (c) sriNote(SRI, c, abs, integrity);
       };
-      
+
       const docMap = (body: string): void => {
         if (e.request.mode !== "navigate") return;
         const pk = pageKeyOf(target, self.location.origin);
@@ -4252,13 +4073,11 @@ export function handleFetch(e: FetchEvent): void {
 
       if (e.request.mode === "navigate" || isWorkerDestination(e.request.destination)) {
         const newClient = e.resultingClientId || e.clientId;
-        
+
         if (e.request.mode === "navigate") markProxiedClient(newClient);
-        
+
         const clientKind = e.request.destination === "worker" || e.request.destination === "sharedworker" ? e.request.destination : "window";
-        
-        
-        
+
         if (reqMintedHandle && e.request.destination === "iframe") {
           surfaceVouched = await vouchesBrowsingSurface(
             VCTX,
@@ -4272,17 +4091,17 @@ export function handleFetch(e: FetchEvent): void {
         const estCtx = newClient
           ? establishContext(VCTX, newClient, target, clientKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)
           : null;
-        
+
         if (newClient) settleVctxPending(newClient, estCtx);
         if (estCtx) {
           capContexts(VCTX, VCTX_CAP);
-          
+
           if (e.request.mode === "navigate") {
             try {
               const vo = new URL(target).origin;
               const tu = new URL(target);
               const clean = self.location.origin + tu.pathname + tu.search;
-              
+
               const voRoute = self.location.origin + encodeDest(vo);
               void self
                 .clients.matchAll({ type: "window" })
@@ -4290,25 +4109,24 @@ export function handleFetch(e: FetchEvent): void {
                   for (const wc of cs) {
                     try {
                       wc.postMessage({ type: "zl:frameVO", keys: [e.request.url, clean], vo, voRoute });
-                    } catch { /* a dead client drops the push */ }
+                    } catch {  }
                   }
                 })
-                .catch(() => { /* matchAll failure: no push, pages fall back */ });
-            } catch { /* unparseable target: no push */ }
+                .catch(() => {  });
+            } catch {  }
           }
         }
-        
+
         if (e.request.mode === "navigate") {
           sriClearClient(SRI, newClient);
-          
+
           cspClearClient(CSPREG, newClient);
-          
+
           const navMapKey = pageKeyOf(target, self.location.origin);
           if (navMapKey) importmapReset(MAPS, navMapKey);
         }
       }
 
-      
       if (!(e.request.signal && e.request.signal.aborted)) {
         try {
           const gHeaders: Record<string, string> = {};
@@ -4323,7 +4141,7 @@ export function handleFetch(e: FetchEvent): void {
           });
           if (gOutcome.handled) {
             const gH = new Headers(gOutcome.headers);
-            
+
             gH.delete("set-cookie");
             gH.delete("set-cookie2");
             try {
@@ -4340,27 +4158,25 @@ export function handleFetch(e: FetchEvent): void {
               });
               return gResp;
             } catch {
-              /* Invalid status/body combination fails closed below. */
             }
           }
         } catch {
-          /* Guest bridging never breaks the ordinary engine path. */
         }
       }
 
       return (async () => {
         const t0 = Date.now();
-        
+
         let wireShot: Record<string, string> | undefined;
         let tSend = 0;
-        
+
         let bodyShot: string | undefined;
         const traceId = DIAG.trace(e.resultingClientId || e.clientId);
         DIAG.stage(traceId, "REQUEST_INTERCEPTED", { url: target });
-        
+
         if (e.request.mode === "navigate") {
           recordNavigation(target, e.resultingClientId || e.clientId, traceId, e.request.destination, e.request.headers.get("sec-fetch-user") === "?1");
-          
+
           if (DOC_DESTS.has(e.request.destination) && navLoopBlocked(target)) {
             DIAG.emit({
               traceId,
@@ -4382,7 +4198,6 @@ export function handleFetch(e: FetchEvent): void {
           }
         }
 
-        
         const internalUrl = foreign ? url.href : url.pathname + url.search;
         const initiatorType = requestInitiator(e.request);
         const mkDetail = (resp?: Response): NetDetail => {
@@ -4393,14 +4208,14 @@ export function handleFetch(e: FetchEvent): void {
             initiatorType,
             reqHeaders: flatRed(e.request.headers),
           };
-          
+
           if (wireShot) d.wireHeaders = wireShot;
           if (tSend) d.stages = { pre: tSend - t0 };
           if (bodyShot !== undefined) d.requestBody = bodyShot;
           if (foreign) d.crossOrigin = true;
           if (resp) {
             d.respHeaders = flatRed(resp.headers);
-            
+
             const jh = jarHeaders(resp);
             const getSetCookie = (jh as Headers & { getSetCookie?: () => string[] }).getSetCookie;
             const setCookies = typeof getSetCookie === "function" ? getSetCookie.call(jh) : [];
@@ -4408,25 +4223,25 @@ export function handleFetch(e: FetchEvent): void {
           }
           return d;
         };
-        
+
         const dest = reqDest(e.request);
         let decision = decideTransport(target, dest);
-        
+
         if (e.request.mode === "navigate") WEBNAV.beforeNavigate(target);
-        
+
         const wrTypeOf = wrType(dest);
         const wrDetails = {
           requestId: traceId,
           url: target,
           method: e.request.method,
           type: wrTypeOf,
-          
+
           tabId: wrTabFor(initiator, wrTypeOf === "main_frame" ? target : undefined),
           ...(wrTypeOf === "main_frame" ? { frameId: 0, parentFrameId: -1 } : {}),
           timeStamp: Date.now(),
         };
         let lastHopUrl = target;
-        
+
         let dnrTarget = target;
         let dnrHops = 0;
         for (;;) {
@@ -4459,7 +4274,7 @@ export function handleFetch(e: FetchEvent): void {
             });
             return navOutcome(e, url, 403, "blocked", "zeolite: request blocked by declarativeNetRequest");
           }
-          
+
           dnrHops++;
           if (dnrHops > DNR_REDIRECT_HOPS) {
             DIAG.emit({
@@ -4482,10 +4297,10 @@ export function handleFetch(e: FetchEvent): void {
         }
         if (dnrTarget !== target) {
           target = dnrTarget;
-          
+
           decision = decideTransport(target, dest);
         }
-        
+
         if (WEBREQ.beforeRequest(wrDetails)) {
           DIAG.emit({
             category: "BLOCKED",
@@ -4497,8 +4312,7 @@ export function handleFetch(e: FetchEvent): void {
             traceId,
             requestId: traceId,
           });
-          
-          
+
           const webreqDecision: TransitDecision = { mode: "Blocked", reason: "BLOCKED_WEBREQUEST" };
           netLogPush({
             method: e.request.method, traceId,
@@ -4515,10 +4329,10 @@ export function handleFetch(e: FetchEvent): void {
           });
           return navOutcome(e, url, 403, "blocked", "zeolite: request blocked by extension");
         }
-        
+
         const [engineRules, policy] = await Promise.all([loadRules(), loadPolicy()]);
         const rtype = classifyRtype(dest, "").toLowerCase() as ResourceType;
-        
+
         const policyRule = behaviorMatch(policy, target, rtype);
         if (policyRule && policyRule.route === "rewrite" && decision.mode === "NativeTransit") {
           decision = {
@@ -4552,7 +4366,7 @@ export function handleFetch(e: FetchEvent): void {
           ...(ruleDec.headers ?? {}),
           ...(ic.headers ?? {}),
         };
-        
+
         if (ruleDec.action === "block")
           traceDecision({ subsystem: "rules", rule: ruleDec.matched, original: target, result: ruleDec.ghosteryRedirect ? "redirected" : "blocked", resource: rtype, traceId });
         if (ic.block)
@@ -4582,9 +4396,9 @@ export function handleFetch(e: FetchEvent): void {
             traceId,
             requestId: traceId,
           });
-          
+
           const blockDecision: TransitDecision = { mode: "Blocked", reason: ruleDec.action === "block" ? "BLOCKED_RULES" : "BLOCKED_INTERCEPT" };
-          
+
           netLogPush({
             method: e.request.method, traceId,
             path: internalUrl,
@@ -4611,9 +4425,9 @@ export function handleFetch(e: FetchEvent): void {
             }
             return ghosteryResponse;
           }
-          
+
           if (e.request.mode !== "navigate") {
-            
+
             blockedPageNotice(e.clientId, target, ruleDec.action === "block" ? "rules" : "intercept");
             return Response.error();
           }
@@ -4621,7 +4435,6 @@ export function handleFetch(e: FetchEvent): void {
         }
         if (ruleDec.url || ic.url) target = destUpgraded(ic.url ?? ruleDec.url ?? target);
 
-        
         if (e.request.mode !== "navigate" && !isWorkerDestination(e.request.destination)) {
           const cspDec = cspGate(CSPREG, e.clientId, dest, target);
           if (cspDec.blocked) {
@@ -4649,13 +4462,12 @@ export function handleFetch(e: FetchEvent): void {
               transport: cspDecision.mode,
               fallbackReason: reasonOf(cspDecision),
             });
-            
+
             blockedPageNotice(e.clientId, target, "csp");
             return Response.error();
           }
         }
 
-        
         const bypassArmed = e.request.mode === "navigate" && reloadBypassArmed();
         if (bypassArmed) setReloadBypass(false);
         if (
@@ -4664,24 +4476,24 @@ export function handleFetch(e: FetchEvent): void {
           !requestHasCredentials(e.request, target, cookieClientId)
         ) {
           const hit = await raceBoot(pageCacheMatch(e.request, (p) => e.waitUntil(p), { clientId: cookieClientId, initiator: initiator ?? undefined, navigation: e.request.mode === "navigate" }), "page cache match", PRE_DEADLINE_BOUND_MS);
-          
+
           if (hit && !(experimentalEnabled("cspTranslation") && DOC_DESTS.has(dest.toLowerCase()))) {
-            
+
             const plan = planResponseTransit(decision, hit.headers.get("content-type") ?? "", dest, target, policyRule, hit.headers);
             const dec = plan.decision;
             if (experimentalEnabled("adaptiveTransit"))
               traceDecision({ subsystem: "transport", rule: "adaptive-shadow",
                 original: decision.mode, result: plan.strategy + ":" + plan.evidence,
                 resource: rtype, traceId }, true);
-            
+
             traceDecision({ subsystem: "transport", rule: "adaptive-picker", original: dec.mode,
               result: plan.strategy + ":" + plan.evidence, resource: rtype, traceId });
             const chNative = isCdnCgiUrl(target);
             transitRecord(traceId, target, dec);
-            
+
             if (dec.mode === "RewriteFallback")
               DIAG.stage(traceId, "TRANSPORT_FALLBACK", { url: target, message: dec.reason + (dec.ruleId ? " (policy " + dec.ruleId + ")" : "") });
-            
+
             if (
               e.request.mode === "navigate" &&
               (hit.headers.get("content-type") ?? "").includes("text/html")
@@ -4711,56 +4523,50 @@ export function handleFetch(e: FetchEvent): void {
               detail: mkDetail(hit),
             });
             WEBREQ.completed({ ...wrDetails, statusCode: hit.status });
-            
-            
+
             if (hit.status === 304) return surfaceNotModified(hit.headers);
             if (hit.status !== 200) {
-              /* #338: served without internal bookkeeping headers. */
               const kept = stripInternalHeaders(hit.headers);
               return hit.body
                 ? new Response(hit.body, { status: hit.status, headers: kept })
                 : new Response(null, { status: hit.status, headers: kept });
             }
-            
+
             const hitCt = hit.headers.get("content-type") ?? "";
             if (needsScriptBodyMask(dest, e.request.destination, hitCt)) {
               recordMaskedScript(target, e.request.referrer, target);
               return maskedScriptResponse(hit.status, hitCt);
             }
-            
+
             const hitHeaders = stripInternalHeaders(hit.headers);
             hitHeaders.delete("content-encoding");
             hitHeaders.delete("content-length");
-            
-            
-            
+
             if (DOC_DESTS.has(dest) && isHtml(hit) && hit.body && !chNative && dec.mode === "RewriteFallback") {
               const chRules = await siteRules();
               const chRule = ruleFor(chRules, target);
               const csInject = csInjectUrls(target, e.request, e.request.referrer);
-              
+
               const cosmeticStyle = await ghosteryCosmeticsForDocument(engineRules, target, dest, traceId);
               const hitCt = hit.headers.get("content-type") ?? "text/html";
-              /* Issue B: the served copy is re-encoded UTF-8. */
               hitHeaders.set("content-type", utf8ContentType(hitCt));
               return new Response(
                 rewriteStream(hit.body, cacheRewriteBase(hit, target), chRule, csInject, hitCt, () => {
                   if (e.request.mode === "navigate") WEBNAV.completed(target);
                 }, true, docSri, docMap,
-                
-                
+
                 (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb), traceId,
                 cosmeticStyle,
-                
+
                 bscframeDoc(target) ? await sentinelAncPath(e) : undefined,
-                
+
                 (items) => prefetchSinkFor(e, initiator).push(items)),
                 { status: hit.status, headers: hitHeaders },
               );
             }
             if (isCss(hit) && hit.body && !chNative) {
               const hitCt = hit.headers.get("content-type") ?? "text/css";
-              
+
               const cssExp =
                 e.request.destination === "style" ? sriExpectation(SRI, e.clientId, target) : undefined;
               if (cssExp) {
@@ -4792,7 +4598,7 @@ export function handleFetch(e: FetchEvent): void {
                 headers: hitHeaders,
               });
             }
-            
+
             if (
               isJs(hit, e.request.destination) &&
               (e.request.destination === "script" || e.request.destination === "") &&
@@ -4800,14 +4606,14 @@ export function handleFetch(e: FetchEvent): void {
               !chNative
             ) {
               const jsCt = hit.headers.get("content-type") ?? "";
-              
+
               const jsExp =
                 e.request.destination === "script"
                   ? sriExpectation(SRI, e.clientId, target)
                   : undefined;
               const hitBuf = await hit.arrayBuffer();
               if (jsExp) {
-                
+
                 const jsVerdict = await sriVerifyBytes(
                   hitBuf, jsExp, hitBuf.byteLength > SRI_VERIFY_BYTE_CAP,
                 );
@@ -4816,7 +4622,7 @@ export function handleFetch(e: FetchEvent): void {
                   jsVerdict === "verified" ? "verified" : "skipped:cache-transformed-body",
                 );
               }
-              
+
               const refPage = e.request.referrer
                 ? referrerDest(e.request.referrer, "")
                 : null;
@@ -4833,9 +4639,7 @@ export function handleFetch(e: FetchEvent): void {
                 raw0,
                 wrBare,
               );
-              
-              /* #618: the fresh path's twin relaxation. */
-              
+
               const pinRelaxed = originPinningRelaxed(initiator) || recaptchaReleaseScript(target);
               let pinnedScript = false;
               if (!pinRelaxed) {
@@ -4851,10 +4655,10 @@ export function handleFetch(e: FetchEvent): void {
               } else if (pinRelaxed) {
                 netLogAnnotateRewrite(traceId, "js-pin-relaxed");
               }
-              
+
               const afterSpecifiers = src;
               let literalOut: string | null = src;
-              
+
               const hitRule = ruleFor(await siteRules(), target);
               if (hitRule.literalRewrite === "off") {
                 netLogAnnotateRewrite(traceId, "js-site-literal-off");
@@ -4867,11 +4671,11 @@ export function handleFetch(e: FetchEvent): void {
                 literalOut = null;
               } else {
                 try {
-                  
+
                   src = await rewriteJsBody(src, cacheRewriteBase(hit, target), initiator, recaptchaReleaseScript(target), !!contextOf(VCTX, e.clientId)?.subframe);
                   literalOut = src;
                 } catch (err) {
-                  
+
                   literalOut = null;
                   recordBodyPassFailure(target, traceId);
                   DIAG.emit({
@@ -4899,23 +4703,23 @@ export function handleFetch(e: FetchEvent): void {
         const rules = await siteRules();
         const rule = ruleFor(rules, target);
         const plugins = rule.plugins;
-        
+
         let curStage: DiagStage = "UPSTREAM_REQUEST";
         try {
           DIAG.stage(traceId, "UPSTREAM_REQUEST", { url: target });
           const fwd = forwardedHeaders(e.request, target, initiator, mainSurfaceNav);
-          
+
           DNR.applyRequestHeaders({ ...wrDetails, initiator }, fwd);
-          
+
           const replaced = WEBREQ.beforeSendHeaders(wrDetails, fwd);
           const sendHeaders = replaced ?? fwd;
-          
+
           const prePlugin = new Set(sendHeaders.keys());
           await applyOnRequest(plugins, target, sendHeaders);
           const injectedKeys = new Set(Object.keys(extraHeaders));
           for (const k of sendHeaders.keys()) if (!prePlugin.has(k)) injectedKeys.add(k);
           for (const [k, v] of Object.entries(extraHeaders)) sendHeaders.set(k, v);
-          
+
           let identityProfile = getFpProfile();
           if (!identityProfile) identityProfile = (await siteProfileFor(target))?.p ?? null;
           if (identityProfile) {
@@ -4925,36 +4729,35 @@ export function handleFetch(e: FetchEvent): void {
             const ruleUa = siteUaFor(target);
             if (ruleUa) sendHeaders.set("user-agent", ruleUa);
           }
-          
+
           const wireUa = sendHeaders.get("user-agent") ?? "";
-          
+
           // low- and high-entropy brand lists can never disagree.
           const nativeIdentity = !identityProfile && wireUa === (e.request.headers.get("user-agent") ?? "");
           if (identityProfile?.matchUserAgent !== false) {
             applyChUa(sendHeaders, wireUa, nativeIdentity);
           }
-          
+
           await applyAcceptedChUa(sendHeaders, target, wireUa, nativeIdentity);
-          
+
           applyGlifFlowHeader(sendHeaders, target);
-          
+
           const initCtx =
             contextOf(VCTX, e.clientId) ?? (await rehydrateClientContext(e.clientId));
           const reqCtx: CookieRequestContext = {
-            /* #267: the jar profile follows the requesting client. */
             clientId: cookieClientId,
-            
+
             initiator:
               initCtx?.currentUrl ??
               (e.request.referrer
                 ? referrerDest(e.request.referrer, foreign ? "/" : url.pathname + url.search) ?? undefined
                 : undefined),
-            
+
             navigation:
               (e.request.mode === "navigate" || dest === "document") &&
               (e.request.method === "GET" || e.request.method === "HEAD"),
           };
-          
+
           const creds = e.request.credentials;
           const credsEligible = (destUrl: string): boolean => {
             if (creds === "include") return true;
@@ -4966,14 +4769,14 @@ export function handleFetch(e: FetchEvent): void {
               return true;
             }
           };
-          
+
           const jarCookie = credsEligible(target) ? cookieHeaderFor(target, reqCtx) : "";
           if (jarCookie) sendHeaders.set("cookie", jarCookie);
           else sendHeaders.delete("cookie");
-          
+
           let hopUrl = target;
           let hopMethod = e.request.method;
-          
+
           let hopBody: BodyInit | undefined | null = ["GET", "HEAD"].includes(e.request.method)
             ? undefined
             : tokenBodyOverride !== undefined
@@ -4985,7 +4788,7 @@ export function handleFetch(e: FetchEvent): void {
                   : e.request.body;
           if (tokenBodyOverride !== undefined || cfxBodyOverride !== undefined || telBodyOverride !== undefined)
             sendHeaders.delete("content-length");
-          
+
           let hopSpool: SpoolHandle | null = null;
           const releaseHopSpool = (): void => {
             const s = hopSpool;
@@ -4993,21 +4796,21 @@ export function handleFetch(e: FetchEvent): void {
             hopSpool = null;
             e.waitUntil(s.release().catch(() => {}));
           };
-          
+
           if (hopBody != null) {
             const buffered = await replayableInit(
               { method: hopMethod, headers: sendHeaders, body: hopBody, signal: e.request.signal },
-              
+
               { hopReplay: true, spoolAuthorized: spoolUploadsEnabled(), traceId },
             );
             hopBody = buffered.body ?? null;
             if (buffered.spool) {
-              
+
               hopBody = buffered.spool.file;
               hopSpool = buffered.spool;
             }
           }
-          
+
           if (hopBody != null && bodyCaptureEnabled()) {
             try {
               const cap = 16384;
@@ -5027,7 +4830,7 @@ export function handleFetch(e: FetchEvent): void {
               bodyShot = undefined;
             }
           }
-          
+
           const navAbort = reqCtx.navigation ? new AbortController() : null;
           const reqSignal = e.request.signal;
           if (navAbort && reqSignal) {
@@ -5035,9 +4838,9 @@ export function handleFetch(e: FetchEvent): void {
             else reqSignal.addEventListener("abort", () => navAbort!.abort(reqSignal!.reason), { once: true });
           }
           const hopSignal = navAbort ? navAbort.signal : reqSignal;
-          
+
           WEBREQ.sendHeaders(wrDetails, sendHeaders);
-          
+
           wireShot = flatRed(sendHeaders);
           tSend = Date.now();
           let resp: Response;
@@ -5049,50 +4852,50 @@ export function handleFetch(e: FetchEvent): void {
               navAbort ?? undefined,
             );
           } catch (err) {
-            
+
             releaseHopSpool();
             throw err;
           }
-          
+
           noteUpstreamAcceptCh(hopUrl, resp.headers);
-          
+
           for (let hops = 0; REDIRECT_STATUSES.has(resp.status) && hops < MAX_REDIRECT_HOPS; hops++) {
-            
+
             const hopAdmitted = credsEligible(hopUrl) ? applySetCookie(hopUrl, jarHeaders(resp), cookieClientId) : [];
             if (hopAdmitted.some((r) => r.stored || r.deleted)) {
               void pushDocCookieView(e.clientId);
-              
+
               e.waitUntil(flushJarPersist());
             }
             const loc = resp.headers.get("location");
-            if (!loc) break; /* 3xx without Location: surface as-is */
+            if (!loc) break;
             let next: string;
             try {
               next = new URL(loc, hopUrl).href;
             } catch {
-              break; /* unresolvable Location: surface the 3xx as-is */
+              break;
             }
-            
+
             next = destUpgraded(next);
-            
+
             if (new URL(next).origin !== new URL(hopUrl).origin) {
               sendHeaders.delete("authorization");
               stripCrossOriginHopHeaders(sendHeaders, injectedKeys);
             }
             const stillStream = hopBody != null && typeof (hopBody as ReadableStream).getReader === "function";
             if (resp.status === 307 || resp.status === 308) {
-              if (stillStream) break; /* announced over the cap: one-shot stream */
+              if (stillStream) break;
             } else if (resp.status === 303 ? hopMethod !== "HEAD" : hopMethod === "POST") {
-              
+
               hopMethod = "GET";
               hopBody = undefined;
               sendHeaders.delete("content-type");
               sendHeaders.delete("content-length");
               sendHeaders.delete("transfer-encoding");
             } else if (stillStream) {
-              break; /* announced over the cap: one-shot stream */
+              break;
             }
-            
+
             const hopCookie = credsEligible(next) ? cookieHeaderFor(next, reqCtx) : "";
             if (hopCookie) sendHeaders.set("cookie", hopCookie);
             else sendHeaders.delete("cookie");
@@ -5100,11 +4903,11 @@ export function handleFetch(e: FetchEvent): void {
             const redirectFrom = hopUrl;
             hopUrl = next;
             lastHopUrl = next;
-            
+
             if (resp.body) void Promise.resolve(resp.body.cancel()).catch(() => {});
-            
+
             const hopRule = applyRules(engineRules, hopUrl, rtype, initiator, e.request.destination);
-            
+
             let hopBlockReason: "BLOCKED_RULES" | "BLOCKED_INTERCEPT" | "BLOCKED_WEBREQUEST" | null = null;
             const hopDisabled = siteDisabled(hopUrl);
             if (hopDisabled) hopBlockReason = "BLOCKED_RULES";
@@ -5146,25 +4949,25 @@ export function handleFetch(e: FetchEvent): void {
               if (ghosteryResponse) {
                 WEBREQ.completed({ ...wrDetails, url: hopUrl, statusCode: 200 });
                 if (e.request.mode === "navigate") WEBNAV.completed(hopUrl);
-                
+
                 releaseHopSpool();
                 return ghosteryResponse;
               }
               releaseHopSpool();
               return navOutcome(e, url, 403, "blocked", "zeolite: redirect hop blocked");
             }
-            
+
             if (hopRule.headers) {
               for (const [k, v] of Object.entries(hopRule.headers)) {
                 sendHeaders.set(k, v);
                 injectedKeys.add(k);
               }
             }
-            
+
             await new Promise((r) => setTimeout(r, 10));
-            
+
             WEBREQ.beforeRedirect({ ...wrDetails, url: redirectFrom }, next, resp.status, resp.headers);
-            
+
             const reIssueHop = hops + 1;
             const redirectedBy = resp.status;
             try {
@@ -5185,25 +4988,24 @@ export function handleFetch(e: FetchEvent): void {
                 message: "redirect re-issue hop " + reIssueHop + " failed upstream (redirected by " + redirectedBy + ")",
                 technicalReason: String(err),
               });
-              
+
               releaseHopSpool();
               throw err;
             }
-            
+
             noteUpstreamAcceptCh(hopUrl, resp.headers);
           }
-          
-          
+
           releaseHopSpool();
           resp = withBodyStallDeadline(resp, BODY_STALL_DEADLINE_MS, traceId, target);
           curStage = "UPSTREAM_RESPONSE";
-          
+
           const refetchFinalHop = (): Promise<Response> =>
             upstreamFetch(hopUrl, { method: hopMethod, headers: sendHeaders, body: hopBody, signal: hopSignal }, policy, rtype, traceId);
-          
+
           if (resp.status === 200 && (dest === "script" || dest === "style") && initiator)
             recordAssetBase(initiator, target);
-          
+
           if (
             resp.status === 200 &&
             dest === "script" &&
@@ -5212,7 +5014,7 @@ export function handleFetch(e: FetchEvent): void {
           )
             recordScriptUrl(initiator, hopUrl !== target ? hopUrl : target);
           if (resp.status >= 400 && isRecoverableAssetDest(dest)) {
-            
+
             let flagPath = false;
             if (dest === "script") {
               try {
@@ -5251,7 +5053,7 @@ export function handleFetch(e: FetchEvent): void {
               hopUrl = rec.url;
               resp = rec.resp;
             } else if (!flagPath && assetBaseCount(initiator ?? "") > 0) {
-              
+
               let shapeOk = false;
               try {
                 shapeOk = isRecoverableAssetPath(new URL(target).pathname);
@@ -5277,7 +5079,6 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
 
-          
           const shape = ["content-type", "content-length", "x-jf-tag", "x-jf-presentation"]
             .map((n) => {
               const v = resp.headers.get(n);
@@ -5289,7 +5090,7 @@ export function handleFetch(e: FetchEvent): void {
             url: hopUrl,
             message: "upstream status " + resp.status + (shape ? " (" + shape + ")" : ""),
           });
-          
+
           {
             const upMs = Date.now() - (tSend || t0);
             if (upMs >= 1000) {
@@ -5305,12 +5106,12 @@ export function handleFetch(e: FetchEvent): void {
               });
             }
           }
-          
+
           recordUpstreamStatus(traceId, resp.status, hopUrl);
-          
+
           if (resp.status === 202 && (resp.body === null || resp.headers.get("content-length") === "0"))
             recordUpstreamEmptyAccepted(traceId, hopUrl);
-          
+
           if (resp.status >= 400 && resp.body) {
             try {
               const [pageBranch, diagBranch] = resp.body.tee();
@@ -5329,11 +5130,9 @@ export function handleFetch(e: FetchEvent): void {
                 });
               });
             } catch {
-              /* tee refused: the status line alone still ships */
             }
           }
-          
-          
+
           if (resp.status < 400 && resp.body && isBatchexecuteUrl(hopUrl)) {
             try {
               const sniffStatus = resp.status;
@@ -5368,7 +5167,6 @@ export function handleFetch(e: FetchEvent): void {
                 });
               });
             } catch {
-              /* tee refused: the 200 body ships untouched */
             }
           }
           if (isErrorBeaconUrl(hopUrl)) {
@@ -5382,7 +5180,7 @@ export function handleFetch(e: FetchEvent): void {
               url: hopUrl,
             });
           }
-          
+
           if (resp.status >= 300 && resp.status < 400 && resp.headers.get("location")) {
             DIAG.emit({
               traceId,
@@ -5398,47 +5196,43 @@ export function handleFetch(e: FetchEvent): void {
               url: target,
             });
           }
-          
+
           const finalUrl = typeof resp.url === "string" ? resp.url : "";
           const finalDest = hopUrl !== target ? hopUrl : finalUrl && finalUrl !== target ? finalUrl : undefined;
-          
+
           const wrDetailsFinal = { ...wrDetails, url: finalDest ?? hopUrl };
           if (finalDest) {
             DIAG.stage(traceId, "REDIRECTED", { url: target, message: "final destination " + finalDest });
-            
+
             if (
               e.request.mode === "navigate" ||
               isWorkerDestination(e.request.destination)
             ) {
               const navClient = e.resultingClientId || e.clientId;
-              /* #596: same client-kind decision as the pre-transport seam. */
               const navKind = e.request.destination === "worker" || e.request.destination === "sharedworker" ? e.request.destination : "window";
-              
-              
-              
+
               const estNav = navClient
                 ? establishContext(VCTX, navClient, finalDest, navKind, reqMintedHandle, e.request.destination === "iframe", surfaceVouched)
                 : null;
-              
+
               if (navClient) settleVctxPending(navClient, estNav);
               if (estNav)
                 capContexts(VCTX, VCTX_CAP);
               if (e.request.mode === "navigate") {
                 sriClearClient(SRI, navClient);
-                /* #527: same lifecycle note as the pre-transport clear. */
                 cspClearClient(CSPREG, navClient);
               }
             }
           }
-          
+
           const admitted = credsEligible(finalDest ?? hopUrl) ? applySetCookie(finalDest ?? hopUrl, jarHeaders(resp), cookieClientId) : [];
-          
+
           if (admitted.some((r) => r.stored || r.deleted)) {
             void pushDocCookieView(e.clientId);
-            
+
             e.waitUntil(flushJarPersist());
           }
-          
+
           if (isPassChallenge(target) || (hopUrl !== target && isPassChallenge(hopUrl)))
             DIAG.emit({
               traceId,
@@ -5451,9 +5245,8 @@ export function handleFetch(e: FetchEvent): void {
               url: target,
             });
           if (isPassChallenge(target) || (hopUrl !== target && isPassChallenge(hopUrl)))
-            /* #451: the pass-challenge response outcome, status class only. */
             CAPTCHA_TRACE.observe({ attemptId: traceId, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "challenge pass-through response" });
-          
+
           {
             const ctUrl = hopUrl !== target && challengeHostHint(hopUrl) ? hopUrl : target;
             const provider = challengeHostHint(ctUrl);
@@ -5472,22 +5265,22 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
           const headers = stripHostile(resp.headers);
-          
+
           applyEngineCors(headers, self.location.origin, e.request.credentials);
-          
+
           DNR.applyResponseHeaders({ ...wrDetailsFinal, initiator }, headers);
-          
+
           const rHeaders = WEBREQ.headersReceived(wrDetailsFinal, resp.status, headers);
           const outHeaders = rHeaders ?? headers;
-          
+
           WEBREQ.responseStarted(wrDetailsFinal, resp.status);
-          
+
           if (experimentalEnabled("cspTranslation")) {
             const cspDoc = DOC_DESTS.has(dest.toLowerCase());
             const docClient = e.resultingClientId || e.clientId;
             applyExperimentalCsp(outHeaders, resp.headers,
               resp.headers.get("content-type") ?? "", cspDoc);
-            
+
             if (
               cspDoc &&
               docClient &&
@@ -5507,17 +5300,16 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
           outHeaders.set("x-zl-proxy", "1");
-          
-          
+
           if (outHeaders.has("location")) {
-            
+
             mapLocationHeader(outHeaders, finalDest ?? target);
           }
-          
+
           mapRefreshHeader(outHeaders, finalDest ?? target);
-          
+
           void applyOnResponse(plugins, target, resp.status, outHeaders);
-          
+
           const plan = planResponseTransit(decision, resp.headers.get("content-type") ?? "", dest, target, policyRule, resp.headers);
           const dec = plan.decision;
           if (experimentalEnabled("adaptiveTransit"))
@@ -5529,7 +5321,7 @@ export function handleFetch(e: FetchEvent): void {
           if (dec.mode === "NativeTransit" && dec.reason === "POLICY_NATIVE")
             traceDecision({ subsystem: "policy", rule: policyRule!.id, original: target, result: "native", resource: rtype, traceId });
           const cdnCgiNative = isCdnCgiUrl(target);
-          
+
           if (dec.mode === "RewriteFallback")
             DIAG.stage(traceId, "TRANSPORT_FALLBACK", { url: target, message: dec.reason + (dec.ruleId ? " (policy " + dec.ruleId + ")" : "") });
           traceDecision({ subsystem: "transport", rule: dec.mode, original: target, result: reasonOf(dec) ?? dec.mode, resource: rtype, traceId });
@@ -5551,7 +5343,7 @@ export function handleFetch(e: FetchEvent): void {
             finalDest,
             detail: mkDetail(resp),
           });
-          
+
           const flatOut: Record<string, string> = {};
           outHeaders.forEach((v, k) => (flatOut[k] = v));
           const rIc = runResponseInterception({
@@ -5563,7 +5355,7 @@ export function handleFetch(e: FetchEvent): void {
           if (rIc.headers) {
             for (const [k, v] of Object.entries(rIc.headers)) outHeaders.set(k, v);
           }
-          
+
           if (
             rIc.stream &&
             !(DOC_DESTS.has(dest) && isHtml(resp)) &&
@@ -5588,7 +5380,7 @@ export function handleFetch(e: FetchEvent): void {
           if (rIc.body && !(DOC_DESTS.has(dest) && isHtml(resp)) && !isCss(resp)) {
             const clen = Number(resp.headers.get("content-length") ?? -1);
             if (clen >= 0 && clen <= BODY_LIMIT) {
-              
+
               outHeaders.delete("content-length");
               WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
               return new Response(rIc.body(await resp.text()), {
@@ -5597,9 +5389,9 @@ export function handleFetch(e: FetchEvent): void {
               });
             }
           }
-          
+
           const respCt = resp.headers.get("content-type") ?? "";
-          
+
           if (
             e.request.method === "GET" &&
             resp.body &&
@@ -5630,9 +5422,9 @@ export function handleFetch(e: FetchEvent): void {
               });
             }
           }
-          
+
           const workerServe = isWorkerDestination(e.request.destination) && !!resp.body;
-          
+
           const policyNativeJs = dec.mode === "NativeTransit" && dec.reason === "POLICY_NATIVE";
           const scriptServe =
             JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && !!resp.body && !policyNativeJs && !cdnCgiNative;
@@ -5644,15 +5436,14 @@ export function handleFetch(e: FetchEvent): void {
           ) {
             void pageCacheStore(e.request, resp.clone(), false, finalDest, cookieClientId);
           }
-          
+
           const sct = resp.headers.get("content-type") ?? "";
           if (needsScriptBodyMask(dest, e.request.destination, sct)) {
             recordMaskedScript(target, e.request.referrer, target);
             WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
             return maskedScriptResponse(resp.status, sct);
           }
-          
-          
+
           if (challengeReanchor && resp.status >= 200 && resp.status < 400) {
             const ratid = DIAG.trace(e.resultingClientId || e.clientId);
             DIAG.emit({
@@ -5665,11 +5456,10 @@ export function handleFetch(e: FetchEvent): void {
               message: "pass-challenge navigation re-anchored to the page handle",
               url: challengeReanchor,
             });
-            /* #451: the re-anchored pass-challenge response outcome. */
             CAPTCHA_TRACE.observe({ attemptId: ratid, stage: "VERIFY_OUTCOME", outcome: outcomeOf(resp.status), url: target, note: "pass-challenge re-anchored" });
             return new Response(null, { status: 302, headers: { location: challengeReanchor } });
           }
-          
+
           if (
             finalDest &&
             e.request.method === "GET" &&
@@ -5713,40 +5503,38 @@ export function handleFetch(e: FetchEvent): void {
               }
             }
           }
-          
+
           if (DOC_DESTS.has(dest) && (isHtml(resp) || respCt === "") && resp.body && !cdnCgiNative && dec.mode === "RewriteFallback") {
             curStage = "REWRITE_STARTED";
             DIAG.stage(traceId, "REWRITE_STARTED", { url: target, message: "html rewrite stream wired" });
             traceDecision({ subsystem: "rewriter", rule: "html", original: target, result: "streaming", resource: rtype, traceId });
-            
+
             if (e.request.mode === "navigate") {
               WEBNAV.committed(target);
               HISTORY.noteVisit(target);
             }
             const csInject = csInjectUrls(target, e.request, e.request.referrer);
-            
+
             const cosmeticStyle = await ghosteryCosmeticsForDocument(engineRules, target, dest, traceId);
             const rewriteDone = () => {
-              
+
               WEBNAV.completed(target);
               WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
             };
             if (respCt !== "") {
-              
+
               outHeaders.set("content-type", utf8ContentType(respCt));
               return new Response(
                 rewriteStream(
                   resp.body, finalDest ?? target, rule, csInject, respCt, rewriteDone, true, docSri, docMap,
-                  /* #532: the effective-base delivery seam. */
                   (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb),
                   traceId,
-                  /* #551: the cosmetic <style> rides the init splice. */
                   cosmeticStyle,
-                  
+
                   bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
-                  
+
                   (items) => prefetchSinkFor(e, initiator).push(items),
-                  
+
                   e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
@@ -5755,7 +5543,7 @@ export function handleFetch(e: FetchEvent): void {
                 },
               );
             }
-            
+
             const sniffReader = resp.body!.getReader();
             const { value: sniffHead } = await sniffReader.read();
             if (sniffHead && sniffsAsHtml(sniffHead)) {
@@ -5764,16 +5552,14 @@ export function handleFetch(e: FetchEvent): void {
                 rewriteStream(
                   sniffReader, finalDest ?? target, rule, csInject, "text/html", rewriteDone,
                   true, docSri, docMap,
-                  /* #532: the sniffed document folds the same. */
                   (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb),
                   traceId,
-                  /* #551: same splice for the sniffed document. */
                   cosmeticStyle,
-                  
+
                   bscframeDoc(finalDest ?? target) ? await sentinelAncPath(e) : undefined,
-                  
+
                   (items) => prefetchSinkFor(e, initiator).push(items),
-                  
+
                   e.request.destination === "iframe" || e.request.destination === "frame",
                 ),
                 {
@@ -5788,7 +5574,7 @@ export function handleFetch(e: FetchEvent): void {
             });
           }
           if (isCss(resp) && resp.body && !cdnCgiNative) {
-            
+
             curStage = "REWRITE_STARTED";
             DIAG.stage(traceId, "REWRITE_STARTED", { url: target, message: "css rewrite stream wired" });
             traceDecision({ subsystem: "rewriter", rule: "css", original: target, result: "streaming", resource: rtype, traceId });
@@ -5805,7 +5591,7 @@ export function handleFetch(e: FetchEvent): void {
             );
           }
           if (isWorkerDestination(e.request.destination) && resp.body) {
-            
+
             curStage = "REWRITE_STARTED";
             DIAG.stage(traceId, "REWRITE_STARTED", { url: target, message: "worker prelude + specifier pass" });
             traceDecision({ subsystem: "rewriter", rule: "worker-imports", original: target, result: "rewritten", resource: rtype, traceId });
@@ -5813,12 +5599,11 @@ export function handleFetch(e: FetchEvent): void {
               ? referrerDest(e.request.referrer, "")
               : null;
             const wrPk = refPage ? pageKeyOf(refPage, self.location.origin) : null;
-            
+
             const wrBare = wrPk
               ? (spec: string) => resolveBareImportFor(MAPS, wrPk, target, spec)
               : undefined;
-            
-            
+
             curStage = "UPSTREAM_RESPONSE";
             const bbW = await withLargeBodyGate(resp, () =>
               boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
@@ -5852,25 +5637,24 @@ export function handleFetch(e: FetchEvent): void {
               (await workerPrelude()) +
               "\nself.__zlPreludeInit&&self.__zlPreludeInit(" + JSON.stringify(encodeDestLegacy(target)) + ");\n" +
               (preludeW ? "\n" + preludeW : "");
-            
+
             DIAG.stage(traceId, "REWRITE_COMPLETED", { url: target, category: "REWRITE" });
             WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
-            
+
             outHeaders.set("content-type", utf8ContentType(respCt));
             const out = new Response(prelude + src, { status: resp.status, headers: outHeaders });
             if (e.request.method === "GET")
               void pageCacheStore(e.request, out.clone(), false, finalDest, cookieClientId);
             return out;
           }
-          
+
           if (JS_TRANSFORM_DESTS.has(e.request.destination) && isJs(resp, e.request.destination) && resp.body && !policyNativeJs && !cdnCgiNative) {
             curStage = "REWRITE_STARTED";
-            
+
             recordServeFailure(target, classifyServeFailure(resp.status, null, isChallengeMitigated(resp.headers)));
             DIAG.stage(traceId, "REWRITE_STARTED", { url: target, message: "page script specifier + body pass" });
             traceDecision({ subsystem: "rewriter", rule: "script-imports", original: target, result: "rewritten", resource: rtype, traceId });
-            
-            /* Same burst-cut lane as the worker seam above. */
+
             curStage = "UPSTREAM_RESPONSE";
             const bbS = await withLargeBodyGate(resp, () =>
               boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
@@ -5886,9 +5670,7 @@ export function handleFetch(e: FetchEvent): void {
             }
             const jsRaw = decodeBody(bbS.bytes.buffer as ArrayBuffer, respCt);
             let src = rewriteModuleWorkerImports(currentPrefix(), target, self.location.origin, jsRaw);
-            
-            
-            
+
             const pinRelaxed = originPinningRelaxed(initiator) || recaptchaReleaseScript(target);
             let pinnedScript = false;
             if (!pinRelaxed) {
@@ -5906,11 +5688,10 @@ export function handleFetch(e: FetchEvent): void {
               netLogAnnotateRewrite(traceId, "js-pin-relaxed");
               traceDecision({ subsystem: "rewriter", rule: "origin-pinning", original: target, result: "literal-pass-relaxed", resource: rtype, traceId });
             }
-            
-            
+
             const afterSpecifiers = src;
             let literalOut: string | null = src;
-            
+
             if (rule.literalRewrite === "off") {
               netLogAnnotateRewrite(traceId, "js-site-literal-off");
               traceDecision({ subsystem: "rewriter", rule: "site-literal-rewrite-off", original: target, result: "literal-skip", resource: rtype, traceId });
@@ -5923,7 +5704,7 @@ export function handleFetch(e: FetchEvent): void {
               literalOut = null;
             } else {
               try {
-                
+
                 src = await rewriteJsBody(src, target, initiator, recaptchaReleaseScript(target), !!ctx?.subframe);
                 literalOut = src;
               } catch (err) {
@@ -5938,16 +5719,16 @@ export function handleFetch(e: FetchEvent): void {
                 });
               }
             }
-            
+
             const jsOutcome = planJsServeOutcome(jsRaw, afterSpecifiers, literalOut);
             recordJsServeOutcome(target, jsOutcome);
             if (jsOutcome.provenUnchanged) netLogAnnotateRewrite(traceId, "js-proven-unchanged");
             else if (jsOutcome.literalChanged) netLogAnnotateRewrite(traceId, "js-literal-rewritten");
             else if (jsOutcome.specifierChanged) netLogAnnotateRewrite(traceId, "js-specifier-rewritten");
-            
+
             DIAG.stage(traceId, "REWRITE_COMPLETED", { url: target, category: "REWRITE" });
             WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
-            
+
             outHeaders.set("content-type", utf8ContentType(respCt));
             const out = new Response(src, { status: resp.status, headers: outHeaders });
             if (e.request.method === "GET")
@@ -5955,9 +5736,9 @@ export function handleFetch(e: FetchEvent): void {
             return out;
           }
           WEBREQ.completed({ ...wrDetailsFinal, statusCode: resp.status });
-          
+
           if (resp.status === 304) return surfaceNotModified(outHeaders);
-          
+
           const emptyNav =
             resp.status === 204 ||
             resp.status === 205 ||
@@ -5977,9 +5758,7 @@ export function handleFetch(e: FetchEvent): void {
               }),
               { status: 502, headers: { "content-type": "text/html; charset=utf-8" } },
             );
-          
 
-          
           if (
             dec.reason === "CF_CHALLENGE_VERBATIM" &&
             DOC_DESTS.has(dest) &&
@@ -5990,9 +5769,9 @@ export function handleFetch(e: FetchEvent): void {
             const zoneClen = Number(resp.headers.get("content-length") ?? -1);
             if (zoneClen < 0 || zoneClen <= CHALLENGE_ZONE_PATCH_CAP) {
               const zoneText = await resp.text();
-              
+
               const zoneHost = originOf(target)?.host ?? "";
-              
+
               const fired = spliceChallengeFirewall(zoneText, zoneHost || undefined);
               const zonePatched = relabelChallengeZone(fired);
               if (fired !== zoneText)
@@ -6010,7 +5789,7 @@ export function handleFetch(e: FetchEvent): void {
                   url: target,
                   message: "inline cZone relabeled to location.hostname so the Turnstile hostname gate passes on the /j/ realm",
                 });
-              
+
               const zoneProvider: ChallengeProvider = /challenges\.cloudflare\.com|turnstile/i.test(zoneText)
                 ? "turnstile"
                 : /hcaptcha/i.test(zoneText)
@@ -6030,15 +5809,15 @@ export function handleFetch(e: FetchEvent): void {
             outHeaders,
             resp.status,
             e.request.destination,
-            
+
             e.request.mode === "navigate" ? { url: url.href, clientId: e.clientId } : undefined,
           );
           if (dl) return dl;
           return new Response(resp.body, { status: resp.status, headers: outHeaders });
         } catch (err) {
-          
+
           const failure = classifyStageFailure(curStage);
-          
+
           if (JS_TRANSFORM_DESTS.has(e.request.destination))
             recordServeFailure(target, classifyServeFailure(null, failure.cause === "rewrite" ? "rewrite" : "transport", false));
           DIAG.failure({
@@ -6051,7 +5830,7 @@ export function handleFetch(e: FetchEvent): void {
             url: target,
           });
           WEBREQ.errorOccurred({ ...wrDetails, url: lastHopUrl, error: String(err) });
-          
+
           netLogPush({
             method: e.request.method, traceId,
             path: internalUrl,
@@ -6065,7 +5844,7 @@ export function handleFetch(e: FetchEvent): void {
             fallbackReason: reasonOf(decision),
             detail: mkDetail(),
           });
-          
+
           if (e.request.mode === "navigate") {
             return new Response(
               errorPage({
@@ -6088,10 +5867,10 @@ export function handleFetch(e: FetchEvent): void {
         }
       })();
   })();
-  
+
   e.respondWith(
     responsePromise.catch((err: unknown) => {
-      
+
       const traceId = rowPreDispatchFail(e, url, "orchestration", 502, err);
       DIAG.failure({
         traceId,
@@ -6124,8 +5903,6 @@ export function handleFetch(e: FetchEvent): void {
   void responsePromise.then(finishGhosteryHold, finishGhosteryHold);
 }
 
-
-
 export function httpProceedHref(url: URL): string | null {
   if (!isHttpsUpgrade()) return null;
   let orig: string | null = null;
@@ -6145,7 +5922,6 @@ export function httpProceedHref(url: URL): string | null {
   const sep = url.search ? "&" : "?";
   return url.pathname + url.search + sep + "zlHttpOk=1";
 }
-
 
 export function navhTailDest(
   tail: string,
@@ -6174,22 +5950,20 @@ export function navhTailDest(
     const head = tail.slice(0, slash);
     const tokenBase = pageBase(tokenDest(head));
     if (tokenBase || tokenShaped) {
-      
-      
+
       if (!tokenBase && contextUrl) {
         try {
           const cu = new URL(contextUrl);
-          
+
           const cp = cu.pathname.startsWith("/") ? cu.pathname.slice(1) : cu.pathname;
           const abs = tail.slice(slash + 1);
           if (cp !== "" && (abs === cp || abs.startsWith(cp + "/"))) {
             return new URL(abs, cu.origin + "/").href;
           }
         } catch {
-          /* fall through to the append base */
         }
       }
-      
+
       let base = tokenBase;
       if (!base && contextUrl) {
         try {
@@ -6206,10 +5980,10 @@ export function navhTailDest(
         return null;
       }
     }
-    
+
     return contextUrl ? resolved(contextUrl) : null;
   }
-  
+
   if (contextUrl && !tokenShaped) return resolved(contextUrl);
   return null;
 }
@@ -6222,7 +5996,7 @@ export function derefSelfRoute(target: string, engineOrigin: string): string {
     return target;
   }
   if (!/^https?:$/.test(u.protocol)) return target;
-  
+
   let glued = false;
   if ((u.host === "http" || u.host === "https") && u.pathname.startsWith("//")) {
     try {
@@ -6255,10 +6029,9 @@ export function derefSelfRoute(target: string, engineOrigin: string): string {
   } catch {
     return target;
   }
-  
+
   return du.origin + du.pathname + (u.search || du.search);
 }
-
 
 export function virtualRecaptchaCo(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6278,7 +6051,7 @@ export function virtualRecaptchaCo(target: string, referrer: string, engineOrigi
   } catch {
     return target;
   }
-  
+
   if (dec !== engineOrigin && dec !== engineOrigin + ":443" && dec !== engineOrigin + ":80")
     return target;
   const home = referrerOrigin(referrer, initiator);
@@ -6293,7 +6066,6 @@ export function virtualRecaptchaCo(target: string, referrer: string, engineOrigi
   const co = btoa(vu.origin + port).replace(/=+$/, (p) => ".".repeat(p.length));
   return u.href.replace(m[0], m[1] + "co=" + co);
 }
-
 
 export function virtualOgsOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6313,15 +6085,15 @@ export function virtualOgsOrigin(target: string, referrer: string, engineOrigin:
   } catch {
     return target;
   }
-  
+
   if (dec !== engineOrigin && dec !== engineOrigin + ":443" && dec !== engineOrigin + ":80")
     return target;
-  
+
   let parent: string | null = referrerOrigin(referrer, initiator);
-  
+
   if (parent === engineOrigin || parent === engineOrigin + ":443" || parent === engineOrigin + ":80")
     parent = null;
-  
+
   if (!parent) {
     const tok = queryHandleToken(u.search);
     const decoded = tok === null ? null : decodeNavHandle(tok) ?? decodeNavHandle(tok, { expired: true });
@@ -6334,7 +6106,7 @@ export function virtualOgsOrigin(target: string, referrer: string, engineOrigin:
     }
   }
   if (!parent) return target;
-  
+
   const wHead = NAVQ_PARAM + "=";
   const wRaw = u.search === "" ? "" : u.search.slice(1);
   const wKept = wRaw.split("&").filter((part) => {
@@ -6346,7 +6118,6 @@ export function virtualOgsOrigin(target: string, referrer: string, engineOrigin:
   const rebuilt = u.origin + u.pathname + wSearch + u.hash;
   return rebuilt.replace(m[0], m[1] + "origin=" + encodeURIComponent(parent));
 }
-
 
 export function virtualTelegramOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6366,15 +6137,14 @@ export function virtualTelegramOrigin(target: string, referrer: string, engineOr
   } catch {
     return target;
   }
-  
+
   if (dec !== engineOrigin && dec !== engineOrigin + ":443" && dec !== engineOrigin + ":80")
     return target;
-  
+
   const parent = referrerOrigin(referrer, initiator);
   if (!parent) return target;
   return u.href.replace(m[0], m[1] + "origin=" + encodeURIComponent(parent));
 }
-
 
 export function virtualPersonaIframeOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6394,15 +6164,14 @@ export function virtualPersonaIframeOrigin(target: string, referrer: string, eng
   } catch {
     return target;
   }
-  
+
   if (dec !== engineOrigin && dec !== engineOrigin + ":443" && dec !== engineOrigin + ":80")
     return target;
-  
+
   const parent = referrerOrigin(referrer, initiator);
   if (!parent) return target;
   return u.href.replace(m[0], m[1] + "iframe-origin=" + encodeURIComponent(parent));
 }
-
 
 export function virtualNavQueryEngineOrigins(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6413,11 +6182,11 @@ export function virtualNavQueryEngineOrigins(target: string, referrer: string, e
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!u.search) return target;
-  
+
   const home = referrerOrigin(referrer, initiator);
   if (!home || home === engineOrigin || home === engineOrigin + ":443" || home === engineOrigin + ":80")
     return target;
-  
+
   const heads = [engineOrigin, engineOrigin + ":443", engineOrigin + ":80"];
   const prefix = currentPrefix();
   const changed = u.search.slice(1).split("&").map((part) => {
@@ -6429,7 +6198,7 @@ export function virtualNavQueryEngineOrigins(target: string, referrer: string, e
     const head = heads.find((h) => dec.startsWith(h) && (dec.length === h.length || dec[h.length] === "/" || dec[h.length] === "?"));
     if (!head) return part;
     const tail = dec.slice(head.length);
-    
+
     if (
       tail.startsWith(NAVH + "/") ||
       tail.startsWith(prefix) ||
@@ -6444,7 +6213,6 @@ export function virtualNavQueryEngineOrigins(target: string, referrer: string, e
   const rebuilt = u.origin + u.pathname + (search ? "?" + search : "") + u.hash;
   return rebuilt === target ? target : rebuilt;
 }
-
 
 export function virtualGsiOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6471,7 +6239,6 @@ export function virtualGsiOrigin(target: string, referrer: string, engineOrigin:
   });
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
-
 
 export function virtualGoogleFrameOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6501,7 +6268,6 @@ export function virtualGoogleFrameOrigin(target: string, referrer: string, engin
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
 
-
 export function virtualHcaptchaHost(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
   try {
@@ -6528,7 +6294,7 @@ export function virtualHcaptchaHost(target: string, referrer: string, engineOrig
   } catch {
     return target;
   }
-  
+
   let engineHost = "";
   let engineHostname = "";
   try {
@@ -6548,7 +6314,7 @@ export function virtualHcaptchaHost(target: string, referrer: string, engineOrig
     dec !== engineHost + ":80"
   )
     return target;
-  
+
   const parent = referrerOrigin(referrer, initiator);
   if (!parent) return target;
   let vu: URL;
@@ -6559,7 +6325,6 @@ export function virtualHcaptchaHost(target: string, referrer: string, engineOrig
   }
   return u.href.replace(m[0], m[1] + "host=" + encodeURIComponent(vu.hostname));
 }
-
 
 export function virtualTwitchParent(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6612,7 +6377,6 @@ export function virtualTwitchParent(target: string, referrer: string, engineOrig
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
 
-
 export function virtualNeverminedParentOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
   try {
@@ -6656,7 +6420,6 @@ export function virtualNeverminedParentOrigin(target: string, referrer: string, 
   });
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
-
 
 export function virtualYouTubeEmbedDomain(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6707,8 +6470,6 @@ export function virtualYouTubeEmbedDomain(target: string, referrer: string, engi
   return fixed === u.search ? target : u.href.replace(u.search, fixed);
 }
 
-
-
 function isMicrosoftLoginHost(host: string): boolean {
   return (
     host === "login.microsoftonline.com" ||
@@ -6716,7 +6477,6 @@ function isMicrosoftLoginHost(host: string): boolean {
     host === "login.live.com"
   );
 }
-
 
 function isMicrosoftAuthorizePath(pathname: string): boolean {
   return (
@@ -6744,7 +6504,7 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
   const ri = /([?&])redirect_uri=([^&]*)/.exec(u.search);
   const st = /([?&])state=([^&]*)/.exec(u.search);
   if ((!ri || !ri[2]) && (!st || !st[2])) return target;
-  
+
   let pageBase: string | null = null;
   const parent = referrerOrigin(referrer, initiator);
   if (parent) {
@@ -6756,19 +6516,17 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
             const ru = new URL(rootHome);
             if (!isMicrosoftLoginHost(ru.host)) pageBase = ru.origin;
           } catch {
-            /* non-URL root home: fail-closed */
           }
         }
       } else {
         pageBase = pu.origin;
       }
     } catch {
-      /* undecodable parent: fail-closed */
     }
   }
   let out = u.href;
   let changed = false;
-  
+
   if (ri && ri[2] && pageBase) {
     let dec: string | null = null;
     try {
@@ -6787,11 +6545,10 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
           changed = true;
         }
       } catch {
-        /* not a URL: not ours */
       }
     }
   }
-  
+
   if (st && st[2] && pageBase) {
     let dec: string | null = null;
     try {
@@ -6814,7 +6571,6 @@ export function virtualAuthorizeRedirect(target: string, referrer: string, engin
             changed = true;
           }
         } catch {
-          /* tail is not a URL: pass through */
         }
       }
     }
@@ -6842,7 +6598,7 @@ export function virtualAuthorizeTokenBody(body: string, referrer: string, engine
   if (du.origin !== eo.origin) return body;
   const parent = referrerOrigin(referrer, initiator);
   if (!parent) return body;
-  
+
   let pu: URL;
   try {
     pu = new URL(parent);
@@ -6865,7 +6621,6 @@ export function virtualAuthorizeTokenBody(body: string, referrer: string, engine
   return body.slice(0, m.index) + m[1] + "redirect_uri=" + fixed + body.slice(m.index + m[0].length);
 }
 
-
 export function dedupeMsAuthorizeIframeRequestId(target: string): string {
   let u: URL;
   try {
@@ -6876,12 +6631,12 @@ export function dedupeMsAuthorizeIframeRequestId(target: string): string {
   if (!/^https?:$/.test(u.protocol)) return target;
   if (!isMicrosoftLoginHost(u.host)) return target;
   if (!isMicrosoftAuthorizePath(u.pathname)) return target;
-  
+
   const si = target.indexOf("?");
   if (si < 0) return target;
   const tail = target.slice(si);
   if (!tail.startsWith(u.search)) return target;
-  
+
   const q = u.search.slice(1);
   const re = /(^|&)iframe-request-id=[^&]*/g;
   const hits: Array<{ index: number; len: number }> = [];
@@ -6899,7 +6654,6 @@ export function dedupeMsAuthorizeIframeRequestId(target: string): string {
   return target.slice(0, si) + "?" + kept + tail.slice(u.search.length);
 }
 
-
 export function isAuthorizeTokenEndpoint(target: string): boolean {
   let u: URL;
   try {
@@ -6914,7 +6668,6 @@ export function isAuthorizeTokenEndpoint(target: string): boolean {
     u.pathname.endsWith("/oauth20_token.srf")
   );
 }
-
 
 export function virtualDisqusPageUrl(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6932,7 +6685,7 @@ export function virtualDisqusPageUrl(target: string, referrer: string, engineOri
   } catch {
     return target;
   }
-  
+
   const page = referrerPageUrl(referrer, initiator);
   if (!page) return target;
   let out = u.href;
@@ -6957,7 +6710,6 @@ export function virtualDisqusPageUrl(target: string, referrer: string, engineOri
   }
   return out;
 }
-
 
 export function virtualDiscourseEmbed(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -6990,12 +6742,11 @@ export function virtualDiscourseEmbed(target: string, referrer: string, engineOr
     return target;
   }
   if (du.origin !== eo.origin) return target;
-  
+
   const page = referrerPageUrl(referrer, initiator);
   if (!page) return target;
   return u.href.replace(m[0], m[1] + "embed_url=" + encodeURIComponent(page));
 }
-
 
 export function virtualGiscusOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -7006,7 +6757,7 @@ export function virtualGiscusOrigin(target: string, referrer: string, engineOrig
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (u.host !== "giscus.app") return target;
-  
+
   if (!u.pathname.endsWith("/widget")) return target;
   let eo: URL;
   try {
@@ -7014,7 +6765,7 @@ export function virtualGiscusOrigin(target: string, referrer: string, engineOrig
   } catch {
     return target;
   }
-  
+
   const page = referrerPageUrl(referrer, initiator);
   if (!page) return target;
   let out = u.href;
@@ -7034,14 +6785,13 @@ export function virtualGiscusOrigin(target: string, referrer: string, engineOrig
       continue;
     }
     if (!/^https?:$/.test(du.protocol)) continue;
-    
+
     if (du.origin !== eo.origin) continue;
-    
+
     out = out.replace(m[0], m[1] + key + "=" + encodeURIComponent(page + (du.hash || "")));
   }
   return out;
 }
-
 
 export function virtualUtterancesOrigin(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -7052,7 +6802,7 @@ export function virtualUtterancesOrigin(target: string, referrer: string, engine
   }
   if (!/^https?:$/.test(u.protocol)) return target;
   if (u.host !== "utteranc.es") return target;
-  
+
   if (u.pathname !== "/utterances.html") return target;
   let eo: URL;
   try {
@@ -7060,7 +6810,7 @@ export function virtualUtterancesOrigin(target: string, referrer: string, engine
   } catch {
     return target;
   }
-  
+
   const page = referrerPageUrl(referrer, initiator);
   if (!page) return target;
   const m = /([?&])origin=([^&]*)/.exec(u.search);
@@ -7078,11 +6828,10 @@ export function virtualUtterancesOrigin(target: string, referrer: string, engine
     return target;
   }
   if (!/^https?:$/.test(du.protocol)) return target;
-  
+
   if (du.origin !== eo.origin) return target;
   return u.href.replace(m[0], m[1] + "origin=" + encodeURIComponent(page));
 }
-
 
 export function virtualCaptchafoxSite(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
@@ -7109,15 +6858,14 @@ export function virtualCaptchafoxSite(target: string, referrer: string, engineOr
     return target;
   }
   if (!/^https?:$/.test(du.protocol)) return target;
-  
+
   if (du.origin !== engineOrigin && du.origin !== engineOrigin + ":443" && du.origin !== engineOrigin + ":80")
     return target;
-  
+
   const page = referrerPageUrl(referrer, initiator);
   if (!page) return target;
   return u.href.replace(m[0], m[1] + "site=" + encodeURIComponent(page));
 }
-
 
 export function isCaptchafoxChallengeUrl(target: string): boolean {
   let u: URL;
@@ -7131,7 +6879,6 @@ export function isCaptchafoxChallengeUrl(target: string): boolean {
   return /^\/captcha\/[^/]+\/challenge$/.test(u.pathname);
 }
 
-
 export function virtualCaptchafoxChallengeBody(body: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let engineHost = "";
   let engineHostname = "";
@@ -7142,7 +6889,7 @@ export function virtualCaptchafoxChallengeBody(body: string, referrer: string, e
   } catch {
     return body;
   }
-  
+
   const parent = referrerPageUrl(referrer, initiator);
   if (!parent) return body;
   let vu: URL;
@@ -7185,7 +6932,6 @@ export function virtualCaptchafoxChallengeBody(body: string, referrer: string, e
   return body.slice(0, m.index) + m[1] + "host=" + fixed + body.slice(m.index + m[0].length);
 }
 
-
 export function virtualVkWidgetUrl(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
   try {
@@ -7211,10 +6957,10 @@ export function virtualVkWidgetUrl(target: string, referrer: string, engineOrigi
       return target;
     }
     if (!/^https?:$/.test(du.protocol)) return target;
-    
+
     if (du.origin !== engineOrigin && du.origin !== engineOrigin + ":443" && du.origin !== engineOrigin + ":80")
       return target;
-    
+
     const page = referrerPageUrl(referrer, initiator);
     if (!page) return target;
     return u.href.replace(m[0], m[1] + "url=" + encodeURIComponent(page));
@@ -7229,7 +6975,7 @@ export function virtualVkWidgetUrl(target: string, referrer: string, engineOrigi
     } catch {
       return target;
     }
-    
+
     let engineHost = "";
     let engineHostname = "";
     try {
@@ -7257,7 +7003,6 @@ export function virtualVkWidgetUrl(target: string, referrer: string, engineOrigi
   return target;
 }
 
-
 export function virtualYandexCaptchaUrl(target: string, referrer: string, engineOrigin: string, initiator?: string): string {
   let u: URL;
   try {
@@ -7268,7 +7013,7 @@ export function virtualYandexCaptchaUrl(target: string, referrer: string, engine
   if (!/^https?:$/.test(u.protocol)) return target;
   if (u.host !== "captcha-api.yandex.ru" && u.host !== "smartcaptcha.yandexcloud.net")
     return target;
-  
+
   if (
     !/^\/(checkbox|advanced|backend)\.[^/]+\.html$/.test(u.pathname) &&
     !u.pathname.startsWith("/challenge-")
@@ -7285,7 +7030,7 @@ export function virtualYandexCaptchaUrl(target: string, referrer: string, engine
   }
   let fixed = u.href;
   let changed = false;
-  
+
   const hm = /([?&])host=([^&]*)/.exec(u.search);
   if (hm && hm[2]) {
     let hdec = "";
@@ -7310,12 +7055,11 @@ export function virtualYandexCaptchaUrl(target: string, referrer: string, engine
           fixed = fixed.replace(hm[0], hm[1] + "host=" + encodeURIComponent(new URL(parent).host));
           changed = true;
         } catch {
-          /* malformed parent origin passes through */
         }
       }
     }
   }
-  
+
   const am = /([?&])href=([^&]*)/.exec(u.search);
   if (am && am[2]) {
     let adec = "";
@@ -7347,7 +7091,6 @@ export function virtualYandexCaptchaUrl(target: string, referrer: string, engine
   return changed ? fixed : target;
 }
 
-
 export function virtualHcaptchaFrameFragment(target: string, engineOrigin: string, initiator?: string): string {
   if (!initiator) return target;
   let u: URL;
@@ -7367,7 +7110,6 @@ export function virtualHcaptchaFrameFragment(target: string, engineOrigin: strin
   return target.slice(0, cut) + fragment.replace(m[0], m[1] + "host=" + encodeURIComponent(host));
 }
 
-
 export function isChallengeFrameUrl(target: string): boolean {
   let u: URL;
   try {
@@ -7384,7 +7126,6 @@ export function isChallengeFrameUrl(target: string): boolean {
     h === "challenges.cloudflare.com" || h === "hcaptcha.com" || h === "newassets.hcaptcha.com"
   );
 }
-
 
 export function challengeHostHint(target: string): CaptchaProvider | null {
   let u: URL;
@@ -7403,7 +7144,6 @@ export function challengeHostHint(target: string): CaptchaProvider | null {
   return null;
 }
 
-
 export function isCaptchaVerifyUrl(target: string): boolean {
   let u: URL;
   try {
@@ -7419,34 +7159,33 @@ export function isCaptchaVerifyUrl(target: string): boolean {
   return h === "hcaptcha.com" && p.startsWith("/checkcaptcha");
 }
 
-
 function referrerOrigin(referrer: string, initiator?: string): string | null {
-  
+
   if (initiator) {
     try {
       const u = new URL(initiator);
       if (u.protocol === "https:" || u.protocol === "http:") return u.origin;
-    } catch { /* malformed context falls through */ }
+    } catch {  }
   }
   if (!referrer) return null;
   try {
     const refU = new URL(referrer, "https://zl.invalid/");
     let ref = decodePath(refU.pathname);
     if (!ref && refU.pathname.startsWith(NAVH + "/")) {
-      
+
       ref =
         decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1)) ??
         decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1), {expired: true});
     }
-    
+
     if (!ref && queryHandleToken(refU.search) !== null) {
-      
+
       ref =
         decodeQueryHandle(refU)?.destination ??
         decodeQueryHandle(refU, {expired: true})?.destination ??
         null;
     }
-    
+
     if (!ref) {
       ref = decodeLegacyRoute(refU.pathname);
     }
@@ -7456,28 +7195,26 @@ function referrerOrigin(referrer: string, initiator?: string): string | null {
   }
 }
 
-
 function referrerPageUrl(referrer: string, initiator?: string): string | null {
   if (initiator) {
     try {
       const u = new URL(initiator);
       if (u.protocol === "https:" || u.protocol === "http:") return u.href;
-    } catch { /* malformed context falls through */ }
+    } catch {  }
   }
   if (!referrer) return null;
   try {
     const refU = new URL(referrer, "https://zl.invalid/");
     let ref = decodePath(refU.pathname);
     if (!ref && refU.pathname.startsWith(NAVH + "/")) {
-      
-      
+
       const nd =
         decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1)) ??
         decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1), {expired: true});
       if (nd) ref = nd + (refU.search || "");
     }
     if (!ref && queryHandleToken(refU.search) !== null) {
-      
+
       ref =
         decodeQueryHandle(refU)?.destination ??
         decodeQueryHandle(refU, {expired: true})?.destination ??
@@ -7492,7 +7229,6 @@ function referrerPageUrl(referrer: string, initiator?: string): string | null {
   }
 }
 
-
 function percentDecode(s: string): string {
   try {
     return decodeURIComponent(s.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"));
@@ -7500,7 +7236,6 @@ function percentDecode(s: string): string {
     return s;
   }
 }
-
 
 export function needsScriptBodyMask(dest: string, destination: string, contentType: string): boolean {
   if (dest !== "script" && !isWorkerDestination(destination)) return false;
@@ -7533,8 +7268,6 @@ export function recordMaskedScript(requested: string, referrer: string, route: s
   });
 }
 
-
-
 export function stripCrossOriginHopHeaders(sendHeaders: Headers, injectedKeys: Iterable<string>): void {
   sendHeaders.delete("referer");
   for (const k of injectedKeys) sendHeaders.delete(k);
@@ -7542,11 +7275,11 @@ export function stripCrossOriginHopHeaders(sendHeaders: Headers, injectedKeys: I
 
 export function forwardedHeaders(req: Request, target: string, initiator?: string, mainSurface = false): Headers {
   const out = new Headers();
-  
+
   const skip = new Set([
     "host",
     "connection",
-    
+
     "upgrade",
     "http2-settings",
     "keep-alive",
@@ -7559,19 +7292,19 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
     "referer",
     "origin",
     "cookie",
-    
+
     "x-zl-i",
     "sec-fetch-site",
     "sec-fetch-mode",
     "sec-fetch-dest",
     "sec-fetch-user",
     "upgrade-insecure-requests",
-    
+
     "sec-fetch-storage-access",
-    
+
     ...PROXY_INJECTED_HEADERS,
   ]);
-  
+
   const connHeader = req.headers.get("connection");
   if (connHeader) {
     for (const tok of connHeader.split(",")) {
@@ -7584,47 +7317,46 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   }
   if (req.referrer) {
     const refU = new URL(req.referrer, self.location.origin);
-    
+
     let ref = decodePath(refU.pathname);
     let queryReferrer = false;
-    
+
     if (!ref && refU.pathname.startsWith(NAV + "/")) {
       const mbytes = b64uDecode(refU.pathname.slice(NAV.length + 1).split(/[?#]/)[0]);
       if (mbytes) {
         try {
-          
+
           const d = new TextDecoder("utf-8", { fatal: true }).decode(mbytes);
           if (/^https?:\/\//.test(d)) ref = d;
         } catch {
-          /* not strict UTF-8: not a marker payload */
         }
       }
     }
-    
+
     if (!ref && refU.pathname.startsWith(NAVH + "/")) {
-      
+
       ref = decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1));
-      
+
       if (ref === null)
         ref = decodeNavHandlePath(refU.pathname.slice(NAVH.length + 1), {expired: true});
     }
-    
+
     if (!ref && queryHandleToken(refU.search) !== null) {
       ref = decodeQueryHandle(refU)?.destination ?? null;
       queryReferrer = ref !== null;
-      
+
       if (ref === null) {
         ref = decodeQueryHandle(refU, {expired: true})?.destination ?? null;
         queryReferrer = ref !== null;
       }
     }
-    
+
     if (!ref) {
       ref = decodeLegacyRoute(refU.pathname);
     }
-    
+
     if (ref) out.set("referer", queryReferrer ? ref : mergeRouteSearch(ref, refU.search));
-    
+
     else {
       const refererFallback = virtualRefererFallback(initiator);
       if (refererFallback) out.set("referer", refererFallback);
@@ -7637,7 +7369,7 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
         });
     }
   }
-  
+
   const vo = virtualOriginHeaders(initiator, target, req.method, req.mode);
   if (vo.origin) out.set("origin", vo.origin);
   const sf = secFetchHeaders(initiator, target, req.method, req.mode, req.destination, mainSurface);
@@ -7646,26 +7378,24 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   if (sf.dest) out.set("sec-fetch-dest", sf.dest);
   if (sf.user) out.set("sec-fetch-user", sf.user);
   if (sf.upgradeInsecureRequests) out.set("upgrade-insecure-requests", "1");
-  
-  
+
   if (rewriteRequiredDest(req.destination)) out.set("accept-encoding", "gzip, deflate");
   else if (!out.has("accept-encoding")) out.set("accept-encoding", "gzip, deflate, br, zstd");
   if (!out.has("priority")) {
     if (req.mode === "navigate") out.set("priority", "u=0, i");
     else if (req.mode === "cors") out.set("priority", "u=1, i");
   }
-  
-  
+
   const profile = getFpProfile();
   if (profile) out.set("accept-language", acceptLanguageValue(profile.languages));
   if (profile && profile.matchUserAgent !== false) {
     out.set("user-agent", profile.userAgent);
-    
+
     if (req.mode === "navigate") {
       const navAccept = navigationAccept(profile.userAgent);
       if (navAccept) out.set("accept", navAccept);
     }
-    
+
     const personaMajor = /(?:Chrome|Chromium)\/(\d+)/.exec(profile.userAgent);
     if (
       req.credentials === "include" &&
@@ -7678,7 +7408,3 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   }
   return out;
 }
-
-
-
-

@@ -1,12 +1,9 @@
-
-
 import { ZeoliteEngine } from "./engine";
 
 const status = document.getElementById("zl-status")!;
 const frame = document.getElementById("zl-frame") as HTMLIFrameElement;
 
 const target = new URLSearchParams(location.search).get("url");
-
 
 const TOP_LEVEL_HOSTS = ["accounts.google.com"];
 function wantsTopLevel(u: string): boolean {
@@ -17,7 +14,6 @@ function wantsTopLevel(u: string): boolean {
     return false;
   }
 }
-
 
 const BOOT_KEY = "zl:boot-reload";
 
@@ -39,7 +35,7 @@ if (!target) {
       try {
         store = sessionStorage;
       } catch {
-        
+
       }
       if (!store) {
         status.textContent =
@@ -52,28 +48,25 @@ if (!target) {
         return;
       }
       store.setItem(BOOT_KEY, "1");
-      
+
       location.reload();
       return;
     }
     try {
       sessionStorage.removeItem(BOOT_KEY);
     } catch {
-      /* sandboxed: the boot key was never set */
     }
     // Rehydrate persisted per-site toggles into the fresh SW.
     try {
       const disabled = JSON.parse(localStorage.getItem("zl:disabled-sites") ?? "[]") as string[];
       for (const site of disabled) await engine.setSiteRoute(site, false);
-    } catch { /* nothing persisted */ }
+    } catch {  }
     status.style.display = "none";
     frame.style.display = "block";
-    
+
     try {
       const route = await engine.navigateOpaque(target);
       if (wantsTopLevel(target)) {
-        // Same tab, same engine, one navigation: the destination document
-        // itself becomes the top document.
         location.assign(route);
         return;
       }

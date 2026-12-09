@@ -1,5 +1,3 @@
-
-
 import { engineOwnedPath, legacyRouteShaped, queryHandleToken, referrerDest } from "./codec";
 import { isProxiedClientId } from "./cpgate";
 import { DIAG } from "./diag";
@@ -16,26 +14,21 @@ const STRAY_LOOKUP_BUDGET_MS = 1_500;
 
 let strayEmbedderWaitMs = 15_000;
 
-
 export function strayEmbedderWaitForTests(ms: number): void {
   strayEmbedderWaitMs = ms;
 }
-
 
 let strayAskBudgetMs = 8_000;
 
 let strayAskPollMs = 400;
 
-
 export function strayAskWaitForTests(ms: number): void {
   strayAskBudgetMs = ms;
 }
 
-
 export function strayAskPollForTests(ms: number): void {
   strayAskPollMs = ms;
 }
-
 
 const bounceClients = new Set<string>();
 const BOUNCE_CLIENTS_CAP = 128;
@@ -51,7 +44,6 @@ function noteBounceClient(clientId: string): void {
   }
 }
 
-
 export function isStrayTopLevelLoad(
   method: string,
   mode: string,
@@ -66,19 +58,16 @@ export function isStrayTopLevelLoad(
   if (pathname === scopeRoot || pathname === "/index.html" || pathname === "/guest-host.html") return false;
   if (queryHandleToken(search) !== null) return false;
   if (legacyRouteShaped(pathname)) return false;
-  
+
   if (engineOwnedPath(pathname)) return false;
   return true;
 }
-
-
 
 function initiatorIsNestedPane(e: FetchEvent): boolean {
   const cid = e.clientId;
   if (!cid) return false;
   return contextOf(VCTX, cid)?.subframe === true;
 }
-
 
 export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolean> {
   const cid = e.clientId;
@@ -88,23 +77,20 @@ export async function strayTopLevelLoadIsBreakout(e: FetchEvent): Promise<boolea
         type?: string;
       } | null | undefined;
       if (!!c && c.type === "window") {
-        
+
         if (!contextOf(VCTX, cid)?.currentUrl && !isProxiedClientId(cid) && !realmOriginFor(cid)) {
-          
-          
+
           return (await ensureSplitConfigSeededDeep()) !== "standalone";
         }
       }
     } catch {
-      
+
     }
   }
   if (await bootPageClientLive()) return true;
-  
-  
+
   return (await ensureSplitConfigSeededDeep()) !== "standalone";
 }
-
 
 async function bootPageClientLive(): Promise<boolean> {
   try {
@@ -123,7 +109,6 @@ async function bootPageClientLive(): Promise<boolean> {
           if (new URL(c.url ?? "", self.location.origin).pathname !== "/zlsw-register") continue;
           return true;
         } catch {
-          /* unreadable client: skip */
         }
       }
       if (pass < 2) await new Promise((r2) => setTimeout(r2, 25));
@@ -133,7 +118,6 @@ async function bootPageClientLive(): Promise<boolean> {
     return false;
   }
 }
-
 
 export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   if (embedderGateActive()) return false;
@@ -152,21 +136,20 @@ export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   if (embedderGateActive()) return false;
   const cid = e.clientId;
   if (cid && !initiatorIsNestedPane(e) && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;
-  
+
   if (navGetSync(cid || e.resultingClientId || "", url)) return true;
-  
+
   if (cid && !initiatorIsNestedPane(e) && e.request.referrer && referrerDest(e.request.referrer, url.pathname + url.search)) return true;
   return false;
 }
-
 
 export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return false;
   const scopeRoot = new URL(self.registration.scope).pathname;
-  
+
   if (embedderGateActive()) {
-    
+
     let cross = false;
     let pending = false;
     try {
@@ -177,14 +160,13 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
         cross = new URL(emb).origin !== self.location.origin;
       }
     } catch {
-      pending = true; /* unreadable origin: fail closed */
+      pending = true;
     }
-    
+
     const inspectorHostPage = url.pathname === "/zlsw/devtools.html" || url.pathname === "/devtools.html";
     if (!inspectorHostPage && (cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
   }
-  
-  
+
   if (
     !embedderGateActive() &&
     e.clientId &&
@@ -193,7 +175,7 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
     e.request.destination === "document" &&
     (url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html")
   ) return true;
-  
+
   if (
     !embedderGateActive() &&
     e.request.mode === "navigate" &&
@@ -209,17 +191,15 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
   return false;
 }
 
-
 function strayRecoverBase(url: URL): string | null {
   const wctx = unambiguousWindowContext(VCTX);
   if (wctx && wctx.currentUrl) return wctx.currentUrl;
   return null;
 }
 
-
 async function askBootPageEmbedder(): Promise<string | null> {
   try {
-    
+
     const deadline = Date.now() + strayAskBudgetMs;
     while (Date.now() < deadline) {
       const remain = deadline - Date.now();
@@ -252,7 +232,6 @@ async function askBootPageEmbedder(): Promise<string | null> {
           if (new URL(o).origin === self.location.origin) continue;
           return o;
         } catch {
-          /* unreadable client: skip */
         }
       }
       const wait = Math.min(strayAskPollMs, Math.max(0, deadline - Date.now()));
@@ -267,7 +246,7 @@ async function askBootPageEmbedder(): Promise<string | null> {
 export async function learnEmbedderFromBootPage(): Promise<string | null> {
   const known = getEmbedderOrigin();
   if (known) return known;
-  
+
   await ensureSplitConfigSeededDeep();
   const seeded = getEmbedderOrigin();
   if (seeded) return seeded;
@@ -278,7 +257,6 @@ export async function learnEmbedderFromBootPage(): Promise<string | null> {
   }
   return null;
 }
-
 
 const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Returning to the app</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#0b0d10;color:#d7dce2;font:15px/1.5 system-ui,sans-serif">Returning to the app&hellip;<script>
 (async () => {
@@ -341,7 +319,6 @@ const ZL_ROOT_BOUNCE_HTML = `<!doctype html><meta charset="utf-8"><meta name="vi
 })();
 </script>`;
 
-
 export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
   const url = new URL(e.request.url);
   const scopeRoot = new URL(self.registration.scope).pathname;
@@ -353,10 +330,9 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       const d = new URL(url.pathname + url.search, base).href;
       if (/^https?:$/i.test(new URL(d).protocol)) strayDest = d;
     } catch {
-      /* keep the raw engine URL */
     }
   }
-  
+
   let shellWin = null as null | Awaited<ReturnType<typeof self.clients.get>>;
   const replacesRaw = (e as FetchEvent & { replacesClientId?: string }).replacesClientId;
   const isShellUrl = (raw: string): boolean => {
@@ -372,7 +348,6 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       const c = await raceBoot(self.clients.get(replacesRaw), "stray shell lookup", STRAY_LOOKUP_BUDGET_MS);
       if (c && c.type === "window" && c.url && isShellUrl(c.url)) shellWin = c;
     } catch {
-      /* clients.get failed: fall through to the scan */
     }
   }
   if (!shellWin) {
@@ -385,32 +360,30 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
         }
       }
     } catch {
-      /* no shell window reachable */
     }
   }
-  
+
   await raceBoot(embedderRestoreDone(), "embedder restore", STRAY_LOOKUP_BUDGET_MS).catch(() => {
-    /* restore settled or failed; read the in-memory value */
   });
   let emb = getEmbedderOrigin();
-  
+
   let foldSource = emb ? "embedderstore" : "";
   if (!emb) {
-    
+
     await ensureSplitConfigSeededDeep();
     emb = getEmbedderOrigin();
     if (emb) foldSource = "split-config";
   }
   if (!emb && !e.clientId) {
-    
+
     await raceBoot(embedderRegistered(), "embedder registration", strayEmbedderWaitMs).catch(() => {
-      
+
     });
     emb = getEmbedderOrigin();
     if (emb) foldSource = "registration";
   }
   if (!emb) {
-    
+
     const asked = await askBootPageEmbedder();
     if (asked) {
       setEmbedderOrigin(asked);
@@ -418,17 +391,16 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       if (emb) foldSource = "boot-page";
     }
   }
-  
+
   if (!emb) {
     emb = getEmbedderOrigin();
     if (emb) foldSource = "registration";
   }
   if (!foldSource) foldSource = "none";
-  
-  
+
   const rootStray = url.pathname === scopeRoot || url.pathname === "/index.html" || url.pathname === "/guest-host.html";
   if (rootStray && !emb && !embedderGateActive()) {
-    
+
     noteBounceClient(e.resultingClientId || "");
     netLogPush({
       method: e.request.method,
@@ -454,7 +426,6 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
       const eo = new URL(emb);
       if (eo.origin !== self.location.origin) foldTarget = new URL(scopeRoot, eo).href;
     } catch {
-      /* keep the scope root */
     }
   }
   netLogPush({
@@ -479,8 +450,7 @@ export async function recaptureStrayTopLevel(e: FetchEvent): Promise<Response> {
     message: "stray top-level content URL recaptured as a tab and folded to the shell root (fold source: " + foldSource + ") (Xylene #299)",
     url: strayDest,
   });
-  
+
   if (shellWin && !engineOwnedPath(url.pathname)) shellWin.postMessage({ lb: "zlescape", data: { dest: strayDest } });
   return new Response(null, { status: 302, headers: { location: foldTarget } });
 }
-

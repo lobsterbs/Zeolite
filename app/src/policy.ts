@@ -1,22 +1,16 @@
-
-
 import { parseKdl, type KdlNode } from "./kdl";
 import { DIAG } from "./diag";
 import type { ResourceType } from "./rules";
 
 export interface PolicyRule {
   id: string;
-  /** Higher wins; equal priority: the later rule wins. */
   priority: number;
-  
+
   host: string | null;
-  /** URL pathname prefix; null matches all paths. */
   path: string | null;
-  /** Resource-type filter; null matches all types. */
   types: Set<ResourceType> | null;
-  /** Short operator explanation for diagnostics. */
   reason: string | null;
-  
+
   route: "rewrite" | "native" | "relay" | "wisp";
 }
 
@@ -52,7 +46,6 @@ function matchProp(ruleId: string, key: string, v: unknown): string | null {
   return v;
 }
 
-
 export function compilePolicy(source: string): CompiledPolicy {
   const doc = parseKdl(source);
   const rules: PolicyRule[] = [];
@@ -84,7 +77,7 @@ export function compilePolicy(source: string): CompiledPolicy {
     }
     const host = m ? matchProp(id, "host", m.props.host) : null;
     const path = m ? matchProp(id, "path", m.props.path) : null;
-    
+
     for (const c of node.children) {
       if (c.name !== "match" && c.name !== "types" && c.name !== "route" && c.name !== "reason") {
         throw new Error(
@@ -130,11 +123,9 @@ export function compilePolicy(source: string): CompiledPolicy {
   return { rules };
 }
 
-
 function undotHost(h: string): string {
   return h.endsWith(".") ? h.slice(0, -1) : h;
 }
-
 
 export function policyMatch(p: CompiledPolicy, url: string, rtype: ResourceType): PolicyRule | null {
   let host: string;
@@ -159,18 +150,15 @@ export function policyMatch(p: CompiledPolicy, url: string, rtype: ResourceType)
   return best;
 }
 
-
 export function behaviorMatch(p: CompiledPolicy, url: string, rtype: ResourceType): PolicyRule | null {
   const behaviors = p.rules.filter((r) => r.route === "native" || r.route === "rewrite");
   return behaviors.length === 0 ? null : policyMatch({ rules: behaviors }, url, rtype);
 }
 
-
 export function transportMatch(p: CompiledPolicy, url: string, rtype: ResourceType): PolicyRule | null {
   const transports = p.rules.filter((r) => r.route === "relay" || r.route === "wisp");
   return transports.length === 0 ? null : policyMatch({ rules: transports }, url, rtype);
 }
-
 
 let cached: Promise<CompiledPolicy> | null = null;
 let doctorState: "not-loaded" | "loaded" | "missing" | "invalid" | "unavailable" = "not-loaded";
@@ -182,7 +170,7 @@ export function loadPolicy(): Promise<CompiledPolicy> {
       let parsing = false;
       try {
         const resp = await fetch("/policy.kdl", { cache: "no-cache" });
-        
+
         if (resp.status >= 500) cached = null;
         if (!resp.ok) { doctorState = resp.status === 404 ? "missing" : "unavailable"; return { rules: [] }; }
         const body = await resp.text();
@@ -207,7 +195,6 @@ export function loadPolicy(): Promise<CompiledPolicy> {
   return cached;
 }
 
-/** Tests only: drop the memoized policy. */
 export function policyResetForTests(): void {
   cached = null;
   doctorState = "not-loaded";

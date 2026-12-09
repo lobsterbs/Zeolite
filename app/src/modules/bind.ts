@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "../diag";
 import { ZEOLITE_VERSION } from "../swstate";
 import type { PluginHooks, RequestCtx, ResponseCtx } from "../plugins";
@@ -7,7 +5,6 @@ import { REGISTRY } from "../plugins/registry";
 import { installedRecords, type ModuleRecord } from "./registry";
 import { engineAccepts } from "./schema";
 import { SIGNER_KEYS, verifyWithKeys } from "./verify";
-
 
 export const MODULE_IDENTITIES: Record<string, string> = {
   "sample-observer": "im.zeolite.sample-observer",
@@ -27,7 +24,6 @@ function engineVersionTriple(): [number, number, number] {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
 }
 
-
 function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
   const hooks: PluginHooks = {};
   const granted = new Set(record.granted);
@@ -43,7 +39,7 @@ function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
       });
       try {
         const out = inner.onRequest!(frozen);
-        
+
         return canModify ? out : undefined;
       } catch {
         warnOnce("module-hook-failed:" + record.id, "module hook failed: " + record.id, "RUNTIME");
@@ -68,7 +64,6 @@ function wrapHooks(record: ModuleRecord, inner: PluginHooks): PluginHooks {
   }
   return hooks;
 }
-
 
 export async function bindInstalledModules(): Promise<void> {
   const records = await installedRecords();
@@ -112,7 +107,6 @@ export async function bindInstalledModules(): Promise<void> {
     });
   }
 }
-
 
 export function boundModuleHooks(name: string): PluginHooks | null | undefined {
   if (!(name in MODULE_IDENTITIES)) return undefined;

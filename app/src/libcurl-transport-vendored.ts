@@ -2,8 +2,6 @@ import { installWispAuthSocket } from "./wisp-auth";
 import { DIAG } from "./diag";
 import { blobUploadController, type UploadController } from "./upload-stream";
 
-
-
 type RawHeaders = Array<[string, string]>;
 type TransferrableResponse = {
   body: ReadableStream | ArrayBuffer | Blob | string;
@@ -22,7 +20,7 @@ interface LibcurlClientLike {
     headers: RawHeaders,
     signal: AbortSignal | undefined,
   ): Promise<TransferrableResponse>;
-  
+
   connect(
     url: URL,
     protocols: string[],
@@ -36,23 +34,19 @@ interface LibcurlClientLike {
 
 const MISSING = "zeolite: libcurl transport not vendored (CI step must copy @mercuryworkshop/libcurl-transport dist into app/public/libcurl)";
 
-/* Override for non-standard deployments (rarely needed). */
 function moduleUrl(): string {
   const g = globalThis as Record<string, unknown>;
   if (typeof g.__ZL_LIBCURL_URL__ === "string") return g.__ZL_LIBCURL_URL__ as string;
-  
+
   return new URL("libcurl/index.mjs", self.location.origin + "/").href;
 }
-
 
 export const LIBCURL_CONNECTIONS = [64, 48, 8] as const;
 
 let client: LibcurlClientLike | null = null;
 let initPromise: Promise<void> | null = null;
 
-
 let wispGeneration = 0;
-
 
 export function bustWispUrl(url: string, generation: number): string {
   if (generation <= 0) return url;
@@ -60,8 +54,6 @@ export function bustWispUrl(url: string, generation: number): string {
   const sep = base.includes("?") ? "&" : "?";
   return base + sep + "zlG=" + generation + "/";
 }
-
-
 
 export type TransportEngine = "libcurl" | "epoxy";
 
@@ -72,14 +64,12 @@ const ENGINE_DEFAULT: TransportEngine =
 
 let engine: TransportEngine = ENGINE_DEFAULT;
 
-
 export function setEngine(e: TransportEngine): void {
   if (e !== "libcurl" && e !== "epoxy") {
     throw new Error("zeolite: unknown transport engine " + String(e));
   }
   engine = e;
 }
-
 
 export function currentEngine(): TransportEngine {
   return engine;
@@ -97,7 +87,6 @@ function epoxyWasmUrl(): string {
   return new URL("epoxy/epoxy.wasm", self.location.origin + "/").href;
 }
 
-
 export function stripEsmExports(src: string, metaUrl: string): string {
   return src
     .replace(/\bexport\s+default\s+/g, "")
@@ -105,7 +94,6 @@ export function stripEsmExports(src: string, metaUrl: string): string {
     .replace(/\bexport\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)/g, "")
     .replace(/import\.meta\.url/g, JSON.stringify(metaUrl));
 }
-
 
 export function inlineDataImports(src: string): string {
   return src.replace(
@@ -132,7 +120,7 @@ interface EpoxyFetchClient {
 interface EpoxyClientOptionsLike {
   wisp_v2: boolean;
   user_agent: string;
-  
+
   identity?: number;
 }
 
@@ -152,7 +140,6 @@ interface EpoxyModule {
   EpoxyHandlers?: EpoxyHandlersCtor;
 }
 
-
 export function epoxyRawHeadersToPairs(raw: unknown): RawHeaders {
   const pairs: RawHeaders = [];
   if (!raw || typeof raw !== "object") return pairs;
@@ -164,7 +151,6 @@ export function epoxyRawHeadersToPairs(raw: unknown): RawHeaders {
   }
   return pairs;
 }
-
 
 export function epoxyFetchOptions(init?: RequestInit): Record<string, unknown> {
   const headers: Record<string, string> = {};
@@ -182,7 +168,6 @@ export function epoxyFetchOptions(init?: RequestInit): Record<string, unknown> {
   };
 }
 
-
 async function epoxyPayload(data: unknown): Promise<string | ArrayBuffer> {
   if (typeof data === "string") return data;
   if (data instanceof ArrayBuffer) return data;
@@ -193,7 +178,6 @@ async function epoxyPayload(data: unknown): Promise<string | ArrayBuffer> {
   if (data instanceof Blob) return (await data.arrayBuffer()) as ArrayBuffer;
   throw new Error("zeolite: epoxy ws payload must be string or binary");
 }
-
 
 export function epoxyWsHandle(
   h: WsHandlers,
@@ -264,25 +248,17 @@ let epoxyClient: EpoxyFetchClient | null = null;
 let epoxyHandlers: EpoxyHandlersCtor | null = null;
 let epoxyInitPromise: Promise<void> | null = null;
 
-
 let epoxyUserAgent = "";
-
 
 export function epoxyUserAgentValue(): string {
   return epoxyUserAgent;
 }
-
-
-
 
 export function epoxyIdentityForUa(ua: string): number {
   if (/Firefox\//.test(ua)) return 2;
   if (/(?:Chrome|Chromium)\//.test(ua)) return 1;
   return 0;
 }
-
-
-
 
 export function epoxyIdentityVoiceOf(v: unknown): number | null {
   if (v === "chromium") return 1;
@@ -291,17 +267,13 @@ export function epoxyIdentityVoiceOf(v: unknown): number | null {
   return null;
 }
 
-/* The pinned voice; null = UA-synced (the default). */
 let epoxyIdentityVoice: number | null = null;
 
-
 let epoxyVoiceFallbackArmed = false;
-
 
 export function epoxyVoiceFallbackActive(): boolean {
   return epoxyVoiceFallbackArmed;
 }
-
 
 export function epoxyTlsRefusalError(err: unknown): boolean {
   return (
@@ -310,11 +282,9 @@ export function epoxyTlsRefusalError(err: unknown): boolean {
   );
 }
 
-
 export function effectiveEpoxyIdentity(): number {
   return epoxyVoiceFallbackArmed ? 0 : epoxyIdentityVoice ?? 0;
 }
-
 
 export function setEpoxyIdentityVoice(v: number | null): void {
   const next = v === 0 || v === 1 || v === 2 ? v : null;
@@ -324,7 +294,6 @@ export function setEpoxyIdentityVoice(v: number | null): void {
   epoxyClient = null;
   epoxyInitPromise = null;
 }
-
 
 export function setEpoxyUserAgent(ua: unknown): void {
   const next = typeof ua === "string" ? ua : "";
@@ -357,7 +326,7 @@ async function getEpoxy(cfg: { websocket: string }): Promise<EpoxyFetchClient> {
       const options = new mod.EpoxyClientOptions();
       options.wisp_v2 = true;
       if (epoxyUserAgent) options.user_agent = epoxyUserAgent;
-      
+
       options.identity = effectiveEpoxyIdentity();
       epoxyClient = new mod.EpoxyClient(cfg.websocket, options);
       epoxyHandlers = mod.EpoxyHandlers ?? null;
@@ -372,18 +341,14 @@ async function getEpoxy(cfg: { websocket: string }): Promise<EpoxyFetchClient> {
   return epoxyClient;
 }
 
-
-
-
 let bundleUploadSeam = false;
-
 
 export function uploadStreamingSupported(): boolean {
   return bundleUploadSeam;
 }
 
 async function loadBundle(url: string): Promise<{ LibcurlClient?: unknown; default?: unknown }> {
-  
+
   const res = await globalThis.fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(MISSING);
   const src = await res.text();
@@ -397,9 +362,8 @@ async function loadBundle(url: string): Promise<{ LibcurlClient?: unknown; defau
   return factory() as { LibcurlClient?: unknown; default?: unknown };
 }
 
-
 interface StreamResponseThis {
-  
+
   __zl_req_method?: unknown;
   create_request(
     url: string,
@@ -420,7 +384,7 @@ function patchedStreamResponse(
   let aborted = false;
   let headers_received = false;
   let raw_header_text = "";
-  
+
   const pending: Uint8Array[] = [];
   const flushPending = (all: boolean) => {
     while (pending.length > 0 && (all || (stream_controller?.desiredSize ?? 1) > 0)) {
@@ -441,7 +405,7 @@ function patchedStreamResponse(
       pull() {
         flushPending(false);
       },
-      
+
       cancel() {
         if (aborted) return;
         aborted = true;
@@ -451,19 +415,19 @@ function patchedStreamResponse(
     },
     new ByteLengthQueuingStrategy({ highWaterMark: 65536 }),
   );
-  
+
   const reqMethod = String(this.__zl_req_method ?? "GET").toUpperCase();
-  
+
   const collect_header_text = (chunk: Uint8Array) => {
     let text = "";
     for (let i = 0; i < chunk.length; i++) {
       text += String.fromCharCode(chunk[i]);
     }
     raw_header_text += text;
-    
+
     if (headers_received) return;
     const blocks = raw_header_text.split("\r\n\r\n");
-    
+
     if (blocks.length < 2) return;
     const statusMatch = /^HTTP\/\d(?:\.\d)?\s+(\d{3})/.exec(
       blocks[blocks.length - 2],
@@ -480,23 +444,22 @@ function patchedStreamResponse(
     headers_received = true;
     let surfaced = false;
     try {
-      
+
       headers_callback(null as unknown as ReadableStream);
       surfaced = true;
     } catch {
-      
+
       try {
         headers_callback(stream);
         surfaced = true;
       } catch {
-        
+
       }
     }
     if (surfaced) {
       try {
         stream_controller?.close();
       } catch {
-        /* already closed or errored */
       }
     } else {
       headers_received = false;
@@ -507,7 +470,7 @@ function patchedStreamResponse(
       headers_received = true;
       headers_callback(stream);
     }
-    
+
     if (pending.length > 0 || (stream_controller?.desiredSize ?? 1) <= 0) {
       pending.push(new_data);
       return;
@@ -515,7 +478,7 @@ function patchedStreamResponse(
     try {
       stream_controller?.enqueue(new_data);
     } catch (e) {
-      
+
       if (aborted) return;
       aborted = true;
       if (e instanceof TypeError) {
@@ -525,7 +488,7 @@ function patchedStreamResponse(
       }
     }
   };
-  
+
   const closeDelimited = () => {
     const lower = "\r\n" + raw_header_text.toLowerCase();
     const has_length = /(?:^|\r\n)content-length:/.test(lower);
@@ -535,13 +498,13 @@ function patchedStreamResponse(
   };
   const real_end_callback = (error: number) => {
     if (!headers_received && error === 56) {
-      
+
       if (closeDelimited()) {
         headers_received = true;
         try {
           headers_callback(stream);
         } catch {
-          
+
         }
       }
     }
@@ -549,22 +512,20 @@ function patchedStreamResponse(
       headers_received = true;
       headers_callback(stream);
     }
-    
+
     if (headers_received && error !== 0 && !(error === 56 && closeDelimited())) {
       try {
         stream_controller?.error(
           new TypeError("upstream transport error " + error + " mid-body"),
         );
       } catch {
-        /* already closed or errored */
       }
     } else {
-      
+
       flushPending(true);
       try {
         stream_controller?.close();
       } catch {
-        /* already closed or errored */
       }
     }
     end_callback(error);
@@ -577,7 +538,7 @@ function patchedStreamResponse(
         try {
           stream_controller?.error("The operation was aborted.");
         } catch {
-          
+
         }
       }
       real_end_callback(-1);
@@ -591,13 +552,12 @@ function patchedStreamResponse(
   );
 }
 
-
 export function applyTransportEOF(session: object): boolean {
   const proto = Object.getPrototypeOf(Object.getPrototypeOf(session)) as
     | { stream_response?: unknown; __zl_eof_patched?: boolean }
     | null;
   if (!proto || typeof proto.stream_response !== "function") return false;
-  
+
   const httpProto = Object.getPrototypeOf(session) as
     | {
         request_async?: unknown;
@@ -622,7 +582,7 @@ export function applyTransportEOF(session: object): boolean {
     params: { method?: string },
     body: unknown,
   ): Promise<unknown> {
-    
+
     this.__zl_req_method = String(params?.method ?? "GET").toUpperCase();
     try {
       return orig.call(this, url, params, body);
@@ -652,11 +612,11 @@ async function getClient(cfg: { websocket: string }): Promise<LibcurlClientLike>
         initPromise = null;
         throw new Error("zeolite: vendored libcurl bundle exports no LibcurlClient");
       }
-      
+
       const wispUrl = bustWispUrl(cfg.websocket, wispGeneration);
       const c = new Ctor({ wisp: wispUrl, websocket: wispUrl, connections: [...LIBCURL_CONNECTIONS] });
       await c.init();
-      
+
       const session = (c as LibcurlClientLike & { session?: unknown }).session;
       if (!session || !applyTransportEOF(session)) {
         initPromise = null;
@@ -672,17 +632,14 @@ async function getClient(cfg: { websocket: string }): Promise<LibcurlClientLike>
   return client;
 }
 
-
 import { setTransportState, transportState } from "./transport-lifecycle";
 import { decodeTransportResponse } from "./transport-body";
-
 
 const CONNECT_CLASS_RE =
   /websocket did not open|failed sending data|failure when receiving data|server returned nothing|error code (?:7|35|52|55|56)\b|muxtaskended|multiplexor task ended|wisp transport already closed|failed to (?:send|receive) multiplexor message|websocket implementation error: websocket closed/i;
 
 export function isConnectClassError(err: unknown): boolean {
-  
-  
+
   if (err instanceof Error && err.name === "RuntimeError") return true;
   return (
     CONNECT_CLASS_RE.test(String(err)) ||
@@ -690,14 +647,13 @@ export function isConnectClassError(err: unknown): boolean {
   );
 }
 
-
 export function reset(): void {
   if (transportState() === "connecting" || transportState() === "connected") {
     setTransportState("dead", "singleton reset");
   }
-  
+
   wispGeneration++;
-  
+
   liveWisp.clear();
   client = null;
   initPromise = null;
@@ -705,14 +661,11 @@ export function reset(): void {
   epoxyInitPromise = null;
 }
 
-
-
 let altClient: LibcurlClientLike | null = null;
 let altInitPromise: Promise<void> | null = null;
 let altUrl: string | null = null;
 
 let altGeneration = 0;
-
 
 export function altRegister(url: string): void {
   if (typeof url !== "string") return;
@@ -720,30 +673,26 @@ export function altRegister(url: string): void {
   const next = url === "" ? null : url.endsWith("/") ? url : url + "/";
   if (next === altUrl) return;
   altUrl = next;
-  
+
   altGeneration++;
   altClient = null;
   altInitPromise = null;
 }
 
-/** #168: whether a public wisp endpoint is announced. */
 export function altConfigured(): boolean {
   return altUrl !== null;
 }
-
 
 export function altEndpoint(): string | null {
   return altUrl;
 }
 
-
 export function altStateForTests(): { url: string | null; generation: number } {
   return { url: altUrl, generation: altGeneration };
 }
 
-
 export function altReset(): void {
-  
+
   altGeneration++;
   altClient = null;
   altInitPromise = null;
@@ -769,7 +718,7 @@ async function ensureAlt(): Promise<LibcurlClientLike> {
         altInitPromise = null;
         throw new Error("zeolite: vendored libcurl bundle exports no LibcurlClient");
       }
-      
+
       const wispUrl = bustWispUrl(url, altGeneration);
       const c = new Ctor({ wisp: wispUrl, websocket: wispUrl, connections: [...LIBCURL_CONNECTIONS] });
       await c.init();
@@ -788,13 +737,9 @@ async function ensureAlt(): Promise<LibcurlClientLike> {
   return altClient;
 }
 
-
 const POOLED_IDEMPOTENT = /^(GET|HEAD|OPTIONS|PUT|DELETE|TRACE)$/;
 
-
 const BODY_EXPECTING_METHOD = /^(POST|PUT|PATCH|DELETE)$/;
-
-
 
 function bodyLengthOf(body: BodyInit | null): number | null {
   if (body == null) return 0;
@@ -803,7 +748,7 @@ function bodyLengthOf(body: BodyInit | null): number | null {
   if (ArrayBuffer.isView(body)) return body.byteLength;
   if (body instanceof Blob) return body.size;
   if (body instanceof URLSearchParams) return body.toString().length;
-  return null; /* ReadableStream and anything else: length unknown here */
+  return null;
 }
 
 export function contentLengthHeader(
@@ -819,7 +764,6 @@ export function contentLengthHeader(
   return len === null ? null : ["content-length", String(len)];
 }
 
-
 export function emptyBodyLengthHeader(
   method: string,
   headers: RawHeaders,
@@ -829,7 +773,6 @@ export function emptyBodyLengthHeader(
   const h = contentLengthHeader(method, headers, body, uploadArmed);
   return h !== null && h[1] === "0" ? h : null;
 }
-
 
 const WIRE_HEADER_ORDER = [
   "accept",
@@ -880,7 +823,6 @@ interface FreshSession {
 }
 type FreshSessionCtor = new (options: Record<string, unknown>) => FreshSession;
 
-
 function curlParams(
   remote: URL,
   method: string,
@@ -891,11 +833,10 @@ function curlParams(
 ): Record<string, unknown> {
   const params: Record<string, unknown> = { method, headers: headersObj, body, redirect: "manual", signal };
   if (remote.protocol === "http:") params._libcurl_http_version = 1.1;
-  
+
   if (upload) params.upload = upload;
   return params;
 }
-
 
 export async function libcurlRequest(
   c: LibcurlClientLike,
@@ -905,24 +846,24 @@ export async function libcurlRequest(
   headers: RawHeaders,
   signal: AbortSignal | undefined,
 ): Promise<TransferrableResponse> {
-  
+
   const upload = body instanceof Blob && bundleUploadSeam
     ? blobUploadController(body)
     : undefined;
-  
+
   const lenHeader = contentLengthHeader(method, headers, body, upload !== undefined);
   const wireHeaders = orderWireHeaders(lenHeader !== null ? [...headers, lenHeader] : headers);
   const pooled = (c as LibcurlClientLike & { session?: unknown }).session as
     | { close_now?: unknown; options?: Record<string, unknown>; constructor?: unknown }
     | undefined;
-  
+
   if (
     POOLED_IDEMPOTENT.test(method) ||
     !pooled ||
     typeof pooled.close_now !== "function" ||
     typeof pooled.constructor !== "function"
   ) {
-    
+
     const pooledSession = pooled as unknown as FreshSession | undefined;
     if (
       remote.protocol === "http:" &&
@@ -942,7 +883,7 @@ export async function libcurlRequest(
         statusText: payload.statusText,
       };
     }
-    
+
     if (body instanceof Blob) body = await body.arrayBuffer();
     return c.request(remote, method, body, wireHeaders, signal);
   }
@@ -952,7 +893,7 @@ export async function libcurlRequest(
   try {
     const headersObj: Record<string, string> = {};
     for (const [key, value] of wireHeaders) headersObj[key] = value;
-    
+
     payload = await session.fetch(remote.href, curlParams(remote, method, headersObj, body, signal, upload));
   } catch (err) {
     session.close_now();
@@ -990,7 +931,6 @@ export async function libcurlRequest(
   };
 }
 
-
 export async function altFetch(url: string, init?: RequestInit): Promise<Response> {
   const c = await ensureAlt();
   const method = (init?.method ?? "GET").toUpperCase();
@@ -1014,9 +954,6 @@ export async function altFetch(url: string, init?: RequestInit): Promise<Respons
   return decodeTransportResponse(resp);
 }
 
-
-
-
 export function reconnectDelay(attempt: number): number {
   return Math.min(1000 * Math.pow(2, Math.max(0, attempt)), 60000);
 }
@@ -1037,13 +974,12 @@ function scheduleReconnect(): void {
   const delay = reconnectDelay(reconnectAttempt++);
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    
+
     if (!lastCfg || liveWisp.size > 0) return;
     reset();
     init(lastCfg).catch(scheduleReconnect);
   }, delay);
 }
-
 
 export function installWispWatcher(g: WatcherGlobal = globalThis as WatcherGlobal): void {
   const Orig = g.WebSocket;
@@ -1069,7 +1005,6 @@ export function installWispWatcher(g: WatcherGlobal = globalThis as WatcherGloba
           }
         });
       } catch {
-        /* not a parseable URL: none of our business */
       }
     }
   }
@@ -1079,10 +1014,7 @@ export function installWispWatcher(g: WatcherGlobal = globalThis as WatcherGloba
 
 installWispWatcher();
 
-
 installWispAuthSocket();
-
-
 
 export function isStreamZeroClose(b: Uint8Array): boolean {
   return b.length >= 5 && b[0] === 4 && b[1] === 0 && b[2] === 0 && b[3] === 0 && b[4] === 0;
@@ -1095,7 +1027,6 @@ interface CloseGuardGlobal {
   location?: { href: string };
 }
 
-
 function closeGuardBytes(d: unknown): Uint8Array | null {
   if (d instanceof ArrayBuffer) return new Uint8Array(d);
   if (ArrayBuffer.isView(d)) {
@@ -1105,7 +1036,6 @@ function closeGuardBytes(d: unknown): Uint8Array | null {
   return null;
 }
 
-
 export function installWispCloseGuard(g: CloseGuardGlobal = globalThis as CloseGuardGlobal): void {
   const Orig = g.WebSocket;
   if (!Orig || (Orig as unknown as Record<string, unknown>)[CLOSE_GUARD_FLAG]) return;
@@ -1113,7 +1043,7 @@ export function installWispCloseGuard(g: CloseGuardGlobal = globalThis as CloseG
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols);
       try {
-        
+
         if (engine !== "libcurl") return;
         const base = g.location?.href ?? "https://localhost/";
         const target = new URL(String(url), base);
@@ -1123,7 +1053,7 @@ export function installWispCloseGuard(g: CloseGuardGlobal = globalThis as CloseG
           return target.origin === p.origin && target.pathname === p.pathname;
         };
         if (!sameEndpoint(lastCfg?.websocket ?? null) && !sameEndpoint(altUrl)) return;
-        
+
         this.addEventListener("message", (ev: MessageEvent) => {
           const bytes = closeGuardBytes(ev.data);
           if (bytes !== null && isStreamZeroClose(bytes)) {
@@ -1131,7 +1061,6 @@ export function installWispCloseGuard(g: CloseGuardGlobal = globalThis as CloseG
           }
         });
       } catch {
-        /* not a parseable URL: none of our business */
       }
     }
   }
@@ -1159,7 +1088,7 @@ export async function init(cfg: { websocket: string }): Promise<void> {
 
 export async function fetch(url: string, init?: RequestInit): Promise<Response> {
   if (engine === "epoxy") {
-    
+
     if (!epoxyClient && lastCfg) await getEpoxy(lastCfg);
     if (!epoxyClient) throw new Error("zeolite: transport not initialized (call init first)");
     const clientFetch = async (): Promise<Response & { rawHeaders?: unknown }> => {
@@ -1170,13 +1099,13 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
         epoxyFetchOptions(init),
       )) as Response & { rawHeaders?: unknown };
     };
-    
+
     let res: Response & { rawHeaders?: unknown };
     try {
       res = await clientFetch();
     } catch (err) {
       if (epoxyIdentityVoice !== null || epoxyVoiceFallbackArmed || !epoxyTlsRefusalError(err)) throw err;
-      
+
       if (effectiveEpoxyIdentity() === 0) throw err;
       epoxyVoiceFallbackArmed = true;
       epoxyClient = null;
@@ -1193,7 +1122,7 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       });
       res = await clientFetch();
     }
-    
+
     const pairs = epoxyRawHeadersToPairs((res as Response & { rawHeaders?: unknown }).rawHeaders);
     const h = new Headers();
     for (const [k, v] of pairs) h.append(k, v);
@@ -1219,18 +1148,17 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
   const res = await libcurlRequest(c, new URL(url), method, init?.body ?? null, headers, signal);
   const h2 = new Headers();
   for (const [k, v] of res.headers) h2.append(k, v);
-  
+
   const nullBody = res.status === 204 || res.status === 304;
   const resp = new Response(nullBody ? null : (res.body as BodyInit | null), {
     status: res.status,
     statusText: res.statusText,
     headers: h2,
   });
-  
+
   (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = res.headers;
   return decodeTransportResponse(resp);
 }
-
 
 export interface WsHandlers {
   onopen(protocol: string): void;
@@ -1248,7 +1176,7 @@ export function openWebSocket(
   h: WsHandlers,
   requestHeaders: RawHeaders = [],
 ): WsHandle {
-  
+
   if (engine === "epoxy") {
     if (!epoxyClient) throw new Error(EPOXY_MISSING);
     if (!epoxyHandlers || typeof epoxyClient.connect_websocket !== "function") {
@@ -1275,6 +1203,6 @@ export function openWebSocket(
     (code, reason) => h.onclose(code, reason),
     (error) => h.onerror(error),
   );
-  
+
   return { send, close };
 }

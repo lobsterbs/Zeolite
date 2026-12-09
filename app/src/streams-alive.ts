@@ -15,27 +15,25 @@ function startHeartbeat(): void {
   if (heartbeat !== null) return;
   const ch = new MessageChannel();
   heartbeatChannel = ch;
-  
+
   ch.port1.onmessage = () => undefined;
   const ping = () => {
     try {
       ch.port2.postMessage(0);
     } catch {
-      
+
     }
   };
   ping();
   heartbeat = setInterval(ping, 15_000);
 }
 
-/** A rewrite stream started pumping: arm the heartbeat. */
 export function streamAlive(url?: string): void {
   active++;
   const host = streamHost(url);
   if (host) byHost.set(host, (byHost.get(host) ?? 0) + 1);
   startHeartbeat();
 }
-
 
 export function streamDone(url?: string): void {
   active = Math.max(0, active - 1);
@@ -55,16 +53,13 @@ export function streamDone(url?: string): void {
   }
 }
 
-/** Streams currently pumping (test seam). */
 export function activeStreams(host?: string): number {
   return host ? byHost.get(host) ?? 0 : active;
 }
 
-
 export function firstStreamSettled(): boolean {
   return settled > 0;
 }
-
 
 export function heartbeatArmed(): boolean {
   return heartbeat !== null;

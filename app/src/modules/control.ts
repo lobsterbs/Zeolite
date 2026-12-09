@@ -1,5 +1,3 @@
-
-
 import * as REG from "./registry";
 
 export const MODULE_CONTROL_TYPES: ReadonlySet<string> = new Set([
@@ -24,7 +22,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
   const m = (msg ?? {}) as ModuleControlMessage;
   switch (m.type) {
     case "zl:modulesInstall": {
-      
+
       if (!m.module || typeof m.module !== "object") {
         opts.reply({ ok: false, error: "missing module record" });
         break;
@@ -43,7 +41,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
       break;
     }
     case "zl:modulesRevoke": {
-      
+
       if (typeof m.moduleId === "string" && m.moduleId.length > 0) {
         opts.e.waitUntil(
           REG.revoke(m.moduleId).then(
@@ -64,7 +62,7 @@ export async function dispatchModuleControl(msg: unknown, opts: Ctx): Promise<vo
       break;
     }
     case "zl:modulesList": {
-      
+
       opts.e.waitUntil(
         REG.list().then(
           (modules) => opts.reply({ ok: true, modules }),

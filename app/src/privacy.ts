@@ -1,6 +1,3 @@
-
-
-
 export const STRICT_REFUSED: ReadonlySet<string> = new Set([
   "zl:domInspect",
   "zl:getNetLog",
@@ -19,7 +16,6 @@ export function setStrictPrivacy(v: boolean): void {
   strict = v === true;
 }
 
-/** Tests only. */
 export function privacyResetForTests(): void {
   strict = false;
 }

@@ -1,5 +1,3 @@
-
-
 import { parseKdl, type KdlNode } from "./kdl";
 import { activeSeam } from "./seam";
 import { ghosteryBlock, type GhosteryRedirect } from "./ghostery";
@@ -23,7 +21,6 @@ export type ResourceType =
 
 export interface HostEntry {
   host: string;
-  /** Resource-type filter; omitted means all types. */
   types?: ResourceType[];
 }
 
@@ -48,13 +45,9 @@ export interface RulesData {
 
 export interface RuleDecision {
   action: "block" | "allow" | "pass";
-  /** Rewritten destination URL, when a rewrite rule matched. */
   url?: string;
-  /** Header modifications to merge into the outgoing request. */
   headers?: Record<string, string>;
-  /** Matched block/allow host or filter label, for diagnostics. */
   matched?: string;
-  /** Local response for a Ghostery $redirect rule. */
   ghosteryRedirect?: GhosteryRedirect;
 }
 
@@ -79,7 +72,6 @@ function compileHosts(list?: HostEntry[]): CompiledHost[] {
     }));
 }
 
-
 export function compileRules(data: RulesData | null | undefined): CompiledRules {
   return {
     block: compileHosts(data?.block),
@@ -91,7 +83,6 @@ export function compileRules(data: RulesData | null | undefined): CompiledRules 
         try {
           fromUrl = new URL(r.from);
         } catch {
-          /* path-shaped from: the raw string semantics below */
         }
         return { from: r.from, to: r.to, types: r.types?.length ? new Set(r.types) : null, fromUrl };
       }),
@@ -113,7 +104,6 @@ function hostOf(url: string): string | null {
   }
 }
 
-
 function undotHost(h: string): string {
   return h.endsWith(".") ? h.slice(0, -1) : h;
 }
@@ -130,16 +120,13 @@ function typeOk(types: Set<ResourceType> | null, rtype: ResourceType): boolean {
 
 let rulesEnabled = true;
 
-
 export function setRulesEnabled(enabled: boolean): void {
   rulesEnabled = enabled;
 }
 
-
 export function isRulesEnabled(): boolean {
   return rulesEnabled;
 }
-
 
 export function allowlistedHostFor(
   r: CompiledRules,
@@ -153,7 +140,6 @@ export function allowlistedHostFor(
   }
   return null;
 }
-
 
 export function applyRules(
   r: CompiledRules,
@@ -173,7 +159,7 @@ export function applyRules(
       break;
     }
   }
-  
+
   if (dec.action !== "allow" && siteOverrideFor(url)?.adblock !== false) {
     for (const e of r.block) {
       if (matchesHost(e, host) && typeOk(e.types, rtype)) {
@@ -194,7 +180,7 @@ export function applyRules(
   let u = url;
   for (const e of r.rewrite) {
     if (!u.startsWith(e.from)) continue;
-    
+
     if (e.fromUrl && hostOf(u) !== e.fromUrl.hostname) continue;
     if (typeOk(e.types, rtype)) {
       u = e.to + u.slice(e.from.length);
@@ -209,12 +195,10 @@ export function applyRules(
   return dec;
 }
 
-
 function typesOf(node: KdlNode): ResourceType[] | undefined {
   const t = node.children.find((c) => c.name === "types");
   return t ? t.args.filter((a): a is ResourceType => typeof a === "string") : undefined;
 }
-
 
 function parseRulesKdl(doc: KdlNode[]): RulesData {
   const data: RulesData = {};
@@ -255,14 +239,13 @@ let cached: Promise<CompiledRules> | null = null;
 let doctorState: "not-loaded" | "loaded" | "missing" | "invalid" | "unavailable" = "not-loaded";
 export function rulesDoctorState(): typeof doctorState { return doctorState; }
 
-
 export function loadRules(): Promise<CompiledRules> {
   if (!cached) {
     cached = (async () => {
       let parsing = false;
       try {
         const resp = await fetch("/rules.kdl", { cache: "no-cache" });
-        
+
         if (resp.status >= 500) cached = null;
         if (!resp.ok) { doctorState = resp.status === 404 ? "missing" : "unavailable"; return compileRules(null); }
         const body = await resp.text();
@@ -289,19 +272,16 @@ export function loadRules(): Promise<CompiledRules> {
   return cached;
 }
 
-
-
 export interface SiteOverrideEntry {
   host: string;
-  
+
   adblock?: boolean;
-  
+
   ua?: string | null;
 }
 
 let overrides: SiteOverrideEntry[] = [];
 let defaultUa: string | null = null;
-
 
 export function setSiteOverrides(
   list: SiteOverrideEntry[] | null | undefined,
@@ -318,7 +298,6 @@ export function setSiteOverrides(
   defaultUa = typeof ua === "string" && ua.length > 0 ? ua : null;
   return overrides.length;
 }
-
 
 export function siteOverrideFor(url: string): SiteOverrideEntry | null {
   let host: string;
@@ -338,12 +317,10 @@ export function siteOverrideFor(url: string): SiteOverrideEntry | null {
   return best;
 }
 
-
 export function siteUaFor(url: string): string | null {
   return siteOverrideFor(url)?.ua ?? defaultUa;
 }
 
-/** Tests only: drop the memoized rules and re-enable. */
 export function rulesResetForTests(): void {
   cached = null;
   doctorState = "not-loaded";

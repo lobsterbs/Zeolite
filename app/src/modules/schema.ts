@@ -1,5 +1,3 @@
-
-
 export const MODULE_PERMISSIONS = [
   "observe:requests",
   "block:requests",
@@ -31,7 +29,6 @@ const RANGE_RE = /^>=(\d+)\.(\d+)\.(\d+)(?: ?<(\d+)\.(\d+)\.(\d+))?$/;
 const ENTRY_RE = /^\.\/[A-Za-z0-9._\-\/]+\.ts$/;
 const KEYID_RE = /^[a-z0-9-]{1,32}$/;
 
-/** Recursively key-sorted structural copy; arrays keep their order. */
 export function canonicalize(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonicalize);
   if (v !== null && typeof v === "object") {
@@ -42,7 +39,6 @@ export function canonicalize(v: unknown): unknown {
   }
   return v;
 }
-
 
 export function canonicalManifest(manifest: unknown): string {
   return JSON.stringify(canonicalize(manifest));
@@ -69,7 +65,6 @@ export function engineAccepts(range: string, version: [number, number, number]):
   return true;
 }
 
-/** Fail-closed manifest validation: shape, grammar, vocabulary. */
 export function validateManifest(input: unknown): ManifestCheck {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, reason: "manifest is not an object" };
@@ -102,7 +97,7 @@ export function validateManifest(input: unknown): ManifestCheck {
   for (const k of keys) {
     const h = files[k];
     if (typeof h !== "string" || !SHA_RE.test(h)) {
-      
+
       return { ok: false, reason: "bad file hash" };
     }
     out[k] = h;

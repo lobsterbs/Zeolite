@@ -1,5 +1,3 @@
-
-
 function missing(): never {
   throw new Error(
     "zeolite: rewriter wasm glue is not generated in this environment " +
@@ -37,7 +35,6 @@ export function hasOriginPinningRegex(): boolean {
 export function globalsStats(): string {
   return missing();
 }
-
 
 export default function init(): Promise<undefined> {
   (globalThis as { __ZL_WASM_STUB__?: boolean }).__ZL_WASM_STUB__ = true;
