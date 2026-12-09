@@ -698,3 +698,47 @@ describe("applyVloc reload guard (#745 pin 286, #830 page-vs-self split)", () =>
     expect(reloads).toBe(2);
   });
 });
+
+
+describe("virtual-origin absolute URLs re-anchor, never punt to native (#714 gsign-b13)", () => {
+  const VO = "https://accounts.google.com";
+
+  it("replaceState with an absolute virtual-origin URL re-anchors instead of punting", () => {
+    const { w, state, calls } = makeWin(ENGINE + ENTRY);
+    w.__zlVO = VO;
+    applyVloc(w, "/v3/signin/identifier?hl=en", "virtual");
+    const h = w.history as { replaceState(s: unknown, t: string, u?: string | null): void };
+    h.replaceState({}, "", VO + "/v3/signin/identifier?hl=en&passive=true");
+    const anchored = ENGINE + ENTRY + "/__zl_prel__/" + encodeURIComponent("/v3/signin/identifier?hl=en&passive=true");
+    expect(state.href).toBe(anchored);
+    expect(calls[0]).toBe("replace " + ENTRY + "/__zl_prel__/" + encodeURIComponent("/v3/signin/identifier?hl=en&passive=true"));
+    expect(zl(w).href).toBe(VO + "/v3/signin/identifier?hl=en&passive=true");
+  });
+
+  it("pushState with an absolute virtual-origin URL re-anchors too", () => {
+    const { w, state } = makeWin(ENGINE + ENTRY);
+    w.__zlVO = VO;
+    applyVloc(w, "/v3/signin/identifier", "virtual");
+    const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
+    h.pushState({}, "", VO + "/v3/signin/challenge?kind=pwd");
+    expect(state.href).toBe(ENGINE + ENTRY + "/__zl_prel__/" + encodeURIComponent("/v3/signin/challenge?kind=pwd"));
+    expect(zl(w).href).toBe(VO + "/v3/signin/challenge?kind=pwd");
+  });
+
+  it("assign of an absolute virtual-origin URL stays inside the engine", () => {
+    const { w, state } = makeWin(ENGINE + ENTRY);
+    w.__zlVO = VO;
+    applyVloc(w, "/v3/signin/identifier", "virtual");
+    zl(w).assign(VO + "/v3/signin/challenge");
+    expect(state.href).toBe(ENGINE + ENTRY + "/__zl_prel__/" + encodeURIComponent("/v3/signin/challenge"));
+  });
+
+  it("cross-origin absolutes still punt to the native call", () => {
+    const { w, calls } = makeWin(ENGINE + ENTRY);
+    w.__zlVO = VO;
+    applyVloc(w, "/real", "virtual");
+    (w.history as { replaceState(s: unknown, t: string, u?: string | null): void })
+      .replaceState(1, "", "https://evil.com/x?a=1");
+    expect(calls[0]).toBe("replace https://evil.com/x?a=1");
+  });
+});

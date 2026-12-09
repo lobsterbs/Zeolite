@@ -235,7 +235,8 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     const lead = s.replace(/^[\u0000-\u0020]+/, "");
     if (
       (/^[a-z][a-z0-9+.-]*:/i.test(lead) || /^[\\/][\\/]/.test(lead)) &&
-      u.origin !== origin
+      u.origin !== origin &&
+      u.origin !== vOrigin()
     ) {
       return null;
     }
