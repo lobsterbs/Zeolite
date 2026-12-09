@@ -57,8 +57,6 @@ fn block(directive: &str) -> GateDecision {
     }
 }
 
-/* ---- deny-only translation planner (csp-translation.test.ts) ---- */
-
 #[test]
 fn constructs_only_deny_only_candidates() {
     assert_eq!(
@@ -249,8 +247,6 @@ fn marker_rows_name_directives_and_reasons_only() {
     let rejected = plan_translation("script-src 'self' https://cdn.example", false);
     assert_eq!(rejected.marker(), "unsupported unsupported-directive");
 }
-
-/* ---- engine-side plan, matching, gate (csp-enforce.test.ts) ---- */
 
 #[test]
 fn engine_plan_enforces_in_policy_order() {
@@ -594,7 +590,6 @@ fn gate_maps_destinations() {
         gate_decision(m.get("c1"), "font", "https://evil.example/a.woff").directive,
         Some("font-src".to_string())
     );
-    /* Ungated classes: navigations, workers, manifests, objects. */
     assert!(!gate_decision(m.get("c1"), "document", "https://evil.example/").blocked);
     assert!(!gate_decision(m.get("c1"), "worker", "https://evil.example/w.js").blocked);
     assert!(!gate_decision(m.get("c1"), "iframe", "https://evil.example/").blocked);

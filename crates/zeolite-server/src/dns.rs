@@ -1,28 +1,3 @@
-//! Pinned upstream DNS for wisp destinations.
-//!
-//! through the pinned public resolver, not the deployment host's
-//!
-//! - "quad9" (default): Quad9 anycast 9.9.9.9 + 149.112.112.112 over
-//!   DNS-over-HTTPS (https://dns.quad9.net/dns-query), TLS name
-//!   pinned, certificate validated against the Mozilla root store
-//!   (webpki-roots): no OS trust store, no system resolver, no
-//!   plaintext port 53 anywhere
-//! - "cloudflare":      Cloudflare 1.1.1.1 + 1.0.0.1 over DoH
-//!   (https://cloudflare-dns.com/dns-query), same pinning
-//! - "system":         the host resolver via tokio::net::lookup_host
-//!   (explicit operator opt-out for restricted-egress hosts; the
-//!   startup log names whatever is active)
-//!
-//! answer over HTTPS/443 with the resolver's certificate validated
-//! silently falls back to the system resolver.
-//!
-//! it never silently falls back to the system resolver.
-//!
-//! Filtered-answer fallback (2026-10-14 report): the default pinned
-//! endpoint, 9.9.9.9 / dns.quad9.net, is Quad9's MALWARE-BLOCKING
-//! (hickory folds the whole 5xx response-code family into one
-//! LookupError::NotFound, its own diagnostic. The pinned-DoH
-//! resolver, never the system resolver.
 use std::net::{IpAddr, SocketAddr};
 use std::sync::OnceLock;
 use tracing::{debug, info, warn};
@@ -45,7 +20,6 @@ fn parse_mode(v: &str) -> Option<Mode> {
 
 static MODE: OnceLock<Mode> = OnceLock::new();
 
-/// default, never to the system resolver).
 pub fn mode() -> &'static Mode {
     MODE.get_or_init(|| match std::env::var("ZL_DNS") {
         Err(_) => Mode::Quad9,
@@ -59,7 +33,6 @@ pub fn mode() -> &'static Mode {
     })
 }
 
-/// answers NXDOMAIN/SERVFAIL. System mode has no pinned fallback.
 fn fallback_mode(m: &Mode) -> Option<Mode> {
     match m {
         Mode::Quad9 => Some(Mode::Cloudflare),
@@ -79,7 +52,6 @@ pub fn nameservers(m: &Mode) -> Vec<IpAddr> {
     }
 }
 
-/// DoH to a bare anycast IP verifiable.
 fn tls_dns_name(m: &Mode) -> &'static str {
     match m {
         Mode::Quad9 => "dns.quad9.net",
@@ -88,7 +60,6 @@ fn tls_dns_name(m: &Mode) -> &'static str {
     }
 }
 
-/// Human-readable description for the startup log.
 pub fn mode_description() -> String {
     match mode() {
         Mode::Quad9 => {
@@ -106,8 +77,6 @@ const RESOLVER_CACHE_SIZE: usize = 1024;
 static PINNED: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
 static PINNED_FALLBACK: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
 
-/// the config itself is unit-testable without the process-wide
-/// OnceLock.
 fn pinned_config(m: &Mode) -> hickory_resolver::config::ResolverConfig {
     use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig};
     let group = NameServerConfigGroup::from_ips_https(
@@ -128,19 +97,13 @@ fn build_resolver(m: &Mode) -> hickory_resolver::TokioResolver {
     builder.build()
 }
 
-/// Why a pinned lookup failed. Implements [std::error::Error]: this
-/// it into generic error handling (LobsterBrowse's reqwest DNS
-/// resolver broke its build when the impl was missing).
 #[derive(Debug, thiserror::Error)]
 pub enum LookupError {
-    /// NXDOMAIN/SERVFAIL from the active provider AND the fallback:
-    /// not a generic unreachable.
     #[error(
         "dns filtered or not found: NXDOMAIN/SERVFAIL from the active provider and the fallback"
     )]
     NotFound,
 
-    /// string names the last error for the log.
     #[error("pinned resolver lookup failed: {0}")]
     Pinned(String),
 }
@@ -181,8 +144,6 @@ fn test_lookup(hostname: &str) -> Option<Vec<SocketAddr>> {
         .and_then(|m| m.get(hostname).cloned())
 }
 
-/// Resolve a hostname to candidate SocketAddrs through the pinned
-/// asked for the name. System mode delegates to tokio::net::lookup_host.
 pub async fn lookup(hostname: &str, port: u16) -> Result<Vec<SocketAddr>, LookupError> {
     #[cfg(test)]
     if let Some(addrs) = test_lookup(hostname) {
@@ -330,11 +291,6 @@ mod tests {
             Some(vec!["127.0.0.1:1".parse().unwrap()])
         );
         assert_eq!(test_lookup("other.example.org"), None);
-        // Cleanup removes ONLY this hostname: cargo test runs the
-        // connect-race tests on parallel threads and a
-        // set_test_lookup(None) here wipes their overrides mid-race,
-        // re-creating the exact CI flake remove_test_lookup exists
-        // to prevent.
         remove_test_lookup("multi.example.org");
         assert_eq!(test_lookup("multi.example.org"), None);
     }

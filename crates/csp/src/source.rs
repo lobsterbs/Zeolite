@@ -55,7 +55,6 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     if !tok.starts_with('\'') && is_hash_source(tok) {
         return TokenVerdict::Unverifiable;
     }
-    /* Scheme-only source. */
     if is_scheme_source(tok) {
         let scheme = tok[..tok.len() - 1].to_ascii_lowercase();
 
@@ -66,7 +65,6 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
             TokenVerdict::Ignore
         };
     }
-    /* Host source: [scheme://]host[:port][/path]. */
     match split_host_source(tok) {
         None => TokenVerdict::Unverifiable,
         Some(p) => {
@@ -84,7 +82,6 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
                 wildcard = true;
                 host = stripped.to_string();
             }
-            /* IPv6 literals and anything unusual stay unverifiable. */
             if host.is_empty()
                 || !host
                     .bytes()

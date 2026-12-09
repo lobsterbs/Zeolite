@@ -1,10 +1,3 @@
-//! RFC 6265 5.1.1 cookie-date parsing.
-//!
-//! Exact port of the app parser (cookies.ts parseCookieDate, the
-//! tough-cookie token algorithm) with the documented deviations:
-//! the RFC-optional seconds field, the 1601 year floor, and
-//! day-of-month overflow normalized the way Date.UTC normalizes
-/// lives inside the time token.
 fn is_delim(c: char) -> bool {
     matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')
 }
@@ -26,9 +19,6 @@ fn digit_at(tok: &str, i: usize) -> bool {
     tok.as_bytes().get(i).is_some_and(|b| b.is_ascii_digit())
 }
 
-/// The time token hh:mm[:ss], start-anchored with trailing junk
-/// tolerated (the app regex is start-anchored only). Seconds are
-/// RFC-optional and default to 0.
 fn time_token(tok: &str) -> Option<(i64, i64, i64)> {
     let (hour, n1) = leading_digits(tok, 2);
     if n1 == 0 || tok.as_bytes().get(n1) != Some(&b':') {
@@ -61,7 +51,6 @@ fn day_token(tok: &str) -> Option<i64> {
     Some(d)
 }
 
-/// year windowing (>= 70 -> 19xx, else 20xx).
 fn year_token(tok: &str) -> Option<i64> {
     let (y, n) = leading_digits(tok, 4);
     if !(2..=4).contains(&n) || digit_at(tok, n) {
@@ -79,8 +68,6 @@ fn year_token(tok: &str) -> Option<i64> {
     })
 }
 
-/// A three-letter month prefix, case-insensitive (0-based like
-/// the app parser feeds Date.UTC).
 fn month_token(tok: &str) -> Option<i64> {
     let b = tok.as_bytes();
     if b.len() < 3 {
@@ -108,8 +95,6 @@ fn month_token(tok: &str) -> Option<i64> {
     })
 }
 
-/// date (Howard Hinnant's algorithm, valid over the full i64
-/// range the parser can produce).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = (if y >= 0 { y } else { y - 399 }) / 400;
@@ -120,8 +105,6 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-/// for another, matching the app parser's continue-on-match).
-/// Returns epoch milliseconds, or None when the grammar rejects.
 pub fn parse_cookie_date(s: &str) -> Option<i64> {
     let (mut hour, mut minute, mut second) = (-1i64, -1i64, -1i64);
     let (mut day, mut month, mut year) = (-1i64, -1i64, -1i64);

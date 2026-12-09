@@ -1,42 +1,19 @@
-//! Rewrite configuration: origin, URL codec scheme, feature toggles,
-//! per-site injection hooks and ad/tracker host blocking.
 use crate::encode::Codec;
 
-/// hardcoded branch inside the rewriter.
 #[derive(Debug, Clone)]
 pub struct RewriteConfig {
-    /// Engine origin, e.g. "https://jet.example.com".
     pub origin: String,
-    /// URL codec: destination encoding scheme (path shape can rotate).
     pub codec: Codec,
-    /// Rewrite url(...) inside <style> and style="".
     pub rewrite_css: bool,
-    /// Rewrite URL string literals inside <script> and event attributes.
     pub rewrite_js_literals: bool,
-    /// Inject the runtime bootstrap <script> into <head>.
     pub inject_bootstrap: bool,
-    /// Bootstrap asset path on the engine origin.
     pub bootstrap_path: String,
-    /// Extra scripts injected right after <head> opens (userscript-style
-    /// hooks, per-site; Phase 3 injection hooks API).
     pub injections: Vec<String>,
-    /// Strip ad/tracker subresources at the rewrite layer: hosts whose
-    /// requests should never leave the browser (Phase 3).
     pub block_hosts: Vec<String>,
-    /// Opt-in lazy images: inject loading=\"lazy\" on <img> tags that
-    /// lack one, so below-the-fold images defer until they approach
-    /// the viewport. Off by default; a host toggle.
     pub lazy_images: bool,
 
-    /// virtual location global (#236). Parse failures fall back
-    /// unchanged, never broken JS.
     pub rewrite_globals: bool,
 
-    /// runs inside a (cross-origin) frame, so top/parent location reads
-    /// of .location, but any other property (the renamed
-    /// Symbol.for("__zlLocation") dispatch) throws SecurityError, and
-    /// legitimately sees its ancestor. The frame's OWN location reads
-    /// still rename (the same virtual view).
     pub frame_globals: bool,
 
     pub location_max_bytes: usize,
@@ -66,7 +43,6 @@ impl Default for RewriteConfig {
 }
 
 impl RewriteConfig {
-    /// Encode an absolute destination URL into an engine-local URL.
     pub fn encode_url(&self, dest: &str) -> String {
         match &self.codec {
             Codec::Base64Url { prefix } => {
@@ -89,13 +65,6 @@ impl RewriteConfig {
         }
     }
 
-    /// Recognize an already-encoded engine route and return the
-    /// INNERMOST destination it encodes, peeling every layer.
-    ///
-    /// the TARGET host (https://target/zl/<b64>) - the browser requests
-    /// host bindings, so recognition accepts three forms: engine-origin-
-    /// absolute, root-relative, and any-host path-prefixed. Iterative:
-    /// the final destination and is returned unchanged.
     pub fn unwrap_engine_route(&self, url: &str) -> Option<String> {
         let mut current = url.to_string();
         for _ in 0..8 {
@@ -107,16 +76,7 @@ impl RewriteConfig {
         Some(current)
     }
 
-    /// Decode ONE already-encoded engine route layer: root-relative
-    /// ("/zl/<b64>"), engine-origin-absolute, or bound to any host
-    /// ("https://target/zl/<b64>", the form the double-wrap loop
     pub fn decode_engine_route(&self, url: &str) -> Option<String> {
-        // Engine-origin-absolute routes strip the origin; any-host routes
-        // (https://target/zl/<b64>) drop their scheme://host authority
-        // and keep the path; root-relative routes are already local.
-        // Whatever remains must start with the codec prefix: a
-        // coincidental same-named path that does not decode stays a
-        // normal URL (None).
         let local = if let Some(stripped) = url.strip_prefix(&self.origin) {
             stripped
         } else if let Some(i) = absolute_scheme_end(url) {
@@ -146,7 +106,6 @@ impl RewriteConfig {
         }
     }
 
-    /// parent-domain suffix). Blocking happens at rewrite time: the
     pub fn is_blocked(&self, url: &str) -> bool {
         let Some(host) = crate::encode::url_host(url) else {
             return false;
@@ -159,7 +118,6 @@ impl RewriteConfig {
     }
 }
 
-/// (/m/https://host/...) carries "://" inside its own path; only a
 fn absolute_scheme_end(url: &str) -> Option<usize> {
     let i = url.find("://")?;
     crate::encode::is_scheme(&url[..i]).then_some(i)
@@ -192,8 +150,6 @@ mod tests {
         // Target-host-bound form (the loop's output shape) decodes.
         let bound = format!("https://chatgpt.com{}", route);
         assert_eq!(c.decode_engine_route(&bound).as_deref(), Some(dest));
-        // Iterative unwrap peels every layer down to the innermost
-        // destination, whatever host each layer is bound to.
         let dest2 = "https://www.google.com/search?q=hi";
         let route2 = format!("/zl/{}", crate::encode::b64u_encode(dest2.as_bytes()));
         let bound2 = format!("https://www.google.com{}", route2);
@@ -240,7 +196,6 @@ mod tests {
         assert_eq!(c.decode_engine_route("/other"), None);
     }
 
-    /// #55: the keyed codec round-trips through the rewrap guard;
     #[test]
     fn keyed_routes_decode_for_the_rewrap_guard() {
         let key: [u8; 16] = core::array::from_fn(|i| i as u8);

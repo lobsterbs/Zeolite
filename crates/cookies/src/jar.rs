@@ -1,15 +1,6 @@
-//! RFC 6265 5.3-5.4 jar storage, matching and 6.1 limits.
-//!
-//! Flat-profile port of the TS jar (cookies.ts): one Vec-backed
-//! jar, identity keyed on name+domain+host_only+path, deletion
-//! deterministic 6.1 eviction (expired first, then per-domain
-//! excess, then total excess, both by expiry then creation).
-//! policy knob, not storage semantics).
 use crate::parse::{parse_set_cookie, SameSite, SetCookie};
 use crate::url::Origin;
 
-/// parity (kDomainMaxCookies = 180, kMaxCookies = 3300); the old
-/// 50/3000 was stricter than every shipping browser.
 pub const COOKIE_MAX_BYTES: usize = 4096;
 pub const COOKIE_MAX_PER_DOMAIN: usize = 180;
 pub const COOKIE_MAX_TOTAL: usize = 3300;
@@ -24,9 +15,7 @@ pub struct Cookie {
     pub secure: bool,
     pub http_only: bool,
     pub same_site: Option<SameSite>,
-    /// Epoch millis. 0 means a session cookie.
     pub expires: i64,
-    /// Epoch millis, kept across replacement of the same identity.
     pub created: i64,
 }
 
@@ -34,20 +23,15 @@ pub struct Cookie {
 pub enum Reject {
     Malformed,
     ControlCharacter,
-    /// 5.3 step: SameSite=None needs Secure (5.4 beta).
     SameSiteNoneWithoutSecure,
 
-    /// loopback exception (the TS engine grants it).
     SecureFromInsecureOrigin,
     Domain,
     PrefixRequiresSecure,
     HostPrefixRequiresRoot,
     Size,
-    /// A script write targeting an HttpOnly identity.
     HttpOnlyScriptWrite,
 
-    /// non-secure connection would shadow an existing Secure
-    /// cookie (leave secure cookies alone).
     SecureShadow,
 }
 
@@ -73,16 +57,10 @@ fn looks_like_ip(host: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// that is not an IP literal.
 pub(crate) fn domain_match(host: &str, domain: &str) -> bool {
     host == domain || (host.ends_with(&format!(".{}", domain)) && !looks_like_ip(host))
 }
 
-/// Real loopback only: "localhost", a "*.localhost" name, a
-/// 127/8 dotted quad, or the "[::1]" literal. A first-label
-/// check ("127" as the leftmost label) once admitted
-/// attacker-controlled names like 127.0.0.1.evil.com to the
-/// secure-origin grant.
 fn is_loopback_host(host: &str) -> bool {
     host == "localhost"
         || host.ends_with(".localhost")
@@ -98,8 +76,6 @@ fn is_secure_origin(origin: &Origin) -> bool {
     origin.secure || is_loopback_host(&origin.host)
 }
 
-/// leave-secure-cookies-alone gate (the engine's UA definition
-/// includes the #191 loopback grant).
 pub(crate) fn secure_connection(origin: &Origin) -> bool {
     is_secure_origin(origin)
 }
@@ -115,7 +91,6 @@ fn default_path(req_path: &str) -> String {
     req_path[..idx].to_string()
 }
 
-/// 5.1.4 path-match.
 pub(crate) fn path_match(req_path: &str, cookie_path: &str) -> bool {
     cookie_path == "/"
         || req_path == cookie_path
@@ -124,18 +99,14 @@ pub(crate) fn path_match(req_path: &str, cookie_path: &str) -> bool {
                 || req_path.as_bytes().get(cookie_path.len()) == Some(&b'/')))
 }
 
-/// Identity: a replacement preserves this key's creation time.
 pub(crate) fn same_identity(a: &Cookie, b: &Cookie) -> bool {
     a.name == b.name && a.domain == b.domain && a.host_only == b.host_only && a.path == b.path
 }
 
-/// Eviction priority: sooner expiry first, then earlier created.
 pub(crate) fn order_key(c: &Cookie) -> (i64, i64) {
     (if c.expires == 0 { i64::MAX } else { c.expires }, c.created)
 }
 
-/// The shared 5.3 admission gates and fresh-cookie construction:
-/// SameSite=None needs Secure, Secure needs a secure origin, the
 pub(crate) fn build_cookie<P>(
     origin: &Origin,
     sc: &SetCookie,
@@ -228,9 +199,6 @@ impl Jar {
         &self.cookies
     }
 
-    /// injected (epoch millis) so tests are deterministic; the
-    /// wasm boundary passes Date.now(). `is_public_suffix` gates
-    /// Domain attributes (PSL stays at the caller).
     pub fn store<P>(
         &mut self,
         origin: &Origin,
@@ -251,9 +219,6 @@ impl Jar {
         }
     }
 
-    /// 5.3 storage steps over already-typed parts (#599 facade
-    /// boundary: cookieStore.set-shaped calls skip the header
-    /// parser).
     pub fn store_parsed<P>(
         &mut self,
         origin: &Origin,
@@ -338,11 +303,6 @@ impl Jar {
         }
     }
 
-    /// 6.1 capacity limits. The just-stored cookie is protected
-    /// from its own admission eviction. Pass 1 drops the
-    /// but evicted only from unprotected candidates, in order_key
-    /// order (soonest expiry first, session last, ties by
-    /// creation).
     pub fn sweep_limits(&mut self, protect: Option<&Cookie>, now: i64) -> Vec<Cookie> {
         let mut removed: Vec<Cookie> = Vec::new();
         let mut live: Vec<Cookie> = Vec::new();
@@ -398,9 +358,6 @@ impl Jar {
         removed
     }
 
-    /// 5.4 matching + 5.4 attachment order (longer paths first,
-    /// then earlier created first) serialized as a Cookie header,
-    /// loopback exception here (pinned #191 deviation).
     pub fn header_for(&mut self, request: &Origin, now: i64) -> Option<String> {
         self.cookies.retain(|c| c.expires == 0 || c.expires > now);
         let mut matched: Vec<&Cookie> = self
@@ -433,8 +390,6 @@ impl Jar {
         )
     }
 
-    /// document.cookie oracle: match without mutating, skipping
-    /// HttpOnly and expired cookies.
     pub fn match_document(&self, page: &Origin, now: i64) -> Vec<&Cookie> {
         let mut matched: Vec<&Cookie> = self
             .cookies

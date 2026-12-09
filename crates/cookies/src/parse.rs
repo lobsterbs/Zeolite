@@ -1,7 +1,3 @@
-//! RFC 6265 5.2 Set-Cookie parsing into typed attributes.
-//!
-//! attribute-smuggling class is unrepresentable at this boundary
-//! instead of being filtered downstream.
 use crate::date::parse_cookie_date;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,7 +7,6 @@ pub enum SameSite {
     None,
 }
 
-/// Optional attributes absent from the header are None.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetCookie {
     pub name: String,
@@ -26,9 +21,6 @@ pub struct SetCookie {
 }
 
 impl SetCookie {
-    /// attribute interpretation at all, for callers that hold the
-    /// parts separately (cookieStore.set). A value like
-    /// "; Secure" stays a literal value.
     pub fn bare(name: &str, value: &str) -> SetCookie {
         SetCookie {
             name: name.to_string(),
@@ -54,8 +46,6 @@ fn has_control_char(s: &str) -> bool {
     s.bytes().any(|b| b < 0x20 || b == 0x7f)
 }
 
-/// cannot overflow i64 (an absurd delta saturates instead of
-/// panicking, the same effective behavior Number() gives).
 fn parse_max_age(val: &str) -> Option<i64> {
     let (sign, digits) = match val.strip_prefix('-') {
         Some(d) => (-1i128, d),
@@ -71,7 +61,6 @@ fn parse_max_age(val: &str) -> Option<i64> {
     Some((v.clamp(-bound, bound) * sign) as i64)
 }
 
-/// undecodable attributes are ignored per 5.2.
 pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
     let semi = header.find(';');
     let pair = match semi {
@@ -141,7 +130,6 @@ pub fn parse_set_cookie(header: &str) -> Result<SetCookie, ParseReject> {
             }
             "max-age" => out.max_age = parse_max_age(val),
             "expires" => {
-                /* 5.1.1 grammar, never Date.parse. */
                 if let Some(t) = parse_cookie_date(val) {
                     out.expires = Some(t);
                 }

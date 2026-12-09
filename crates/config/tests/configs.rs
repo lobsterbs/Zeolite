@@ -1,8 +1,3 @@
-//! #616 configs oracle: the shipped fixture files plus grammar
-//! edges, ported from rules.test.ts (parseRulesKdl rows),
-//! siteconfig-hostkeys.test.ts (#265), location-policy.test.ts
-//! (#456) and the kdlNodeValue data-path rows of
-//! siteconfig-profile.test.ts (#80). The TS corpus is the spec.
 use zeolite_config::kdl::parse_kdl;
 use zeolite_config::rules::location_policy;
 use zeolite_config::rules::KdlData::{List, Map, Str};
@@ -11,7 +6,6 @@ use zeolite_config::{
     SiteRule,
 };
 
-/// The shipped /rules.kdl fixture (app/public/rules.kdl).
 const RULES_KDL: &str = r#"// Default interception rules (Phase 1). The ad + tracker host lists
 // are migrated from the browser app's server-side engine so
 // client-side mode blocks the same hosts. allow = captcha/anti-bot
@@ -53,7 +47,6 @@ allow "www.google.com"
 allow "recaptcha.net"
 "#;
 
-/// The shipped /siteconfig.kdl fixture (app/public/siteconfig.kdl).
 const SITECONFIG_KDL: &str = r#"// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
 // Compat-suite failures become rules here, never hardcoded branches.
 
@@ -260,8 +253,6 @@ fn ships_virtual_origin_for_the_google_signin_origin_only() {
 
 #[test]
 fn parses_js_literal_unescape_like_the_eval_shim_family() {
-    // (never silently enabled); the shipped fixture's Google rule
-    // carries the key.
     let kdl = "site \"a.com\" { js-literal-unescape \"on\" }\nsite \"b.org\" { js-literal-unescape \"off\" }\nsite \"c.io\" { js-literal-unescape \"sometimes\" }\nsite \"d.io\" { js-literal-unescape }";
     let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
     assert_eq!(rules["a.com"].literal_unescape, Some(EvalShimMode::On));
@@ -277,8 +268,6 @@ fn parses_js_literal_unescape_like_the_eval_shim_family() {
 fn parses_eval_rewrite_like_the_eval_shim_family() {
     // #726/#708: the wasm seam parser is the worker's preferred
 
-    // (never silently enabled); the byte-frozen shipped fixture
-    // predates the key: absent, not an error.
     let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";
     let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
     assert_eq!(rules["a.com"].eval_rewrite, Some(EvalShimMode::On));

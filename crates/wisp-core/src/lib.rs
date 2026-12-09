@@ -1,7 +1,3 @@
-//! wisp-core: clean-room implementation of the Wisp v2.1 protocol.
-//!
-//! Spec (CC BY 4.0) by ading2210 / Mercury Workshop:
-//! https://github.com/MercuryWorkshop/wisp-protocol
 pub mod error;
 pub mod extension;
 pub mod frame;

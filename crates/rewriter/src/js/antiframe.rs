@@ -1,29 +1,9 @@
-//! Frame-buster neutralization, ported from the sibling project's
-//! a documented gap).
-//!
-//! cross-origin from the page's perspective. Classic frame-buster code
-//! statement after it. Two rewrites restore top-level semantics:
-//!
-//! - framed-detection guards fold to their "not framed" values;
-//! - `top.location` navigation writes sink into a harmless property
-//!   page's own location. Every other `window.top` use folds to
-//!   `window`, keeping the top-level identity for indirect reads and
-//!   document walks (#636).
-//!
-//! Sink naming: method-call sinks use optional chaining
-//! (`self.zl_antiframe?.replace?.(u)`) so they are silent no-ops with
-//! `self.zl_antiframe_replace(u)` would throw ReferenceError wherever
-//! the property is undefined. Plain assignments
-//! (`self.zl_antiframe = u`) are always safe: assigning an
-//! undeclared property creates it.
 use super::literals::{find_regex_end, regex_allowed, MAX_KEYWORD};
 
 pub fn antiframe(js: &str) -> String {
     antiframe_opts(js, false)
 }
 
-/// #714 (gsign-b11): frame-mode documents keep `top.location` /
-/// `parent.location` textual so the globals pass's frame variant can
 pub fn antiframe_frame(js: &str) -> String {
     antiframe_opts(js, true)
 }
@@ -32,10 +12,6 @@ fn antiframe_opts(js: &str, frame: bool) -> String {
     let mut s = replace_bound(js, "window.self", "self");
     // #636: window.top.location keeps the location pipeline below
 
-    // script sees rendered top-level, so indirect reads
-    // ((t=window.top)?...t.location.search) and document walks
-    // (window.top.document.documentElement) no longer throw against
-    // the cross-origin shell.
     s = replace_bound(&s, "window.top.location", "top.location");
     s = replace_bound(&s, "window.top", "window");
     s = replace_bound(&s, "window.parent", "parent");
@@ -53,8 +29,6 @@ fn antiframe_opts(js: &str, frame: bool) -> String {
                 continue;
             }
             for op in ["==", "===", "!=", "!=="] {
-                /* #396: folding uses the member-chain-rejecting variant
-                (see replace_bound_fold). */
                 s = replace_bound_fold(&s, &format!("{a} {op} {b}"), &format!("self {op} self"));
                 s = replace_bound_fold(&s, &format!("{a}{op}{b}"), &format!("self{op}self"));
             }
@@ -66,13 +40,6 @@ fn antiframe_opts(js: &str, frame: bool) -> String {
     antiframe_scan(&s)
 }
 
-/// check reads window['top'] through a computed string constant
-/// (Ez=`top`; ... window.self===window[Ez]), so the textual antiframe
-/// pass cannot see the framing signal, and window.top is
-/// reassigns it, every computed read window[IDENT] provably reads
-/// in the comparison fold (window.self===window -> self===self ->
-/// true). Anything less provable fails open: the body serves
-/// byte-identical.
 pub fn antiframe_computed(js: &str) -> String {
     // replace on every other origin's bodies.
     if !js.contains("top") || !js.contains('[') {
@@ -85,8 +52,6 @@ pub fn antiframe_computed(js: &str) -> String {
     s
 }
 
-/// assignment (single- or double-quoted, or backtick) whose ident is
-/// sole_assignment.
 fn top_key_idents(js: &str) -> Vec<String> {
     let b = js.as_bytes();
     let mut cands: Vec<String> = Vec::new();
@@ -118,9 +83,6 @@ fn top_key_idents(js: &str) -> Vec<String> {
     cands
 }
 
-/// plain-assigns it exactly once (the assignment the scan found),
-/// shorthand ({IDENT}=x, {IDENT}). Member occurrences (x.IDENT) are
-/// not this variable and do not count.
 fn sole_assignment(b: &[u8], ident: &str) -> bool {
     let id = ident.as_bytes();
     let mut count = 0;
@@ -143,10 +105,6 @@ fn sole_assignment(b: &[u8], ident: &str) -> bool {
                     }
                     // Destructuring/shorthand reassignment: ban.
                     Some(b'}') => return false,
-                    // #836: array-pattern destructuring ([IDENT] = x)
-                    // reassigns too; a plain computed read
-                    // window[IDENT] (']' followed by an operator) is
-                    // still just a use.
                     Some(b']') => {
                         let mut k = i + id.len() + 1;
                         while k < b.len() && matches!(b[k], b' ' | b'\t' | b'\n' | b'\r') {
@@ -156,8 +114,6 @@ fn sole_assignment(b: &[u8], ident: &str) -> bool {
                             return false;
                         }
                     }
-                    // #836: for (IDENT of/in ...) heads reassign IDENT
-                    // on every iteration: ban.
                     Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r') => {
                         let mut k = i + id.len();
                         while k < b.len() && matches!(b[k], b' ' | b'\t' | b'\n' | b'\r') {
@@ -180,9 +136,6 @@ fn sole_assignment(b: &[u8], ident: &str) -> bool {
     count == 1
 }
 
-/// Cheap necessary condition for any comparison fold above: some
-/// True when byte position i sits where a for-head loop variable
-/// sits: for ( ... IDENT, optionally behind const/let/var (#836).
 fn for_head_before(b: &[u8], i: usize) -> bool {
     let mut j = i;
     while j > 0 && matches!(b[j - 1], b' ' | b'\t' | b'\n' | b'\r') {
@@ -242,16 +195,10 @@ fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
 
-/// Substring replace that respects identifier boundaries, so
-/// window.topology never matches the window.top pattern.
 fn replace_bound(s: &str, pat: &str, rep: &str) -> String {
     replace_bound_opt(s, pat, rep, false)
 }
 
-/// #396: comparison folding additionally rejects a match whose next
-/// ordinary code to wrong values (self === self.innerHeight). Full
-/// correctness needs scope resolution (globals.rs oxc); the boundary
-/// rule keeps the cheap scanner honest.
 fn replace_bound_fold(s: &str, pat: &str, rep: &str) -> String {
     replace_bound_opt(s, pat, rep, true)
 }
@@ -295,7 +242,6 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
         }
         if bytes[i..].starts_with(pb)
 
-
             // SyntaxError (pdf.js).
             && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
             && (i + pb.len() >= bytes.len() || !is_ident(bytes[i + pb.len()]))
@@ -305,8 +251,6 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
         {
             out.push_str(rep);
             i += pb.len();
-            // the replacement carries the same token classes as the
-            // matched text; record it as a value.
             lex.value();
             continue;
         }
@@ -328,8 +272,6 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
     out
 }
 
-/// #398: regex-vs-division lexing state, the same heuristic
-/// literals.rs uses (regex_allowed / find_regex_end there). A quote
 struct LexState {
     last_sig: u8,
     word: [u8; MAX_KEYWORD],
@@ -358,7 +300,6 @@ impl LexState {
         self.w_member = false;
     }
 
-    /// an identifier run
     fn ident(&mut self, run: &[u8]) {
         if run.len() <= MAX_KEYWORD {
             self.word[..run.len()].copy_from_slice(run);
@@ -374,7 +315,6 @@ impl LexState {
         self.last_sig = b'x';
     }
 
-    /// any other significant byte
     fn byte(&mut self, c: u8) {
         match c {
             b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => {}
@@ -405,7 +345,6 @@ impl LexState {
     }
 }
 
-/// first by the callers).
 fn regex_span(s: &str, i: usize, lex: &mut LexState) -> Option<usize> {
     let bytes = s.as_bytes();
     if bytes[i] != b'/'
@@ -423,7 +362,6 @@ fn regex_span(s: &str, i: usize, lex: &mut LexState) -> Option<usize> {
     Some(i + 1 + close + 1)
 }
 
-/// folding on that line, it never rewrites code).
 fn comment_end(bytes: &[u8], i: usize) -> Option<usize> {
     if bytes.get(i) != Some(&b'/') {
         return None;
@@ -449,7 +387,6 @@ fn comment_end(bytes: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-/// starting at the quote byte s[start]. None when unterminated.
 fn find_str_end(s: &str, start: usize) -> Option<usize> {
     let b = s.as_bytes();
     let q = b[start];
@@ -464,16 +401,7 @@ fn find_str_end(s: &str, start: usize) -> Option<usize> {
     None
 }
 
-/// Second pass: classify each `top.location` / `parent.location` use.
-/// Navigation writes sink into the zl_antiframe property (no
-/// navigation, no exception, the script keeps running); reads become
-/// same-origin reads of the page's own location. Method-call sinks
-/// definitions (see module docs).
 fn antiframe_scan(s: &str) -> String {
-    // #208: parent.location is as cross-frame as top.location; the
-    // page's own window.location is never touched.
-    // #370: the same cross-frame reference through a self./window. hop
-
     // inside a longer chain.
     const TOKS: [&[u8]; 10] = [
         b"self.top.location",
@@ -512,8 +440,6 @@ fn antiframe_scan(s: &str) -> String {
             i = end;
             continue;
         }
-        // #208: string literals are data, never code. #368: unterminated
-        // quotes are ordinary text, see replace_bound.
         if bytes[i] == b'"' || bytes[i] == b'\'' || bytes[i] == b'`' {
             if let Some(end) = find_str_end(s, i) {
                 out.push_str(&s[i..end]);
@@ -525,7 +451,6 @@ fn antiframe_scan(s: &str) -> String {
         let mut tlen = 0usize;
         for tok in TOKS {
             if bytes[i..].starts_with(tok)
-
 
             // SyntaxError (pdf.js).
             && (i == 0 || (!is_ident(bytes[i - 1]) && bytes[i - 1] != b'.' && bytes[i - 1] != b'#'))
@@ -566,8 +491,6 @@ fn sink_call_follows(bytes: &[u8], mut k: usize) -> bool {
     k < bytes.len() && bytes[k] == b'('
 }
 
-/// Classify one matched top.location / parent.location token and
-/// emit its replacement (#208: both cross-frame references sink).
 fn scan_sink(bytes: &[u8], i: &mut usize, out: &mut String, tlen: usize) {
     let after = *i + tlen;
     let mut j = after;
@@ -649,8 +572,6 @@ mod tests {
         assert_eq!(antiframe("a == b"), "a == b");
     }
 
-    /// `parent`. pdf.js writes `this.#parent !== parent`; folding it to
-    /// `this.#self !== self` made the whole module a SyntaxError.
     use super::{antiframe, antiframe_computed};
     use std::time::Instant;
 
@@ -736,8 +657,6 @@ mod tests {
         // `window.topology` must never match the `window.top` pattern.
         let out = antiframe("var window.topology; var laptop = 1;");
         assert_eq!(out, "var window.topology; var laptop = 1;");
-        // `top.locationary` is a different property: the token match
-        // must not fire.
         let out2 = antiframe("var q = top.locationary;");
         assert_eq!(out2, "var q = top.locationary;");
     }
@@ -753,7 +672,6 @@ mod tests {
         );
     }
 
-    /// both orders, spaced and compact.
     #[test]
     fn top_vs_window_and_parent_guards_fold() {
         let out = antiframe("if (top != window) { self.zl_antiframe = 'x'; }");
@@ -771,7 +689,6 @@ mod tests {
         assert_eq!(out, "var p = self.location;");
     }
 
-    /// otherwise).
     #[test]
     fn bare_method_references_stay_parseable() {
         let out = antiframe("var r = top.location.reload;");
@@ -782,7 +699,6 @@ mod tests {
         assert_eq!(out3, "var a = self.location.assign , b = 1;");
     }
 
-    /// #396: comparison folding must not fire on member chains.
     #[test]
     fn member_chain_comparisons_do_not_fold() {
         let out = antiframe("var t = top === window.innerHeight;");
@@ -800,16 +716,12 @@ mod tests {
         assert!(!out.contains("top.location"), "got: {out}");
     }
 
-    /// #398: an expression slash still divides; the regex heuristic
-    /// must not treat it as a literal start.
     #[test]
     fn division_is_not_a_regex() {
         let out = antiframe("var q = a / b; if (top != self) top.location = location;");
         assert!(out.contains("self.zl_antiframe = location"), "got: {out}");
     }
 
-    /// #208: fold and sink patterns never fire inside string
-    /// literals.
     #[test]
 
     fn string_literals_are_never_folded() {
@@ -817,8 +729,6 @@ mod tests {
         assert_eq!(out, "var s = 'top != self'; var t = \"top.location = x\";");
     }
 
-    /// #636: window.top uses outside the location pipeline fold to
-    /// window, the identity a top-level render gives.
     #[test]
     fn window_top_folds_to_window_outside_location() {
         let out = antiframe(
@@ -830,7 +740,6 @@ mod tests {
         assert_eq!(out2, "var l = window.document.documentElement.lang;");
     }
 
-    /// #636: the location pipeline is unchanged - navigation writes
     #[test]
     fn window_top_location_sink_and_read_unchanged() {
         let out = antiframe("window.top.location = u;");
@@ -841,7 +750,6 @@ mod tests {
         assert_eq!(out3, "var h = self.location.hostname;");
     }
 
-    /// fixed code answers in milliseconds.
     #[test]
     fn large_body_without_patterns_is_fast_and_unchanged() {
         let chunk = "var x=(a,b)=>a.replace(/\\//g,'/')+b?\"https://cdn.example.com/x\":'y';";
@@ -860,8 +768,6 @@ mod tests {
         );
     }
 
-    /// computed string constant; the sole-assignment proof folds the
-    /// folds the comparison to the top-level identity.
     #[test]
     fn computed_top_key_folds_to_window() {
         let src = "Ez=`top`;Iae=function(){try{return d(v,typeof window,J,B,N,T)&&window.self===window[Ez]}catch{return DE}}";
@@ -872,7 +778,6 @@ mod tests {
         assert!(folded.contains("self===self"), "comparison folds: {folded}");
     }
 
-    /// #812: single- and double-quoted constants fold the same way.
     #[test]
     fn computed_top_key_quote_forms() {
         for q in ["'", "\""] {
@@ -882,37 +787,30 @@ mod tests {
         }
     }
 
-    /// at the read) fail open.
     #[test]
     fn computed_top_key_two_assignments_fail_open() {
         let src = "Ez=`top`;Ez=`parent`;window.self===window[Ez]";
         assert_eq!(antiframe_computed(src), src);
     }
 
-    /// read: fail open.
     #[test]
     fn computed_top_key_compound_assignment_fails_open() {
         let src = "Ez=`top`;Ez+=`x`;window.self===window[Ez]";
         assert_eq!(antiframe_computed(src), src);
     }
 
-    /// computed read keeps its runtime value: fail open.
     #[test]
     fn computed_top_key_member_assignment_fails_open() {
         let src = "x.Ez=`top`;window.self===window[Ez]";
         assert_eq!(antiframe_computed(src), src);
     }
 
-    /// #812: a destructuring/shorthand reassignment ({Ez}=x) can
-    /// change the value: fail open.
     #[test]
     fn computed_top_key_destructuring_fails_open() {
         let src = "var {Ez}=x;Ez=`top`;window.self===window[Ez]";
         assert_eq!(antiframe_computed(src), src);
     }
 
-    /// #836: for-of/for-in heads reassign the ident every iteration,
-    /// so the computed read keeps its runtime value: fail open.
     #[test]
     fn computed_top_key_for_head_fails_open() {
         for src in [
@@ -924,8 +822,6 @@ mod tests {
         }
     }
 
-    /// #836: array-pattern destructuring ([IDENT] = x) reassigns:
-    /// fail open, while a plain computed read still folds.
     #[test]
     fn computed_top_key_array_pattern_fails_open() {
         let src = "Ez=`top`;[Ez]=x;window.self===window[Ez]";

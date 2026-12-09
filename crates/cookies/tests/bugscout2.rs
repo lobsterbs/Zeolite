@@ -1,9 +1,3 @@
-//! app/src/__tests__/cookies-bugscout2.test.ts.
-//!
-//!    leading-dot strip is an empty domain-attribute -> host-only.
-//!    to the limit; deletions are unaffected.
-//!    cookie received over a non-secure connection aborts when it
-//!    degrades to host-only instead of aborting.
 use zeolite_cookies::{
     parse_cookie_date, parse_http_url, Jar, Origin, Profile, Reject, StoreOutcome,
 };
@@ -17,8 +11,6 @@ const GITHUB_IO_PS: fn(&str) -> bool = |d: &str| d == "github.io";
 fn org(u: &str) -> Origin {
     parse_http_url(u).unwrap()
 }
-
-/* 1. year windowing -------------------------------------------------- */
 
 #[test]
 fn zero_padded_years_window_by_value() {
@@ -45,8 +37,6 @@ fn years_outside_the_windows_still_fail_closed() {
     assert_eq!(parse_cookie_date("Sun, 99 Jun 2021 10:18:14 GMT"), None);
     assert_eq!(parse_cookie_date("Wed, 09 Jun 2021 10:18:60 GMT"), None);
 }
-
-/* 2. Domain=. degrades to host-only ---------------------------------- */
 
 #[test]
 fn domain_dot_is_an_empty_domain_attribute_host_only() {
@@ -106,8 +96,6 @@ fn multi_dot_domain_still_fails_the_gate() {
     assert_eq!(out, StoreOutcome::Rejected(Reject::Domain));
 }
 
-/* 3. 400-day lifetime cap --------------------------------------------- */
-
 #[test]
 fn age_limit_caps_max_age_and_expires() {
     let mut jar = Jar::new();
@@ -166,8 +154,6 @@ fn age_limit_leaves_under_cap_and_deletions_untouched() {
     );
     assert!(matches!(out, StoreOutcome::Deleted { cookie: Some(_) }));
 }
-
-/* 4. leave secure cookies alone ---------------------------------------- */
 
 #[test]
 fn http_cannot_overwrite_or_delete_a_secure_cookie() {
@@ -246,7 +232,6 @@ fn shadow_path_comparison_is_bis_directional() {
         NO_PS,
     );
     assert_eq!(out, StoreOutcome::Rejected(Reject::SecureShadow));
-    /* a non-overlapping narrower scope stays writable */
     let mut jar = Jar::new();
     jar.store(
         &org("https://example.com/"),
@@ -306,8 +291,6 @@ fn secure_writers_and_loopback_keep_full_power() {
     assert!(matches!(out, StoreOutcome::Stored { .. }));
 }
 
-/* 5. public-suffix Domain equal to the host ----------------------------- */
-
 #[test]
 fn psl_domain_equal_to_host_degrades_to_host_only() {
     let mut jar = Jar::new();
@@ -329,7 +312,6 @@ fn psl_domain_equal_to_host_degrades_to_host_only() {
         jar.header_for(&org("https://github.io/"), NOW).as_deref(),
         Some("k=1")
     );
-    /* a public-suffix Domain from a subdomain still aborts */
     let out = jar.store(
         &org("https://sub.github.io/"),
         "k=1; Domain=github.io",

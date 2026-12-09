@@ -1,11 +1,3 @@
-//! Bug-scout #3 probes (#670): the restore/clear seams, pinned at
-//! pins the same behaviors in cookies-bugscout3.test.ts.
-//!
-//! 1. zl:clearJar(origin) must span buckets (#337/#49 class): a
-//!    bucket while still attaching to the cleared host.
-//! 2. Restored and imported records are content-gated: a control
-//!    character in any stored string would re-open the #349
-//!    poisoned-Cookie-header class from inside the store.
 use zeolite_cookies::{parse_http_url, Cookie, MergeRule, Origin, Profile, SameSite};
 
 const NOW: i64 = 1_735_689_600_000;

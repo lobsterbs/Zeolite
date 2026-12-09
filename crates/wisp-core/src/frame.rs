@@ -1,12 +1,9 @@
-//! plus payload encoding/decoding into typed packets.
 use crate::error::{Result, WispError};
 use crate::packet::{CloseReason, Packet, PacketType, StreamKind};
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 
-/// Minimum frame size: type (1) + stream id (4).
 pub const HEADER_LEN: usize = 5;
 
-/// A raw frame: type byte, stream id, payload bytes.
 #[derive(Debug, Clone)]
 pub struct Frame {
     pub packet_type: PacketType,
@@ -15,14 +12,12 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Serialize the frame into out (little-endian header + payload).
     pub fn encode_into(&self, out: &mut BytesMut) {
         out.put_u8(self.packet_type as u8);
         out.put_u32_le(self.stream_id);
         out.extend_from_slice(&self.payload);
     }
 
-    /// message is consumed.
     pub fn decode(buf: &mut BytesMut) -> Result<Option<Frame>> {
         if buf.len() < HEADER_LEN {
             return Ok(None);
@@ -38,7 +33,6 @@ impl Frame {
         }))
     }
 
-    /// Decode this frame payload into a typed packet.
     pub fn parse_packet(&self) -> Result<Packet> {
         let p = &self.payload;
         match self.packet_type {
@@ -111,7 +105,6 @@ impl Frame {
     }
 }
 
-/// CONNECT hostname: layout is [kind u8][port u16][hostlen u8][host].
 fn parse_hostname(p: &[u8]) -> Result<String> {
     if p.len() < 4 {
         return Err(WispError::BufferTooShort {
@@ -127,8 +120,6 @@ fn parse_hostname(p: &[u8]) -> Result<String> {
         });
     }
 
-    // truncation elsewhere produces exactly this shape), never a
-    // valid one.
     if p.len() > 4 + hostlen {
         return Err(WispError::ProtocolViolation(
             "trailing bytes after the connect hostname",
@@ -147,8 +138,6 @@ fn parse_hostname_v1(p: &[u8]) -> Result<String> {
     Ok(std::str::from_utf8(&p[3..])?.to_string())
 }
 
-/// INFO payload: [major u8][minor u8] + extension entries,
-/// each entry: [id u8][meta_len u32 LE][meta bytes].
 fn parse_info(stream_id: u32, p: &[u8]) -> Result<Packet> {
     if p.len() < 2 {
         return Err(WispError::BufferTooShort {
@@ -188,7 +177,6 @@ fn parse_info(stream_id: u32, p: &[u8]) -> Result<Packet> {
     })
 }
 
-/// Build a raw frame from a typed packet.
 pub fn encode_packet(packet: &Packet) -> Result<Frame> {
     let frame = match packet {
         Packet::Connect {
@@ -199,8 +187,6 @@ pub fn encode_packet(packet: &Packet) -> Result<Frame> {
         } => {
             let host = hostname.as_bytes();
 
-            // hostname must fail the encode instead of silently
-            // truncating to a different destination in release builds.
             if host.len() > 255 {
                 return Err(WispError::ProtocolViolation(
                     "connect hostname exceeds the u8 length prefix",
@@ -270,8 +256,6 @@ mod tests {
 
     #[test]
     fn connect_hostname_longer_than_u8_prefix_fails_encode() {
-        // prefix; the encode must fail instead of silently truncating
-        // to a different destination in release builds.
         let pkt = Packet::Connect {
             stream_id: 1,
             kind: StreamKind::Tcp,

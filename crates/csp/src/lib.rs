@@ -1,22 +1,3 @@
-//! #615: CSP translation and directive parsing in Rust.
-//!
-//! Ports the pure CSP layers of csp-translation.ts (the #452/#527
-//! deny-only browser-visible planner) and csp-enforce.ts (the #527
-//! engine-side source-list planner, CSP3 host-source matching and
-//! the fetch-seam gate decision) into typed structures:
-//! SourceExpression, TranslationDecision and EnginePlan. Semantics
-//! match the TS implementation exactly; tests/torture.rs is ported
-//! behavior change.
-//!
-//! The unsafe upstream-'self' to engine-'self' widening is
-//! unrepresentable by construction: 'self' resolves only against
-//! EnginePlan::self_origin, whose only producer is plan_engine, and
-//! decision carries its visible x-zl-csp marker row
-//! (TranslationDecision::marker, engine_marker).
-//!
-//! Stays TS-side (#615 scope): header application
-//! (applyExperimentalCsp), the memory-only per-client registry and
-//! pure decision layer those seams call.
 pub mod gate;
 pub mod plan;
 pub mod source;

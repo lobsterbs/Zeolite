@@ -1,4 +1,3 @@
-//! white page).
 use zeolite_rewriter::config::RewriteConfig;
 use zeolite_rewriter::encode::Codec;
 use zeolite_rewriter::rewrite_html;
@@ -29,7 +28,6 @@ const ME_HTM: &str = r##"<!DOCTYPE html>
 <img src="https://logincdn.msauth.net/logo.png">
 </body></html>"##;
 
-/** Every /zl/<token> occurrence in the document. */
 fn routes(doc: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = doc;

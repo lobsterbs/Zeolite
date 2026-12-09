@@ -1,18 +1,3 @@
-//! Single-source secret redaction (port of diag.ts
-//! redactSecrets). Every diagnostic path in the engine app funnels
-//! the issue names is unrepresentable here by construction.
-//!
-//! ECMAScript whitespace set (U+00A0, U+2028, U+3000 and friends
-//! one char per step, never one byte.
-//!
-//! Passes, in TS order (all ASCII-case-insensitive):
-//!  1. URL userinfo: scheme://user:pass@ -> scheme://[redacted]@
-//!  2. query secrets: [?&#]key=... for the oauth/captcha key set
-//!  3. authorization + bearer/basic + token -> [redacted]
-//!  4. authorization + any word -> [redacted]
-//!  5. cookie + value -> [redacted]
-//!  6. bare bearer/basic + token -> [redacted]
-//!  7. token/password/secret/api[_-]?key + value -> [redacted]
 fn js_ws(ch: char) -> bool {
     matches!(
         ch,
@@ -27,7 +12,6 @@ fn js_ws(ch: char) -> bool {
     )
 }
 
-/// ECMAScript whitespace, colon, equals.
 fn is_sep(ch: char) -> bool {
     ch == '"' || ch == '\'' || js_ws(ch) || ch == ':' || ch == '='
 }
@@ -44,20 +28,15 @@ fn char_len(b: u8) -> usize {
     }
 }
 
-/// because every scanner advances by whole chars).
 fn char_at(s: &str, k: usize) -> (char, usize) {
     let ch = s[k..].chars().next().unwrap();
     (ch, ch.len_utf8())
 }
 
-/// Redact secrets from any diagnostic string. Linear time, single
-/// allocation per pass, identical output to the TS implementation.
 pub fn redact_secrets(input: &str) -> String {
     let s = redact_url_userinfo(input);
     let s = redact_query_secrets(&s);
     let s = redact_authorization(&s);
-    // #722: any Authorization scheme loses its credential too, not
-    // just bearer/basic ("Mac abc123" included).
     let s = redact_authorization_any_scheme(&s);
 
     // first.
@@ -76,8 +55,6 @@ fn is_scheme_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'+' || b == b'.' || b == b'-'
 }
 
-/// Pass 1: ([a-z][a-z0-9+.-]*://)[^/\s@]+ -> $1[redacted]@
-/// run; a non-letter prefix (1http://) is copied through intact.
 fn redact_url_userinfo(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len() + 16);
@@ -115,9 +92,6 @@ fn redact_url_userinfo(s: &str) -> String {
     out
 }
 
-/// Pass 2: ([?&#]key=)[^&#\s]* -> $1[redacted]; the value may be
-/// empty ("?code=" still redacts). The JS alternation backtracks
-/// the '=' per candidate reproduces exactly.
 fn redact_query_secrets(s: &str) -> String {
     const KEYS: [&str; 12] = [
         "code",
@@ -173,9 +147,6 @@ fn redact_query_secrets(s: &str) -> String {
     out
 }
 
-/// Pass 3: (authorization[sep]+)(bearer|basic)\s+\S+ -> $1[redacted]
-/// (the whole authorization value: redacting only the scheme word
-/// would leave the credential in diagnostic text).
 fn redact_authorization(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     let lbytes = lower.as_bytes();
@@ -235,7 +206,6 @@ fn redact_authorization(s: &str) -> String {
     out
 }
 
-/// optional whitespace run plus one more word (the credential).
 fn redact_authorization_any_scheme(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     let lbytes = lower.as_bytes();
@@ -296,9 +266,6 @@ fn redact_authorization_any_scheme(s: &str) -> String {
     out
 }
 
-/// Passes 5 and 7: (keyword[sep]+)(value-class)+ -> $1[redacted]
-/// One shared scanner: keyword, one-or-more separator chars, then
-/// single position, which copying one char reproduces.
 fn keyword_value_pass(s: &str, keywords: &[&str], is_value: impl Fn(char) -> bool) -> String {
     let lower = s.to_ascii_lowercase();
     let lbytes = lower.as_bytes();
@@ -346,7 +313,6 @@ fn keyword_value_pass(s: &str, keywords: &[&str], is_value: impl Fn(char) -> boo
     out
 }
 
-/// Pass 6: ((?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]+ -> $1[redacted]
 fn redact_bearer_token(s: &str) -> String {
     let lower = s.to_ascii_lowercase();
     let lbytes = lower.as_bytes();

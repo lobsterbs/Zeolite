@@ -1,36 +1,11 @@
-//! Streaming CSS url() rewriting for <style> blocks, inline style
-//! attributes and standalone stylesheets. One scan, two faces:
-//! - `rewrite_stylesheet`: one-shot over a complete string (style
-//!   blocks are raw-text within the HTML stream anyway);
-//! - `CssRewriter`: incremental, for streamed stylesheet bodies. Only
-//!   `url(`/`@import` prefix) is retained between chunks, so a
-//!   chunk-split stylesheet rewrites byte-identically to the one-shot
-//!   pass.
-//!
-//! Issue #36 coverage:
-//! - `@import url(...)` and `@import "..."` (string) forms;
-//!   rewritten - it is text, not a fetch);
-//!   are resolved before rewriting;
-//! - `data:`/other opaque URLs and fragment-only references pass
-//!   through verbatim, unwrapped;
-//!   than producing a mangled URL.
-/// Rewrite every `url(...)` token and `@import "..."` string through
-/// `enc`.
 pub fn rewrite_stylesheet(css: &str, enc: &dyn Fn(&str) -> String) -> String {
     scan(css, enc, true, None, &mut 0).0
 }
 
-/// Incremental url() rewriter for streamed stylesheets.
 pub struct CssRewriter {
-    /// Retained bytes: from the start of a possibly-incomplete token
-    /// seen so far.
     tail: String,
-    /// The byte immediately preceding `tail` in the original stream
-    /// boundary-checked against this byte, not against a missing
-    /// buffer predecessor.
     prev: Option<u8>,
 
-    /// scanned once instead of once per chunk.
     resume: usize,
     enc: Box<dyn Fn(&str) -> String>,
 }
@@ -65,9 +40,6 @@ impl CssRewriter {
     fn scan_chunk(&mut self, data: String) -> String {
         let prev = self.prev;
         match scan(&data, &self.enc, false, prev, &mut self.resume) {
-            // All input consumed: the next chunk starts after this
-            // data last byte. Empty input consumes nothing, so the
-            // carried byte stays (#507).
             (out, None) => {
                 if let Some(last) = data.as_bytes().last() {
                     self.prev = Some(*last);
@@ -87,9 +59,6 @@ impl CssRewriter {
         }
     }
 
-    /// End of stream: flush retained bytes. A `url(`/`@import` that
-    /// never completed is copied verbatim, exactly like the one-shot
-    /// pass over the same complete input.
     pub fn finish(&mut self) -> String {
         let data = std::mem::take(&mut self.tail);
         let prev = self.prev;
@@ -97,14 +66,12 @@ impl CssRewriter {
     }
 }
 
-/// of the token (one past the `)`).
 enum UrlTok<'a> {
     Complete { inner: &'a str, end: usize },
 
     Open,
 }
 
-/// the token (one past the closing quote).
 enum ImportTok<'a> {
     Str {
         body: &'a str,
@@ -112,16 +79,11 @@ enum ImportTok<'a> {
         end: usize,
     },
 
-    /// the caller emits the `@import` prefix and continues scanning.
     UrlForm,
-    /// `@import` matched but the quoted target is still open.
     Open,
-    /// Not an import after all: copy verbatim.
     NotImport,
 }
 
-/// Shared scanner. Returns the rewritten output and, when `final_scan`
-/// the image-set branch chunk-independent (#507).
 fn scan(
     data: &str,
     enc: &dyn Fn(&str) -> String,
@@ -139,8 +101,6 @@ fn scan(
     while i < bytes.len() {
         let b = bytes[i];
 
-        // carried from the consumed prefix instead of assuming a
-        // token boundary at index 0.
         let ident_boundary = if i > 0 {
             !is_ident_byte(bytes[i - 1])
         } else {
@@ -245,9 +205,6 @@ fn scan(
                 }
             }
         } else if b == b'\'' || b == b'"' {
-            // Top-level CSS string (selector content, @charset, font
-            // families...): copy verbatim, escapes honored, so
-            // url(/@import text inside string content is never touched.
             let skip = if i == 0 { resume_in } else { 0 };
             match scan_string(bytes, i, skip) {
                 Ok(end) => {
@@ -268,8 +225,6 @@ fn scan(
                 return (out, Some(i));
             }
             if i + 1 < bytes.len() && bytes[i + 1] == b'*' && !no_comment_close {
-                // Top-level comment: copy verbatim (a url( inside a
-                // comment is text, not a fetch).
                 match data[i + 2..].find("*/") {
                     Some(c) => {
                         let end = i + 2 + c + 2;
@@ -281,8 +236,6 @@ fn scan(
                         if !final_scan {
                             return (out, Some(i));
                         }
-                        // No "*/" after here means none after any
-                        // later "/*" either; stop searching.
                         no_comment_close = true;
                     }
                 }
@@ -296,7 +249,6 @@ fn scan(
     (out, None)
 }
 
-/// stylesheet ever needs a longer rewritten URL.
 const MAX_TOKEN: usize = 16 * 1024;
 
 fn window(s: &str) -> &str {
@@ -310,7 +262,6 @@ fn window(s: &str) -> &str {
     &s[..end]
 }
 
-/// Scan a `url(...)` token. `s` starts with `url(` (case-insensitive).
 fn scan_url(s: &str) -> UrlTok<'_> {
     // Skip whitespace and comments between "url(" and the value.
     let j = match skip_ws_comments(s, 4) {
@@ -363,8 +314,6 @@ fn scan_url(s: &str) -> UrlTok<'_> {
     }
 }
 
-/// Scan an `@import` prefix. `s` starts with `@import`
-/// (case-insensitive).
 fn scan_import(s: &str) -> ImportTok<'_> {
     let j = match skip_ws_comments(s, 7) {
         Some(j) => j,
@@ -421,7 +370,6 @@ fn image_set_end(s: &str, open_end: usize) -> Option<usize> {
     None
 }
 
-/// strings. url() candidates use the normal URL scanner.
 fn push_image_set(out: &mut String, s: &str, open_end: usize, enc: &dyn Fn(&str) -> String) {
     out.push_str(&s[..open_end]);
     let b = s.as_bytes();
@@ -490,7 +438,6 @@ fn push_image_set(out: &mut String, s: &str, open_end: usize, enc: &dyn Fn(&str)
     }
 }
 
-/// is still open.
 fn scan_string(bytes: &[u8], from: usize, skip: usize) -> Result<usize, usize> {
     let quote = bytes[from];
     let mut k = from + 1 + skip.saturating_sub(1);
@@ -511,8 +458,6 @@ fn scan_string(bytes: &[u8], from: usize, skip: usize) -> Result<usize, usize> {
     Err(k)
 }
 
-/// Advance past ASCII whitespace and `/*...*/` comments starting at
-/// `from`. None when a comment is still open (more data may close it).
 fn skip_ws_comments(s: &str, from: usize) -> Option<usize> {
     let b = s.as_bytes();
     let mut j = from;
@@ -529,8 +474,6 @@ fn skip_ws_comments(s: &str, from: usize) -> Option<usize> {
     }
 }
 
-/// complete token slice (used verbatim for every pass-through shape);
-/// `inner` is the raw value between the parens/quotes.
 fn push_url(out: &mut String, original: &str, inner: &str, enc: &dyn Fn(&str) -> String) {
     let trimmed = trim_url_edges(inner);
     // Documented fallbacks, emitted verbatim: empty url(), a comment
@@ -553,8 +496,6 @@ fn push_url(out: &mut String, original: &str, inner: &str, enc: &dyn Fn(&str) ->
     out.push_str("')");
 }
 
-/// Append a rewritten `@import "..."`. `original` is the complete
-/// `@import "..."` slice for the pass-through shapes.
 fn push_import(
     out: &mut String,
     body: &str,
@@ -578,7 +519,6 @@ fn push_import(
     out.push(quote as char);
 }
 
-/// (detected by the caller).
 fn trim_url_edges(s: &str) -> &str {
     let mut t = s.trim();
     loop {
@@ -599,7 +539,6 @@ fn trim_url_edges(s: &str) -> &str {
     }
 }
 
-/// (anything but http/https, e.g. data:, blob:, about:).
 fn is_opaque_scheme(u: &str) -> bool {
     if let Some(ci) = u.find(':') {
         let sch = &u[..ci];
@@ -610,8 +549,6 @@ fn is_opaque_scheme(u: &str) -> bool {
     false
 }
 
-/// whitespace char consumed, per CSS). Invalid code points (including
-/// 0) become U+FFFD; a lone trailing backslash is dropped.
 fn css_unescape(s: &str) -> String {
     let chars: Vec<(usize, char)> = s.char_indices().collect();
     let mut out = String::with_capacity(s.len());
@@ -644,8 +581,6 @@ fn css_unescape(s: &str) -> String {
                 char::from_u32(cp).unwrap_or('\u{fffd}')
             };
             out.push(c);
-            // One whitespace char right after the hex digits belongs
-            // to the escape.
             if j < chars.len() && chars[j].1.is_ascii_whitespace() {
                 j += 1;
             }
@@ -720,8 +655,6 @@ mod tests {
         format!("[{}]", u)
     }
 
-    /// (Real chunks always end on char boundaries: TextDecoder with
-    /// stream:true never splits a code point.)
     fn chunked_eq(css: &str, splits: &[usize]) {
         for &s in splits {
             let (a, b) = css.split_at(s);
@@ -769,15 +702,11 @@ mod tests {
             .collect()
     }
 
-    /// into one: the streaming pass boundary-checks against the
-    /// carried byte, not the missing buffer predecessor.
     #[test]
     fn image_set_identifier_tail_is_chunk_invariant() {
         let css = r#"}}//h.example/px.pngimage-set("a.png" 1x, 'b' 2x)"#;
         assert_eq!(rewrite_stylesheet(css, &enc), css);
         chunked_eq(css, &all_splits(css));
-        // A real boundary still rewrites, including when the split
-        // lands directly before the token.
         let real = r#";image-set("a.png" 1x)"#;
         assert_eq!(
             rewrite_stylesheet(real, &enc),
@@ -928,8 +857,6 @@ mod tests {
 
     #[test]
     fn streaming_holds_open_comment_and_string() {
-        // comment boundary held across chunks: neither may let the
-        // url( inside them be rewritten as a fetch.
         let mut r = CssRewriter::new(Box::new(enc));
         assert_eq!(r.process("a{content:\"/*"), "a{content:");
         assert_eq!(
@@ -952,9 +879,6 @@ mod tests {
 
     #[test]
     fn multibyte_after_token_start_does_not_panic() {
-        // #178: the url(/@import prefix checks sliced &str at fixed
-        // byte offsets; a multibyte character straddling the cut
-        // panicked the wasm call. They must compare bytes.
         let css = "a{u\u{1f600}rl(}b{@impo\u{1f600}rt}";
         assert_eq!(rewrite_stylesheet(css, &enc), css);
         let mut r = CssRewriter::new(Box::new(enc));

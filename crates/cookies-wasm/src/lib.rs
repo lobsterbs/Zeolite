@@ -1,16 +1,3 @@
-//! #614 wiring: the wasm-bindgen wrapper over zeolite-cookies.
-//!
-//! by namespace key. The TS seam (cookies.ts) keeps persistence,
-//! profile assignment and every facade surface; it calls these
-//! rewriter/seam/adblock precedents.
-//!
-//! Boundary contract: every export is strings-in/JSON-out with
-//! the camelCase cookie shape the TS seam already stores
-//! (name, value, domain, hostOnly, path, secure, httpOnly,
-//! TS arm maps outcomes without translation. The public-suffix
-//! widen the Domain gate.
-//!
-//! arm can note evictions exactly like its own sweepJarLimits.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -22,14 +9,10 @@ use zeolite_cookies::url::parse_http_url;
 use zeolite_cookies::{Cookie, Reject, SameSite, StoreOutcome};
 
 thread_local! {
-    /// One Profile per cookie namespace (the TS namespace strings:
-    /// "default", "client:...:...", "legacy:...", the unbound one).
     static REGISTRY: RefCell<BTreeMap<String, Profile>> = const { RefCell::new(BTreeMap::new()) };
-    /// The tldts predicate injected at init. None fails closed.
     static PSL: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
 }
 
-/// The injected PSL predicate. Unset, throwing or non-boolean
 fn is_public_suffix(domain: &str) -> bool {
     PSL.with(|cell| {
         let f = cell.borrow().clone();
@@ -41,7 +24,6 @@ fn is_public_suffix(domain: &str) -> bool {
     })
 }
 
-/// missing namespace answer None and the caller fails safe.
 fn with_ns<R>(ns: &str, init: bool, f: impl FnOnce(&mut Profile) -> R) -> Option<R> {
     REGISTRY.with(|cell| {
         let mut reg = cell.borrow_mut();
@@ -80,7 +62,6 @@ fn cookie_json(c: &Cookie) -> Value {
     })
 }
 
-/// storage fields (value included) is dropped, never admitted.
 fn cookie_from_json(v: &Value) -> Option<Cookie> {
     let name = v.get("name")?.as_str()?;
     let value = v.get("value")?.as_str()?;
@@ -120,7 +101,6 @@ fn cookie_from_json(v: &Value) -> Option<Cookie> {
     })
 }
 
-/// name so the TS arm can shape its SetCookieResult.
 fn header_name(header: &str) -> String {
     let first = header.split(';').next().unwrap_or("");
     let pair = first.trim();
@@ -149,9 +129,6 @@ fn reject_str(r: &Reject) -> &'static str {
     }
 }
 
-/// The SetCookieResult shape the TS arm consumes: stored carries
-/// evicted list; deleted carries the earliest-created retired copy
-/// string.
 fn outcome_json(name: &str, out: &StoreOutcome, evicted: &[Cookie]) -> Value {
     match out {
         StoreOutcome::Stored {
@@ -193,8 +170,6 @@ fn empty_counts_json() -> String {
     json!({"jars": 0, "cookies": 0, "conflicts": 0}).to_string()
 }
 
-/// One namespace as the import/export shape: [[bucketId,
-/// [cookie, ...]], ...] in bucket-key order.
 fn profile_entries(p: &Profile) -> Value {
     Value::Array(
         p.buckets()
@@ -208,7 +183,6 @@ pub fn set_psl(f: js_sys::Function) {
     PSL.with(|cell| *cell.borrow_mut() = Some(f));
 }
 
-/// order. Malformed arguments fail safe: no admissions, [].
 #[wasm_bindgen(js_name = "storeBatch")]
 pub fn store_batch(
     ns: &str,
@@ -245,7 +219,6 @@ pub fn store_batch(
     .unwrap_or_else(|| "[]".to_string())
 }
 
-/// reschedules persistence when purged is non-empty).
 #[wasm_bindgen(js_name = "matchRequest")]
 pub fn match_request_js(ns: &str, request_url: &str, now: f64) -> String {
     let Some(origin) = parse_http_url(request_url) else {
@@ -262,8 +235,6 @@ pub fn match_request_js(ns: &str, request_url: &str, now: f64) -> String {
     .unwrap_or_else(empty_match_json)
 }
 
-/// The document.cookie oracle: matched cookies in 5.4 order, no
-/// HttpOnly, no expired.
 #[wasm_bindgen(js_name = "matchDocument")]
 pub fn match_document_js(ns: &str, page_url: &str, now: f64) -> String {
     let Some(origin) = parse_http_url(page_url) else {
@@ -284,8 +255,6 @@ pub fn match_document_js(ns: &str, page_url: &str, now: f64) -> String {
     })
 }
 
-/// The 6.1 capacity sweep without protection (the persist seam's
-/// contract). Returns the removed cookies.
 #[wasm_bindgen(js_name = "sweep")]
 pub fn sweep_js(ns: &str, now: f64) -> String {
     with_ns(ns, false, |p| {
@@ -300,8 +269,6 @@ pub fn sweep_js(ns: &str, now: f64) -> String {
     .unwrap_or_else(|| "[]".to_string())
 }
 
-/// Retire identities wherever they live in the namespace; every
-/// matching cookie dies. Returns how many were removed.
 #[wasm_bindgen(js_name = "removeIdentities")]
 pub fn remove_identities_js(ns: &str, ids_json: &str) -> usize {
     let Ok(arr) = serde_json::from_str::<Vec<Value>>(ids_json) else {
@@ -321,7 +288,6 @@ pub fn remove_identities_js(ns: &str, ids_json: &str) -> usize {
     with_ns(ns, false, |p| p.remove_identities(&ids)).unwrap_or(0)
 }
 
-/// One namespace exported as [[bucketId, [cookie, ...]], ...].
 #[wasm_bindgen(js_name = "exportNs")]
 pub fn export_ns_js(ns: &str) -> String {
     REGISTRY.with(|cell| {
@@ -333,7 +299,6 @@ pub fn export_ns_js(ns: &str) -> String {
     })
 }
 
-/// Every namespace: { ns: [[bucketId, [cookie, ...]], ...] }.
 #[wasm_bindgen(js_name = "exportAll")]
 pub fn export_all_js() -> String {
     REGISTRY.with(|cell| {
@@ -346,9 +311,6 @@ pub fn export_all_js() -> String {
     })
 }
 
-/// Replace a whole namespace from the export shape. Malformed
-/// records are dropped, never admitted; empty buckets drop, like
-/// cookies the namespace now holds.
 #[wasm_bindgen(js_name = "replaceNs")]
 pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
     let Ok(entries) = serde_json::from_str::<Vec<Value>>(entries_json) else {
@@ -373,8 +335,6 @@ pub fn replace_ns_js(ns: &str, entries_json: &str) -> usize {
     .unwrap_or(0)
 }
 
-/// Session-import merge (jarMerge): bucket-local conflicts resolve
-/// by the rule ("import-wins" default, "keep-newest" the other).
 #[wasm_bindgen(js_name = "mergeNs")]
 pub fn merge_ns_js(ns: &str, entries_json: &str, rule: &str) -> String {
     let rule = match rule {
@@ -404,7 +364,6 @@ pub fn merge_ns_js(ns: &str, entries_json: &str, rule: &str) -> String {
     .unwrap_or_else(empty_counts_json)
 }
 
-/// Clear one namespace; returns { jars, cookies } counts.
 #[wasm_bindgen(js_name = "clearNs")]
 pub fn clear_ns_js(ns: &str) -> String {
     with_ns(ns, false, |p| {
@@ -414,13 +373,11 @@ pub fn clear_ns_js(ns: &str) -> String {
     .unwrap_or_else(|| json!({"jars": 0, "cookies": 0}).to_string())
 }
 
-/// Clear one origin bucket; returns how many cookies died.
 #[wasm_bindgen(js_name = "clearBucket")]
 pub fn clear_bucket_js(ns: &str, bucket: &str) -> usize {
     with_ns(ns, false, |p| p.clear_bucket(bucket)).unwrap_or(0)
 }
 
-/// namespace's buckets (#337/#49); { jars, cookies } JSON.
 #[wasm_bindgen(js_name = "clearScoped")]
 pub fn clear_scoped_js(ns: &str, host: &str) -> String {
     with_ns(ns, false, |p| {

@@ -1,26 +1,15 @@
-//! Public/private key authentication extension (0x03).
-//!
-//! Flow: the server INFO lists the extension with
-//! [required u8][algorithms bitmask u8][challenge bytes]. The client signs
-//! the challenge with Ed25519 and replies with
-//! [user_len u8][user][algorithm u8][pubkey hash 32B][signature].
-//! On failure the server sends CLOSE(0xc1).
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rand::RngCore;
 
 pub const ED25519_MASK: u8 = 0b0000_0001;
 
-/// Server-side key-auth state for one handshake.
 pub struct KeyAuth {
     required: bool,
-    /// Allowed verifying keys with their owners.
     keys: Vec<(String, VerifyingKey)>,
-    /// Active challenge issued to the client.
     challenge: Vec<u8>,
 }
 
 impl KeyAuth {
-    /// Prepare a handshake: generate a fresh 64-byte challenge.
     pub fn new(required: bool, keys: Vec<(String, VerifyingKey)>) -> Self {
         let mut challenge = vec![0u8; 64];
         rand::thread_rng().fill_bytes(&mut challenge);
@@ -39,13 +28,10 @@ impl KeyAuth {
         &self.challenge
     }
 
-    /// Server INFO metadata for this extension.
     pub fn info_metadata(&self) -> Vec<u8> {
         wisp_core::extension::key_auth_server(self.required, ED25519_MASK, &self.challenge)
     }
 
-    /// Verify the client response payload:
-    /// [user_len u8][user][algorithm u8][pubkey_hash 32B][signature (rest)].
     pub fn verify_payload(&self, payload: &[u8]) -> bool {
         let Some((username, algorithm, pubkey_hash, signature)) = decode_client(payload) else {
             return false;
@@ -74,7 +60,6 @@ impl KeyAuth {
     }
 }
 
-/// Decode the client key-auth message.
 pub fn decode_client(payload: &[u8]) -> Option<(String, u8, &[u8], &[u8])> {
     if payload.is_empty() {
         return None;

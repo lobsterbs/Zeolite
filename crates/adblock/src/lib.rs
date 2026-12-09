@@ -1,6 +1,3 @@
-//! zeolite-adblock: the Rust adblock filter engine for Zeolite (#613).
-//!
-//! executed.
 use adblock::lists::ParseOptions;
 use adblock::request::Request;
 use adblock::{Engine, FilterSet};
@@ -10,16 +7,12 @@ use wasm_bindgen::prelude::*;
 
 mod resources;
 
-/// ||doubleclick.net^$xhr rule uBlock Origin ships in filters-2021.
 const CANARY_URL: &str = "https://adserver.doubleclick.net/adj/zeolite";
 const CANARY_SOURCE: &str = "https://example.com/";
 
-/// The outcome of one network request check.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct NetworkDecision {
-    /// Whether the request must be blocked.
     pub matched: bool,
-    /// Whether an exception rule matched, preventing the block.
     pub exception: bool,
 
     pub redirect: Option<String>,
@@ -27,13 +20,10 @@ pub struct NetworkDecision {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CosmeticDecision {
-    /// Whether any cosmetic action applies to this page.
     pub active: bool,
 
     pub style: String,
-    /// Procedural or scriptlet rules seen and refused, never executed.
     pub unsupported: usize,
-    /// Whether the page opted out of generic cosmetic hiding.
     pub generichide: bool,
 }
 
@@ -88,7 +78,6 @@ impl AdblockEngine {
         })
     }
 
-    /// parsed, which callers must treat as no match.
     pub fn check_network(
         &self,
         url: &str,
@@ -105,7 +94,6 @@ impl AdblockEngine {
         })
     }
 
-    /// Builds the specific cosmetic decision for one page URL.
     pub fn cosmetic(&self, url: &str) -> CosmeticDecision {
         let found = self.engine.url_cosmetic_resources(url);
         let style = css_rules(found.hide_selectors.iter().cloned().collect());

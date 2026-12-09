@@ -1,9 +1,3 @@
-//! Cross-bucket jar-profile semantics, ported from the TS seams
-//! (cookies.ts): identity, replacement and per-domain capacity
-//! flat-jar torture suite (tests/torture.rs) covers the pure
-//! semantics; this file pins the bucketed behaviors the wasm
-//! registry ships, including the sibling-duplicate collapse the
-//! TS seams perform over pre-fix admissions and imports.
 use zeolite_cookies::jar::{Cookie, Reject, StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL};
 use zeolite_cookies::profile::{CookieIdentity, MergeRule, Profile};
 use zeolite_cookies::url::parse_http_url;
@@ -30,7 +24,6 @@ fn rejected(outcome: &StoreOutcome) -> &Reject {
     }
 }
 
-/* A host-only cookie template for the a.example origin. */
 fn host_cookie(name: &str, value: &str, created: i64) -> Cookie {
     Cookie {
         name: name.to_string(),
@@ -46,7 +39,6 @@ fn host_cookie(name: &str, value: &str, created: i64) -> Cookie {
     }
 }
 
-/* A Domain=example cookie template (session, path /). */
 fn domain_cookie(name: &str, value: &str, created: i64) -> Cookie {
     Cookie {
         name: name.to_string(),
@@ -158,7 +150,6 @@ fn script_writes_never_touch_httponly_identities() {
         *rejected(&p.store("A", &o, "k=2", true, LATER, never_psl)),
         Reject::HttpOnlyScriptWrite
     );
-    /* The HttpOnly cookie survived both script attempts. */
     let mut survived: Vec<String> = Vec::new();
     for (_, list) in p.buckets() {
         for c in list {
@@ -168,7 +159,6 @@ fn script_writes_never_touch_httponly_identities() {
         }
     }
     assert_eq!(survived, vec!["1".to_string()]);
-    /* Only a server response retires it. */
     assert!(matches!(
         p.store("A", &o, "k=; Max-Age=0", false, 3 * LATER, never_psl),
         StoreOutcome::Deleted { .. }
@@ -248,8 +238,6 @@ fn sweep_counts_per_domain_across_buckets() {
     let mut p = Profile::new();
     let a = origin("https://a.example.com/");
     let b = origin("https://b.example.com/");
-    /* COOKIE_MAX_PER_DOMAIN live Domain=example cookies across two
-    buckets. */
 
     for i in 0..COOKIE_MAX_PER_DOMAIN {
         let h = format!("k{}=v; Domain=example.com; Path=/", i);
@@ -259,7 +247,6 @@ fn sweep_counts_per_domain_across_buckets() {
             assert!(found(&p.store("B", &b, &h, false, NOW, never_psl)));
         }
     }
-    /* The cap+1-th, expiring soonest, must be evicted cross-bucket. */
     assert!(found(&p.store(
         "B",
         &b,
@@ -387,7 +374,6 @@ fn match_request_purges_expired_and_reports_them() {
     assert_eq!(purged[0].name, "dead");
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].name, "live");
-    /* The purge stuck. */
     let (_, purged2) = p.match_request(&req, NOW + 2001);
     assert!(purged2.is_empty());
 }

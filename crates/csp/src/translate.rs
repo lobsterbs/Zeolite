@@ -62,7 +62,6 @@ pub fn plan_translation(raw: &str, report_only: bool) -> TranslationDecision {
             reason: UnsupportedReason::ReportOnly,
         };
     }
-    /* Byte length, like the TextEncoder measure in TS. */
     if raw.len() > MAX_POLICY_BYTES {
         return Unsupported {
             reason: UnsupportedReason::Oversize,

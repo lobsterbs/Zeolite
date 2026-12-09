@@ -1,19 +1,8 @@
-//! #614: the cookies torture suite ported from cookies-torture.mjs.
-//!
-//! Row-for-row port of the TS specification tests: every date
-//! grammar shape, the storage-step identity semantics, expiry
-//! eviction policy. Not ported here (they test TS machinery
-//! rows (TS notify), the persistence/IndexedDB rows (TS), the
-//! zl:importSession seam rows (TS), and the tough-cookie fuzz
-//! differential (needs tough-cookie in the runner). The wasm
-//! wiring lands in a follow-up.
 use zeolite_cookies::{
     parse_cookie_date, parse_http_url, parse_set_cookie, Jar, Origin, Reject, SetCookie,
     StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
 };
 
-/// Fixed clock: 2025-01-01, inside the corpus's valid window
-/// (before the 2031 future-Expires rows, after every stale one).
 const NOW: i64 = 1_735_689_600_000;
 
 const NO_PS: fn(&str) -> bool = |_| false;
@@ -49,10 +38,6 @@ fn rejected(o: StoreOutcome) -> Reject {
     }
 }
 
-/* ---------------- 5.1.1 date grammar ---------------- */
-
-/// (input, expected epoch millis). Every corpus row verified
-/// against the TS parser output.
 const DATE_OK: &[(&str, i64)] = &([
     ("Sun, 06 Nov 1994 08:49:37 GMT", 784_111_777_000),
     ("Sunday, 06-Nov-94 08:49:37 GMT", 784_111_777_000),
@@ -111,8 +96,6 @@ fn date_corpus_rejects() {
         assert_eq!(parse_cookie_date(input), None, "input: {}", input);
     }
 }
-
-/* ---------------- identity and replacement ---------------- */
 
 #[test]
 fn identity_is_scheme_and_port_blind_but_not_host_blind() {
@@ -217,15 +200,12 @@ fn httponly_blocks_script_writes_not_server_writes() {
         Reject::HttpOnlyScriptWrite
     );
     assert_eq!(jar.cookies()[0].value, "1");
-    /* a server write replaces it fine */
     assert!(matches!(
         store(&mut jar, "https://a.example/", "s=3"),
         StoreOutcome::Stored { replaced: true, .. }
     ));
     assert_eq!(jar.cookies()[0].value, "3");
 }
-
-/* ---------------- expiry precedence ---------------- */
 
 #[test]
 fn max_age_wins_over_stale_expires() {
@@ -279,8 +259,6 @@ fn future_expires_stores() {
 
     assert_eq!(stored(o).expires, NOW + 34_560_000_000);
 }
-
-/* ---------------- attach oracle ---------------- */
 
 #[test]
 fn host_only_cookies_do_not_scope_to_subdomains() {
@@ -378,7 +356,6 @@ fn expired_cookies_purged_from_headers() {
         jar.header_for(&org("https://a.example/"), NOW + 2_000),
         None
     );
-    /* document oracle skips expired too */
     let mut jar2 = Jar::new();
     jar2.store(
         &org("https://a.example/"),
@@ -404,8 +381,6 @@ fn creation_order_breaks_path_ties() {
         Some("x=1; y=1")
     );
 }
-
-/* ---------------- prefix rules ---------------- */
 
 #[test]
 fn host_prefix_deletion_cannot_break_the_rules() {
@@ -445,7 +420,6 @@ fn prefixes_require_secure() {
         store(&mut jar, "https://a.example/", "__Host-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
     ));
-    /* __Host- also demands host-only at root */
     assert_eq!(
         rejected(store(
             &mut jar,
@@ -484,14 +458,11 @@ fn secure_from_insecure_origin_refused() {
         rejected(store(&mut jar, "http://a.example/", "s=1; Secure")),
         Reject::SecureFromInsecureOrigin
     );
-    /* loopback exception, the TS engine's stance */
     assert!(matches!(
         store(&mut jar, "http://localhost:6002/", "s=1; Secure"),
         StoreOutcome::Stored { .. }
     ));
 }
-
-/* ---------------- facade boundary (#599) ---------------- */
 
 #[test]
 fn bare_parts_never_smuggle_attributes() {
@@ -509,8 +480,6 @@ fn bare_parts_never_smuggle_attributes() {
     assert!(sc2.secure);
     assert_eq!(sc2.value, "1");
 }
-
-/* ---------------- 6.1 limits and eviction (#598) ---------------- */
 
 fn store_n(jar: &mut Jar, host: &str, n: usize, header: impl Fn(usize) -> String) {
     let o = org(&format!("https://{}/", host));
@@ -548,7 +517,6 @@ fn per_domain_cap_evicts_soonest_expiry() {
 #[test]
 fn fresh_cookie_survives_its_own_admission() {
     let mut jar = Jar::new();
-    /* fill the domain with session cookies */
     store_n(&mut jar, "a.example", COOKIE_MAX_PER_DOMAIN, |i| {
         format!("s{}=1", i)
     });
@@ -600,7 +568,6 @@ fn total_cap_evicts_earliest_created_overall() {
 #[test]
 fn size_cap_in_bytes_and_deletion_exempt() {
     let mut jar = Jar::new();
-    /* 4096 bytes of name+value passes, 4097 refuses */
     let ok_val = "x".repeat(4096 - 1);
     assert!(matches!(
         store(&mut jar, "https://a.example/", &format!("k={}", ok_val)),
@@ -615,7 +582,6 @@ fn size_cap_in_bytes_and_deletion_exempt() {
         )),
         Reject::Size
     );
-    /* an oversized deletion is never size-gated */
     assert!(matches!(
         store(
             &mut jar,
@@ -643,8 +609,6 @@ fn duplicate_identities_collapse_on_replacement() {
     assert_eq!(jar.cookies().len(), 1);
     assert_eq!(jar.cookies()[0].value, "2");
 }
-
-/* ---------------- misc gates ---------------- */
 
 #[test]
 fn malformed_and_control_character_headers_refused() {
@@ -675,7 +639,6 @@ fn empty_domain_suffix_rules_hold() {
         )),
         Reject::Domain
     );
-    /* single-label Domain different from host is refused */
     assert_eq!(
         rejected(store(
             &mut jar,

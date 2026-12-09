@@ -1,13 +1,3 @@
-//! Streaming HTML rewriter.
-//!
-//! Incremental, rewrite-in-emit tokenizer. `process(chunk)` consumes as
-//! `finish()` arrives.
-//!
-//! ever retained across chunk boundaries.
-//!
-//! cfg.block_hosts are dropped entirely, so the request never fires)
-//! and injection hooks (per-site extra <script>s emitted right after
-//! the bootstrap).
 pub mod css;
 pub mod importmap;
 pub mod url_attrs;
@@ -17,16 +7,9 @@ use crate::encode::resolve;
 
 const DROP_RAW_CAP: usize = 256 * 1024;
 
-/// rewrite candidate: it serves byte-identical (streaming candidate
-/// passthrough), fail-open exactly like the location pass's size cap.
-/// Matches the location pass's legacy AST ceiling.
 const RAW_PASS_CAP: usize = 2 * 1024 * 1024;
 
-/// retained bytes emit verbatim as text and the stream
-/// resynchronizes, so tag-state retention stays bounded.
 const TAG_HOLD_CAP: usize = 256 * 1024;
-/// #819: cap on collected speculative-prefetch candidates per document
-/// rewrite; the SW drains them after every wasm pass.
 const PREFETCH_MAX: usize = 512;
 
 fn json_str_into(s: &str, out: &mut String) {
@@ -44,30 +27,17 @@ fn json_str_into(s: &str, out: &mut String) {
     out.push('"');
 }
 
-/// #456 passthrough carry: bytes this close to the end of the buffer
-/// are re-scanned on the next chunk, so no close or escape token can
-/// be split across chunk boundaries. At least the longest token
-/// ("</script" plus terminator) so a straddling marker always lands.
 const RAW_PASS_CARRY: usize = 16;
 
-/// Tokenizer state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum St {
     Text,
-    /// Inside <tag ...>, until the closing '>'.
     Tag,
-    /// Inside <script>/<style> raw text until the matching close tag.
-    /// The whole raw block is held until its close tag arrives: the JS
-    /// and CSS passes are single-shot over a complete block, and a
-    /// split literal would rewrite incorrectly. Scripts execute only
-    /// after their block closes, so this does not delay first paint.
     Raw,
     Comment,
     Doctype,
 }
 
-/// Tags whose entire element is dropped when its URL attribute points
-/// at a blocked host.
 const BLOCKABLE: &[&str] = &[
     "script", "img", "iframe", "link", "source", "video", "audio", "embed", "track", "object",
 ];
@@ -75,90 +45,29 @@ const BLOCKABLE: &[&str] = &[
 pub struct Rewriter {
     location_events: std::cell::RefCell<Vec<&'static str>>,
     cfg: RewriteConfig,
-    /// Real destination URL of the page being rewritten (page base).
     base: String,
-    /// #525: the base exactly as first set, before any <base href>
-    /// folds it: the document URL for inline module meta reads.
     doc_base: String,
     st: St,
     buf: String,
-    /// Lowercase name of the current tag while in Tag/Raw state.
     cur_tag: String,
-    /// #369: the current <script> is executable JavaScript by its type.
     cur_script_js: bool,
-    /// #554: the current <script> is an import map document by its type.
     cur_script_importmap: bool,
-    /// The element being entered was dropped (blocked host): its raw
-    /// content and close tag must be swallowed, not emitted.
     drop_raw: bool,
-    /// #619: nesting depth of open <svg>/<math> subtrees; their
-    /// foreign content honors self-closing on raw-text elements.
     foreign_depth: usize,
     injected: bool,
-    /// A <base href> has been seen: per HTML only the FIRST base
-    /// element with a non-empty href folds, later ones are ignored
-    /// (issue #36).
     base_seen: bool,
-    /// srcdoc nesting depth: recursive sub-document rewrites are
-    /// depth-capped so pathological input cannot recurse unbounded.
     depth: u8,
-    /// #456: this raw element is past RAW_PASS_CAP and serves
-    /// verbatim; raw_pass_scan keeps locating the close tag without
-    /// retaining the body.
     raw_pass: bool,
-    /// Escaped-state flags mirroring find_script_close, advanced only
-    /// over fully processable bytes so a re-scanned carry can never
-    /// double-apply a transition.
     raw_pass_escaped: bool,
     raw_pass_double: bool,
-    /// A terminated close marker was held; the buffer waits for its
-    /// closing '>'.
     raw_pass_closing: bool,
-    /// Where the next close-tag search of the retained raw body can
-    /// resume (byte offset, script escaped flags). Set only when a
-    /// search found nothing and the buffer was left untouched, taken on
-    /// the next chunk: without it every chunk rescanned the whole body,
-    /// so a 2 MB inline script in 16 KB chunks cost ~128 MB of scanning.
     raw_hint: Option<(usize, bool, bool)>,
-    /// #529: opt-in token-level decision tracing. None = tracing off
-    /// (the default): record() checks this first and allocates
-    /// nothing. RefCell because the encode helpers take &self.
     trace: std::cell::RefCell<Option<crate::trace::TraceAgg>>,
-    /// #618: when false, the URL-literal pass runs even on
-    /// origin-pinning bodies (the caller decided the owner page
-    /// needs it). Default true = the #449 skip.
     origin_pinning_skip: bool,
-    /// #714: per-site opt-in (#714 token-diff, `js-literal-unescape`):
-    /// URL literals carrying JSON-style \uXXXX escapes unescape
-    /// before the URL probe (the ds:5 CheckConnection handshake
-    /// literal). Default off = the verbatim bail, byte-identical.
     literal_unescape: bool,
-    /// #726/#708: per-site opt-in (siteconfig 'eval-rewrite'): wrap
-    /// bare direct eval call sites, eval(a, ...rest) ->
-    /// eval(__zlRG(a), ...rest) (ScramJet wrap parity; the call stays
-    /// a direct eval, local scope kept). Default off keeps every
-    /// body byte-identical.
     eval_rewrite: bool,
-    /// #745 (x.com black screen): the #112/#732 split routes mint
-    /// a different string for a JS URL literal than the html
-    /// attribute pass mints for the same destination. x.com's boot
-    /// loader compares link.getAttribute('href') against a literal
-    /// and never injects its entry bundle when the strings differ.
-    /// set_literal_split(false) keeps literals in the whole-token
-    /// route form so both passes emit the identical string.
     literal_split: bool,
-    /// #812: per-site opt-in (siteconfig 'antiframe-computed'): fold
-    /// computed frame-key reads (window[IDENT] where IDENT is
-    /// provably the sole-assignment constant 'top') to window before
-    /// the antiframe pass. The castle SDK's frame check reads
-    /// window['top'] through a computed string constant, which no
-    /// text fold sees and no runtime patch can lie about
-    /// ([LegacyUnforgeable]). Default off keeps every body
-    /// byte-identical.
     antiframe_computed: bool,
-    /// #819: speculative subresource prefetch collection, armed by the
-    /// SW serve seam while a document streams. RefCell because the
-    /// encode helpers take &self.
     prefetch_collect: bool,
     prefetch: std::cell::RefCell<Vec<String>>,
     prefetch_seen: std::cell::RefCell<std::collections::HashSet<String>>,
@@ -198,7 +107,6 @@ impl Rewriter {
         }
     }
 
-    /// Set before processing. Unknown modes preserve the deployed legacy policy.
     pub fn set_location_policy(&mut self, mode: &str, max_bytes: usize) {
         if !matches!(mode, "legacy" | "hybrid" | "off") {
             return;
@@ -208,64 +116,30 @@ impl Rewriter {
         self.cfg.location_max_bytes = max_bytes.clamp(1, crate::js::globals::MAX_BYTES);
     }
 
-    /// #714 gsign-b11: frame mode for the globals pass - the document runs
-    /// inside a (cross-origin) frame, so top/parent location reads must
-    /// stay native: the browser allows a cross-origin Window read of
-    /// .location, but ANY other property read (the renamed
-    /// Symbol.for("__zlLocation") dispatch included) throws SecurityError,
-    /// and top/parent are exactly how a framed page legitimately reads its
-    /// embedder. The frame's OWN location reads still rename. Set before
-    /// processing; default off (top documents keep the classic rename,
-    /// where top.location IS the page's own location).
     pub fn set_frame_globals(&mut self, on: bool) {
         self.cfg.frame_globals = on;
     }
 
-    /// #618: opt out of the #449 origin-pinning literal skip for this
-    /// instance. The caller decides (the owner page host, never a
-    /// third-party CDN's); see app/src/transform.ts.
     pub fn set_origin_pinning_skip(&mut self, on: bool) {
         self.origin_pinning_skip = on;
     }
 
-    /// #714: per-site opt-in (siteconfig `js-literal-unescape`): URL
-    /// literals carrying JSON-style \uXXXX escapes unescape before the
-    /// URL probe and route like any literal. Default off keeps the
-    /// escaped-verbatim bail byte-identical for every other origin.
     pub fn set_literal_unescape(&mut self, on: bool) {
         self.literal_unescape = on;
     }
 
-    /// #726/#708: per-site opt-in (siteconfig 'eval-rewrite'): wrap
-    /// bare direct eval call sites, eval(a, ...rest) ->
-    /// eval(__zlRG(a), ...rest). The call stays a direct eval (local
-    /// scope kept); the page's fail-closed __zlRG renames the
-    /// program at runtime. Default off keeps every body
-    /// byte-identical.
     pub fn set_eval_rewrite(&mut self, on: bool) {
         self.eval_rewrite = on;
     }
 
-    /// #745: per-site opt-out of the keyed literal split routes
-    /// (siteconfig js-literal-split "off"): JS URL literals keep the
-    /// whole-token route form, string-identical with the html
-    /// attribute route for the same destination. Default true keeps
-    /// the #112/#732 split behavior (TikTok module federation).
     pub fn set_literal_split(&mut self, on: bool) {
         self.literal_split = on;
     }
 
-    /// #812: per-site opt-in (siteconfig `antiframe-computed`): fold
-    /// computed window['top'] reads (sole-assignment string-constant
-    /// proof, fail-open) to window before the antiframe pass. Default
-    /// off keeps every body byte-identical.
     pub fn set_antiframe_computed(&mut self, on: bool) {
         self.antiframe_computed = on;
     }
 
-    /// #819: arm speculative-prefetch collection for this instance. The
-    /// SW serve seam arms it while streaming a document; collected engine
-    /// routes drain via take_prefetch_urls after every wasm pass.
     pub fn set_prefetch_collect(&mut self, on: bool) {
         self.prefetch_collect = on;
         if !on {
@@ -274,8 +148,6 @@ impl Rewriter {
         }
     }
 
-    /// #819: drain the collected [route, dest-kind] JSON pairs and reset
-    /// the dedup set. "[]" while collection is off or nothing collected.
     pub fn take_prefetch_urls(&self) -> String {
         let items = std::mem::take(&mut *self.prefetch.borrow_mut());
         self.prefetch_seen.borrow_mut().clear();
@@ -291,11 +163,6 @@ impl Rewriter {
         out
     }
 
-    /// #819: record one emitted subresource route as a prefetch
-    /// candidate. Only real engine routes qualify (never engine-local
-    /// assets or foreign passthroughs), only http(s) destinations, and
-    /// never a host the block rules would drop: a prefetch must never
-    /// issue a request the page itself would not.
     fn collect_prefetch(
         &self,
         tag: &str,
@@ -315,9 +182,6 @@ impl Rewriter {
             } else if has("modulepreload") {
                 "modulepreload"
             } else if has("preload") {
-                // The browser derives the request destination from the 'as'
-                // attribute; mirror it so the cached copy is shaped like the
-                // real one.
                 match link_as.trim().to_ascii_lowercase().as_str() {
                     "script" => "script",
                     "style" => "style",
@@ -345,15 +209,11 @@ impl Rewriter {
         if self.cfg.origin.is_empty() {
             return;
         }
-        // The #161 fragment rides on script srcs; browsers strip it before
-        // requesting, so collect the bare route.
         let bare = emitted.split('#').next().unwrap_or(emitted);
         let abs = resolve(bare, &self.cfg.origin);
         if !abs.starts_with(&self.cfg.origin) {
             return;
         }
-        // Only a real engine route is prefetchable; an engine-local or
-        // already-decoded URL unwraps to itself.
         match self.cfg.unwrap_engine_route(&abs) {
             Some(inner) if inner != abs => {}
             _ => return,
@@ -383,8 +243,6 @@ impl Rewriter {
         buf.push(pair);
     }
 
-    /// #529: opt-in token-level decision tracing for this instance.
-    /// Off by default; see trace.rs.
     pub fn set_trace(&mut self, on: bool) {
         *self.trace.borrow_mut() = if on {
             Some(crate::trace::TraceAgg::default())
@@ -393,8 +251,6 @@ impl Rewriter {
         };
     }
 
-    /// #529: drain the aggregated decisions as deterministic JSON.
-    /// "[]" while tracing is off or nothing was recorded.
     pub fn take_trace(&self) -> String {
         match self.trace.borrow_mut().as_mut() {
             Some(t) => t.take_json(),
@@ -412,10 +268,6 @@ impl Rewriter {
         }
     }
 
-    /// folded (issue #36 first-base-wins): the ABSOLUTE upstream base
-    /// delivers the hostless form to the page (the virtual
-    /// document.baseURI view); the host itself never crosses into
-    /// the page realm.
     pub fn effective_base(&self) -> Option<String> {
         if self.base_seen {
             Some(self.base.clone())
@@ -434,8 +286,6 @@ impl Rewriter {
 
     fn location_body(&self, js: &str) -> String {
         let (out, reason) = if self.cfg.rewrite_globals {
-            // #714 gsign-b11: frame mode keeps top/parent receivers native
-            // (the cross-origin embedder reads must never rename).
             crate::js::globals::rewrite_with_reason_frame(
                 js,
                 self.cfg.location_max_bytes,
@@ -445,9 +295,6 @@ impl Rewriter {
         } else {
             (js.to_owned(), "disabled")
         };
-        // #726/#708: the eval-rewrite arm composes AFTER the location
-        // renames (the wrapped program renames at runtime, so the
-        // two passes never fight over the same spans).
         let out = if self.eval_rewrite {
             crate::js::globals::rewrite_eval_calls(&out)
         } else {
@@ -469,19 +316,14 @@ impl Rewriter {
         }
     }
 
-    /// Replace the block_hosts list (Phase 3 ad/tracker stripping).
     pub fn set_blocked_hosts(&mut self, hosts: Vec<String>) {
         self.cfg.block_hosts = hosts;
     }
 
-    /// Opt-in lazy images (host toggle): see RewriteConfig::lazy_images.
     pub fn set_lazy_images(&mut self) {
         self.cfg.lazy_images = true;
     }
 
-    /// browser's own raw-text buffering (a cap would truncate legit
-    /// large scripts), but a blocked element's content is dropped
-    /// marker is kept (eat_comment's keep-3 technique, here for the
     fn trim_drop_raw(&mut self) {
         if !self.drop_raw || self.buf.len() <= DROP_RAW_CAP || self.cur_tag.is_empty() {
             return;
@@ -504,12 +346,6 @@ impl Rewriter {
         self.buf.drain(..cut);
     }
 
-    /// #456: streaming candidate passthrough for a raw element past
-    /// RAW_PASS_CAP. The rewriter stops retaining: every processable
-    /// The escaped-state semantics mirror find_script_close exactly
-    /// double-escaped close marker, the #339 class). Transitions apply
-    /// double-applies one. Returns true when the element's close tag
-    /// completed and the buffer is drained past it.
     fn raw_pass_scan(&mut self, out: &mut String) -> bool {
         let script = self.cur_tag == "script";
         let needle: Vec<u8> = format!("</{}", self.cur_tag)
@@ -574,14 +410,8 @@ impl Rewriter {
                 }
             } else if b.len() - i >= needle.len()
                 && b[i..i + needle.len()].eq_ignore_ascii_case(&needle)
-                // #630: terminated-close rule, same as
-                // find_ci_terminated and the script branch above: the
-
-                // so a longer name ("</styleex>" inside a stylesheet)
-                // does not end the element.
-                && b.get(i + needle.len()).is_some_and(|c| {
-                    matches!(c, b' ' | b'\t' | b'\n' | 0x0c | b'\r' | b'/' | b'>')
-                })
+                && b.get(i + needle.len())
+                    .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | 0x0c | b'\r' | b'/' | b'>'))
             {
                 close_at = Some(i);
                 break;
@@ -622,20 +452,6 @@ impl Rewriter {
         self.enc_route(url, false, false)
     }
 
-    /// JS string-literal routing (#112): like enc(), but a keyed
-    /// route for a directory-shaped destination (path ending in "/")
-    /// branch on the tail of such base strings (reCAPTCHA's
-    /// enterprise loader appends "api2/" unless its api base ends
-    /// with "enterprise/"), and a fully opaque token breaks every
-    /// tail check. The split form still routes: recoverPath
-    /// (app/src/codec.ts) decodes token(parent) + "/seg/..." back
-    /// to parent + "/seg/...". Keyed codec only: recoverPath refuses
-    /// decoding.
-    /// #745: pick the literal-pass arm. In whole-token mode
-    /// (literal_split=false, siteconfig js-literal-split "off") the
-    /// *_bases variants keep origin-only URL literals verbatim, so a
-    /// collapsing onto the engine origin (x.com jetfuel base). Split
-    /// mode keeps the #112/#732 behavior unchanged.
     fn literal_pass(&self, js: &str) -> String {
         let enc = |u: &str| self.enc_literal(u);
         if self.literal_unescape {
@@ -661,16 +477,10 @@ impl Rewriter {
         self.enc_route(url, true, false)
     }
 
-    /// Script src/href attr routing (#296 class, the YouTube ytembeds
-    /// "base-js" strand): pages locate and validate their own loader
-    /// so the script mint keeps the real path visible:
-    /// see enc_script_final.
     fn enc_script(&self, url: &str) -> String {
         self.enc_route(url, false, true)
     }
 
-    /// first path, query or fragment byte (scheme://user[:pass]@host).
-    /// A @ elsewhere (path, query, fragment) is not userinfo.
     fn userinfo_in_authority(abs: &str) -> bool {
         let Some((_, rest)) = abs.split_once("://") else {
             return false;
@@ -692,10 +502,6 @@ impl Rewriter {
         // Already engine-local (nested rewriting): keep as-is. An empty
 
         if !self.cfg.origin.is_empty() && url.starts_with(&self.cfg.origin) {
-            // Bug-scout fix: a bare prefix match let a same-suffix
-            // host pass as engine-local (https://e.example.evil.com
-            // when the engine origin is https://e.example.com); the
-
             // '/', '?' or '#'.
             let rest = &url[self.cfg.origin.len()..];
             if rest.is_empty()
@@ -707,17 +513,9 @@ impl Rewriter {
                 return url.to_string();
             }
         }
-        // Already-encoded engine route (root-relative, engine-origin-
-        // absolute, or target-host-bound): never let resolve() bind a
-
-        // and re-emit ONE proper engine route for the innermost
-        // destination. Only a decodable http(s) destination counts, so a
 
         // rewrites normally.
         if let Some(innermost) = self.cfg.unwrap_engine_route(url) {
-            // unwrap_engine_route hands back a plain URL unchanged;
-            // that one still needs resolve() below (host case, tabs,
-            // newlines, backslashes), so only a peeled layer counts.
             if innermost != url
                 && (innermost.starts_with("http://") || innermost.starts_with("https://"))
             {
@@ -732,37 +530,18 @@ impl Rewriter {
             }
         }
         let abs = resolve(url, &self.base);
-        // Fragment-only and empty URLs never reach the network: the
-        // browser resolves them against the CURRENT route. Encoding
-        // them would manufacture a bare engine-prefix route with no
-        // destination at all (issue #12: every same-page anchor link
-        // navigated to 404 "zeolite: bad route").
         if abs.is_empty() || abs.starts_with('#') {
             self.trace_rec(pass, "fragment-only");
             return abs;
         }
-        // #499: a userinfo-carrying absolute URL (scheme://key@host)
-        // is configuration-shaped data, not a navigation sink:
-        // Sentry DSNs and credential-bearing config strings are
 
         // fails those parsers (Invalid Sentry Dsn). JS literals
 
-        // runtime seams still route the eventual request, so the
-        // literal keeps its verbatim value. Only the authority is
-
-        // HTML attributes and script srcs are browser-owned sinks
-        // and keep routing (the literal gate below).
         if literal && Self::userinfo_in_authority(&abs) {
             self.trace_rec(pass, "userinfo-literal");
             return abs;
         }
-        // Opaque absolute URLs (data:, blob:, about:, javascript:,
-        // mailto:, tel:, or any non-http(s) scheme) never route
-        // through the engine: the upstream fetcher cannot honor them
-        // and their payload is client-side anyway. resolve() already
 
-        // the original value (issue #36: opaque URLs are not
-        // double-wrapped).
         if let Some(ci) = abs.find(':') {
             let sch = &abs[..ci];
             if crate::encode::is_scheme(sch)
@@ -775,8 +554,6 @@ impl Rewriter {
         }
         // Fragments are client-side only (SVG sprite symbol selection,
 
-        // same network resource. The fragment is re-attached after the
-        // engine route so the browser keeps its fragment semantics.
         let (bare, frag) = match abs.split_once('#') {
             Some((b, f)) => (b.to_string(), format!("#{}", f)),
             None => (abs, String::new()),
@@ -786,20 +563,13 @@ impl Rewriter {
         out
     }
 
-    /// destination visible (#112): see enc_literal.
     fn enc_final(&self, bare: &str, literal: bool, script: bool) -> String {
         if script {
             if let Some(split) = self.enc_script_final(bare) {
                 self.trace_rec("script-src", "script-split-routed");
                 return split;
             }
-            // Legacy codec, bare origin, or a path past the
-            // recoverPath cap: the opaque route stays (an honest
-            // residual - there is no decodeable split form).
         }
-        // #745: gate the split form on literal_split; the opt-out
-        // keeps the literal string-identical with the html attribute
-        // route for the same destination.
         if literal
             && self.literal_split
             && matches!(self.cfg.codec, crate::encode::Codec::Keyed { .. })
@@ -831,13 +601,6 @@ impl Rewriter {
         self.cfg.encode_url(bare)
     }
 
-    /// Path-preserving split route for script src/href attributes
-    /// real path and query ride verbatim after it:
-    /// <origin>/zl/<origin-token>/real/path?real=query. The SW decodes
-    /// it with recoverPath (token prefix MAC-verified, remainder
-    /// the same decode already serves the #112 directory-split
-    /// literal routes. Keyed codec only: recoverPath refuses legacy
-    /// path keeps it too (no shape to preserve).
     fn enc_script_final(&self, bare: &str) -> Option<String> {
         let (prefix, key) = match &self.cfg.codec {
             crate::encode::Codec::Keyed { prefix, key } => (prefix, key),
@@ -860,9 +623,6 @@ impl Rewriter {
         Some(format!("{}{}{}{}", self.cfg.origin, prefix, token, rest))
     }
 
-    /// #732: path-preserving split for FILE-shaped JS literals under
-    /// verbatim path/query), but a root-only destination keeps the
-    /// replace, and a bare "/j/<token>/" tail does not decode.
     fn enc_literal_final(&self, bare: &str) -> Option<String> {
         let scheme_end = bare.find("://")? + 3;
         let host_end = bare[scheme_end..]
@@ -875,8 +635,6 @@ impl Rewriter {
         self.enc_script_final(bare)
     }
 
-    /// visible for the browser prefix matching against page-space
-    /// through the engine before either.
     fn enc_split_route(&self, url: &str) -> Option<String> {
         let mut abs = crate::encode::resolve(url, &self.base);
         if let Some(innermost) = self.cfg.unwrap_engine_route(&abs) {
@@ -905,10 +663,6 @@ impl Rewriter {
         Some(format!("{}{}{}{}", self.cfg.origin, prefix, token, rest))
     }
 
-    /// Split a directory-shaped destination (path ending in "/") into
-    /// (parent, last visible path segment): "https://e.com/a/b/" ->
-    /// ("https://e.com/a", "b"). None when there is no segment to
-    /// keep visible (root-only "/" or empty paths).
     fn split_dir_dest(bare: &str) -> Option<(&str, &str)> {
         let one = bare.strip_suffix('/')?;
         let scheme_end = one.find("://")? + 3;
@@ -920,16 +674,6 @@ impl Rewriter {
         Some((&one[..seg_slash], &one[seg_slash + 1..]))
     }
 
-    /// #253 (Xylene): Next.js turbopack chunk registration resolves
-    /// its dependency promises by comparing each chunk script RAW
-    /// src attribute against TURBOPACK_CHUNK_BASE_PATH (or the
-    /// compiled root-relative fallback) plus the chunk relative
-    /// comparison never matches, the boot promise never settles and
-    /// the app never hydrates - silently, because nothing throws.
-    /// Routing the fallback into the path-preserving split form for
-    /// src attribute, so the protocol holds through the engine.
-    /// Keyed codec only, like every split mint: recoverPath refuses
-    /// legacy tails.
     fn enc_turbopack_base(&self, site_base: &str) -> Option<String> {
         if !site_base.starts_with('/') || site_base.contains(['?', '#']) {
             return None;
@@ -960,13 +704,6 @@ impl Rewriter {
         ))
     }
 
-    /// Route the root-relative chunk-base literal that follows the
-    /// turbopack identifier (the compiled ternary fallback, or a
-    /// identifier and the literal may hold only ternary, assignment
-    /// and operator bytes plus identifier runs and complete string
-    /// identifier is a global contract name that survives
-    /// to contain the identifier followed by a root-relative
-    /// literal, which rewrites harmless text.
     fn turbopack_base_body(&self, js: &str) -> String {
         const NEEDLE: &str = "TURBOPACK_CHUNK_BASE_PATH";
         if !js.contains(NEEDLE) {
@@ -983,18 +720,12 @@ impl Rewriter {
             let at = i + rel;
             let end = at + NEEDLE.len();
             if (at > 0 && word_edge(b[at - 1])) || (end < b.len() && word_edge(b[end])) {
-                // A longer identifier contains the needle: not the
-                // contract global. Resume after the first byte so a
-                // later occurrence still scans.
                 out.push_str(&js[i..at + 1]);
                 i = at + 1;
                 continue;
             }
             out.push_str(&js[i..end]);
             i = end;
-            // Gap scan: find the first root-relative literal between
-            // the identifier and the base, skipping operator bytes,
-            // identifier runs and complete non-base literals.
             let mut j = i;
             let mut hit: Option<(usize, usize, u8, String)> = None;
             while j < b.len() && j - i < 256 {
@@ -1027,8 +758,6 @@ impl Rewriter {
                             break;
                         }
                     }
-                    // Not the base literal: skip over it and keep
-                    // scanning the gap.
                     j = k + 1;
                     continue;
                 }
@@ -1052,9 +781,6 @@ impl Rewriter {
         out
     }
 
-    /// One-shot external-script body pass (#46): URL-literal rewriting
-    /// plus frame-buster neutralization — the same pipeline inline
-    /// serve seam instead; `self.base` is the script's own URL.
     pub fn rewrite_js_body(&self, js: &str) -> String {
         if !self.cfg.rewrite_js_literals {
             return js.to_string();
@@ -1079,26 +805,15 @@ impl Rewriter {
         };
         // #525: import.meta.url reads see the module's virtual URL.
         let with_meta = self.meta_body(&neutral);
-        // #235: location reads rename to the virtual location global
-        // (#236) after the literal and frame-buster passes, so the
-        // parse gate sees the final body.
         self.location_body(&with_meta)
     }
 
-    /// #525: the page-realm module URL for import.meta.url reads:
-    /// the engine origin carrying the real path/query/fragment;
-    /// the host stays opaque (#32/#144 contract).
     fn virtual_module_url(&self, abs: &str) -> Option<String> {
         let scheme_end = abs.find("://")? + 3;
         let host_end = abs[scheme_end..].find('/').map(|i| i + scheme_end)?;
         Some(format!("{}{}", self.cfg.origin, &abs[host_end..]))
     }
 
-    /// #525: replace import.meta.url reads with the module's virtual
-    /// URL literal. External bodies carry the script's own URL as the
-    /// base; inline modules use the document URL (doc_base, captured
-    /// before any <base href> folds it — import.meta is the module
-    /// URL, never the folded base).
     fn meta_body(&self, js: &str) -> String {
         if !self.cfg.rewrite_js_literals || !js.contains("import.meta") {
             return js.to_string();
@@ -1109,11 +824,6 @@ impl Rewriter {
         crate::js::meta::rewrite_import_meta_url(js, &v)
     }
 
-    /// Rewrite an iframe srcdoc document (issue #36). The attribute
-    /// srcdoc inside... grows superlinearly, so pathological input
-    /// cannot recurse without bound. The sub-document inherits the
-    /// bootstrap injection config, which is correct: an about:srcdoc
-    /// of the engine runtime.
     fn rewrite_srcdoc(&self, v: &str) -> String {
         const MAX_SRCDOC_DEPTH: u8 = 4;
         if self.depth >= MAX_SRCDOC_DEPTH {
@@ -1125,11 +835,6 @@ impl Rewriter {
         format!("{}{}", sub.process(v), sub.finish())
     }
 
-    /// Rewrite the content attribute of <meta http-equiv=refresh>
-    /// (issue #36). Supported forms: "5" (plain reload: untouched),
-    /// "5; url=/x", "5;,url=/x", "0; url='x'" (quoted target,
-    /// either quote). Anything without a url= part passes through
-    /// unchanged; the delay part is preserved as written.
     fn rewrite_refresh_content(&self, v: &str) -> String {
         let Some((delay, tail)) = v.split_once(';') else {
             return v.to_string();
@@ -1160,14 +865,6 @@ impl Rewriter {
         }
     }
 
-    /// Emit bootstrap + injections. Called once, right after <head>
-    /// (fallback <html>, final fallback at finish()).
-    ///
-    /// #431 double-rewrite guard: the tags are emitted with the
-    /// engine-origin-ABSOLUTE src, which the engine-local pass keeps
-    /// verbatim, so a second pass over already-composed output never
-    /// rewritten-twice blank page). And when the unprocessed remainder
-    /// re-rewritten document never double-boots.
     fn emit_injections(&mut self) -> String {
         if self.injected {
             return String::new();
@@ -1237,9 +934,6 @@ impl Rewriter {
                                     }
                                 }
                                 None => {
-                                    // Literal '<' that start no markup,
-                                    // taken as one run: a drain per '<'
-                                    // moved the whole buffer each time.
                                     let n = literal_lt_run(&self.buf);
                                     if n == 0 {
                                         break; // '<' near the end: wait for more input
@@ -1252,8 +946,6 @@ impl Rewriter {
                     }
                 }
                 St::Comment => {
-                    // #174: HTML ends comments at "--!>" too;
-                    // whichever marker arrives first closes them.
                     if !eat_comment(&mut self.buf, &mut out) {
                         break;
                     }
@@ -1268,16 +960,10 @@ impl Rewriter {
                 St::Tag => {
                     // Need the full tag before rewriting attributes.
 
-                    // can mutate self (<base href> switches the
-                    // folding base, issue #36) without borrowing buf.
                     let mut buf = std::mem::take(&mut self.buf);
                     let matched = self.try_rewrite_tag(&buf);
                     match matched {
                         Some((end, rewritten)) => {
-                            // #187: the element name comes from the
-                            // COMPLETED tag, not whatever partial text
-                            // classify_open saw when the tag split
-                            // across chunks ("<scr" + "ipt>").
                             let open = !buf.starts_with("</");
                             if open {
                                 self.cur_tag = elem_name(&buf[..end]);
@@ -1286,13 +972,6 @@ impl Rewriter {
                             } else {
                                 self.cur_tag.clear();
                             }
-                            // #619: track open svg/math subtrees: their
-                            // foreign content honors the self-closing
-                            // slash on raw-text elements, so a
-                            // self-closed script/style there is a
-                            // COMPLETE element and raw-text mode must
-                            // not wait for a close tag that never
-                            // comes. Plain HTML ignores the slash.
                             let name = elem_name(&buf[..end]);
                             if matches!(name.as_str(), "svg" | "math") {
                                 if open && !tag_self_closed(&buf[..end]) {
@@ -1301,25 +980,16 @@ impl Rewriter {
                                     self.foreign_depth -= 1;
                                 }
                             }
-                            // ponytail: no HTML integration points
-                            // (foreignObject/desc/title); a raw tag
-                            // self-closed inside one misreads as
-                            // foreign, add if ever seen in the wild.
                             let foreign_self_closed =
                                 open && self.foreign_depth > 0 && tag_self_closed(&buf[..end]);
                             out.push_str(&rewritten);
                             buf.drain(..end);
                             self.buf = buf;
                             let raw = open && is_raw_tag(&self.cur_tag) && !foreign_self_closed;
-                            // Inject bootstrap + per-site hooks right after
-                            // the opening <head> (fallback: <html>) so they
-                            // precede all page scripts.
                             if self.cur_tag == "head" || self.cur_tag == "html" {
                                 out.push_str(&self.emit_injections());
                             }
                             if raw {
-                                // Raw state needs cur_tag to locate the
-                                // close tag and pick the rewrite pass.
                                 self.st = St::Raw;
                                 self.drop_raw = rewritten.is_empty();
                             } else {
@@ -1328,13 +998,6 @@ impl Rewriter {
                             }
                         }
                         None => {
-                            // #624: a tag whose closing ">" never
-                            // arrives (an opened quote swallows every
-                            // later ">") would be retained forever.
-                            // Past the cap give up on the tag: the
-                            // retained bytes emit verbatim as text and
-                            // the stream resynchronizes from the next
-                            // chunk, so retention stays bounded.
                             if buf.len() > TAG_HOLD_CAP {
                                 out.push_str(&buf);
                                 buf.clear();
@@ -1349,9 +1012,6 @@ impl Rewriter {
                 }
                 St::Raw => {
                     if self.raw_pass {
-                        // #456: over-cap element, verbatim passthrough.
-                        // A completed close falls through so the
-                        // leftover bytes reparse as text in this call.
                         if !self.raw_pass_scan(&mut out) {
                             break;
                         }
@@ -1362,20 +1022,6 @@ impl Rewriter {
                         continue;
                     }
                     let close = format!("</{}", self.cur_tag);
-                    // #188: the match requires a TERMINATED close tag
-                    // (whitespace, '/' or '>' after the name): the
-                    // string "</scripts" inside a script body never
-                    // ends the block.
-                    // #339: script raw content has escaped states
-                    // per the HTML tokenizer: "<!--" enters escaped,
-                    // "<script" inside escaped enters double-escaped,
-                    // and a terminated close tag inside double-escaped
-                    // returns to escaped without ending the element.
-                    // "-->" returns either escaped state to plain data.
-                    // The plain search closed at the first
-                    // inner </script> of a double-escaped block,
-                    // leaving the tail parsed as markup: literal URLs
-                    // unrewritten, antiframe skipped.
                     let hint = self.raw_hint.take();
                     let mut next_hint = None;
                     let found = if self.cur_tag == "script" {
@@ -1397,8 +1043,6 @@ impl Rewriter {
                                 }
                             },
                             None => {
-                                // Starts before this could still match
-                                // once more bytes arrive.
                                 next_hint = Some((
                                     self.buf.len().saturating_sub(close.len()),
                                     false,
@@ -1410,10 +1054,6 @@ impl Rewriter {
                     };
                     let Some((ci, end)) = found else {
                         if !self.drop_raw && self.buf.len() > RAW_PASS_CAP {
-                            // #456: stop retaining an over-cap body
-                            // with no close yet: serve it verbatim and
-                            // keep scanning for the close in bounded
-                            // memory.
                             self.raw_pass = true;
                             self.raw_pass_escaped = false;
                             self.raw_pass_double = false;
@@ -1422,8 +1062,6 @@ impl Rewriter {
                             self.raw_pass_scan(&mut out);
                         } else {
                             self.trim_drop_raw();
-                            // A blocked element's buffer is trimmed from
-                            // the front, which would shift the offset.
                             if !self.drop_raw {
                                 self.raw_hint = next_hint;
                             }
@@ -1435,11 +1073,6 @@ impl Rewriter {
                         self.trace_rec("raw-block", "blocked-dropped");
                         self.buf.drain(..end);
                     } else if self.buf.len() > RAW_PASS_CAP {
-                        // #456: an over-cap element serves verbatim even
-                        // with its close tag at hand: the single-shot
-                        // passes would rewrite a body the cap excludes.
-                        // The close search already located the exact
-                        // element end.
                         out.push_str(&self.buf[..end]);
                         self.buf.drain(..end);
                         self.trace_rec("raw-block", "over-cap-verbatim");
@@ -1478,10 +1111,6 @@ impl Rewriter {
                             && self.cfg.rewrite_js_literals
                             && self.cur_script_js
                         {
-                            // Frame-buster neutralization runs AFTER the
-                            // URL-literal pass (same order as the server
-                            // engine's pipeline) so folded guards and
-                            // navigation sinks apply to the final body.
                             let rewritten = self.literal_pass(&raw);
 
                             if self.tracing() {
@@ -1519,11 +1148,7 @@ impl Rewriter {
                             if self.tracing() && neutral != rewritten {
                                 self.trace_rec("antiframe", "neutralized");
                             }
-                            // #525: inline module bodies get the same
-                            // import.meta.url virtualization.
                             let with_meta = self.meta_body(&neutral);
-                            // #235: the same globals pass the external
-                            // body path runs, on the final body.
                             let with_globals = self.location_body(&with_meta);
                             if self.tracing() && with_globals != with_meta {
                                 self.trace_rec("globals", "rewritten");
@@ -1545,7 +1170,6 @@ impl Rewriter {
         out
     }
 
-    /// Flush: emit retained buffer as-is (end of stream).
     pub fn finish(&mut self) -> String {
         let mut out = std::mem::take(&mut self.buf);
         out.push_str(&self.emit_injections());
@@ -1561,9 +1185,6 @@ impl Rewriter {
             i += 1;
         }
 
-        // '='; anywhere else it is an ordinary character. Tracking
-        // quotes anywhere made '<p class=it\'s>' swallow the rest of
-        // the document hunting a closing quote.
         let mut quote: Option<u8> = None;
         let mut prev = b'x'; // any non-'=' starter
         while i < bytes.len() {
@@ -1593,8 +1214,6 @@ impl Rewriter {
         Some((end, rewritten))
     }
 
-    /// Rewrite one complete, well-formed tag string. Returns an empty
-    /// string when the tag is dropped (blocked host).
     fn rewrite_single_tag(&mut self, raw: &str) -> String {
         let name_end = raw[1..]
             .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
@@ -1605,17 +1224,7 @@ impl Rewriter {
         out.push('<');
         out.push_str(&raw[1..name_end]);
         let mut rest = &raw[name_end..];
-        // The close-tag slash is tag syntax, not an attribute
-        // separator: never fold it in next_attr (#173 regression
-        // let </head> come out as <head>).
         let close_tag = raw.starts_with("</");
-        // <meta http-equiv=refresh> carries its navigation target in
-        // the content attribute (issue #36): "5; url=/next". The
-        // http-equiv attribute can appear before or after content,
-
-        // in app/src/headers (HOSTILE list) because rewritten
-        // subresources ride engine-origin routes the original
-        // directives never allow, and a surviving meta CSP would
 
         let mut is_csp_meta = false;
         let mut is_refresh = false;
@@ -1638,7 +1247,6 @@ impl Rewriter {
             }
         }
         if is_csp_meta {
-            /* #529: the strip is a rewrite decision. */
             self.trace_rec("csp-meta", "stripped");
             return String::new();
         }
@@ -1691,25 +1299,12 @@ impl Rewriter {
             if lower == "loading" {
                 has_loading = true;
             }
-            // SRI hashes are computed over the upstream bytes; the
-            // rewritten subresource always differs (URLs folded
-            // into engine routes), so the browser silently refuses
-            // it on integrity mismatch (issue #77). Recomputing
-            // hashes over streamed rewritten output is impractical,
-            // so drop the attribute instead. crossorigin stays
-            // untouched.
             if lower == "integrity" {
                 rest = &rest[consumed..];
                 continue;
             }
             match attr_value {
                 Some(v) => {
-                    // Attribute values reach the DOM entity-decoded; the
-                    // tokenizer hands over raw source text. Decode before
-                    // any resolve or encode pass (issue #24: a stylesheet
-                    // href's "&amp;" reached the upstream request line
-                    // verbatim and load.php saw "amp;modules" params);
-                    // format_attr re-escapes on emit.
                     let v = decode_entities(&v);
                     if url_attrs::is_url_attr(&name, &lower) && first_url.is_none() {
                         // Remember the first URL for the block decision.
@@ -1741,14 +1336,6 @@ impl Rewriter {
                     } else if lower == "style" && self.cfg.rewrite_css {
                         Some(css::rewrite_stylesheet(&v, &|u| self.enc(u)))
                     } else if url_attrs::is_url_attr(&name, &lower) {
-                        // BrsConfig preload hrefs stay provider-direct
-                        // (see the link scan above): the MS boot script
-                        // prefix-checks them against cdnRoots.
-                        // Challenge-provider script srcs stay
-                        // provider-direct (#123): Turnstile's api.js
-                        // locates its own <script> tag by the original
-                        // src, silently no-ops on a routed src, and the
-                        // widget never injects (infinite spinner).
                         if (is_brs_preload && lower == "href")
                             || (name == "script"
                                 && matches!(lower.as_str(), "src" | "href")
@@ -1762,21 +1349,6 @@ impl Rewriter {
                                 } else {
                                     self.enc(&v)
                                 };
-                            // #161-class self-location: pages find their
-                            // own stub <script> by substring on the
-                            // ORIGINAL src (OneTrust:
-                            // script[src*='otBannerSdk.js']). An opaque
-                            // route loses the filename, the lookup
-                            // returns null and the CMP crashes. The
-                            // destination's last path segment rides as a
-                            // FRAGMENT on the route: substring matching
-                            // works again, and a fragment is client-side
-                            // only, so the fetch target is unchanged
-                            // (browsers strip it before the request;
-                            // resolve/decode never encode it). Scoped to
-                            // script src only: challenge srcs stay
-                            // provider-direct above and anchor href
-                            // fragments carry real semantics.
 
                             if name == "script" && lower == "src" && !e.contains('#') {
                                 let abs = resolve(&v, &self.base);
@@ -1797,14 +1369,6 @@ impl Rewriter {
                                     }
                                 }
                             }
-                            // <base href> switches the folding base for
-                            // every later relative URL (issue #36). Per
-                            // HTML only the first base with a non-empty
-                            // href counts, and the base's own href is
-                            // resolved against the page base BEFORE it
-                            // takes effect. An already-encoded route
-                            // folds against its innermost destination,
-                            // never the host the route text is bound to.
                             if name == "base" && lower == "href" && !self.base_seen {
                                 let folded = resolve(&v, &self.base);
                                 let folded = match self.cfg.decode_engine_route(&folded) {
@@ -1829,9 +1393,6 @@ impl Rewriter {
                         } else {
                             crate::js::antiframe(&inline)
                         };
-                        // #241: handlers read the same virtual
-                        // location as script bodies. Frame mode keeps
-                        // top/parent native here too (#714 gsign-b11).
                         Some(
                             if self.cfg.rewrite_globals && self.cfg.location_event_attributes {
                                 if self.cfg.frame_globals {
@@ -1852,8 +1413,6 @@ impl Rewriter {
                     } else {
                         None
                     };
-                    // Whitespace between attributes must survive the
-                    // rewrite or tags come out as `<imgsrc=...`.
                     out.push_str(&lead_ws);
                     out.push_str(&format_attr(
                         &attr_name,
@@ -1868,9 +1427,6 @@ impl Rewriter {
             }
             rest = &rest[consumed..];
         }
-        // Block decision: only whole-resource tags with a blocked URL
-        // host are dropped. Rewriting already happened above; dropping
-        // the final output is still cheaper than a request.
         if BLOCKABLE.contains(&name.as_str()) {
             if let Some(url) = &first_url {
                 if self.cfg.is_blocked(url) {
@@ -1889,11 +1445,6 @@ impl Rewriter {
     }
 }
 
-/// stripped ("https://c.com/a/b/sdk.js?v=2" -> "sdk.js"). None when
-/// the root (no segment to expose).
-/// The visible path tail of a minted route: everything after the
-/// opaque token. Split routes carry the verbatim destination path
-/// there; whole-token routes have none (#839).
 fn route_visible_tail<'a>(cfg: &RewriteConfig, route: &'a str) -> &'a str {
     let prefix_len = match &cfg.codec {
         crate::encode::Codec::Base64Url { prefix } => prefix.len(),
@@ -1922,7 +1473,6 @@ fn last_path_segment(abs: &str) -> Option<&str> {
     }
 }
 
-/// Classify what follows a '<'. Returns (state, tag name).
 fn classify_open(buf: &str) -> Option<(St, String)> {
     let b = buf.as_bytes();
     if b.len() < 2 {
@@ -1952,10 +1502,6 @@ fn classify_open(buf: &str) -> Option<(St, String)> {
     None
 }
 
-/// the tag split across chunks ("<scr" + "ipt>").
-/// The decoded, lowercased, parameter-stripped type attribute of a
-/// #554 factored the shared classification out of script_type_is_js so
-/// tokenizer instead of a second, drifting one.
 fn script_type_value(tag: &str) -> Option<String> {
     let tag = tag.strip_prefix('<').unwrap_or(tag);
     let name_end = tag
@@ -1973,9 +1519,6 @@ fn script_type_value(tag: &str) -> Option<String> {
     None
 }
 
-/// #369: whether a <script> open tag carries executable JavaScript.
-/// `;charset=` ignored) is executable; anything else (application/json,
-/// application/ld+json, text/template, importmap, ...) is data.
 fn script_type_is_js(tag: &str) -> bool {
     match script_type_value(tag) {
         None => true,
@@ -2006,8 +1549,6 @@ fn elem_name(tag: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// self-closing slash (outside quoted values, directly before the
-/// slash on raw-text elements; SVG/MathML foreign content honors it.
 fn tag_self_closed(raw: &str) -> bool {
     let name_end = raw[1..]
         .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
@@ -2034,15 +1575,6 @@ fn is_event_attr(attr: &str) -> bool {
     attr.starts_with("on") && attr.len() > 2
 }
 
-/// Case-insensitive find of a TERMINATED raw-close tag, ASCII only
-/// chunk, so the caller waits instead of cutting.
-/// tokenizer's escaped states: "<!--" enters script-data-escaped,
-/// "<script" inside escaped enters double-escaped, and a terminated
-/// "</script" inside double-escaped does NOT close the element
-/// #397: the tag markers match ASCII
-/// case-insensitively (the HTML tokenizer compares the
-/// script-data-escaped markers case-insensitively, so a
-/// Returns (start of "</script", index just past its '>').
 fn starts_ci(b: &[u8], needle: &[u8]) -> bool {
     b.len() >= needle.len() && b[..needle.len()].eq_ignore_ascii_case(needle)
 }
@@ -2055,7 +1587,6 @@ fn literal_lt_run(buf: &str) -> usize {
     pos
 }
 
-/// is decided, `escaped`/`double` are the tokenizer flags at `i`.
 #[derive(Default, Clone, Copy)]
 struct ScriptScan {
     i: usize,
@@ -2068,7 +1599,6 @@ fn find_script_close(buf: &str) -> Option<(usize, usize)> {
     scan_script_close(buf, ScriptScan::default()).0
 }
 
-/// find_script_close, resumable. Stops (returning the state to resume
 fn scan_script_close(buf: &str, mut st: ScriptScan) -> (Option<(usize, usize)>, ScriptScan) {
     let b = buf.as_bytes();
     while st.i < b.len() {
@@ -2119,8 +1649,6 @@ fn scan_script_close(buf: &str, mut st: ScriptScan) -> (Option<(usize, usize)>, 
     (None, st)
 }
 
-/// First terminated `needle` (case-insensitive) starting at or after
-/// byte `from`.
 fn find_ci_terminated_from(hay: &str, needle: &str, from: usize) -> Option<usize> {
     let h = hay.as_bytes();
     let n = needle.as_bytes();
@@ -2136,7 +1664,6 @@ fn find_ci_terminated_from(hay: &str, needle: &str, from: usize) -> Option<usize
     })
 }
 
-/// marker, return false.
 fn eat_marker(buf: &mut String, out: &mut String, marker: &str) -> bool {
     if let Some(i) = buf.find(marker) {
         out.push_str(&buf[..i + marker.len()]);
@@ -2151,7 +1678,6 @@ fn eat_marker(buf: &mut String, out: &mut String, marker: &str) -> bool {
     }
 }
 
-/// wasm call and fails the whole page).
 fn eat_comment(buf: &mut String, out: &mut String) -> bool {
     let end = ["-->", "--!>"]
         .iter()
@@ -2173,7 +1699,6 @@ fn eat_comment(buf: &mut String, out: &mut String) -> bool {
     false
 }
 
-/// the quote character when the value was quoted.
 struct Attr {
     consumed: usize,
     lead_ws: String,
@@ -2246,12 +1771,6 @@ fn next_attr(s: &str, fold_slash: bool) -> Option<Attr> {
     })
 }
 
-/// The full HTML4 named-entity table plus the two apostrophe
-/// spellings (numeric and named): decode_entities mirrors what the
-/// format_attr re-escapes the decoded value on emit, so pass-through
-/// values stay DOM-stable across repeated rewrite passes. Unknown or
-/// malformed references are still left for the browser.
-/// LEGACY_ENTITIES below, and numeric references decode with or
 const NAMED_ENTITIES: &[(&str, char)] = &[
     ("&#39;", '\u{27}'),
     ("&AElig;", '\u{c6}'),
@@ -2512,11 +2031,6 @@ const NAMED_ENTITIES: &[(&str, char)] = &[
     ("&zwnj;", '\u{200c}'),
 ];
 
-/// #625: the HTML5 legacy named references: browsers decode these
-/// historical spellings without the trailing semicolon in attribute
-/// values, with the guard decode_entities applies (a match followed
-/// from the WHATWG named-character-references table; every entry is
-/// the same character as its semicolon form in NAMED_ENTITIES.
 const LEGACY_ENTITIES: &[(&str, char)] = &[
     ("&Aacute", '\u{c1}'),
     ("&aacute", '\u{e1}'),
@@ -2626,7 +2140,6 @@ const LEGACY_ENTITIES: &[(&str, char)] = &[
     ("&yuml", '\u{ff}'),
 ];
 
-/// HTML5): the character and the bytes it consumed.
 fn decode_numeric(s: &str) -> Option<(char, usize)> {
     let b = s.as_bytes();
     if b.len() < 4 || b[0] != b'&' || b[1] != b'#' {
@@ -2646,8 +2159,6 @@ fn decode_numeric(s: &str) -> Option<(char, usize)> {
         return None;
     }
     let cp = u32::from_str_radix(&s[start..end], radix).ok()?;
-    // #625: HTML5 forgives a missing trailing semicolon on numeric
-    // references: "&#38b" hands the DOM "&b".
     let len = if b.get(end) == Some(&b';') {
         end + 1
     } else {
@@ -2656,7 +2167,6 @@ fn decode_numeric(s: &str) -> Option<(char, usize)> {
     Some((char::from_u32(cp)?, len))
 }
 
-/// reached the upstream request line verbatim, load.php saw params
 fn decode_entities(s: &str) -> String {
     let Some(first) = s.find('&') else {
         return s.to_string();
@@ -2676,9 +2186,6 @@ fn decode_entities(s: &str) -> String {
             }
         }
         if consumed.is_none() {
-            // #625: the HTML5 legacy named references decode without
-            // the trailing semicolon, with the historical attribute
-
             // is NOT a reference ("&copy2" and "&lt=5" stay as-is).
             for (ent, ch) in LEGACY_ENTITIES {
                 if tail.strip_prefix(ent).is_some() {
@@ -2712,11 +2219,8 @@ fn decode_entities(s: &str) -> String {
     out
 }
 
-/// output stays byte-close to the input.
 fn format_attr(name: &str, value: &str, quote: Option<char>) -> String {
     let name = name.trim_end();
-    // #172: entity decoding can put tag-shaping characters into a
-    // value the source emitted unquoted; quoting only on whitespace
 
     // and escape angle brackets on emit.
 
@@ -2815,7 +2319,6 @@ mod tests {
         }
     }
 
-    /// off. Random bodies full of escape-state and partial-close
     #[test]
     fn raw_element_close_search_is_chunk_invariant() {
         const V: &[&str] = &[
@@ -2903,15 +2406,11 @@ mod tests {
         r.set_base("https://example.com/");
         let out = r.process("<a href=\"https://example.com/x\">y</a>");
         assert!(!out.is_empty());
-        /* #529: tracing off by default records nothing. */
         assert_eq!(r.take_trace(), "[]");
     }
 
     #[test]
     fn eval_rewrite_wraps_direct_eval_sites_only_when_armed() {
-        // #726/#708: the per-site eval-rewrite arm wraps bare direct
-        // eval call sites; the default instance keeps bodies
-        // byte-identical.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/page.html");
         let js = "function f(p) { return eval(p, 1); }";
@@ -2925,8 +2424,6 @@ mod tests {
 
     #[test]
     fn eval_rewrite_covers_inline_script_bodies() {
-        // The botguard surface includes inline scripts: the arm
-        // rides the same location_body seam as external bodies.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         r.set_eval_rewrite(true);
@@ -2975,9 +2472,7 @@ mod tests {
         assert!(json.contains("\"decision\":\"neutralized\""), "{json}");
         assert!(json.contains("\"pass\":\"css-block\""), "{json}");
         assert!(json.contains("\"pass\":\"importmap\""), "{json}");
-        /* no page data ever reaches the trace */
         assert!(!json.contains("example.com"), "{json}");
-        /* take drains */
         assert_eq!(r.take_trace(), "[]");
     }
 
@@ -3025,9 +2520,6 @@ mod tests {
         assert!(r.take_location_events().split(',').count() <= 32);
     }
 
-    /// #714 gsign-b11 / #843: frame mode - set_frame_globals(true)
-    /// routes top/parent location reads through the __zlAncLoc
-    /// helper while the frame's own reads still rename.
     #[test]
     fn frame_globals_routes_top_parent_through_helper() {
         let mut r = Rewriter::new(cfg());
@@ -3060,9 +2552,6 @@ mod tests {
         );
     }
 
-    /// #618: the relaxation arm - set_origin_pinning_skip(false) makes
-    /// rewrite_js_body run the URL-literal pass even on an
-    /// origin-pinning body; the default still skips it.
     #[test]
     fn origin_pinning_relaxation_rewrites_pinned_body() {
         let mut r = Rewriter::new(cfg());
@@ -3080,7 +2569,6 @@ mod tests {
         assert!(out.contains(&route), "{out}");
     }
 
-    /// rewriter resynchronizes on later markup.
     #[test]
     fn tag_hold_over_cap_bails_as_text() {
         let mut r = Rewriter::new(cfg());
@@ -3101,9 +2589,6 @@ mod tests {
         assert_eq!(r.finish(), "", "nothing retained at end of stream");
     }
 
-    /// #630: over-cap non-script passthrough must apply the same
-    /// terminated-close rule as find_ci_terminated and the script
-    /// not close the element.
     #[test]
     fn raw_pass_style_close_needs_terminator() {
         let mut r = Rewriter::new(cfg());
@@ -3112,8 +2597,6 @@ mod tests {
         joined.push_str(&r.process(&format!("<style>{big}")));
         // The junk suffix must not close the element...
         joined.push_str(&r.process("</styleex>"));
-        // ...so later markup stays RAWTEXT and serves verbatim, and
-        // the element ends only at the terminated close tag.
         joined.push_str(&r.process("<a href=\"https://e.com/a\">t</a>"));
         joined.push_str(&r.process(&format!("</style>{}", "z".repeat(4096))));
         joined.push_str(&r.process(&format!(
@@ -3131,10 +2614,6 @@ mod tests {
         );
     }
 
-    /// #625: HTML5 decodes the legacy named references without the
-    /// trailing semicolon (with the historical attribute guard) and
-    /// numeric references without one; attribute values must land on
-    /// the same DOM the browser hands the page.
     #[test]
     fn legacy_no_semicolon_refs_decode_in_attrs() {
         let mut r = Rewriter::new(cfg());
@@ -3146,8 +2625,6 @@ mod tests {
             r.finish()
         );
         assert!(a.contains("title=\"\u{a9} Acme\""), "decoded copy: {}", a);
-        // The guard: followed by alphanumeric or "=" stays literal
-        // (and format_attr re-escapes the raw & on emit).
         let b = format!(
             "{}{}",
             r.process("<td title=\"&copy2x\">x</td>"),
@@ -3156,8 +2633,6 @@ mod tests {
         assert!(b.contains("title=\"&amp;copy2x\""), "guarded: {}", b);
         let c = format!("{}{}", r.process("<td title=\"&lt=5\">x</td>"), r.finish());
         assert!(c.contains("title=\"&amp;lt=5\""), "guarded eq: {}", c);
-        // Numeric without the semicolon: the routed payload is the
-        // URL the browser resolves, not the literal spelling.
         let d = format!(
             "{}{}",
             r.process("<a href=\"/x?a&#38b=1\">n</a>"),
@@ -3181,9 +2656,6 @@ mod tests {
 
     #[test]
     fn raw_pass_over_cap_serves_verbatim() {
-        // #456: an over-cap raw element serves byte-identical (the
-        // URL-literal and location passes skip it), the close tag
-        // still ends it and later elements still rewrite.
         let mut r = Rewriter::new(cfg());
         let big = "x".repeat(RAW_PASS_CAP + 1024);
         let out = r.process(&format!(
@@ -3199,9 +2671,6 @@ mod tests {
 
     #[test]
     fn raw_pass_close_token_split_across_chunks() {
-        // #456: the passthrough carry re-scans a close marker split
-        // across chunk boundaries; the element still ends exactly at
-        // it and the leftover markup reparses.
         let mut r = Rewriter::new(cfg());
         let big = "y".repeat(RAW_PASS_CAP + 40);
         let mut out = String::new();
@@ -3219,8 +2688,6 @@ mod tests {
 
     #[test]
     fn raw_pass_double_escaped_close_parity() {
-        // #339 parity in passthrough: a terminated close marker inside
-        // a double-escaped block never ends the element.
         let mut r = Rewriter::new(cfg());
         let big = "z".repeat(RAW_PASS_CAP + 10);
         let esc = "<!-- <script> a </script> b -->";
@@ -3378,10 +2845,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn turnstile_script_src_stays_provider_direct() {
-        // #123: Turnstile api.js locates its own <script> tag by
-        // the original src; a routed src breaks self-location and
-        // the widget never injects (infinite spinner where the
-        // captcha should be).
         let base = "https://demo.example/login.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -3397,10 +2860,6 @@ document.write('<script src=x></script>');
             "got: {}",
             out
         );
-        // recaptcha script srcs stay routed: that path is verified
-        // working (#112 co= virtualization, #120 frame redirect). The
-        // filename rides as a route fragment for self-location
-        // (#161 class).
         assert!(
             out.contains(&format!(
                 r#"src="{}#api.js""#,
@@ -3409,8 +2868,6 @@ document.write('<script src=x></script>');
             "got: {}",
             out
         );
-        // Non-script tags on the challenge host still route; #120
-        // handles widget frame navigations at the fetch seam.
         assert!(
             out.contains(&format!(
                 r#"src="{}""#,
@@ -3429,8 +2886,6 @@ document.write('<script src=x></script>');
         // Split mid-tag to prove streaming across chunk boundaries.
         let a = r.process("<html><head></head><body><a href='foo");
         let b = r.process(".html'>x</a><img src=\"/a.png\"></body></html>");
-        // Everything before the incomplete tag flushes immediately; only
-        // the partial `<a href='foo` is retained across the boundary.
         assert_eq!(a, "<html><head></head><body>");
         let full = format!("{}{}", a, b);
         let enc = |u: &str| {
@@ -3451,9 +2906,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn brs_preload_link_href_stays_provider_direct() {
-        // The MS account-boot script prefix-checks the brs preload
-        // href against cdnRoots; a routed href throws
-        // "Invalid BrsConfig URL" and the page renders white.
         let base = "https://signup.live.com/signup?lic=1";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -3499,11 +2951,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn integrity_stripped_but_cors_and_urls_survive() {
-        // SRI hashes are computed over the upstream bytes; the
-        // rewritten subresource always differs, so the browser
-        // silently refuses it on mismatch (issue #77). The rewriter
-        // must drop integrity but keep crossorigin and the
-        // rewritten src/href.
         let base = "https://example.com/page.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -3565,9 +3012,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn fragment_only_hrefs_pass_through() {
-        // same-page anchor link navigated to 404 "zeolite: bad route".
-        // A fragment-only href must stay untouched: the browser
-        // resolves it against the current route client-side.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/dir/page.html");
         let out = format!(
@@ -3658,12 +3102,6 @@ document.write('<script src=x></script>');
     fn torture_doc_chunk_invariance() {
         // URL-resolve browser-direct while the served attribute
 
-        // srcset author, so pin the deterministic contract here: the
-        // SAME document must produce byte-identical output no matter
-        // where the upstream stream splits it. Mirrors the e2e
-        // torture fixture constructs (CRLF-in-tag, unquoted and
-        // padded attributes, unicode src, srcset, iframe, relative
-        // anchor, JS literals).
         let doc = concat!(
             "<!doctype html><html><head><title>zl torture</title>\n",
             "<link rel=\"stylesheet\" href=\"torture.css\">\n",
@@ -3776,7 +3214,6 @@ document.write('<script src=x></script>');
         assert!(out.contains("<a "), "anchor kept: {}", out);
     }
 
-    /// Lazy images: opt-in injection of loading=\"lazy\" on <img>.
     #[test]
     fn lazy_images_opt_in() {
         // Off by default: nothing is invented.
@@ -3854,8 +3291,6 @@ document.write('<script src=x></script>');
     fn engine_routes_never_rewrap_or_bind_to_target() {
         // document must survive rewriting unchanged. The old path
 
-        // host: https://target/zl/<b64>, dead cross-origin) and
-        // re-encoded it, nesting one more layer per pass.
         let c = RewriteConfig {
             origin: "https://proxy.example".into(),
             codec: Codec::Base64Url {
@@ -3921,9 +3356,6 @@ document.write('<script src=x></script>');
         assert_eq!(decode_entities("plain"), "plain");
         assert_eq!(decode_entities("a&amp;b&#38;c&#x26;d"), "a&b&c&d");
         assert_eq!(decode_entities("&lt;tag&gt;"), "<tag>");
-        // Unknown or malformed references pass through untouched.
-        // Known entities decode; unknown or malformed references
-        // pass through untouched.
         assert_eq!(decode_entities("&nbsp;&unknown;&#"), "\u{a0}&unknown;&#");
     }
 
@@ -3939,11 +3371,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn full_table_keeps_pass_through_values_stable() {
-        // A pass-through value must stay DOM-stable across repeated
-        // rewrite passes: decode once at the attribute seam, emit
-        // format_attr's re-escaped form, decode again - same value.
-        // Entities never stack (no &amp;nbsp; chains) no matter
-        // which HTML4 spelling the source used.
         let src = "a&nbsp;b &copy; c &amp; d &#38; e";
         let once = decode_entities(src);
         let emitted = format_attr("title", &once, Some('"'));
@@ -3958,11 +3385,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn engine_origin_prefix_requires_a_boundary() {
-        // Bug-scout fix: the engine-origin check was a bare
-        // starts_with, so a same-suffix host
-        // (https://proxy.example.evil.com for the origin
-        // https://proxy.example) passed as engine-local and escaped
-
         // URL boundary: end of URL, '/', '?' or '#'.
         let c = RewriteConfig {
             origin: "https://proxy.example".into(),
@@ -3993,8 +3415,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn entity_encoded_urls_decode_before_encoding() {
-        // "amp;modules=..." params upstream and load.php answered its
-        // error page instead of CSS.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://en.wikipedia.org/wiki/Zeolite");
         let out = format!(
@@ -4052,8 +3472,6 @@ document.write('<script src=x></script>');
         assert!(!out.contains("&amp;amp;"), "got: {}", out);
     }
 
-    /// Decode the route out of the first `name="..."`/`name='...'`
-    /// encodes.
     fn decoded_attr(out: &str, name: &str) -> String {
         for q in ['"', '\''] {
             let needle = format!("{}={}", name, q);
@@ -4073,11 +3491,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn meta_csp_tags_dropped_report_only_too() {
-        // Bug-scout issue 3: header CSP is stripped (HOSTILE list)
-        // because rewritten subresources ride engine-origin routes
-
-        // survive either. The whole tag goes; unrelated meta tags
-        // (charset, content-type http-equiv) stay untouched.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/page.html");
         let full = format!(
@@ -4158,8 +3571,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn meta_refresh_survives_chunk_boundaries() {
-        // The tag is split mid-content-value: the tokenizer must hold
-        // the incomplete tag and rewrite once it completes.
         let one_shot = {
             let mut r = Rewriter::new(cfg());
             r.set_base("https://example.com/dir/page.html");
@@ -4326,8 +3737,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn svg_paint_attributes_routed() {
-        // Issue #36: SVG presentation attributes carry url() paint
-        // references; fragment-only references stay client-side.
         let base = "https://example.com/app/page.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -4397,9 +3806,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn opaque_urls_pass_through_unwrapped() {
-        // Issue #36: data:, blob:, about:, javascript: and other
-        // opaque URLs are client-side payloads the engine cannot
-        // fetch; they must survive unwrapped, commas and all.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let out = format!(
@@ -4444,8 +3850,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn rewrites_external_script_body() {
-        // frame-buster pipeline on external script bodies that inline
-        // <script> content gets from the Raw state.
         let base = "https://cdn.example.com/lib/app.js";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -4475,8 +3879,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #126: inline module scripts resolve import specifiers against
-    /// fetch time. The rewriter routes non-bare specifiers itself.
     #[test]
     fn js_body_module_specifiers_route() {
         let base = "https://cdn.example.com/lib/app.js";
@@ -4502,7 +3904,6 @@ document.write('<script src=x></script>');
         assert!(out.contains("'lodash'"), "bare specifier intact: {}", out);
     }
 
-    /// (the double-wrap hazard, issue #1 finding 4).
     #[test]
     fn js_body_routed_specifier_stays_single() {
         let base = "https://cdn.example.com/lib/app.js";
@@ -4522,12 +3923,6 @@ document.write('<script src=x></script>');
         assert_eq!(twice, once, "second pass must re-emit one route, not wrap");
     }
 
-    /// canonical split form shared with html attributes and script
-    /// srcs), so runtime tail checks (reCAPTCHA enterprise appends
-    /// "api2/" unless its api base ends with "enterprise/") still
-    /// hold, and the appended suffix lands on recoverPath, which
-    /// decodes token(origin) + "/full/path/..." back to the same
-    /// destination.
     #[test]
     fn js_literal_directory_keeps_last_segment_visible() {
         let mut c = cfg();
@@ -4540,8 +3935,6 @@ document.write('<script src=x></script>');
         r.set_base(base);
         let js = "var api='https://www.google.com/recaptcha/enterprise/';var page='https://www.google.com/';var file='https://www.google.com/x.js';";
         let out = r.rewrite_js_body(js);
-        // Directory literal: origin token + verbatim full path, the
-        // same string the attribute pass mints for the destination.
         let oroot = c.encode_url("https://www.google.com");
         let dir_route = format!("{oroot}/recaptcha/enterprise/");
         assert!(
@@ -4578,12 +3971,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// Pages resolve relative URLs against such literals at runtime
-    /// (new URL(remoteEntry, manifestUrl) in module federation):
-    /// against an opaque /j/<token> route, URL resolution replaces the
-    /// hydration). The split form token(origin) + verbatim path decodes
-    /// via recoverPath back to origin + path, preserving resolution
-    /// semantics; the same shape script-src has used since #296.
     #[test]
     fn js_literal_file_keeps_path_visible_732() {
         let mut c = cfg();
@@ -4615,11 +4002,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #743 (chat.z.ai "Something went wrong", Minified React error
-    /// #321 invalid hook call): a vite-style base literal
-    /// "https://cdn.example/z-ai/frontend/prod-fe/assets/" in a JS
-    /// instantiated twice - two React copies, invalid hook call.
-    /// script src of x.js.
     #[test]
     fn js_literal_base_matches_attribute_route_743() {
         let mut c = cfg();
@@ -4670,10 +4052,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #745 (x.com black screen): the boot loader compares
-    /// link.getAttribute('href') against a JS string literal of the
-    /// strings differ. set_literal_split(false) must make both
-    /// passes emit the identical whole-token route string.
     #[test]
     fn literal_split_off_matches_html_attribute_route_745() {
         let mut c = cfg();
@@ -4712,8 +4090,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #732 split form so TikTok module-federation resolution does
-    /// not regress.
     #[test]
     fn literal_split_default_stays_split_745() {
         let mut c = cfg();
@@ -4737,12 +4113,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn external_script_body_routes_pass_through() {
-        // can already contain root-relative engine routes. A decodable
-        // route unwraps and re-emits as exactly one route (never
-        // double-wrapped); a token that does not decode to an
-        // http(s) destination is an honest page-relative path and
-        // routes like any other. An engine-origin absolute route
-        // stays engine-local.
         let base = "https://cdn.example.com/lib/app.js";
         let origin = "https://engine.example.org";
         let mut c = cfg();
@@ -4767,9 +4137,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn vite_mapdeps_relative_assets_route_against_module_base() {
-        // #131: Vite's __vite__mapDeps dependency map is a plain
-        // string array of dot-relative asset paths. The runtime
-
         // no referrer recovery can resolve correctly.
         let base = "https://cdn.example.com/serp/_app/immutable/entry/app.js";
         let mut c = cfg();
@@ -4800,17 +4167,12 @@ document.write('<script src=x></script>');
             );
             assert!(!out.contains(dep), "raw dep {} gone: {}", dep, out);
         }
-        // Idempotent: a second pass over the routed output keeps
-        // every route single-wrapped.
         let mut r2 = Rewriter::new(c);
         r2.set_base(base);
         let twice = r2.rewrite_js_body(&out);
         assert_eq!(twice, out);
     }
 
-    /// on the ORIGINAL src ("script[src*='otBannerSdk.js']"). An
-    /// target is unchanged (fragments are stripped before the
-    /// request; the route token never encodes them).
     #[test]
     fn script_src_keeps_filename_fragment_for_self_location() {
         let mut r = Rewriter::new(cfg());
@@ -4852,9 +4214,6 @@ document.write('<script src=x></script>');
         c
     }
 
-    /// #296-class (YouTube ytembeds "base-js"): pages validate their
-    /// defines writeEmbed; Google basejs builds chunk URLs by surgery
-    /// #112 split literals.
     #[test]
     fn keyed_script_src_mints_path_preserving_route() {
         let c = keyed_cfg();
@@ -4878,12 +4237,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// chunk promises on the RAW src attribute (Next.js turbopack
-    /// registration) fail the equality on the appended fragment.
-    /// #839: the filename-fragment containment check runs against
-    /// the visible path tail, not the whole route. "a" occurs inside
-    /// the opaque token by chance, so the old whole-route check
-    /// skipped the fragment; the tail is empty, so it is appended.
     #[test]
     fn opaque_script_src_short_filename_gains_fragment() {
         let mut r = Rewriter::new(cfg());
@@ -4901,7 +4254,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #839: unit pin for the visible-tail extraction.
     #[test]
     fn route_visible_tail_units() {
         let c = keyed_cfg();
@@ -4942,11 +4294,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #253 (Xylene): the turbopack runtime resolves its chunk
-    /// promises by comparing the RAW script src attribute against
-    /// the chunk base (the TURBOPACK_CHUNK_BASE_PATH global, or
-    /// this compiled fallback) plus the chunk relative path. The
-    /// hydrates.
     #[test]
     fn turbopack_fallback_base_routes_to_split_form() {
         let c = keyed_cfg();
@@ -4969,10 +4316,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// leg (the compiled fallback base) through the same rewriter
-    /// config and assert the turbopack resolution key holds
-    /// path. This is the equality whose breakage kept duckduckgo.com
-    /// from ever hydrating through the engine.
     #[test]
     fn turbopack_chunk_key_protocol_holds_through_engine() {
         let c = keyed_cfg();
@@ -5001,8 +4344,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// same as every other attribute (recoverPath refuses legacy
-    /// split tails).
     #[test]
     fn legacy_script_src_keeps_opaque_route() {
         let mut r = Rewriter::new(cfg());
@@ -5020,7 +4361,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// split tail the SW would refuse is never minted.
     #[test]
     fn keyed_script_src_long_path_keeps_opaque_route() {
         let c = keyed_cfg();
@@ -5096,8 +4436,6 @@ document.write('<script src=x></script>');
             "root-only src untouched: {}",
             out
         );
-        // Anchors and images gain no fragment: their fragments (if
-        // any) carry real client-side semantics.
         assert!(
             !out.contains("#c.js"),
             "anchor href gains no fragment: {}",
@@ -5110,11 +4448,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// engine so mapped modules stop escaping browser-direct. The
-    /// opaque keyed route a rewritten module specifier carries; a
-    /// scope prefix key takes the path-preserving split form so
-    /// prefix matching still sees the path; invalid JSON stays
-    /// verbatim for the native error.
     #[test]
     fn importmap_script_routes_through_the_engine() {
         let c = keyed_cfg();
@@ -5150,8 +4483,6 @@ document.write('<script src=x></script>');
         );
     }
 
-    /// #554: an unparseable map passes through unchanged: the
-    /// browser raises exactly its native error.
     #[test]
     fn importmap_invalid_json_stays_verbatim() {
         let mut r = Rewriter::new(cfg());
@@ -5161,8 +4492,6 @@ document.write('<script src=x></script>');
         assert!(out.contains("{not json at all"), "verbatim: {}", out);
     }
 
-    /// #172: values that entity-decode to tag-shaping characters
-    /// decoded '>' opens real markup.
     #[test]
     fn format_attr_quotes_values_that_need_it() {
         assert_eq!(format_attr("title", "plain", None), "title=plain");
@@ -5175,9 +4504,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn entity_decoded_gt_cannot_break_out_of_attrs() {
-        // #172: the browser reads 'title=x&gt;<img...' as one span
-        // whose title decodes to "x><img..."; the rewrite must keep
-
         // img as real, script-bearing markup.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
@@ -5197,8 +4523,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn unquoted_entity_value_round_trips() {
-        // #342: title=a&amp;lt;b must re-emit so the DOM value stays
-        // "a&lt;b"; the bare unquoted re-emit turned it into "a<b".
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let out = format!(
@@ -5274,11 +4598,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn absolute_urls_get_the_same_normalization_as_relative_ones() {
-        // Every plain absolute http(s) URL used to take the
-        // already-routed branch (unwrap_engine_route never returns
-
-        // newlines and backslashes reached the route verbatim while
-        // the browser would have fetched a different URL.
         let enc = |s: &str| {
             let mut r = Rewriter::new(cfg());
             r.set_base("https://example.com/");
@@ -5328,8 +4647,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn multibyte_comment_tail_does_not_panic() {
-        // boundary; a multibyte character straddling the cut used to
-        // panic the wasm call.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let a = r.process("<!-- €");
@@ -5387,9 +4704,6 @@ document.write('<script src=x></script>');
         assert!(out.contains("</scripts"), "string intact: {}", out);
     }
 
-    /// #812: the per-site antiframe-computed arm folds the castle
-    /// SDK's computed window['top'] frame check through the
-    /// rewrite_js_body seam; the default keeps the read native.
     #[test]
     fn antiframe_computed_arm_folds_castle_frame_check() {
         let mut r = Rewriter::new(cfg());
@@ -5413,10 +4727,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn double_escaped_script_closes_at_the_real_end() {
-        // #339: per the HTML tokenizer, "<!--" plus a nested
-        // "<script" enters the double-escaped state, where an inner
-        // "</script>" does NOT close the element. The old close
-
         // as markup: URL literals unrewritten, antiframe skipped.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
@@ -5444,9 +4754,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn escaped_comment_script_still_closes_normally() {
-        // #339 control: "<!--" WITHOUT a nested "<script" never
-        // enters double-escaped, so a later "</script>" still
-        // closes (escaped state closes on the close tag).
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let out = format!(
@@ -5486,9 +4793,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn rcdata_rawtext_content_not_rewritten_as_markup() {
-        // #207: RCDATA (textarea, title) and RAWTEXT (noembed, xmp,
-        // iframe) content is visible text; rewriting it corrupts
-        // what the user sees.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let html = r#"<textarea><a href="https://t.example/p">x</a></textarea><noembed><a href="https://t.example/n">z</a></noembed><xmp><a href="https://t.example/x">w</a></xmp>"#;
@@ -5498,9 +4802,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn html5_colon_entity_decodes_in_urls() {
-        // #205: HTML5-only named entities decode in attribute values
-        // (&colon;, &num;, &sol;): the browser hands the DOM the
-        // decoded text, so matching and encoding must agree.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/dir/page.html");
         let a = format!(
@@ -5572,9 +4873,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn svg_self_closed_script_returns_to_markup() {
-        // #619 unblocked arm: after a self-closed foreign script the
-        // following markup parses as markup (anchor href routed),
-        // not as JavaScript source held for a close tag.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let out = r.process(
@@ -5694,8 +4992,6 @@ document.write('<script src=x></script>');
     }
     #[test]
     fn userinfo_html_attributes_still_route() {
-        // Browser-owned sinks (href) are not gated: only JS string
-        // literals (enc_literal) take the #499 verbatim branch.
         let mut r = Rewriter::new(cfg());
         let out = r.process(r#"<a href="https://user:pw@example.com/x">u</a>"#);
         let route = format!(
@@ -5726,7 +5022,6 @@ document.write('<script src=x></script>');
 
         assert!(!drained.contains("ads.example.net"), "{drained}");
         assert!(!drained.contains("pic.png"), "{drained}");
-        /* Draining resets. */
         assert_eq!(r.take_prefetch_urls(), "[]");
     }
 
@@ -5744,7 +5039,6 @@ document.write('<script src=x></script>');
         let drained = r.take_prefetch_urls();
 
         assert_eq!(drained.matches("\"script\"").count(), 1, "{drained}");
-        /* Off by default: nothing collects. */
         let mut r2 = Rewriter::new(cfg());
         r2.set_base("https://example.com/");
         r2.process(r#"<script src="/a.js"></script>"#);

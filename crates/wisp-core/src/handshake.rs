@@ -1,6 +1,3 @@
-//! Wisp v2 handshake state machine.
-//!
-//! server sends is a CONTINUE on stream 0 instead.
 use crate::extension::ExtensionId;
 use crate::packet::{CloseReason, Packet, StreamKind};
 
@@ -9,17 +6,14 @@ use crate::frame::{encode_packet, Frame};
 #[cfg(test)]
 use crate::packet::PacketType;
 
-/// Initial per-stream send-buffer window advertised by the server.
 pub const INITIAL_BUFFER_SIZE: u32 = 128;
 
-/// Which protocol version the peer settled on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NegotiatedVersion {
     V1,
     V2,
 }
 
-/// Server-side handshake state.
 #[derive(Debug)]
 pub struct ServerHandshake {
     pub server_extensions: Vec<(ExtensionId, Vec<u8>)>,
@@ -60,10 +54,6 @@ impl ServerHandshake {
         }
     }
 
-    /// Feed the next client packet into the handshake.
-    /// Ok(Some(Packet)) -> a packet the server must send back.
-    /// Ok(None) -> handshake complete, packet consumed.
-    /// Err(reason) -> reject with this CLOSE reason.
     pub fn handle(&mut self, packet: &Packet) -> std::result::Result<Option<Packet>, CloseReason> {
         match packet {
             Packet::Info {
@@ -71,8 +61,6 @@ impl ServerHandshake {
                 major,
                 ..
             } => {
-                // #422: only v2 speaks this handshake; a lower major
-                // is not a compatible peer either.
                 if *major != 2 {
                     return Err(CloseReason::IncompatibleExtensions);
                 }
@@ -97,7 +85,6 @@ impl ServerHandshake {
         self.version
     }
 
-    /// Extensions both sides declared (v2 only; empty for v1).
     pub fn common_extensions(&self) -> Vec<(ExtensionId, Vec<u8>)> {
         let Some(Packet::Info { extensions, .. }) = &self.client_info else {
             return Vec::new();
@@ -131,7 +118,6 @@ pub fn handshake_reject(reason: CloseReason) -> Packet {
     }
 }
 
-/// Validate a CONNECT packet destination before opening a socket.
 pub fn validate_connect(pkt: &Packet) -> std::result::Result<(), CloseReason> {
     if let Packet::Connect {
         stream_id,
@@ -191,10 +177,6 @@ mod tests {
 
     #[test]
     fn client_extensions_carry_client_payloads() {
-        // common_extensions answers the server's INFO metadata for
-        // the shared IDs; client_extensions answers the client's
-        // payloads. Only the latter is what an authenticator can
-        // verify.
         let mut hs = ServerHandshake::new(vec![(ExtensionId::PasswordAuth, vec![1])]);
         hs.handle(&info_packet(2, vec![(0x02, vec![3, b'a', b'd', b'a'])]))
             .unwrap();

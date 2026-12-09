@@ -1,4 +1,3 @@
-//! JS rewriting entry points.
 pub mod antiframe;
 pub mod globals;
 pub mod literals;

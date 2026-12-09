@@ -1,4 +1,3 @@
-//! exercise it. See `zeolite_server` docs for the architecture.
 use std::io::Write;
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 
@@ -8,15 +7,10 @@ struct NonBlockingWriter {
 
 impl NonBlockingWriter {
     fn new() -> (Self, std::thread::JoinHandle<()>) {
-        // 1024 events of head room: generous for normal traffic,
-        // bounded so a stalled drain thread cannot grow memory.
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1024);
         let handle = std::thread::Builder::new()
             .name("log-drain".to_owned())
             .spawn(move || {
-                // This thread owns the blocking stdout writes. It is
-                // outside the async runtime, so a slow consumer can
-                // only ever stall itself, never request serving.
                 let mut out = std::io::stdout().lock();
                 for chunk in rx {
                     let _ = out.write_all(&chunk);
@@ -126,7 +120,6 @@ async fn main() {
     .expect("serve");
 }
 
-/// ZL_CONFIG environment variable; an empty ZL_CONFIG means none.
 fn config_path(argv: &[String]) -> Option<String> {
     if let Some(i) = argv.iter().position(|a| a == "--config") {
         let value = argv.get(i + 1).cloned();
@@ -138,7 +131,6 @@ fn config_path(argv: &[String]) -> Option<String> {
     std::env::var("ZL_CONFIG").ok().filter(|v| !v.is_empty())
 }
 
-/// with settings that only look right.
 fn abort(msg: &str) -> ! {
     eprintln!("zeolite-server: {msg}");
     std::process::exit(2);
@@ -155,9 +147,6 @@ mod log_writer_tests {
 
     #[test]
     fn a_full_buffer_drops_the_event_instead_of_blocking() {
-        // Nobody drains the channel; after the buffer fills every
-        // write must still return immediately. A stall here would
-        // stall a runtime worker (the crawl wedge).
         let (tx, _rx) = mpsc::sync_channel::<Vec<u8>>(4);
         let mut w = writer_from(tx);
         let t0 = Instant::now();

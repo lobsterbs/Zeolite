@@ -1,32 +1,17 @@
-//! Password authentication extension (0x02).
-//!
-//! payload. The client replies with
-//! [user_len u8][user][password]. On mismatch the server must send
-//! CLOSE(0xc0) and drop the websocket.
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
-/// #198: PBKDF2-HMAC-SHA256 work factor (OWASP 2023 minimum for this
-/// that cost onto every guess.
 const PBKDF2_ROUNDS: u32 = 600_000;
-/// #198: fresh random salt per stored user.
 const SALT_LEN: usize = 16;
 
-/// Server-side password store.
-///
-/// Passwords are stored as PBKDF2-HMAC-SHA256 digests over a random
-/// per-user salt (#198). Verification walks every entry so username
-/// enumeration does not leak through timing.
 pub struct PasswordAuth {
     required: bool,
-    /// username -> (salt, PBKDF2 digest)
     users: Vec<(String, Vec<u8>, [u8; 32])>,
 }
 
 impl PasswordAuth {
-    /// store entry now.
     pub fn new(required: bool, users: Vec<(String, String)>) -> Self {
         Self {
             required,
@@ -46,15 +31,12 @@ impl PasswordAuth {
         self.required
     }
 
-    /// Salted PBKDF2 digest for storage.
     fn hash(salt: &[u8], password: &str) -> [u8; 32] {
         let mut out = [0u8; 32];
         pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, PBKDF2_ROUNDS, &mut out);
         out
     }
 
-    /// Verify a client INFO payload:
-    /// [user_len u8][user bytes][password bytes (rest)].
     pub fn verify_payload(&self, payload: &[u8]) -> bool {
         let Some(msg) = wisp_core::extension::password_auth_client_decode(payload) else {
             return false;
@@ -62,7 +44,6 @@ impl PasswordAuth {
         self.verify(&msg.0, &msg.1)
     }
 
-    /// Constant-time verification against the store.
     pub fn verify(&self, username: &str, password: &str) -> bool {
         // Compare against every entry to avoid username-enumeration timing.
         let mut ok = false;
@@ -101,16 +82,12 @@ mod tests {
         assert!(!auth.verify_payload(&[99, 1, 2])); // malformed
     }
 
-    /// stores built from identical credentials hold different
-    /// digests; verification still works per-store.
     #[test]
     fn fresh_salt_per_construction() {
         let a = PasswordAuth::new(true, vec![("ada".into(), "hunter2".into())]);
         let b = PasswordAuth::new(true, vec![("ada".into(), "hunter2".into())]);
         assert!(a.verify("ada", "hunter2"));
         assert!(b.verify("ada", "hunter2"));
-        // Salt is the store's own; cross-store digests differ (salt
-        // differs, PBKDF2 output follows). Observable only via verify
 
         let (user, salt, digest) = &a.users[0];
         assert_eq!(user, "ada");

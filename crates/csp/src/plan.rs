@@ -18,7 +18,6 @@ pub struct EnginePlan {
     pub self_origin: String,
 
     pub page_scheme: String,
-    /* Fully evaluable directives, in policy order. */
     pub enforced: Vec<String>,
 
     pub unsupported: Vec<String>,
@@ -138,7 +137,6 @@ fn scheme_source_matches(source: &str, url_scheme: &str) -> bool {
     }
 }
 
-/* CSP3 host-source matching against the decoded upstream URL. */
 pub fn source_matches(s: &SourceExpression, url: &Url, plan: &EnginePlan) -> bool {
     match s {
         SourceExpression::SelfKeyword => {

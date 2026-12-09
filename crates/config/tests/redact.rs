@@ -1,9 +1,3 @@
-//! #616 redaction oracle: exact-output rows from the diag.ts
-//! redactSecrets behavior (diag.test.ts asserts containment;
-//! regex chain) plus hostile-input rows: the passes are linear
-//! single-pass scanners, so hostile shapes complete instead of
-//! backtracking - linear completion IS the guarantee, no timing
-//! asserts.
 use zeolite_config::redact_secrets;
 
 #[test]
@@ -104,9 +98,6 @@ fn hostile_inputs_complete_linearly() {
     assert_eq!(redact_secrets(&userinfo), "http://[redacted]@x");
 }
 
-/// bounds, trapping the seam wasm. netlog redacts header values
-/// individually and Origin / access-control-allow-origin values
-/// string passes through unchanged.
 #[test]
 fn bare_origin_strings_pass_through_without_userinfo() {
     assert_eq!(

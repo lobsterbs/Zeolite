@@ -1,18 +1,3 @@
-//! found defect with the spec-true expectation before the fix).
-//!
-//! 1. loopback secure-origin gate over-matches: any host whose
-//!    FIRST dotted label is "127" (e.g. 127.0.0.1.evil.com) was
-//!    treated as loopback, so an attacker-controlled name could
-//!    set Secure cookies over http. Real loopback is localhost,
-//!    *.localhost, 127/8 dotted quads and [::1] only.
-//! 2. the 6265bis name prefixes are CASE-INSENSITIVE; the gate
-//!    compared case-sensitively, so "__secure-k" without Secure
-//!    was admitted.
-//!    BEFORE the per-domain evictions were applied, over-evicting
-//!    (and double-reporting) whenever an import/restore landed
-//!    over both limits at once.
-//! 4. Domain/Path attribute values carrying control characters
-//!    5.2 grammar is ignored, not ingested.
 use zeolite_cookies::{
     parse_http_url, parse_set_cookie, Cookie, Jar, MergeRule, Origin, Profile, Reject,
     StoreOutcome, COOKIE_MAX_PER_DOMAIN, COOKIE_MAX_TOTAL,
@@ -51,11 +36,8 @@ fn sc(name: &str, value: &str, domain: &str, created: i64) -> Cookie {
     }
 }
 
-/* ---- 1. the loopback secure-origin gate ---- */
-
 #[test]
 fn loopback_secure_gate_accepts_only_real_loopback_hosts() {
-    /* The real loopback set stays admitted. */
     for host in [
         "https://127.0.0.1/",
         "http://127.0.0.2/",
@@ -87,8 +69,6 @@ fn loopback_secure_gate_accepts_only_real_loopback_hosts() {
     }
 }
 
-/* ---- 2. case-insensitive name prefixes (6265bis) ---- */
-
 #[test]
 fn secure_and_host_prefixes_match_case_insensitively() {
     let mut jar = Jar::new();
@@ -109,7 +89,6 @@ fn secure_and_host_prefixes_match_case_insensitively() {
         store(&mut jar, "https://a.example/", "__HOST-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
     ));
-    /* Lowercase spellings that DO satisfy the invariants store. */
     assert!(matches!(
         store(&mut jar, "https://a.example/", "__host-k=1; Secure; Path=/"),
         StoreOutcome::Stored { .. }
@@ -119,8 +98,6 @@ fn secure_and_host_prefixes_match_case_insensitively() {
         StoreOutcome::Stored { .. }
     ));
 }
-
-/* ---- 3. Profile::sweep total-pass double-count ---- */
 
 #[test]
 fn profile_sweep_domain_pass_precedes_total_pass() {
@@ -172,13 +149,10 @@ fn profile_sweep_domain_pass_precedes_total_pass() {
         .filter(|c| c.domain == "d.example")
         .count();
     assert_eq!(d_left, COOKIE_MAX_PER_DOMAIN);
-    /* The evicted ones are d.example's earliest-created. */
     assert!(evicted
         .iter()
         .all(|c| c.domain == "d.example" && c.created < 10));
 }
-
-/* ---- 4. control characters in attribute values ---- */
 
 #[test]
 fn attribute_values_with_control_characters_are_ignored() {
@@ -186,7 +160,6 @@ fn attribute_values_with_control_characters_are_ignored() {
     assert_eq!(p.path, None);
     let d = parse_set_cookie("a=1; Domain=e\u{1d}vil.com").unwrap();
     assert_eq!(d.domain, None);
-    /* Clean values still parse. */
     let ok = parse_set_cookie("a=1; Path=/x; Domain=evil.com").unwrap();
     assert_eq!(ok.path.as_deref(), Some("/x"));
     assert_eq!(ok.domain.as_deref(), Some("evil.com"));

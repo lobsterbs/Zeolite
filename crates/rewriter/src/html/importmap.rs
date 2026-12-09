@@ -1,37 +1,9 @@
-//! Import map URL routing (#554).
-//!
-//! <script type=importmap> bodies are JSON, not executable JavaScript
-//! (script_type_is_js already classifies them as data), and before #554
-//! they passed through verbatim: bare-specifier keys still matched, but
-//! their target URLs stayed upstream-shaped, so every mapped module
-//! escaped the engine browser-direct (a cross-origin fetch the service
-//! working through engine routes:
-//!
-//!   browser matches the specifier text, which the engine never
-//!   spec's block form keeps failing the load natively.
-//!   exactly; prefix keys (trailing "/") are re-encoded through the
-//!   path-preserving split shape (<origin>/zl/<origin-token>/<real
-//!   through the engine before either (no regression, an honest
-//!   residual). The scope's inner map is rewritten like "imports".
-//!   preserved: the browser's lookup semantics do not shift.
-//!
-//! Node-style package resolution.
-//!
-//! Honest limits:
-//! - "imports" prefix keys (trailing "/") match specifier URL
-//!   prefixes; page-space specifier URLs are per-file tokens whose
-//!   prefix-match. Those entries still go through the split-shape rule:
-//!   it matches the rare split-routed specifier and stays verbatim
-//!   when the codec has no split form.
-//!   their native error behavior: nothing is added or removed.
 use std::fmt::Write as _;
 
 pub const IMPORTMAP_CAP: usize = 256 * 1024;
 
-/* ---- minimal strict JSON (RFC 8259) --------------------------------- */
 //
 
-/// duplicates (the browser's lookup takes the last duplicate; every
 pub enum Json {
     Null,
     Bool(bool),
@@ -47,7 +19,6 @@ struct JsonParser<'a> {
     depth: u8,
 }
 
-/// never fails the page.
 const JSON_DEPTH_CAP: u8 = 64;
 
 pub fn parse_json(src: &str) -> Option<Json> {
@@ -171,8 +142,6 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    /// One JSON string (opening quote already consumed). Escapes are
-    /// original bytes verbatim instead of corrupting them.
     fn string(&mut self) -> Option<String> {
         let mut out = String::new();
         loop {
@@ -221,9 +190,6 @@ impl<'a> JsonParser<'a> {
                 }
                 0x00..=0x1F => return None, // raw control character
                 _ => {
-                    // One UTF-8 character: validate instead of
-                    // splitting a sequence (a lone continuation byte
-                    // is a parse error, matching from_utf8 losslessly).
                     let start = self.i;
                     let len = match c {
                         0x20..=0x7F => 1,
@@ -293,10 +259,6 @@ impl<'a> JsonParser<'a> {
     }
 }
 
-/* ---- serialization --------------------------------------------------- */
-
-/// Compact JSON serialization. Strings re-escape quotes, backslashes
-/// and control characters; non-ASCII stays raw UTF-8 (valid JSON).
 pub fn json_serialize(v: &Json) -> String {
     let mut out = String::new();
     ser(v, &mut out);
@@ -358,10 +320,6 @@ fn escape_into(s: &str, out: &mut String) {
     }
 }
 
-/* ---- key classification ---------------------------------------------- */
-
-/// specifiers ("lodash") and bare prefix keys ("lodash/"). URL-like
-/// match specifier URLs instead and must be re-encoded.
 fn key_is_bare(k: &str) -> bool {
     if k.starts_with('/') || k.starts_with("./") || k.starts_with("../") {
         return false;
@@ -372,11 +330,6 @@ fn key_is_bare(k: &str) -> bool {
     }
 }
 
-/* ---- the rewrite ------------------------------------------------------ */
-
-/// Route one prefix-key VALUE through the path-preserving split form.
-/// its upstream address (cross-origin page imports still ride the
-/// engine through the fetch seam) instead of being ignored.
 fn rewrite_value_split(v: Json, enc_split: &dyn Fn(&str) -> Option<String>) -> Json {
     match v {
         Json::Str(s) => match enc_split(&s) {
@@ -415,8 +368,6 @@ fn rewrite_value(v: Json, enc: &dyn Fn(&str) -> String) -> Json {
     }
 }
 
-/// hits); prefix keys (trailing "/") re-encode through enc_prefix
-/// historical passthrough).
 fn rewrite_entry(
     k: String,
     v: Json,
@@ -452,8 +403,6 @@ fn rewrite_map(
     )
 }
 
-/// forms against the document base); enc_prefix routes a trailing
-/// browser produces exactly its native error.
 pub fn rewrite_importmap(
     raw: &str,
     enc: &dyn Fn(&str) -> String,
@@ -561,7 +510,6 @@ mod tests {
         assert!(shape_eq(&v, &back));
     }
 
-    /// Structural equality (Json has no derive).
     fn shape_eq(a: &Json, b: &Json) -> bool {
         match (a, b) {
             (Json::Null, Json::Null) => true,
@@ -696,8 +644,6 @@ mod tests {
 
     #[test]
     fn relative_targets_resolve_through_the_encoder() {
-        // The html rewriter's enc() resolves against the document
-        // base; the passthrough fake records the value it received.
         let out = round("{\"imports\":{\"app\":\"./app.js\"}}");
         assert!(out.contains("\"app\":\"R(./app.js)\""), "{}", out);
     }

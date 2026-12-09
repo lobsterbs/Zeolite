@@ -16,7 +16,6 @@ impl Url {
         let scheme = scheme_raw.to_ascii_lowercase();
         let rest = &raw[colon + 1..];
         if scheme != "http" && scheme != "https" {
-            /* Opaque scheme: only the scheme is consulted. */
             return Some(Url {
                 scheme,
                 host: String::new(),
@@ -54,7 +53,6 @@ impl Url {
         if !port_raw.is_empty() && !port_raw.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        /* The parser drops the scheme's default port (#629). */
         let port = match (port_raw, scheme.as_str()) {
             ("80", "http") | ("443", "https") => String::new(),
             (p, _) => p.to_string(),

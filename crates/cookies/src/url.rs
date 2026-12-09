@@ -1,8 +1,3 @@
-//! Minimal http(s) origin parse for the pure jar.
-//!
-//! The wasm boundary passes already-parsed pieces; this helper
-//! keeps its brackets, the JS URL().hostname shape the loopback
-//! checks match), path defaults to "/".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Origin {
     pub host: String,

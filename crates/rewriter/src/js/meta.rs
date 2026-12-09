@@ -1,18 +1,3 @@
-//! #525: import.meta.url string-value virtualization for module
-//! bodies. Through the engine a module's import.meta.url is the
-//! against a known URL) break while relative RESOLUTION still
-//! the real path/query/fragment, the same host-opaque shape the
-//! virtual location view serves (#32/#144 contract). Direct control
-//! design, exactly like __zl.href.
-//!
-//! - import.meta.resolve stays native: bare-specifier resolution is
-//!   the import-map question (#554), never a URL fold.
-//! - Aliasing (const m = import.meta; m.url) and destructuring
-//!   (const {url} = import.meta) stay native: the read happens
-//!   through a binding this pass does not track.
-//! - Writes/deletes/update targets stay native (the literal is not
-//!   assignable, and import.meta.url is frozen anyway).
-//!   native; broken JS and oversized bodies return unchanged.
 use std::collections::HashSet;
 use std::sync::Mutex;
 
@@ -27,16 +12,8 @@ use oxc_span::{GetSpan, SourceType, Span};
 
 pub const MAX_BYTES: usize = crate::js::globals::MAX_BYTES;
 
-/// #wave2 row 10: destination-origin override for gated sites
-/// (siteconfig `import-meta-origin "virtual"`). The serve caller
-/// computes the engine-origin virtual URL (host-opaque #32 contract);
-/// path/query/fragment, so import.meta.url no longer names the engine
-/// host. The SW sets this synchronously immediately before each
-/// after; None restores the engine-origin default. Invalid values are
-/// dropped at set time - fail-closed to the default.
 static IMPORT_META_DEST: Mutex<Option<String>> = Mutex::new(None);
 
-/// override around one synchronous rewriter call.
 #[wasm_bindgen(js_name = "setImportMetaDest")]
 pub fn set_import_meta_dest(dest: Option<String>) {
     let Ok(mut g) = IMPORT_META_DEST.lock() else {
@@ -46,7 +23,6 @@ pub fn set_import_meta_dest(dest: Option<String>) {
     *g = dest.filter(|d| is_http_origin(d));
 }
 
-/// whitespace or quote bytes (an origin string from URL.origin).
 fn is_http_origin(u: &str) -> bool {
     let Some(rest) = u
         .strip_prefix("https://")
@@ -61,8 +37,6 @@ fn is_http_origin(u: &str) -> bool {
             .any(|c| c.is_whitespace() || c == '"' || c == '\'')
 }
 
-/// The URL the import.meta.url literal should carry: the destination
-/// the virtual URL unchanged.
 fn effective_virtual_url(virtual_url: &str) -> String {
     let Ok(g) = IMPORT_META_DEST.lock() else {
         return virtual_url.to_string();
@@ -73,7 +47,6 @@ fn effective_virtual_url(virtual_url: &str) -> String {
     }
 }
 
-/// the setter; a malformed virtual_url falls back to itself.
 fn replace_origin(virtual_url: &str, dest: &str) -> String {
     let Some(se) = virtual_url.find("://") else {
         return virtual_url.to_string();
@@ -86,8 +59,6 @@ fn replace_origin(virtual_url: &str, dest: &str) -> String {
     format!("{}{}", dest.trim_end_matches('/'), &virtual_url[path_at..])
 }
 
-/// Replace import.meta.url reads with a string literal of the
-/// module's virtual URL. Parse failures return the input unchanged.
 pub fn rewrite_import_meta_url(js: &str, virtual_url: &str) -> String {
     if js.len() > MAX_BYTES || !js.contains("import.meta") {
         return js.to_string();
@@ -142,7 +113,6 @@ fn collect(js: &str) -> Option<Vec<(usize, usize)>> {
 }
 
 struct Walker {
-    /// Assignment/update/delete targets keep their native receiver.
     native_targets: HashSet<Span>,
     edits: Vec<(usize, usize)>,
 }
@@ -163,8 +133,6 @@ impl<'a> Visit<'a> for Walker {
 
     fn enter_node(&mut self, kind: AstKind<'a>) {
         match kind {
-            // import.meta.url: oxc's ImportMeta node IS import.meta by
-            // construction (no meta/property fields to verify).
             AstKind::StaticMemberExpression(m) if m.property.name.as_str() == "url" => {
                 if let Expression::ImportMeta(_) = &m.object {
                     if !self.native_targets.contains(&m.span) {
@@ -173,8 +141,6 @@ impl<'a> Visit<'a> for Walker {
                     }
                 }
             }
-            // Minified/obfuscated bundles reach for brackets; only a
-            // string-literal key carries the static meaning.
             AstKind::ComputedMemberExpression(m) => {
                 if let Expression::StringLiteral(lit) = &m.expression {
                     if lit.value.as_str() == "url" {
@@ -192,7 +158,6 @@ impl<'a> Visit<'a> for Walker {
     }
 }
 
-/// the rewritten body).
 fn string_literal(url: &str) -> String {
     let bs = char::from_u32(92).unwrap();
     let q = char::from_u32(34).unwrap();

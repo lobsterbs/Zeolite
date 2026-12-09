@@ -1,17 +1,8 @@
-//! crates stay serde-free and the lockfile gains nothing. Every
-//! emitted shape mirrors the TS structure exactly - optional
-//! sourceMatches branches, since null !== undefined in JS),
-//! empty rules lists are omitted like parseRulesKdl's {} output,
-//! and maps keep insertion order, never sorted. Non-finite
-//! hostile 1e999 arg dies there instead of poisoning the
-//! payload (profile validation rejects it either way).
 use zeolite_config::{
     EvalShimMode, KdlData, LocationMode, LocationOriginMode, RulesData, SiteRule, SiteRules,
 };
 use zeolite_csp::{EnginePlan, SourceExpression, TranslationDecision};
 
-/// JSON string literal: quotes, backslash and control escapes;
-/// everything else, including UTF-8, passes through raw.
 pub(crate) fn jstr(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
@@ -32,8 +23,6 @@ pub(crate) fn jstr(s: &str, out: &mut String) {
     out.push('"');
 }
 
-/// JS-Number-shaped output. JSON has no Infinity or NaN: those
-/// value but profile validation rejects non-finite caps anyway).
 fn num(n: f64) -> String {
     if !n.is_finite() {
         return "null".to_string();
@@ -70,7 +59,6 @@ fn types_field(types: &Option<Vec<String>>, out: &mut String) {
     }
 }
 
-/// TranslationDecision as the TS CspTranslationPlan shape.
 pub(crate) fn translation(d: &TranslationDecision) -> String {
     let mut out = String::new();
     match d {
@@ -113,8 +101,6 @@ fn source(s: &SourceExpression, out: &mut String) {
             }
             out.push_str(",\"host\":");
             jstr(host, out);
-            // TS checks treat absent and false alike; the explicit
-            // boolean keeps the literal TS object shape.
             out.push_str(if *wildcard {
                 ",\"wildcard\":true"
             } else {
@@ -144,8 +130,6 @@ fn sources(list: &[SourceExpression], out: &mut String) {
     out.push(']');
 }
 
-/// EnginePlan as the TS CspEnginePlan shape. The Rust page_scheme
-/// carries no colon; TS stores u.protocol, which does.
 pub(crate) fn engine_plan(p: &EnginePlan) -> String {
     let mut out = String::from("{\"selfOrigin\":");
     jstr(&p.self_origin, &mut out);
@@ -173,7 +157,6 @@ pub(crate) fn engine_plan(p: &EnginePlan) -> String {
     out
 }
 
-/// exactly like the TS {} + push-on-demand output.
 pub(crate) fn rules_data(d: &RulesData) -> String {
     let mut out = String::from("{");
     let mut first = true;
@@ -338,8 +321,6 @@ fn site_rule(rule: &SiteRule, out: &mut String) {
     out.push('}');
 }
 
-/// the fingerprint null-drop already happened in the crate
-/// (kdlNodeValue null never assigns), matching rulesFromNodes.
 pub(crate) fn site_rules(rules: &SiteRules) -> String {
     let mut out = String::from("{");
     for (i, (host, rule)) in rules.iter().enumerate() {

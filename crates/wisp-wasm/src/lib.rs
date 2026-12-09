@@ -1,6 +1,3 @@
-//! wisp-wasm: thin wasm-bindgen wrapper over LobsterBrowse's wisp-core
-//! frames; the protocol is NOT reimplemented here.
-//!
 use bytes::BytesMut;
 use wasm_bindgen::prelude::*;
 use wisp_core::extension::{password_auth_client, ExtensionId};
@@ -8,7 +5,6 @@ use wisp_core::{encode_packet, CloseReason, Frame, Packet, PacketType, StreamKin
 
 pub const WISP_VERSION_MAJOR: u8 = 2;
 pub const WISP_VERSION_MINOR: u8 = 1;
-/// Wisp v2 subprotocol name for the WebSocket handshake.
 pub const WISP_SUBPROTOCOL: &str = "wisp";
 
 #[wasm_bindgen]
@@ -62,7 +58,6 @@ impl JsFrame {
     }
 }
 
-/// Client INFO for the v2 handshake (stream 0).
 #[wasm_bindgen]
 pub fn handshake_info() -> Vec<u8> {
     let pkt = Packet::Info {
@@ -74,9 +69,6 @@ pub fn handshake_info() -> Vec<u8> {
     encode_into_bytes(&pkt)
 }
 
-/// wisp-core encoder. The browser's vendored libcurl/epoxy transport
-/// browsing until the vendor connection owns this negotiated frame.
-/// Invalid credentials fail closed (None), never become URL parameters.
 #[wasm_bindgen(js_name = "handshakeInfoPassword")]
 pub fn handshake_info_password(username: String, password: String) -> Option<Vec<u8>> {
     if username.is_empty() || username.len() > 255 || password.is_empty() || password.len() > 4096 {
@@ -91,7 +83,6 @@ pub fn handshake_info_password(username: String, password: String) -> Option<Vec
     }))
 }
 
-/// CONNECT for a new TCP stream to host:port.
 #[wasm_bindgen(js_name = "connectTcp")]
 pub fn connect_tcp(stream_id: u32, port: u16, hostname: String) -> Option<Vec<u8>> {
     // cannot be encoded. Like handshake_info_password, the boundary
@@ -109,7 +100,6 @@ pub fn connect_tcp(stream_id: u32, port: u16, hostname: String) -> Option<Vec<u8
     Some(encode_into_bytes(&pkt))
 }
 
-/// DATA payload on a stream.
 #[wasm_bindgen(js_name = "dataPacket")]
 pub fn data_packet(stream_id: u32, payload: Vec<u8>) -> Vec<u8> {
     let pkt = Packet::Data { stream_id, payload };
@@ -147,8 +137,6 @@ pub fn parse_frame(msg: Vec<u8>) -> Option<JsFrame> {
 }
 
 fn encode_into_bytes(pkt: &Packet) -> Vec<u8> {
-    // #620: encode_packet fails on an oversized CONNECT hostname;
-    // connect_tcp pre-validates, so this panic is a programming error.
     let frame = encode_packet(pkt).expect("#620: connect hostname exceeds the u8 length prefix");
     let mut out = BytesMut::with_capacity(5 + frame.payload.len());
     frame.encode_into(&mut out);
@@ -233,9 +221,6 @@ mod tests {
 
     #[test]
     fn close_reason_getter_contract() {
-        // #421: valid reasons pass through, unknown codes map to
-        // Unspecified, DATA frames report 0, and an empty close
-        // payload parses as Unspecified.
         let wire = |reason: u8| {
             let mut w = vec![0x04];
             w.extend_from_slice(&7u32.to_le_bytes());

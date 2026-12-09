@@ -1,17 +1,5 @@
-//! Which attributes of which tags carry URLs. Case-insensitive matching;
-//! `srcset` handled specially (WHATWG candidate parsing).
-/// URL-bearing attributes per tag (lowercase tag, lowercase attr).
-/// carry no URL semantics in HTML.
 pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     match attr {
-        // `use` and `image` load SVG sprite references (`<use
-        // href="sprite.svg#symbol">`): without them every external
-        // sprite reference stays a cross-origin URL the engine cannot
-        // serve, and a page's icons silently vanish (ChatGPT's shell
-        // sprites are the canonical case).
-        // `script` is the SVG external-script spelling (`<script
-        // href="lib.js">` in SVG2 markup); an HTML `<script>` carrying
-
         // working page.
         "href" => matches!(
             tag,
@@ -42,10 +30,6 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
     }
 }
 
-/// filter reference. Fragment-only references (`url(#gradient)`) stay
-/// client-side; external references are rewritten by
-/// [`rewrite_svg_paint`]. Tag-agnostic: none of these names carry
-/// non-URL semantics in HTML (`<input pattern>` is deliberately not
 pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
     matches!(
         attr,
@@ -61,13 +45,6 @@ pub fn is_svg_paint_attr(_tag: &str, attr: &str) -> bool {
     )
 }
 
-/// Challenge-provider script URLs whose <script src> must stay
-/// provider-direct. Cloudflare Turnstile's api.js locates its own
-/// self-location and the widget never injects (an infinite spinner
-/// where the captcha should be). Mirrors the fetch-seam challenge
-/// list in app/src/request.ts (isChallengeFrameUrl); only hosts with
-/// a verified self-location requirement belong here - recaptcha and
-/// hCaptcha load fine through the engine route today.
 pub fn is_challenge_script_src(url: &str) -> bool {
     let host = url
         .split_once("://")
@@ -79,11 +56,6 @@ pub fn is_challenge_script_src(url: &str) -> bool {
     host.eq_ignore_ascii_case("challenges.cloudflare.com")
 }
 
-/// `url(...)` token at all pass through unchanged: plain colors,
-/// `none`. Fragment-only references (`url(#local)`, never a request)
-/// pass through untouched, whatever follows them.
-///
-/// is rewritten, and the tail is kept verbatim.
 pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     let t = value.trim();
     let Some(rest) = t.strip_prefix("url(") else {
@@ -117,10 +89,6 @@ pub fn rewrite_svg_paint(value: &str, enc: &dyn Fn(&str) -> String) -> String {
     format!("url('{}'){}", enc(url), tail)
 }
 
-/// a srcset attribute" candidate rules.
-///
-/// last character before whitespace or end of input) separates
-/// candidates. Descriptors after the URL are whitespace-separated
 pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut rest = srcset;
@@ -130,14 +98,10 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
         if t.is_empty() {
             break;
         }
-        // The URL is a maximal run of non-whitespace characters,
-        // commas included. Only a trailing comma ends it.
         let tok_end = t.find(|c: char| c.is_ascii_whitespace()).unwrap_or(t.len());
         let mut url = &t[..tok_end];
         rest = &t[tok_end..];
 
-        // candidate. Otherwise a comma right after the whitespace ends
-        // the candidate with no descriptors either.
         let mut descs: Vec<&str> = Vec::new();
         let mut collect_descs = false;
         if url.ends_with(',') {
@@ -150,10 +114,6 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
                 collect_descs = !u.is_empty();
             }
         }
-        // Descriptors: whitespace-separated tokens. A comma anywhere
-        // in a descriptor token finalizes the candidate (consumed by
-        // the spec's descriptor parser); the non-whitespace run right
-        // after it starts the next candidate's URL.
         if collect_descs {
             loop {
                 let u = rest.trim_start();
@@ -168,9 +128,6 @@ pub fn rewrite_srcset(srcset: &str, enc: &dyn Fn(&str) -> String) -> String {
                         if ci > 0 {
                             descs.push(&dtok[..ci]);
                         }
-                        // From right after the comma the next URL run
-                        // starts (up to the same whitespace that ended
-                        // this token, or the end of input).
                         rest = &u[ci + 1..];
                         break;
                     }
@@ -219,8 +176,6 @@ mod tests {
         assert!(is_challenge_script_src(
             "https://challenges.cloudflare.com/turnstile/v0/api.js"
         ));
-        // Other challenge providers stay routed today; lookalike
-        // hosts and relative URLs do not match.
         assert!(!is_challenge_script_src("https://hcaptcha.com/1/api.js"));
         assert!(!is_challenge_script_src(
             "https://www.google.com/recaptcha/api.js"
@@ -269,8 +224,6 @@ mod tests {
         );
         // Multiple descriptors: the spec collects tokens until one
 
-        // (invalid) descriptors of a.png, exactly as a browser reads
-        // it.
         assert_eq!(
             rewrite_srcset("a.png 100w 1x, b.png 200w 2x", &enc),
             "[a.png] 100w 1x, [b.png] 200w 2x"
@@ -295,8 +248,6 @@ mod tests {
         assert_eq!(rewrite_svg_paint("none", &enc), "none");
         assert_eq!(rewrite_svg_paint("#ff0000", &enc), "#ff0000");
         assert_eq!(rewrite_svg_paint("url(#a) #333", &enc), "url(#a) #333");
-        // Issue #227: external references with a tail are rewritten
-        // and the tail is kept verbatim.
         assert_eq!(
             rewrite_svg_paint("url(f.svg#g) blur(2px)", &enc),
             "url('[f.svg#g]') blur(2px)"

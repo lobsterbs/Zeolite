@@ -1,13 +1,3 @@
-//! hop, the way the SW hop loop calls it:
-//!
-//!   store(bucket_of_response_origin, origin_of_hop, header, ...)
-//!   match_request(origin_of_next_hop)
-//!
-//! Chain: login.microsoftonline.com/common/oauth2/v2.0/authorize -> 302
-//! (Set-Cookie batch incl. cross-domain SSO cookies that must be
-//! honestly rejected) -> login.live.com/Me.htm?v=3 -> 302 (Set-Cookie
-//! .live.com batch) -> back to login.microsoftonline.com, which must
-//! carry every cookie that scopes it.
 use zeolite_cookies::profile::Profile;
 use zeolite_cookies::url::parse_http_url;
 use zeolite_cookies::{Reject, StoreOutcome};

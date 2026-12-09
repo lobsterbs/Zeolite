@@ -1,7 +1,5 @@
-//! Wisp packet types and payloads (v2.1 spec).
 use crate::error::{Result, WispError};
 
-/// Packet type byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PacketType {
@@ -25,7 +23,6 @@ impl PacketType {
     }
 }
 
-/// Stream kind for CONNECT packets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum StreamKind {
@@ -43,7 +40,6 @@ impl StreamKind {
     }
 }
 
-/// Close reasons (client/server/shared + extension-defined).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CloseReason {
@@ -90,7 +86,6 @@ impl CloseReason {
     }
 }
 
-/// Fully parsed Wisp packet (header + decoded payload).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Packet {
     Connect {
@@ -99,7 +94,6 @@ pub enum Packet {
         port: u16,
         hostname: String,
     },
-    /// Stream ID + payload bytes to relay.
     Data {
         stream_id: u32,
         payload: Vec<u8>,
@@ -114,7 +108,6 @@ pub enum Packet {
         stream_id: u32,
         reason: CloseReason,
     },
-    /// Wisp version (major, minor) + negotiated extension metadata.
     Info {
         stream_id: u32,
         major: u8,

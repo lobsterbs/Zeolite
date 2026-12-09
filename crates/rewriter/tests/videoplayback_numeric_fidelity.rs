@@ -1,21 +1,7 @@
-//! numeric fields (expire/mt/lmt/dur/itag) of googlevideo videoplayback
-//! URLs inside a YouTube player response?
-//!
-//! The fixture below mirrors the reported shape byte-for-byte: YouTube
-//! embeds streamingData URLs in ytInitialPlayerResponse with `\/`-escaped
-//! slashes and `\u003d`-escaped `=`, carrying the anomalous values from
-//! the report (expire=8784516783 == mt, lmt=2944452072092938,
-//! dur=72844043 with no decimal point, year 2248).
-//!
-//! `Rewriter::rewrite_js_body` the wasm JsRewriter drives, plus the
-//!
-//! unattested clients), not produced by an engine pass.
 use zeolite_rewriter::{decode_path, Codec, RewriteConfig, Rewriter};
 
-/// ytInitialPlayerResponse (`=` -> `\u003d`, `/` -> `\/`).
 const ANOMALOUS_ESCAPED: &str = r"https:\/\/rr2---sn-q4flrner.googlevideo.com\/videoplayback?expire\u003d8784516783&mt\u003d8784516783&lmt\u003d2944452072092938&dur\u003d72844043&itag=18&ip=46.57.69.50";
 
-/// numerics: expire = fetch+21599, dur with a decimal point).
 const GENUINE_ESCAPED: &str = r"https:\/\/rr1---sn-q4flrnsd.googlevideo.com\/videoplayback?expire=1794452226&mt=1794430686&lmt=1794355401938478&dur=220.000&itag=18";
 
 const PLAIN_URL: &str =
@@ -44,7 +30,6 @@ fn keyed_cfg() -> RewriteConfig {
     }
 }
 
-/// or CDN edge would read).
 fn digit_runs(s: &str) -> Vec<String> {
     let mut runs = Vec::new();
     let mut cur = String::new();
@@ -65,8 +50,6 @@ fn digit_runs(s: &str) -> Vec<String> {
     runs
 }
 
-/// Extract every emitted engine route (`<origin>/j/<tail>`) from a
-/// rewritten body, in order.
 fn emitted_routes(out: &str, origin: &str) -> Vec<String> {
     let mut routes = Vec::new();
     let mut rest = out;
@@ -140,8 +123,6 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
     let mut out = rw.process(&fixture);
     out.push_str(&rw.finish());
 
-    // The inline ytInitialPlayerResponse script body: the \u003d-mixed
-    // literal stays byte-identical inside the document.
     assert!(
         out.contains(ANOMALOUS_ESCAPED),
         "anomalous escaped literal altered inside the document:\n{out}"

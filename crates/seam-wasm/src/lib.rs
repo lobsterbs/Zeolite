@@ -1,16 +1,3 @@
-//! #614/#615/#616 wiring: the wasm-bindgen seam over the pure
-//! Rust ports (zeolite-csp, zeolite-config). Every export is a
-//! pure string-in/JSON-out function whose output matches the TS
-//! implementation: they keep their own bodies as the fail-safe
-//! fallback (app/src/seam.ts), and when the module is missing,
-//! today. wasm-pack builds it as seam_wasm.js / seam_wasm_bg.wasm;
-//! rewriter_wasm precedent).
-//!
-//! stateful multi-profile orchestration, not a pure seam, and its
-//! wiring phase stays tracked on the issue.
-//!
-//! Documented divergence beyond TS, inherited from the crates: a
-//! in the loaders' existing "invalid" doctor state.
 mod json;
 
 use wasm_bindgen::prelude::*;
@@ -18,36 +5,28 @@ use wasm_bindgen::prelude::*;
 use zeolite_config::{parse_kdl, parse_rules, redact_secrets, rules_from_nodes};
 use zeolite_csp::{plan_engine, plan_translation};
 
-/// CSP translation planner (csp-translation.ts planCspTranslation):
-/// returns the CspTranslationPlan JSON.
 #[wasm_bindgen(js_name = "planTranslation")]
 pub fn plan_translation_js(raw: &str, report_only: bool) -> String {
     json::translation(&plan_translation(raw, report_only))
 }
 
-/// CSP engine planner (csp-enforce.ts planEngineCsp): returns the
-/// CspEnginePlan JSON. The registry, gate and fetch wiring stay
-/// TS-side (#615 scope).
 #[wasm_bindgen(js_name = "planEngineCsp")]
 pub fn plan_engine_js(raw: &str, doc_url: &str) -> String {
     json::engine_plan(&plan_engine(raw, doc_url))
 }
 
-/// state, exactly like the TS parseKdl throw.
 #[wasm_bindgen(js_name = "parseRulesKdl")]
 pub fn parse_rules_js(body: &str) -> Option<String> {
     let doc = parse_kdl(body).ok()?;
     Some(json::rules_data(&parse_rules(&doc)))
 }
 
-/// siteconfig.kdl body to SiteRules JSON; None on parse failure.
 #[wasm_bindgen(js_name = "parseSiteconfigKdl")]
 pub fn parse_siteconfig_js(body: &str) -> Option<String> {
     let doc = parse_kdl(body).ok()?;
     Some(json::site_rules(&rules_from_nodes(&doc)))
 }
 
-/// diag.ts redactSecrets: the single secret-redaction boundary.
 #[wasm_bindgen(js_name = "redactSecrets")]
 pub fn redact_secrets_js(s: &str) -> String {
     redact_secrets(s)
@@ -108,9 +87,6 @@ mod tests {
 
     #[test]
     fn siteconfig_literal_unescape_reaches_the_json() {
-        // preferred siteconfig path; a key missing here silently
-        // disarms the rewriter's escape-aware literal pass even when
-
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  js-literal-unescape \"on\"\n}\nsite \"off.test\" { js-literal-unescape \"off\" }\nsite \"bad.test\" { js-literal-unescape \"sometimes\" }",
         )
@@ -123,11 +99,6 @@ mod tests {
 
     #[test]
     fn siteconfig_literal_split_reaches_the_json() {
-        // #745: the wasm seam parser is the worker's preferred
-        // siteconfig path; a key missing here silently keeps the
-
-        // TS fallback parser both carry the opt-out (the #714
-        // pin-244 precedent).
         let j = parse_siteconfig_js(
             "site \"x.com\" {\n  js-literal-split \"off\"\n}\nsite \"on.test\" { js-literal-split \"on\" }\nsite \"bad.test\" { js-literal-split \"sometimes\" }",
         )
@@ -140,10 +111,6 @@ mod tests {
 
     #[test]
     fn siteconfig_eval_rewrite_reaches_the_json() {
-        // #726/#708: the wasm seam parser is the worker's preferred
-        // siteconfig path; a key missing here silently disarms the
-        // rewriter's direct-eval call-site wrap even when the served
-
         // pin-244 precedent).
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  eval-rewrite \"on\"\n}\nsite \"off.test\" { eval-rewrite \"off\" }\nsite \"bad.test\" { eval-rewrite \"sometimes\" }",

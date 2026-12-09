@@ -1,38 +1,20 @@
-//! string literals ('...', "...", backtick-quoted) and rewrite the ones
-//! that look like URLs (scheme-absolute http(s)/ws(s) or protocol-relative).
-//! (js/globals.rs: location reads -> the #236 virtual location);
-//! a general AST rewrite remains unscheduled (#146).
-/// with an anchored regex (a `/^https?:.../` literal or a
-/// `RegExp("...")` source beginning `^https?:` / `^https?:\:`)? Such
-/// loaders sanity-validate the URLs they build (gapi's "Bad hint:
-/// direction is safe.
 pub fn has_origin_pinning_regex(js: &str) -> bool {
     js.contains("^https?:") || js.contains("^https?\\:")
 }
 
-/// per-site JSON-unicode-escape gate armed (#714: Google's
-/// AF_initDataCallback jsdata spells '=' and '&' as \\u003d/\\u0026
-/// per-site siteconfig decision, same owner-host scope as #618.
 pub fn rewrite_script_unescaped(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, true, true, false)
 }
 
-/// Rewrite URL-like string literals in a <script> body.
 pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     // #449: an origin-pinning body keeps its URL literals verbatim:
 
-    // their other passes (frame-buster neutralization, #235 globals)
-    // over the body.
     if has_origin_pinning_regex(js) {
         return js.to_string();
     }
     rewrite_literals(js, enc, true, false, false)
 }
 
-/// origin-pinning body. The #449 needle also fires on generic
-/// scheme-sanity regexes (the accounts.google.com module chunk), and
-/// then pass those cross-origin fetches native and their responses
-/// owner page host, never a third-party CDN's).
 pub fn rewrite_script_forced(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, true, false, false)
 }
@@ -41,14 +23,10 @@ pub fn rewrite_inline(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, false, false, false)
 }
 
-/// #745: whole-token literal mode (siteconfig js-literal-split "off")
-/// keeps origin-only URL literals verbatim, so a runtime
-/// onto the engine origin (x.com jetfuel base). See is_origin_only_url.
 pub fn rewrite_script_unescaped_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, true, true, true)
 }
 
-/// #745: see rewrite_script_unescaped_bases.
 pub fn rewrite_script_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     if has_origin_pinning_regex(js) {
         return js.to_string();
@@ -56,14 +34,10 @@ pub fn rewrite_script_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, true, false, true)
 }
 
-/// #745: see rewrite_script_unescaped_bases.
 pub fn rewrite_script_forced_bases(js: &str, enc: &dyn Fn(&str) -> String) -> String {
     rewrite_literals(js, enc, true, false, true)
 }
 
-/// Regex-vs-division disambiguation: the longest keyword that can
-/// precede a regex literal ("instanceof"); anything longer is an
-/// identifier and cannot be one of these.
 pub(crate) const MAX_KEYWORD: usize = 11;
 
 fn rewrite_literals(
@@ -83,8 +57,6 @@ fn rewrite_literals(
     let mut word = [0u8; MAX_KEYWORD];
     let mut wlen = 0usize;
 
-    // a.in / obj.do are member accesses, never regex-position
-    // keywords.
     let mut w_member = false;
 
     // regex start (`if (x) /re/.test(y)`), not division.
@@ -117,10 +89,6 @@ fn rewrite_literals(
             }
         }
 
-        // YouTube's base.js a messageRegExp embeds a quoted URL, and
-        // rewriting it injected '/' characters from the engine route
-        // that terminated the pattern early and broke the whole
-        // script's parse (#122).
         if c == b'/' && regex_allowed(last_sig, &word[..wlen], w_member, last_paren_hdr) {
             if let Some(close) = find_regex_end(&js[i + 1..]) {
                 out.push_str(&js[i..i + 1 + close + 1]);
@@ -130,9 +98,6 @@ fn rewrite_literals(
                 w_member = false;
                 continue;
             }
-
-            // probed bytes were only looked at, nothing pushed yet;
-            // fall through and treat this '/' as division.
         }
         let qi = match c {
             b'\'' => 0,
@@ -155,18 +120,7 @@ fn rewrite_literals(
             dead[qi] = close.is_none();
             if let Some(close) = close {
                 let inner = &js[i + 1..i + 1 + close];
-                // #75: JSON-embedded URLs spell the slashes escaped
-                // (backslash-slash), e.g. google image tiles and
-                // most JSON blobs. Undo that one escape before
-                // classifying; anything else stays untouched
-                // (conservative default).
                 let unesc = json_unescape(inner);
-                // #714: with the per-site opt-in, JSON-style \uXXXX
-                // escapes unescape too (the ds:5 CheckConnection
-                // handshake URL). The emitted output is the engine
-                // route, so the escapes never re-enter the page
-                // source; without the opt-in this resolves to None
-                // and the verbatim bail below holds byte-for-byte.
                 let cand = unesc.clone().or_else(|| {
                     if unescape_unicode {
                         json_unicode_unescape(inner)
@@ -175,9 +129,6 @@ fn rewrite_literals(
                     }
                 });
                 let probe = cand.as_deref().unwrap_or(inner);
-                // A template with substitutions is dynamic: encoding
-                // its text would freeze '${...}' into a static
-                // route.
                 let dyn_tmpl = q == '\u{60}' && inner.contains("${");
                 if !dyn_tmpl
                     && looks_like_url(probe)
@@ -190,10 +141,6 @@ fn rewrite_literals(
                     }
                     out.push(q);
                 } else if !dyn_tmpl && unesc.is_none() && looks_like_rel_asset(inner) {
-                    // #131: never route escaped literals (the same
-                    // rule as rewrite_quoted_body - broken JS is
-                    // worse than a missed rewrite the runtime paths
-                    // still recover).
                     out.push(q);
                     out.push_str(&enc(inner.trim()));
                     out.push(q);
@@ -216,16 +163,6 @@ fn rewrite_literals(
             }
             out.push_str(&js[start..i]);
             let run = &js[start..i];
-            // Module specifiers (#126): 'from "..."' and 'import
-            // "..."' / 'import("...")' inside an inline script resolve
-            // against the document's engine route at fetch time, and
-            // the SW cannot recover the destination from the resolved
-            // engine-origin path. Route non-bare specifiers here with
-            // the same bare rule as the TS pass (routeModuleSpecifier
-            // in app/src/worker-imports.ts): package names pass
-            // through; scheme, root- and dot-relative specifiers
-            // route. The '.' guard excludes property access
-            // (x.from("..."), cfg.import("...")).
             if (run == "from" || run == "import") && last_sig != b'.' {
                 if let Some((open_end, spec, q, end)) = peek_specifier(js, i, run == "import") {
                     if !spec.contains('\\') && !is_bare_specifier(&spec) {
@@ -243,8 +180,6 @@ fn rewrite_literals(
             if run.len() <= MAX_KEYWORD {
                 word[..run.len()].copy_from_slice(run.as_bytes());
                 wlen = run.len();
-                // #345: last_sig is still the sig BEFORE this run,
-                // so '.' here means property access, not a keyword.
                 w_member = last_sig == b'.';
             } else {
                 wlen = 0; // too long to be a keyword
@@ -258,8 +193,6 @@ fn rewrite_literals(
         i += ch_len;
         match c {
             b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => {} // keep last_sig
-            // #206: postfix ++/-- ENDS an expression, so the '/'
-            // after it is division, never a regex start.
             b'+' if last_sig == b'+' => last_sig = b'x',
             b'-' if last_sig == b'-' => last_sig = b'x',
 
@@ -288,9 +221,6 @@ fn rewrite_literals(
     out
 }
 
-/// Peek past an identifier run ('from'/'import') for a module
-/// specifier string: skip whitespace and, for dynamic import, one
-/// just past the closing quote.
 fn peek_specifier(
     js: &str,
     from: usize,
@@ -307,9 +237,6 @@ fn peek_specifier(
             p += 1;
         }
     }
-    // #838: a backtick template specifier is accepted too; it routes
-    // only when substitution-free (find_literal_end bails on a
-    // ${ substitution, so dynamic templates return None here).
     if p >= b.len() || (b[p] != b'"' && b[p] != b'\'' && b[p] != b'`') {
         return None;
     }
@@ -319,10 +246,6 @@ fn peek_specifier(
     Some((p + 1, spec, q, p + 1 + close + 1))
 }
 
-/// Bare module specifier (node-style package name): no scheme, not
-/// root- or dot-relative. Mirrors routeModuleSpecifier in
-/// app/src/worker-imports.ts: bare specifiers belong to the runtime
-/// import map and pass through untouched.
 fn is_bare_specifier(spec: &str) -> bool {
     let s = spec.trim();
     if s.starts_with('/') || s.starts_with('.') {
@@ -336,8 +259,6 @@ fn is_bare_specifier(spec: &str) -> bool {
     true
 }
 
-/// missed literal rewrite (the runtime bootstrap catches those at
-/// request time). False negatives corrupt the script.
 pub(crate) fn regex_allowed(
     last_sig: u8,
     last_word: &[u8],
@@ -418,11 +339,6 @@ pub(crate) fn find_regex_end(s: &str) -> Option<usize> {
     None
 }
 
-/// A URL-like literal: absolute http(s)/ws(s) URL, or protocol-relative.
-/// XML namespace constants (createElementNS/setAttributeNS/lookupPrefix:
-/// "http://www.w3.org/2000/svg", ".../1999/xlink", ".../2000/xmlns/",
-/// route for one silently changes the namespace argument, createElementNS
-/// (excalidraw's "setting 'width'" + provider cascade); setAttributeNS
 fn looks_like_url(s: &str) -> bool {
     let t = s.trim();
     if t.contains(' ') {
@@ -446,14 +362,7 @@ fn looks_like_url(s: &str) -> bool {
     if lower.starts_with("http://www.w3.org/") || lower.starts_with("https://www.w3.org/") {
         return false;
     }
-    // #492: RFC 2606 reserves example.com/.net/.org as documentation
-    // hosts, and bundlers ship them as inert placeholder bases
-    // (Startpage URL-resolver idiom: a `http://example.com` default
-    // base, then URL.pathname+search so the page fetches the derived
 
-    // documentation host and the SW fetched example.com upstream
-    // (SERP favicons 404). Exact registrable hosts only: subdomains
-    // (api.example.com) are real deployment shapes and keep routing.
     if let Some(a) = authority {
         let host = a.split(['/', '?', '#']).next().unwrap_or("");
         let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
@@ -463,9 +372,6 @@ fn looks_like_url(s: &str) -> bool {
     }
     // A bare scheme fragment ("http://", "https://", "ws://",
 
-    // runtime concatenation glues the host straight onto the token
-    // (the live startpage ads-iframe strand:
-    // /j/<token>www.startpage.com/...). Keep the fragment verbatim;
     // the runtime request seams see the fully-built absolute URL.
     if lower == "http://" || lower == "https://" || lower == "ws://" || lower == "wss://" {
         return false;
@@ -482,11 +388,6 @@ fn looks_like_url(s: &str) -> bool {
     t.starts_with("//") && t.len() > 3 && t.as_bytes()[2].is_ascii_alphanumeric()
 }
 
-/// #745: an origin-only literal (scheme://host[:port], at most a lone
-/// collapses onto an engine-origin plain path (x.com jetfuel base
-/// https://jf.x.com: new URL("/onboarding/web/landing", "/zl/<tok>")
-/// becomes engine-origin /onboarding/web/landing, which the SW resolves
-/// fully built absolute URL and mint it there.
 fn is_origin_only_url(s: &str) -> bool {
     let t = s.trim();
     let rest = match t.split_once("://") {
@@ -514,13 +415,6 @@ fn is_origin_only_url(s: &str) -> bool {
     tail.is_empty() || tail == "/"
 }
 
-/// #131: dot-relative web-asset literals. Bundlers ship dependency
-/// maps as plain string arrays (Vite's __vite__mapDeps:
-/// "../chunks/x.js", "./app.css"), and the runtime resolves them
-/// ever sees an engine-origin path that every referrer-based recovery
-/// a static web-asset extension, no whitespace, no escapes; root-
-/// relative and bare filenames stay untouched (document-base
-/// equality or string surgery is the false-positive ceiling.
 fn looks_like_rel_asset(s: &str) -> bool {
     // untouched instead of being trimmed into a route.
     if s.chars().any(|c| c.is_ascii_whitespace()) || s.contains('\\') {
@@ -535,9 +429,6 @@ fn looks_like_rel_asset(s: &str) -> bool {
         .any(|e| lower.ends_with(e))
 }
 
-/// #75: the JSON escaped-slash form. Undo it only when it is the sole
-/// escape form in the literal; any other backslash sequence returns
-/// None (the literal is left untouched by the caller).
 fn json_unescape(inner: &str) -> Option<String> {
     if !inner.contains("\\/") {
         return None;
@@ -549,12 +440,6 @@ fn json_unescape(inner: &str) -> Option<String> {
     Some(u)
 }
 
-/// #714 token-diff: JSON-style unicode escapes. Google's
-/// AF_initDataCallback jsdata spells '=' and '&' as \\u003d/\\u0026
-/// accounts.google.com), so the literal carries backslashes and
-/// rewrite_quoted_body keeps it verbatim; the page's own origin
-/// when every resulting char is a printable ASCII non-delimiter
-/// None and the literal keeps the verbatim bail.
 fn json_unicode_unescape(inner: &str) -> Option<String> {
     if !inner.contains('\\') {
         return None;
@@ -597,7 +482,6 @@ fn json_unicode_unescape(inner: &str) -> Option<String> {
     Some(out)
 }
 
-/// catches most of these at request time.
 fn rewrite_quoted_body(inner: &str, enc: &dyn Fn(&str) -> String) -> String {
     if inner.contains('\\') {
         return inner.to_string();
@@ -612,8 +496,6 @@ fn find_literal_end(s: &str, q: char) -> Option<usize> {
         match b[i] {
             b'\\' => i += 2, // escape: skip next byte
             c if c == q as u8 => return Some(i),
-            // Template literals: a dollar-brace substitution may
-            // contain nested quotes; bail to stay conservative.
             b'$' if q == 96u8 as char && i + 1 < b.len() && b[i + 1] == b'{' => return None,
             _ => i += 1,
         }
@@ -621,14 +503,10 @@ fn find_literal_end(s: &str, q: char) -> Option<usize> {
     None
 }
 
-/// closing backtick. Template TEXT is never code: quotes and
-/// comment-looking slashes inside it stay text. '${' opens a
-/// and nested templates. None when unterminated.
 fn find_template_end(s: &str) -> Option<usize> {
     template_end(s, 0)
 }
 
-/// Nesting cap: hostile `${`${`${ chains would otherwise recurse
 const MAX_TEMPLATE_DEPTH: usize = 32;
 
 fn template_end(s: &str, depth: usize) -> Option<usize> {
@@ -650,8 +528,6 @@ fn template_end(s: &str, depth: usize) -> Option<usize> {
     None
 }
 
-/// before s[start..]. Brace depth, string literals and nested
-/// templates are all tracked; None when unterminated.
 fn find_substitution_end(s: &str, start: usize, nest: usize) -> Option<usize> {
     let b = s.as_bytes();
     let mut i = start;
@@ -729,8 +605,6 @@ mod tests {
 
     #[test]
     fn w3_namespace_uris_are_identity_not_urls() {
-        // #153: namespace constants must survive verbatim or
-        // createElementNS builds a plain Element and the app dies.
         let js = r#"var ns="http://www.w3.org/2000/svg";var xl='http://www.w3.org/1999/xlink';var m="http://www.w3.org/1998/Math/MathML";document.createElementNS(ns,"svg");fetch("https://api.example.com/x");"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""http://www.w3.org/2000/svg""#), "{}", out);
@@ -765,8 +639,6 @@ mod tests {
 
     #[test]
     fn scheme_fragment_literals_stay_verbatim() {
-        // scheme was and the runtime concatenation glues the host
-        // straight onto the token (the live startpage ads iframe).
         let js = r#"var base = "http://"; var u = base + "www.startpage.com/sp/afs/i.js";"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""http://""#), "{}", out);
@@ -785,14 +657,6 @@ mod tests {
 
     #[test]
     fn rfc2606_documentation_hosts_stay_verbatim() {
-        // #492: Startpage bundles a literal `http://example.com`
-        // placeholder base (DsFwN3q-.js) and the SERP favicon component
-        // resolves /sp/favicon against it, then returns
-        // URL.pathname+search so the fetch resolves against the page
-        // origin. Rewriting the placeholder made the derived path a
-        // live route to example.com and every favicon 404ed upstream.
-        // Reserved documentation hosts stay verbatim; subdomains keep
-        // routing.
         let js = "let t = `http://example.com`; fetch('https://example.com/sp/favicon?fqdn=x'); fetch(\"https://api.example.com/x\"); fetch('//example.net/y');";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains("`http://example.com`"), "{}", out);
@@ -818,8 +682,6 @@ mod tests {
 
     #[test]
     fn regex_bodies_are_verbatim() {
-        // engine route, terminated the pattern early, and broke the
-        // whole script's parse.
         let js = r#"{messageRegExp:/Blocked a frame with origin "https://www.youtube.com" from accessing a cross-origin frame.*/,weight:500}"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
@@ -850,8 +712,6 @@ mod tests {
 
     #[test]
     fn regex_after_control_statement_header_keeps_its_quotes() {
-        // header's ')'. Read as division, the quote inside the
-        // pattern opened a string and its URL was rewritten.
         let js = "if (a) /\"https:\\/\\/q.com\"/.test(b); while (c) /\"https:\\/\\/q.com\"/.test(d); for (;;) /\"https:\\/\\/q.com\"/.test(e); with (o) /\"https:\\/\\/q.com\"/.test(f);";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
@@ -875,9 +735,6 @@ mod tests {
 
     #[test]
     fn member_access_keyword_names_stay_division() {
-        // #345: a.in / obj.do are property accesses, not keywords;
-        // treating them as regex-position keywords swallowed the
-
         // unrewritten.
         let js = "x = a.in / 2; u = \"https://cdn.x.com/a.js\"; z = w.do / 3; v = \"https://cdn.y.com/b.js\";";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
@@ -913,9 +770,6 @@ mod tests {
 
     #[test]
     fn json_escaped_url_literals_rewrite() {
-        // #75: the JSON escaped-slash form is how JSON-embedded URLs
-        // spell slashes; the escaped form is now rewritten, not
-        // skipped.
         let js = r#"var a = "https:\/\/escaped.example/x";"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""[https://escaped.example/x]""#), "{}", out);
@@ -923,9 +777,6 @@ mod tests {
 
     #[test]
     fn other_escapes_still_untouched() {
-        // Any escape other than the JSON escaped-slash form
-        // disqualifies the literal: broken JS is worse than an
-        // un-rewritten URL.
         let js = "var a = \"https:\\\\nother.example/x\";";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains("https:\\\\nother.example/x"), "{}", out);
@@ -933,19 +784,12 @@ mod tests {
 
     #[test]
     fn unicode_escaped_url_literal_stays_verbatim_by_default() {
-        // #714: the ds:5 CheckConnection handshake literal on
-        // accounts.google.com spells '=' and '&' as \u003d/\u0026.
-        // Without the per-site opt-in the literal keeps the verbatim
-        // bail - byte-identical to every pre-#714 rewrite (the
-        // non-gated byte-identity guard for the whole feature).
         let js = r#"AF_initDataCallback({key: 'ds:5', data:[["https://accounts.youtube.com/accounts/CheckConnection?pmpo\u003dhttps://accounts.google.com\u0026v\u003d-505003611","youtube"]]});"#;
         assert_eq!(rewrite_script(js, &|u| format!("[{u}]")), js);
     }
 
     #[test]
     fn unicode_escaped_url_literal_routes_with_optin() {
-        // routed; the escapes never re-enter the output (the emitted
-        // form is the engine route).
         let js = r#"AF_initDataCallback({key: 'ds:5', data:[["https://accounts.youtube.com/accounts/CheckConnection?pmpo\u003dhttps://accounts.google.com\u0026v\u003d-505003611","youtube"]]});"#;
         let out = rewrite_script_unescaped(js, &|u| format!("[{u}]"));
         assert!(
@@ -959,8 +803,6 @@ mod tests {
 
     #[test]
     fn unsafe_unicode_escapes_keep_the_verbatim_bail_even_with_optin() {
-        // or control char must never unescape (the re-emitted literal
-        // would parse differently); unknown escapes bail the same way.
         let js =
             r#"var a = "https://safe.example/x\u0000y"; var b = "https://quote.example/\u0022z";"#;
         assert_eq!(rewrite_script_unescaped(js, &|u| format!("[{u}]")), js);
@@ -972,9 +814,6 @@ mod tests {
 
     #[test]
     fn new_url_constructor_literal_rewrites() {
-        // #75: new URL(...) first-argument literals are ordinary
-        // quoted literals; the pass already covers them. Pinned
-        // here so the coverage claim is tested, not remembered.
         let js = r#"const u = new URL("https://dyn.example/p?x=1");"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""[https://dyn.example/p?x=1]""#), "{}", out);
@@ -993,9 +832,6 @@ mod tests {
         assert!(out.contains(r"'[https://cdn.example.com/m.js]'"), "{}", out);
     }
 
-    /// #838: a no-substitution template-literal dynamic import is
-    /// statically known and routes like a quoted specifier; one with
-    /// a substitution stays verbatim.
     #[test]
     fn template_literal_dynamic_import_routes() {
         let js = "import(`./chunk.js`); import(`https://cdn.example.com/m.js`); import(`./dyn-${{n}.js`);";
@@ -1015,8 +851,6 @@ mod tests {
 
     #[test]
     fn import_meta_and_property_access_untouched() {
-        // import.meta: no string follows the token. x.from(...) and
-        // cfg.import(...): the '.' guard excludes property access.
         let js = "import.meta.url; const u = x.from('./keep'); cfg.import('pkg/x');";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
@@ -1035,9 +869,6 @@ mod tests {
 
     #[test]
     fn rel_asset_literals_route() {
-        // #131: bundler dependency maps carry dot-relative asset
-        // paths as plain strings (Vite __vite__mapDeps); they must
-        // route at serve time exactly like absolute URL literals.
         let js = r#"m.f||(m.f=["../nodes/0.A.js","./a.css","../b/x.mjs"]);"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r#""[../nodes/0.A.js]""#), "{}", out);
@@ -1047,16 +878,11 @@ mod tests {
 
     #[test]
     fn rel_asset_gates_stay_conservative() {
-        // No dot prefix, no web-asset extension, whitespace, escapes:
-        // every one of those stays verbatim (the runtime referrer
-        // recovery still handles genuine fetch-time relatives).
         let js = r#"var a="x.js",b="../api/data",c="./y\n.js",d="../z.txt",e=" ./q.js";"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
     }
 
-    /// template must not start a comment that suppresses rewriting
-    /// for the rest of the line.
     #[test]
     fn template_literal_text_is_never_code() {
         let js = "var a=`${p}//${h}`;var u=\"https://t.example/x\";";
@@ -1065,9 +891,6 @@ mod tests {
         assert!(out.contains("//"), "template text intact: {}", out);
     }
 
-    /// #176: a substitution-free URL template rewrites like a quoted
-    /// literal; a template WITH substitutions stays verbatim (its
-    /// text is dynamic).
     #[test]
     fn template_literal_url_text_rewrites() {
         let js = "var a=`https://t.example/t`;";
@@ -1078,9 +901,6 @@ mod tests {
         assert_eq!(out, js);
     }
 
-    /// #449: a gapi-shaped loader validates the URLs it builds
-    /// against an anchored origin-pinning regex. The whole literal
-    /// as authored, the loader's own sanity check passes.
     #[test]
     fn origin_pinned_script_keeps_url_literals_verbatim() {
         let js = r#"var va=/^https?:\/\//;var u="https://a.example.com/x";if(!va.test(u))throw new Error("Bad hint: failed sanity");"#;
@@ -1093,9 +913,6 @@ mod tests {
         );
     }
 
-    /// #449: the trigger fires from a RegExp(...) constructor string
-    /// regex without the s-quantifier (the measured-table control)
-    /// stay untouched.
     #[test]
     fn origin_pinning_trigger_forms() {
         assert!(
@@ -1116,7 +933,6 @@ mod tests {
         );
     }
 
-    /// rewrite_script keeps skipping it (#449 default).
     #[test]
     fn forced_pass_rewrites_pinned_body() {
         let pinned = "var va=/^https?:/;var u=\"https://plain.example.com/x\";fetch(u);";
@@ -1132,8 +948,6 @@ mod tests {
         );
     }
 
-    /// ordinary fetch literals stay plaintext too (a per-literal skip
-    /// would break comparisons that work today); the runtime seams,
     #[test]
     fn pinned_skip_is_script_level() {
         let js = r#"var va=/^https?:\/\//;fetch("https://other.example.com/b");"#;
@@ -1145,8 +959,6 @@ mod tests {
         );
     }
 
-    /// #449 acceptance: a script without the pinning regex rewrites
-    /// exactly as before.
     #[test]
     fn unpinned_script_rewrites_as_before() {
         let js = r#"var u="https://plain.example.com/x";fetch(u);"#;
@@ -1158,7 +970,6 @@ mod tests {
         );
     }
 
-    /// the line and suppress literal rewriting.
     #[test]
     fn postfix_increment_slash_is_division() {
         let js = "a++ / b; var u=\"https://t.example/x\"; c / d;";
@@ -1192,7 +1003,6 @@ mod tests {
         assert!(rewrite_script_forced(&re, &enc).contains("[https://cdn.y.com/b.js]"));
     }
 
-    /// a full-path literal in the same script still mints.
     #[test]
     fn origin_only_literal_stays_verbatim() {
         let enc = |u: &str| format!("/r/{u}");
@@ -1205,8 +1015,6 @@ mod tests {
         );
     }
 
-    /// #745: trailing-slash and protocol-relative origins stay verbatim
-    /// too; path-bearing literals keep minting.
     #[test]
     fn origin_only_variants_stay_verbatim() {
         let enc = |u: &str| format!("/r/{u}");
@@ -1230,8 +1038,6 @@ mod tests {
         assert!(!is_origin_only_url("/relative/path"));
         assert!(!is_origin_only_url("https://user@host"));
     }
-    /// #745: in split mode (literal_split=true, the default) an
-    /// #112/#743 acceptance test requires.
     #[test]
     fn origin_only_literal_still_mints_in_split_mode() {
         let enc = |u: &str| format!("/r/{u}");

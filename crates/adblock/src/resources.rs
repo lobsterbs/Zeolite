@@ -1,5 +1,3 @@
-//! Minimal builtin redirect resources for the adblock engine.
-//!
 use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
 
 const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEABf/6AAAAAAAABQABdoo2PQAAAABJRU5ErkJggg==";
@@ -17,7 +15,6 @@ fn image(name: &str, mime: MimeType, content: &str) -> Resource {
     }
 }
 
-/// plus an empty noop text resource.
 pub fn builtin_resources() -> Vec<Resource> {
     vec![
         image("1x1.gif", MimeType::ImageGif, GIF_1X1),

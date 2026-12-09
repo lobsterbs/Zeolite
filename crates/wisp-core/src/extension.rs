@@ -1,7 +1,5 @@
-//! Wisp v2 protocol extension IDs and metadata encoding/decoding.
 use crate::error::{Result, WispError};
 
-/// Extension IDs negotiated in INFO packets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ExtensionId {
@@ -25,18 +23,14 @@ impl ExtensionId {
     }
 }
 
-/// Signature algorithm bit masks for the key-auth extension.
 pub mod sig_algorithms {
     pub const ED25519: u8 = 0b0000_0001;
 }
 
-/// Encode a PasswordAuth server message: [required u8].
 pub fn password_auth_server(required: bool) -> Vec<u8> {
     vec![u8::from(required)]
 }
 
-/// Encode a PasswordAuth client message:
-/// [user_len u8][user bytes][password bytes (rest)].
 pub fn password_auth_client(username: &str, password: &str) -> Result<Vec<u8>> {
     let user = username.as_bytes();
     if user.len() > 255 {
@@ -49,7 +43,6 @@ pub fn password_auth_client(username: &str, password: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Decode a PasswordAuth client message into (username, password).
 pub fn password_auth_client_decode(payload: &[u8]) -> Option<(String, String)> {
     if payload.is_empty() {
         return None;
@@ -65,18 +58,14 @@ pub fn password_auth_client_decode(payload: &[u8]) -> Option<(String, String)> {
     Some((username, password))
 }
 
-/// Encode a MOTD server message: raw UTF-8 string bytes.
 pub fn motd_server(message: &str) -> Vec<u8> {
     message.as_bytes().to_vec()
 }
 
-/// Decode a MOTD server message.
 pub fn motd_decode(payload: &[u8]) -> String {
     String::from_utf8_lossy(payload).into_owned()
 }
 
-/// Encode a KeyAuth server message:
-/// [required u8][algorithms bitmask u8][challenge bytes (rest)].
 pub fn key_auth_server(required: bool, algorithms: u8, challenge: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + challenge.len());
     out.push(u8::from(required));
@@ -85,7 +74,6 @@ pub fn key_auth_server(required: bool, algorithms: u8, challenge: &[u8]) -> Vec<
     out
 }
 
-/// Decode a KeyAuth server message.
 pub fn key_auth_server_decode(payload: &[u8]) -> Option<(bool, u8, Vec<u8>)> {
     if payload.len() < 2 {
         return None;
