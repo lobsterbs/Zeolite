@@ -47,7 +47,7 @@ async function run(method: string, body: string | null = null): Promise<Response
       destination: "",
       credentials: "same-origin",
       referrer: "",
-      body: null,
+      body: body === null ? null : new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(body)); c.close(); } }),
       headers,
       clone() { return this; },
       async arrayBuffer() { return new TextEncoder().encode(body ?? "").buffer; },
@@ -102,6 +102,25 @@ describe("redirect statuses and method rewrite follow the Fetch spec", () => {
     expect(transportMock.inits[1]?.method).toBe("GET");
     expect(transportMock.inits[1]?.headers?.get("content-type")).toBeNull();
     expect(transportMock.inits[1]?.body).toBeUndefined();
+  });
+
+  it.each([301, 302, 303])("a %i rewrites POST to GET and drops content-length with the body", async (status) => {
+    transportMock.queue = [redirect(status, B), new Response("ok", { status: 200 })];
+    await run("POST", "a=1");
+    expect(transportMock.urls).toEqual([A, B]);
+    expect(transportMock.inits[1]?.method).toBe("GET");
+    expect(transportMock.inits[1]?.headers?.get("content-length")).toBeNull();
+    expect(transportMock.inits[1]?.headers?.get("content-type")).toBeNull();
+    expect(transportMock.inits[1]?.body).toBeUndefined();
+  });
+
+  it("a 307 preserves method, body and content-length", async () => {
+    transportMock.queue = [redirect(307, B), new Response("ok", { status: 200 })];
+    await run("POST", "a=1");
+    expect(transportMock.urls).toEqual([A, B]);
+    expect(transportMock.inits[1]?.method).toBe("POST");
+    expect(transportMock.inits[1]?.headers?.get("content-length")).toBe("3");
+    expect(transportMock.inits[1]?.body).not.toBeUndefined();
   });
 
   it.each([300, 305, 306])("a %i with a Location is not a redirect and is not followed", async (status) => {
