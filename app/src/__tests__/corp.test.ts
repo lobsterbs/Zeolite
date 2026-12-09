@@ -42,7 +42,7 @@ describe("withCorp", () => {
 describe("sw fetch wiring", () => {
   it("routes the fetch listener through withCorp", () => {
     
-    expect(swSource).toContain("Promise.resolve(r).then(withCorp,");
+    expect(swSource).toContain("withCorp(resp, corpPath)");
     expect(swSource).toContain('addEventListener("fetch"');
     expect(swSource.indexOf("withCorp")).toBeLessThan(
       swSource.indexOf('addEventListener("fetch"'),

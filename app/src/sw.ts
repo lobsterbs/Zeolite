@@ -194,6 +194,14 @@ startUpdateChecks();
 
 
 self.addEventListener("fetch", (e) => {
+  /* #843: the COI stamp skips proxied routes; capture the path once. */
+  let corpPath = "";
+  try {
+    corpPath = new URL(e.request.url).pathname;
+  } catch {
+    /* unparsable request URL: no path, stamp keeps old behavior */
+  }
+
   
   if (zlRwArm(e, initReady)) return;
   
@@ -217,7 +225,7 @@ self.addEventListener("fetch", (e) => {
                 if (prop === "respondWith") {
                   return (r: Response | Promise<Response>) => {
                     resolve(
-                      Promise.resolve(r).then(withCorp, (err: unknown) => {
+                      Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
                         
                         DIAG.emit({
                           category: "RUNTIME",
@@ -249,7 +257,7 @@ self.addEventListener("fetch", (e) => {
         if (prop === "respondWith") {
           return (r: Response | Promise<Response>) => {
             void target.respondWith(
-              Promise.resolve(r).then(withCorp, (err: unknown) => {
+              Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
                 
                 DIAG.emit({
                   category: "RUNTIME",
