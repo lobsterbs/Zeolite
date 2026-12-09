@@ -19,6 +19,11 @@ export const SWEEP_MAX_ROOTS = 64;
 
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
+/* #842: guarded docs are tracked module-wide so a realm armed
+   synchronously through the iframe getter is not re-armed (and its
+   fetch hook re-clobbered over page wrappers) by the async MO/load
+   path from another navguard closure. */
+const GUARDED_DOCS = new WeakSet<object>();
 /* #840: also define __zl for sentinel-renamed location reads.
    #841: alias-receiver location reads (X.window.location -> the
    Symbol.for("__zlLocation") dispatch key) are installed server-side by
@@ -492,7 +497,6 @@ export function applyNavGuard(
     safe(() => AE.call(w, "auxclick", drivePopup, true));
   }
   
-  const guardedDocs = new WeakSet<object>();
   const loadHooked = new WeakSet<object>();
   
   const armRwRealm = (w0: AnyRecord, engineOrigin: string): void => {
@@ -585,6 +589,11 @@ export function applyNavGuard(
                 
                 const cw = this.contentDocument?.defaultView ?? this.contentWindow;
                 if (cw) armRwRealm(cw as AnyRecord, engineOrigin);
+                /* #842: arm the child's fetch/nav shims now, before any
+                   docwrite'd script installs its own fetch wrapper; the
+                   async MO/load path lands after those scripts and would
+                   install the reemit hook over them as outermost. */
+                guardChild(this);
               } catch {
                 /* cross-origin child: nothing to arm */
               } finally {
@@ -630,13 +639,13 @@ export function applyNavGuard(
     } catch {
       return;
     }
-    if (!win || !doc || guardedDocs.has(doc)) return;
+    if (!win || !doc || GUARDED_DOCS.has(doc)) return;
     try {
       if (win.__ZL) return;
     } catch {
       return; /* cross-origin window: any property access throws */
     }
-    guardedDocs.add(doc);
+    GUARDED_DOCS.add(doc);
     try {
       applyNavGuard(win, String(doc.baseURI ?? loc), engineOrigin);
       
