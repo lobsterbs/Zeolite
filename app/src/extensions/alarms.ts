@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbPut, STORE_ALARMS } from "./idb";
 
@@ -21,7 +19,6 @@ interface ExtAlarms {
   alarms: Map<string, { timer: ReturnType<typeof setTimeout>; alarm: Alarm }>;
   listeners: Set<AlarmListener>;
 }
-
 
 interface StoredAlarm {
   name: string;
@@ -45,11 +42,10 @@ function isStoredAlarm(v: unknown): v is StoredAlarm {
 export class AlarmRegistry {
   private readonly exts = new Map<ExtensionId, ExtAlarms>();
   private wake: ((id: ExtensionId) => Promise<void>) | null = null;
-  
+
   private hydrated = false;
   private readonly inflight = new Set<Promise<void>>();
 
-  
   setWake(fn: (id: ExtensionId) => Promise<void>): void {
     this.wake = fn;
   }
@@ -63,7 +59,6 @@ export class AlarmRegistry {
     return r;
   }
 
-  
   create(id: ExtensionId, name: string, info: AlarmCreateInfo = {}): void {
     const r = this.reg(id);
     const period =
@@ -93,7 +88,7 @@ export class AlarmRegistry {
     const r = this.exts.get(id);
     if (!r) return;
     if (period !== undefined) {
-      
+
       const next: Alarm = { ...alarm, scheduledTime: alarm.scheduledTime + period * 60_000 };
       while (next.scheduledTime <= Date.now()) next.scheduledTime += period * 60_000;
       r.alarms.set(alarm.name, { timer: this.arm(id, next, period), alarm: next });
@@ -106,14 +101,12 @@ export class AlarmRegistry {
       try {
         await this.wake(id);
       } catch {
-        /* a failing wake must not eat the dispatch */
       }
     }
     for (const l of [...r.listeners]) {
       try {
         l({ ...alarm });
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
@@ -157,7 +150,6 @@ export class AlarmRegistry {
     };
   }
 
-  /** Engine hook: drop everything an extension owned (uninstall). */
   drop(id: ExtensionId): void {
     const r = this.exts.get(id);
     if (!r) return;
@@ -166,12 +158,9 @@ export class AlarmRegistry {
     this.persistExt(id);
   }
 
-  /* ---- #594 persistence -------------------------------------------- */
-
-  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
-    this.hydrated = true; /* set first: mutations from here on persist */
+    this.hydrated = true;
     try {
       const db = await openDb();
       const keys = await idbGetAllKeys(db, STORE_ALARMS);
@@ -182,7 +171,7 @@ export class AlarmRegistry {
         let armed = 0;
         for (const v of recs) {
           if (!isStoredAlarm(v)) continue;
-          if (r.alarms.has(v.name)) continue; /* merge guard */
+          if (r.alarms.has(v.name)) continue;
           const period = typeof v.periodInMinutes === "number" ? v.periodInMinutes : undefined;
           const alarm: Alarm = {
             name: v.name,
@@ -193,19 +182,18 @@ export class AlarmRegistry {
           armed++;
         }
         if (armed > 0) {
-          
+
           this.persistExt(extId);
         }
       }
     } catch {
-      
+
     }
   }
 
-  
   private persistExt(id: ExtensionId): void {
     if (!this.hydrated) {
-      
+
       return;
     }
     const p = openDb()
@@ -217,7 +205,6 @@ export class AlarmRegistry {
     });
   }
 
-  /** Tests: await every in-flight persistence write. */
   async flushForTests(): Promise<void> {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
   }

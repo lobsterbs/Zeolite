@@ -78,7 +78,7 @@ describe("parseManifest MV3", () => {
         { resources: ["open/*"] },
       ],
     });
-    
+
     expect(parsed?.webAccessibleResources).toEqual(["open/*"]);
     expect(parsed?.webAccessibleScoped).toEqual([
       { resources: ["r/*"], matches: ["https://example.com/*"] },
@@ -105,7 +105,7 @@ describe("parseManifest MV3", () => {
     });
     expect(parsed?.geckoId).toBe("{12345678-1234-1234-1234-123456789abc}");
     expect(parsed?.geckoMinVersion).toBe("109.0");
-    
+
     expect(parsed?.geckoMaxVersion).toBe("128.*");
     expect(diags.warnings.some((w) => w.includes("strict_max_version"))).toBe(true);
   });

@@ -1,5 +1,3 @@
-
-
 export type CompatLevel = "yes" | "partial" | "no";
 
 export interface CompatEntry {
@@ -96,5 +94,3 @@ export function compatReport(): { api: string; supported: CompatLevel; reason?: 
     ...(e.reason ? { reason: e.reason } : {}),
   }));
 }
-
-

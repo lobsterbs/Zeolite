@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId, ExtensionRecord } from "./types";
 import { normalizeExtensionPath } from "./origin";
 
@@ -19,7 +17,6 @@ export interface ActionOp {
   op: "state";
   extId: ExtensionId;
   kind: ActionKind;
-  /** null = the default (all-tabs) state changed. */
   tabId: number | null;
   state: ActionState;
 }
@@ -28,12 +25,11 @@ export interface ActionClick {
   tabId: number;
   button?: number;
   modifiers?: string[];
-  
+
   tab?: unknown;
 }
 
 export type ActionClickedListener = (click: ActionClick) => void;
-
 
 function colorOf(v: unknown): [number, number, number, number] | null | "invalid" {
   if (typeof v === "string") {
@@ -50,7 +46,7 @@ function colorOf(v: unknown): [number, number, number, number] | null | "invalid
     ];
   }
   if (Array.isArray(v)) {
-    
+
     if (v.length !== 3 && v.length !== 4) return "invalid";
     if (!v.every((x) => typeof x === "number")) return "invalid";
     const n = v as number[];
@@ -59,7 +55,6 @@ function colorOf(v: unknown): [number, number, number, number] | null | "invalid
   }
   return "invalid";
 }
-
 
 function popupPathOf(v: unknown): string | null | "invalid" {
   if (v === null || v === "") return null;
@@ -82,7 +77,6 @@ export class ActionHost {
     this.dispatch = fn;
   }
 
-  
   private entry(ext: ExtensionRecord, kind: ActionKind): KindEntry {
     const key = ext.id + "|" + kind;
     let e = this.kinds.get(key);
@@ -109,7 +103,6 @@ export class ActionHost {
     return e;
   }
 
-  
   private effective(entry: KindEntry, tabId?: number | null): ActionState {
     const base = { ...entry.defaults };
     const over = tabId === undefined || tabId === null ? null : entry.tabs.get(tabId);
@@ -121,7 +114,6 @@ export class ActionHost {
     return merged;
   }
 
-  
   private apply(
     ext: ExtensionRecord,
     kind: ActionKind,
@@ -136,7 +128,7 @@ export class ActionHost {
     } else {
       const current = this.effective(entry, tabId);
       Object.assign(current, patch);
-      
+
       const over: Record<string, unknown> = {};
       for (const k of Object.keys(current) as Array<keyof ActionState>) {
         if (current[k] !== entry.defaults[k]) over[k] = current[k];
@@ -154,7 +146,6 @@ export class ActionHost {
     return target;
   }
 
-  
   listFor(extId: ExtensionId): Array<{ extId: ExtensionId; kind: ActionKind; defaults: ActionState }> {
     const out: Array<{ extId: ExtensionId; kind: ActionKind; defaults: ActionState }> = [];
     for (const [key, e] of this.kinds) {
@@ -165,12 +156,10 @@ export class ActionHost {
     return out;
   }
 
-  
   touch(ext: ExtensionRecord, kind: ActionKind): ActionState {
     return { ...this.entry(ext, kind).defaults };
   }
 
-  
   popupFor(ext: ExtensionRecord, kind: ActionKind, tabId?: number | null): string | null {
     return this.effective(this.entry(ext, kind), tabId ?? null).popup;
   }
@@ -244,7 +233,6 @@ export class ActionHost {
     this.apply(ext, kind, details.tabId, { popup: p });
   }
 
-  
   setIcon(ext: ExtensionRecord, kind: ActionKind, details: { path?: unknown; tabId?: number | null }): void {
     if (typeof details.path === "string") {
       const norm = popupPathOf(details.path);
@@ -275,7 +263,6 @@ export class ActionHost {
     this.apply(ext, kind, tabId, { enabled: false });
   }
 
-  
   show(ext: ExtensionRecord, tabId: number): void {
     if (typeof tabId !== "number") throw new Error("zeolite: pageAction.show requires a tabId");
     this.apply(ext, "page_action", tabId, { enabled: true });
@@ -301,7 +288,6 @@ export class ActionHost {
     return () => set?.delete(l);
   }
 
-  
   click(extId: string, kind: ActionKind, info: ActionClick): boolean {
     const key = extId + "|" + kind;
     const set = this.clicked.get(key);
@@ -310,13 +296,11 @@ export class ActionHost {
       try {
         l(info);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return true;
   }
 
-  /** Uninstall cleanup (manager.uninstall, next to ALARMS.drop). */
   drop(extId: ExtensionId): void {
     for (const key of [...this.kinds.keys()]) {
       if (key.startsWith(extId + "|")) this.kinds.delete(key);

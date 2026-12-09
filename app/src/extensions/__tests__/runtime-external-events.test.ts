@@ -15,7 +15,6 @@ function pkg(name: string): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
 
-
 let seq = 0;
 
 async function install(name: string): Promise<ExtensionRecord> {
@@ -23,7 +22,6 @@ async function install(name: string): Promise<ExtensionRecord> {
   const { id } = await extensions.installFiles(pkg(name + " #" + seq++));
   return extensions.get(id)!;
 }
-
 
 function swPkg(name: string): Map<string, Uint8Array> {
   const manifest = {
@@ -56,7 +54,6 @@ async function api() {
     storage,
   });
 }
-
 
 describe("runtime external event surfaces (#573)", () => {
   it("exposes onMessageExternal and onConnectExternal on the browser surface", async () => {

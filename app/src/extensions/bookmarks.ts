@@ -1,8 +1,5 @@
-
-
 import type { ExtensionId } from "./types";
 import { openDb, idbGet, idbGetAllKeys, idbDelete, idbPut, STORE_BOOKMARKS } from "./idb";
-
 
 export const BOOKMARKS_ROOT = "root________";
 export const BOOKMARKS_MENU = "menu________";
@@ -69,7 +66,6 @@ export type BookmarkRemovedListener = (id: string, removeInfo: BookmarkRemoveInf
 export type BookmarkChangedListener = (id: string, changeInfo: BookmarkChangeInfo) => void;
 export type BookmarkMovedListener = (id: string, moveInfo: BookmarkMoveInfo) => void;
 
-
 const ROOT_FOLDERS = [BOOKMARKS_MENU, BOOKMARKS_TOOLBAR, BOOKMARKS_UNFILED, BOOKMARKS_MOBILE];
 
 const isRootId = (id: string): boolean => id === BOOKMARKS_ROOT || ROOT_FOLDERS.includes(id);
@@ -84,7 +80,6 @@ interface StoredNode {
   dateAdded: number;
   dateGroupModified?: number;
 }
-
 
 function isStoredNode(v: unknown): v is StoredNode {
   if (typeof v !== "object" || v === null) return false;
@@ -126,9 +121,6 @@ export class BookmarkRegistry {
     return r;
   }
 
-  /* ---- tree materialization ---------------------------------------- */
-
-  /** Direct children of a folder, ordered by index. */
   private childrenOf(r: ExtBookmarks, parentId: string): StoredNode[] {
     const out: StoredNode[] = [];
     for (const n of r.nodes.values()) if (n.parentId === parentId) out.push(n);
@@ -136,7 +128,6 @@ export class BookmarkRegistry {
     return out;
   }
 
-  
   private toNode(r: ExtBookmarks, stored: StoredNode, deep: boolean): BookmarkTreeNode {
     const node: BookmarkTreeNode = {
       id: stored.id,
@@ -192,9 +183,6 @@ export class BookmarkRegistry {
     return undefined;
   }
 
-  /* ---- API methods -------------------------------------------------- */
-
-  
   create(id: ExtensionId, details: BookmarkCreateDetails = {}): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     if (details.parentId === BOOKMARKS_ROOT) {
@@ -242,7 +230,7 @@ export class BookmarkRegistry {
       dateAdded: now,
       ...(type === "folder" ? { dateGroupModified: now } : {}),
     };
-    
+
     for (const s of siblings) if (s.index >= index) s.index += 1;
     r.nodes.set(nodeId, stored);
     if (type === "folder") {
@@ -255,13 +243,11 @@ export class BookmarkRegistry {
       try {
         l(nodeId, node);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return Promise.resolve(node);
   }
 
-  
   get(id: ExtensionId, idOrIdList: string | string[]): Promise<BookmarkTreeNode[]> {
     const r = this.reg(id);
     const ids = Array.isArray(idOrIdList) ? idOrIdList : [idOrIdList];
@@ -282,7 +268,6 @@ export class BookmarkRegistry {
     return Promise.resolve(this.childrenOf(r, folderId).map((c) => this.toNode(r, c, false)));
   }
 
-  /** The most recently added nodes, newest first. */
   getRecent(id: ExtensionId, numberOfItems: number): Promise<BookmarkTreeNode[]> {
     const r = this.reg(id);
     const all = [...r.nodes.values()].sort((a, b) => b.dateAdded - a.dateAdded);
@@ -300,7 +285,6 @@ export class BookmarkRegistry {
     return Promise.resolve([node]);
   }
 
-  
   search(id: ExtensionId, query: BookmarkSearchQuery): Promise<BookmarkTreeNode[]> {
     const r = this.reg(id);
     const filters: { words: string[]; url?: string; title?: string }[] = [];
@@ -328,7 +312,6 @@ export class BookmarkRegistry {
     return Promise.resolve(out);
   }
 
-  
   move(id: ExtensionId, nodeId: string, destination: BookmarkMoveDestination): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -341,7 +324,7 @@ export class BookmarkRegistry {
     if (!(isRootId(newParentId) || newParent?.type === "folder")) {
       return Promise.reject(new Error("zeolite: bookmarks.move: destination does not name a folder: " + newParentId));
     }
-    
+
     let walk: string | undefined = newParentId;
     while (walk !== undefined && !isRootId(walk)) {
       if (walk === nodeId) {
@@ -352,7 +335,7 @@ export class BookmarkRegistry {
     const oldParentId = node.parentId;
     const oldIndex = node.index;
     if (oldParentId !== newParentId) {
-      
+
       const olds = this.childrenOf(r, oldParentId);
       for (const s of olds) if (s.index > oldIndex) s.index -= 1;
       const targets = this.childrenOf(r, newParentId);
@@ -377,13 +360,11 @@ export class BookmarkRegistry {
       try {
         l(nodeId, moveInfo);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return Promise.resolve(this.toNode(r, node, false));
   }
 
-  
   update(id: ExtensionId, nodeId: string, changes: BookmarkUpdateChanges): Promise<BookmarkTreeNode> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -408,13 +389,11 @@ export class BookmarkRegistry {
       try {
         l(nodeId, changeInfo);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return Promise.resolve(this.toNode(r, node, false));
   }
 
-  
   remove(id: ExtensionId, nodeId: string): Promise<void> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -435,13 +414,11 @@ export class BookmarkRegistry {
       try {
         l(nodeId, removeInfo);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return Promise.resolve();
   }
 
-  
   removeTree(id: ExtensionId, nodeId: string): Promise<void> {
     const r = this.reg(id);
     const node = r.nodes.get(nodeId);
@@ -460,13 +437,10 @@ export class BookmarkRegistry {
       try {
         l(nodeId, removeInfo);
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
     return Promise.resolve();
   }
-
-  /* ---- events -------------------------------------------------------- */
 
   onCreated(id: ExtensionId, l: BookmarkCreatedListener): () => void {
     const r = this.reg(id);
@@ -500,16 +474,12 @@ export class BookmarkRegistry {
     };
   }
 
-  /* ---- lifecycle / persistence --------------------------------------- */
-
-  /** Engine hook: drop everything an extension owned (uninstall). */
   drop(id: ExtensionId): void {
     if (!this.exts.has(id)) return;
     this.exts.delete(id);
     this.persistExt(id);
   }
 
-  
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
     this.hydrated = true;
@@ -522,17 +492,16 @@ export class BookmarkRegistry {
         const r = this.reg(extId);
         for (const v of recs) {
           if (!isStoredNode(v)) continue;
-          if (r.nodes.has(v.id)) continue; /* merge guard */
+          if (r.nodes.has(v.id)) continue;
           r.nodes.set(v.id, v);
         }
         this.persistExt(extId);
       }
     } catch {
-      
+
     }
   }
 
-  
   private persistExt(id: ExtensionId): void {
     if (!this.hydrated) return;
     const r = this.exts.get(id);
@@ -547,7 +516,6 @@ export class BookmarkRegistry {
     });
   }
 
-  /** Tests: await every in-flight persistence write. */
   async flushForTests(): Promise<void> {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
   }

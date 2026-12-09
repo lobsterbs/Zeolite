@@ -7,8 +7,6 @@ import {
 } from "../webnavigation";
 import { TABS } from "../tabs";
 
-
-
 function hit(filter: NavigationUrlFilter, url: string): boolean {
   return navigationFilterPredicate(filter)(url);
 }
@@ -48,7 +46,7 @@ describe("webNavigation UrlFilter (#560 residual)", () => {
     expect(hit({ ports: [8443] }, "https://p.example:9443/x")).toBe(false);
     expect(hit({ ports: [[8000, 9000]] }, "https://p.example:8888/x")).toBe(true);
     expect(hit({ ports: [[8000, 9000]] }, "https://p.example:9999/x")).toBe(false);
-    
+
     expect(hit({ ports: [443] }, "https://p.example/x")).toBe(true);
     expect(hit({ ports: [80] }, "https://p.example/x")).toBe(false);
     expect(hit({ ports: [80] }, "http://p.example/x")).toBe(true);
@@ -76,7 +74,7 @@ describe("webNavigation UrlFilter (#560 residual)", () => {
     off();
     WEBNAV.committed("https://filtered.example/page");
     expect(seen).toEqual([5]);
-    
+
     const off2 = WEBNAV.subscribeKind("committed", (i) => seen.push(i.tabId), {
       hostEquals: "other.example",
     });

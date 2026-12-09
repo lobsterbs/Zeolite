@@ -54,11 +54,11 @@ describe("ExtensionManager", () => {
     sameManifest.set("cs.js", enc.encode("// cs v2"));
     const b = await m.installFiles(sameManifest);
     expect(b.id).not.toBe(a.id);
-    
+
     const ids = m.list().map((e: { id: string }) => e.id);
     expect(ids).toContain(a.id);
     expect(ids).toContain(b.id);
-    
+
     const reordered = new Map([...packageFiles("Alpha").entries()].reverse());
     await expect(m.installFiles(reordered)).rejects.toThrow(/already installed/);
   });

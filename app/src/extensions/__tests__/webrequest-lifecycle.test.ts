@@ -9,7 +9,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* Register options helper: live permission view (#282). */
 function opts(hostPatterns: string[], canBlock = false, urls: string[] = []) {
   return { perm: () => ({ hostPatterns, canBlock }), urls };
 }
@@ -56,7 +55,7 @@ describe("WebRequestRegistry observe lifecycle (#521)", () => {
     WEBREQ.resetForTests();
     const seen: WrSendDetails[] = [];
     const off1 = WEBREQ.register("e1", "sendHeaders", (d: WrSendDetails) => {
-      
+
       seen.push({ ...d, requestHeaders: [...(d.requestHeaders ?? [])] });
       d.requestHeaders!.length = 0;
     }, opts(["<all_urls>"]));
@@ -81,7 +80,6 @@ describe("WebRequestRegistry observe lifecycle (#521)", () => {
     expect(seen[0]!.url).toBe("https://a.example/x");
     expect(seen[0]!.redirectUrl).toBe("https://b.example/y");
     expect(seen[0]!.statusCode).toBe(301);
-    /* Unregister stops delivery. */
     off();
     WEBREQ.beforeRedirect(details(), "https://b.example/y", 301);
     expect(seen).toHaveLength(1);
@@ -159,11 +157,9 @@ describe("webRequest surface: observe events, extraInfoSpec, handlerBehaviorChan
     const { api } = await apiFor("spec", ["webRequest"], ["<all_urls>"]);
     const wr = api.browser.webRequest as unknown as WrSurface;
     const l = () => {};
-    /* Not an array: refuses, never coerces. */
     expect(() => wr.onBeforeRequest.addListener(l, undefined, "blocking")).toThrow(/array of strings/);
-    /* Unknown spec string: refuses. */
     expect(() => wr.onBeforeRequest.addListener(l, undefined, ["nonsense"])).toThrow(/unknown extraInfoSpec 'nonsense'/);
-    
+
     wr.onBeforeRequest.addListener(l, undefined, ["blocking", "requestHeaders"]);
     expect(wr.onBeforeRequest.hasListener(l)).toBe(true);
     wr.onBeforeRequest.removeListener(l);
@@ -181,22 +177,18 @@ describe("webRequest surface: observe events, extraInfoSpec, handlerBehaviorChan
   });
 });
 
-
 describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
   const optsSpec = (hostPatterns: string[], canBlock: boolean, spec?: string[], urls: string[] = []) =>
     ({ perm: () => ({ hostPatterns, canBlock }), urls, spec });
 
   it("a spec'd onBeforeRequest listener cannot cancel without the 'blocking' opt-in", () => {
     WEBREQ.resetForTests();
-    /* ['requestHeaders'] only, even with webRequestBlocking: observe-only. */
     const offR = WEBREQ.register("e-rh", "beforeRequest", () => ({ cancel: true }), optsSpec(["<all_urls>"], true, ["requestHeaders"]));
     expect(WEBREQ.beforeRequest(details())).toBe(false);
     offR();
-    /* With 'blocking' the same shape cancels. */
     const offB = WEBREQ.register("e-blk", "beforeRequest", () => ({ cancel: true }), optsSpec(["<all_urls>"], true, ["blocking", "requestHeaders"]));
     expect(WEBREQ.beforeRequest(details())).toBe(true);
     offB();
-    /* Legacy no-spec listener: MV2 blanket model unchanged. */
     const offL = WEBREQ.register("e-leg", "beforeRequest", () => ({ cancel: true }), optsSpec(["<all_urls>"], true));
     expect(WEBREQ.beforeRequest(details())).toBe(true);
     offL();
@@ -207,7 +199,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     WEBREQ.resetForTests();
     const h = new Headers({ accept: "text/html" });
     const seen: string[] = [];
-    
+
     const offO = WEBREQ.register("e-obs", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push((d.requestHeaders ?? []).map((p) => p.name).join(","));
       return { requestHeaders: [{ name: "x-zl-hack", value: "1" } as WrHeaderPair] };
@@ -217,7 +209,7 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     expect(h.get("x-zl-hack")).toBeNull();
     offO();
     seen.length = 0;
-    
+
     const offB = WEBREQ.register("e-blk", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push("requestHeaders" in d ? "field" : "nofield");
       return { requestHeaders: [{ name: "x-zl-test", value: "1" } as WrHeaderPair] };
@@ -227,12 +219,12 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     expect(out!.get("x-zl-test")).toBe("1");
     offB();
     seen.length = 0;
-    
+
     const offL = WEBREQ.register("e-leg", "beforeSendHeaders", () => { seen.push("delivered"); }, optsSpec(["<all_urls>"], false));
     expect(WEBREQ.beforeSendHeaders(details(), h)).toBeNull();
     expect(seen).toEqual([]);
     offL();
-    
+
     const offN = WEBREQ.register("e-nb", "beforeSendHeaders", (d: WrSendDetails) => {
       seen.push("delivered:" + ((d.requestHeaders ?? []).length > 0));
       return { requestHeaders: [{ name: "x-zl-hack", value: "1" } as WrHeaderPair] };
@@ -248,9 +240,8 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     WEBREQ.resetForTests();
     const h = new Headers({ "content-type": "text/html" });
     const seen: string[] = [];
-    
+
     const offL = WEBREQ.register("e-leg", "headersReceived", () => { seen.push("legacy"); }, optsSpec(["<all_urls>"], false));
-    /* Spec'd ['responseHeaders'] non-blocking: delivered observe-only. */
     const offO = WEBREQ.register("e-obs", "headersReceived", (d: WrReceiveDetails) => {
       seen.push("obs:" + (d.responseHeaders ?? []).map((p) => p.name).join(","));
       return { responseHeaders: [{ name: "x-zl-hack", value: "1" } as WrHeaderPair] };
@@ -260,7 +251,6 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     expect(h.get("x-zl-hack")).toBeNull();
     offL();
     offO();
-    /* Blocking spec + permission: replacement honored. */
     const offB = WEBREQ.register("e-blk", "headersReceived", () => (
       { responseHeaders: [{ name: "x-zl-test", value: "1" } as WrHeaderPair] }
     ), optsSpec(["<all_urls>"], true, ["blocking", "responseHeaders"]));
@@ -306,11 +296,9 @@ describe("#521 slice 2: per-listener extraInfoSpec enforcement", () => {
     const { api } = await apiFor("obsonly", ["webRequest"], ["<all_urls>"]);
     const wr = api.browser.webRequest as unknown as WrSurface;
     const l = () => {};
-    /* Legacy no-spec registration still throws. */
     expect(() => wr.onHeadersReceived.addListener(l)).toThrow(/webRequestBlocking/);
-    
+
     expect(() => wr.onHeadersReceived.addListener(l, undefined, ["blocking"])).toThrow(/webRequestBlocking/);
-    /* An observe-only spec registers without the permission. */
     wr.onHeadersReceived.addListener(l, undefined, ["responseHeaders"]);
     expect(wr.onHeadersReceived.hasListener(l)).toBe(true);
     wr.onHeadersReceived.removeListener(l);

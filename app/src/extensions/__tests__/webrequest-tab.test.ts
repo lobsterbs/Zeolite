@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 import { TABS } from "../tabs";
 import { WEBREQ, wrTabFor, type WrDetails } from "../webrequest";

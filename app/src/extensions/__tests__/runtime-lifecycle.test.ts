@@ -52,10 +52,10 @@ describe("runtime.openOptionsPage (#518)", () => {
     expect(op.op).toBe("create");
     const url = String(op.props?.url);
     expect(url.startsWith("/settings.html?zlExt=" + rec.id + "&zlPageTok=")).toBe(true);
-    
+
     const tok = url.split("zlPageTok=")[1];
     expect(checkPageToken(rec.id, "/settings.html", tok)).toBe(true);
-    
+
     TABS.syncFromUi([{ id: 7, index: 0, url, title: "opts", active: true, nonce: op.nonce }]);
     await opening;
     TABS.setDispatch(null);
@@ -86,7 +86,7 @@ describe("runtime.reload (#518)", () => {
       { background: { scripts: ["bg.js"] } },
       [["bg.js", "browser.runtime.onMessage.addListener(function (m, s, send) { send({ v: 1 }); });"]],
     );
-    
+
     const { bootInstalled } = await import("../background");
     await bootInstalled(rec.id);
     const s1 = { extensionId: rec.id, id: rec.id, context: "background" as const, url: null };
@@ -94,14 +94,13 @@ describe("runtime.reload (#518)", () => {
     await expect(MESSENGER.sendMessage(rec.id, s1, "ping")).resolves.toEqual({ v: 1 });
 
     (runtime.reload as () => void)();
-    
+
     await new Promise((r) => setTimeout(r, 50));
 
-    
     const fresh = MESSENGER.sendMessage(rec.id, s1, "ping");
     await expect(fresh).resolves.toEqual({ v: 1 });
     expect(extensions.get(rec.id)?.state).toBe("running");
-    
+
     expect(extensions.get(rec.id)?.installTime).toBeGreaterThan(0);
   });
 

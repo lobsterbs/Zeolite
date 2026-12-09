@@ -13,7 +13,6 @@ function pkg(name: string): Map<string, Uint8Array> {
   return new Map<string, Uint8Array>([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
 
-
 let seq = 0;
 
 async function install(name: string): Promise<ExtensionRecord> {
@@ -34,7 +33,6 @@ async function api() {
     storage,
   });
 }
-
 
 describe("runtime platform identity (#560)", () => {
   it("answers getPlatformInfo and getBrowserInfo on the browser surface", async () => {

@@ -22,7 +22,6 @@ function makeApi(rec: ExtensionRecord) {
   );
 }
 
-
 async function install(name: string): Promise<ExtensionRecord> {
   await extensions.startup();
   const manifest = {
@@ -70,7 +69,7 @@ describe("browser.permissions", () => {
     expect(await perms.contains({ permissions: ["tabs"] })).toBe(true);
     expect((await perms.getAll()).permissions).toContain("tabs");
     expect(fired).toEqual([{ permissions: ["tabs"], origins: [] }]);
-    
+
     expect(extensions.get(rec.id)!.permissions).toContain("tabs");
   });
 
@@ -116,7 +115,7 @@ describe("browser.permissions", () => {
     expect(await perms.request({ permissions: ["downloads"] })).toBe(true);
     const fired: unknown[] = [];
     perms.onAdded.addListener((p) => fired.push(p));
-    
+
     expect(await perms.request({ permissions: ["downloads", "tabs"] })).toBe(true);
     expect(fired).toEqual([{ permissions: ["tabs"], origins: [] }]);
     // a full re-request fires nothing at all
@@ -133,8 +132,6 @@ describe("browser.permissions", () => {
     expect(await perms.request({ permissions: ["downloads", "tabs"] })).toBe(true);
     const fired: unknown[] = [];
     perms.onRemoved.addListener((p) => fired.push(p));
-    // "downloads" and "tabs" are both granted; the refused "cookies"
-    // entry exercises the not-granted half of the delta
     expect(await perms.remove({ permissions: ["cookies", "downloads"] })).toBe(true);
     expect(fired).toEqual([{ permissions: ["downloads"], origins: [] }]);
     // revoking already-revoked entries fires nothing

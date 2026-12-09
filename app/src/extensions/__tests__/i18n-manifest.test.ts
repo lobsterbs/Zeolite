@@ -4,8 +4,6 @@ import { extensions } from "../manager";
 
 const enc = new TextEncoder();
 
-
-
 function pkg(manifest: Record<string, unknown>, messages: Record<string, unknown> | null): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>([
     ["manifest.json", enc.encode(JSON.stringify(manifest))],

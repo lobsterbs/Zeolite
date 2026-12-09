@@ -11,14 +11,13 @@ function le32(n: number): number[] {
 
 interface Entry {
   name: string;
-  
+
   data: Uint8Array;
   method: 0 | 8;
-  
+
   sizeLie?: number;
   attrs?: number;
 }
-
 
 function buildZip(entries: Entry[]): Uint8Array {
   const enc = new TextEncoder();
@@ -85,7 +84,7 @@ describe("zip/xpi reader gates", () => {
   });
 
   it("caps inflation while decompressing, before the size compare", async () => {
-    
+
     const comp = await deflateRaw(new Uint8Array(4096));
     const zip = buildZip([{ name: "bomb.bin", data: comp, method: 8, sizeLie: 100 }]);
     await expect(readZip(zip, LIMITS)).rejects.toThrow(/exceeds size limit/i);

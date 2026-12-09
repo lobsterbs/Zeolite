@@ -15,8 +15,6 @@ import {
 
 const enc = new TextEncoder();
 
-
-
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
   return new Map([["manifest.json", enc.encode(JSON.stringify(manifest))]]);
 }
@@ -102,7 +100,7 @@ describe("storage.session.setAccessLevel (#520)", () => {
       setAccessLevel: (arg: unknown) => void;
     };
     expect(() => session.setAccessLevel("SOMETING_ELSE")).toThrow(/access level must be/);
-    
+
     expect(() => session.setAccessLevel(7)).toThrow(/must be string \| object/);
   });
 
@@ -141,7 +139,7 @@ describe("storage.sync Firefox quota surface (#520)", () => {
 
   it("enforces MAX_ITEMS (writes paced under the Firefox rate limit)", async () => {
     const { storage } = await install("SyncItems", { permissions: ["storage"] });
-    
+
     const batch: Record<string, number> = {};
     let written = 0;
     for (let i = 0; i < SYNC_MAX_ITEMS; i++) {

@@ -1,5 +1,3 @@
-
-
 import { extensions } from "./manager";
 import { getExtensionContext, MESSENGER } from "./context";
 import { idbGet, idbPut, openDb, STORE_META } from "./idb";
@@ -8,11 +6,10 @@ import type { ExtensionId, ExtensionRecord } from "./types";
 const BOOT_MARKER = "zl-boot:";
 const SW_IDLE_MS = 30_000;
 
-
 export function buildBackgroundDocument(
   loadScript?: (src: string) => Promise<void>,
 ): Record<string, unknown> {
-  
+
   const maybeLoad = (el: Record<string, unknown>): void => {
     if (el.tagName !== "SCRIPT" || el.loaded === true) return;
     const src = String(el["attr:src"] ?? el.src ?? "");
@@ -84,7 +81,7 @@ export function buildBackgroundSelf(
   apiObj: Record<string, unknown>,
   opts?: { document?: Record<string, unknown> },
 ): object {
-  
+
   const workerGlobal = globalThis as Record<string, unknown>;
   const bag: Record<string, unknown> = {};
   const self: object = new Proxy(
@@ -116,7 +113,6 @@ export function buildBackgroundSelf(
   return self;
 }
 
-
 export function backgroundIsServiceWorker(rec: ExtensionRecord): boolean {
   const bg = rec.background;
   return bg !== null && bg.scripts.length === 0 && bg.page === null && bg.serviceWorker !== null;
@@ -125,9 +121,7 @@ export function backgroundIsServiceWorker(rec: ExtensionRecord): boolean {
 const swRunning = new Set<ExtensionId>();
 const idleTimers = new Map<ExtensionId, ReturnType<typeof setTimeout>>();
 
-
 const suspendEvents = new Map<ExtensionId, { _listeners: Set<() => void> }>();
-
 
 export function registerSuspendEvent(id: ExtensionId, ev: { _listeners: Set<() => void> }): void {
   suspendEvents.set(id, ev);
@@ -139,7 +133,6 @@ function armIdleTimer(id: ExtensionId): void {
   idleTimers.set(id, setTimeout(() => idleTerminate(id), SW_IDLE_MS));
 }
 
-
 export function idleTerminate(id: ExtensionId): void {
   const t = idleTimers.get(id);
   if (t) {
@@ -147,14 +140,13 @@ export function idleTerminate(id: ExtensionId): void {
     idleTimers.delete(id);
   }
   if (!swRunning.delete(id)) return;
-  
+
   const suspend = suspendEvents.get(id);
   if (suspend) {
     for (const l of [...suspend._listeners]) {
       try {
         l();
       } catch {
-        /* one bad listener must not break the teardown */
       }
     }
   }
@@ -162,7 +154,6 @@ export function idleTerminate(id: ExtensionId): void {
   const rec = extensions.get(id);
   if (rec && rec.state === "running") extensions.setState(id, "installed", null);
 }
-
 
 export async function wakeExtension(id: ExtensionId): Promise<void> {
   const rec = extensions.get(id);
@@ -181,7 +172,6 @@ export async function wakeExtension(id: ExtensionId): Promise<void> {
   armIdleTimer(id);
 }
 
-
 export async function bootInstalled(id: ExtensionId): Promise<void> {
   const rec = extensions.get(id);
   if (!rec || !rec.enabled || rec.state !== "installed") return;
@@ -189,7 +179,7 @@ export async function bootInstalled(id: ExtensionId): Promise<void> {
   try {
     await bootExtension(rec);
   } catch {
-    
+
   }
 }
 
@@ -198,12 +188,12 @@ export async function bootEnabled(): Promise<void> {
     if (!rec.enabled) continue;
     const bg = rec.background;
     if (!bg || (bg.scripts.length === 0 && !bg.page)) continue;
-    
+
     if (backgroundIsServiceWorker(rec)) continue;
     try {
       await bootExtension(rec);
     } catch (e) {
-      
+
       void e;
     }
   }
@@ -224,12 +214,12 @@ export async function bootExtension(
     const code: string[] = [];
     const bg = live.background;
     if (bg && bg.serviceWorker && bg.scripts.length === 0 && !bg.page) {
-      
+
       const bytes = await extensions.getResource(live.id, bg.serviceWorker, { fromWeb: false });
       if (!bytes) throw new Error("background service worker missing from package: " + bg.serviceWorker);
       code.push(new TextDecoder().decode(bytes));
     } else if (live.background?.page) {
-      
+
       const pagePath = live.background.page;
       const pageBytes = await extensions.getResource(live.id, pagePath, { fromWeb: false });
       if (!pageBytes) {
@@ -251,7 +241,7 @@ export async function bootExtension(
           code.push(new TextDecoder().decode(bytes));
           continue;
         }
-        
+
         const typeMatch = /\btype\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
         const type = (typeMatch?.[1] || typeMatch?.[2] || "").toLowerCase();
         if (type && type !== "text/javascript" && type !== "application/javascript") continue;
@@ -264,9 +254,9 @@ export async function bootExtension(
         code.push(new TextDecoder().decode(bytes));
       }
     }
-    
+
     const apiObj = ctx.api.browser as Record<string, unknown>;
-    
+
     const isSwBg = backgroundIsServiceWorker(rec);
     const pageDir =
       bg?.page && bg.page.includes("/")
@@ -321,7 +311,7 @@ export async function bootExtension(
       "window",
       '"use strict";\n' + code.join("\n;\n"),
     );
-    
+
     const g = globalThis as Record<string, unknown>;
     const prevBrowser = g.browser;
     const prevChrome = g.chrome;
@@ -340,7 +330,6 @@ export async function bootExtension(
     extensions.setState(live.id, "error", "background: " + String(e));
   }
 
-  
   const rt = ctx.api.browser.runtime as unknown as {
     onInstalled: { _listeners: Set<(d: unknown) => void> };
     onStartup: { _listeners: Set<() => void> };
@@ -352,7 +341,6 @@ export async function bootExtension(
       for (const l of rt.onStartup._listeners) l();
     }
   } catch {
-    /* one bad listener must not break the rest */
   }
   await idbPut(db, STORE_META, BOOT_MARKER + live.id, Date.now());
 }

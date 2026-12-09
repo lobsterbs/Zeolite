@@ -7,8 +7,6 @@ import { ExtensionStorageArea } from "../storage";
 import { HISTORY } from "../history";
 import type { ExtensionRecord } from "../types";
 
-
-
 const enc = new TextEncoder();
 
 function pkg(name: string, perms: string[]): Map<string, Uint8Array> {
@@ -99,7 +97,7 @@ describe("history over the real visit store (#520)", () => {
     const base = 1_700_000_000_000;
     const inWindow = "https://hist-c.example/in";
     const survivor = "https://hist-c.example/out";
-    
+
     HISTORY.noteVisit(inWindow, base);
     HISTORY.noteVisit(survivor, base + 10 * 60_000);
     const removed: Array<{ allHistory: boolean; urls: string[] }> = [];
@@ -131,7 +129,7 @@ describe("topSites ranks the real visit store (#520)", () => {
       Array<{ title: string; url: string }>
     >)();
     expect(rows.length).toBeGreaterThanOrEqual(2);
-    
+
     expect(rows[0]).toEqual({ title: "", url: "https://hist-top.example/popular" });
     const one = await (ts.get as (d?: Record<string, unknown>) => Promise<unknown[]>)({ limit: 1 });
     expect(one.length).toBe(1);

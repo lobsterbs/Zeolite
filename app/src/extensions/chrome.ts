@@ -1,4 +1,3 @@
-
 const CALLBACK_METHODS = new Set([
   "runtime.sendMessage",
   "runtime.getPlatformInfo",
@@ -6,7 +5,7 @@ const CALLBACK_METHODS = new Set([
   "tabs.get", "tabs.getCurrent", "tabs.query", "tabs.create", "tabs.update", "tabs.remove", "tabs.sendMessage",
   "windows.get", "windows.getCurrent", "windows.getLastFocused", "windows.getAll",
   "scripting.executeScript", "scripting.insertCSS", "scripting.removeCSS",
-  
+
   "tabs.executeScript", "tabs.insertCSS", "tabs.removeCSS",
   "contextMenus.remove", "contextMenus.removeAll", "menus.remove", "menus.removeAll",
   "action.isEnabled", "action.getTitle", "action.getBadgeText", "action.getBadgeBackgroundColor", "action.getBadgeTextColor", "action.getPopup",
@@ -45,7 +44,6 @@ export function chromeApi(browser: Record<string, unknown>): Record<string, unkn
           if (typeof callback !== "function") return method.apply(source, args);
           args.pop();
           const respond = (value: unknown, failed = false, error?: unknown): void => {
-            /* Extension exceptions must not reject the engine's Promise. */
             queueMicrotask(() => {
               const saved = lastError;
               lastError = !failed ? undefined : { message: error instanceof Error ? error.message : String(error) };

@@ -28,7 +28,7 @@ describe("host patterns", () => {
     expect(hostPatternMatches(p, "https://badexample.com/x")).toBe(false);
     expect(hostPatternMatches(p, "http://a.example.com/x")).toBe(false);
   });
-  
+
   it("matches <all_urls> on the supported schemes including file (#277)", () => {
     const p = parseHostPattern("<all_urls>")!;
     expect(hostPatternMatches(p, "https://any.site/")).toBe(true);
@@ -40,11 +40,10 @@ describe("host patterns", () => {
     const p = parseHostPattern("file:///*")!;
     expect(hostPatternMatches(p, "file:///path/to/page.html")).toBe(true);
     expect(hostPatternMatches(p, "https://path/to/")).toBe(false);
-    /* empty hosts stay rejected for every non-file scheme */
     expect(parseHostPattern("https:///*")).toBeNull();
     expect(parseHostPattern("ftp:///*")).toBeNull();
   });
-  
+
   it("keeps *:// off file and ftp URLs (#280)", () => {
     const p = parseHostPattern("*://*/*")!;
     expect(hostPatternMatches(p, "https://a.com/x")).toBe(true);
@@ -68,7 +67,6 @@ describe("host patterns", () => {
     expect(hostPatternMatches(p, "https://a.com/search?q=1")).toBe(true);
     expect(hostPatternMatches(p, "https://a.com/search")).toBe(false);
     expect(hostPatternMatches(p, "https://a.com/search?q=2")).toBe(false);
-    /* a trailing * still spans the query boundary */
     const star = parseHostPattern("https://a.com/search*")!;
     expect(hostPatternMatches(star, "https://a.com/search?q=2")).toBe(true);
   });
@@ -79,11 +77,11 @@ describe("host patterns", () => {
     expect(hostPatternMatches(p2, "https://a.EXAMPLE.com/x")).toBe(true);
   });
   it("escapes regex specials in literal path segments (#280)", () => {
-    
+
     const p = parseHostPattern("https://a.com/x.y+z(1)?q=*")!;
     expect(hostPatternMatches(p, "https://a.com/x.y+z(1)?q=1")).toBe(true);
     expect(hostPatternMatches(p, "https://a.com/x.y+z(1)?q=hello")).toBe(true);
-    
+
     expect(hostPatternMatches(p, "https://a.com/xaybz1c?q=1")).toBe(false);
     const dot = parseHostPattern("https://a.com/x.y")!;
     expect(hostPatternMatches(dot, "https://a.com/x.y")).toBe(true);

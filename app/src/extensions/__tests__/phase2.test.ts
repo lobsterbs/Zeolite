@@ -20,7 +20,6 @@ function pkg(name: string, perms: string[], files: Record<string, string> = {}):
   return m;
 }
 
-
 async function install(name: string, perms: string[], files: Record<string, string> = {}): Promise<{ rec: ExtensionRecord; api: { browser: Record<string, unknown>; chrome: Record<string, unknown> } }> {
   await extensions.startup();
   const { id } = await extensions.installFiles(pkg(name, perms, files));
@@ -46,7 +45,7 @@ describe("browser.scripting", () => {
     syncTab(1, "https://example.com/page");
     const { rec, api } = await install("Scripty", ["scripting", "https://example.com/*"], { "inj.js": "// injected" });
     const sent: Array<{ m: { type: string; extId: string; dest: string; js: string[]; css: string[] }; reply: MessagePort | null }> = [];
-    
+
     SCRIPTING.setDispatch((m, reply) => sent.push({ m, reply }));
     const scripting = api.browser.scripting as Record<string, unknown>;
     const p = (scripting.executeScript as (i: unknown) => Promise<unknown>)({ target: { tabId: 1 }, files: ["inj.js"] });
@@ -203,7 +202,6 @@ describe("browser.downloads", () => {
     ((dl.onChanged as { addListener: (l: (d: unknown) => void) => void }).addListener)((d) =>
       deltas.push(d),
     );
-    /* progress reports apply while active */
     expect(DOWNLOADS.applyState(id, "active", { received: 5, size: 10 })).toMatchObject({
       extId: rec.id,
       delta: { id, status: "active", received: 5 },
@@ -212,14 +210,12 @@ describe("browser.downloads", () => {
     expect(DOWNLOADS.applyState(id, "done", { received: 10 })).toMatchObject({
       delta: { id, status: "done", received: 10 },
     });
-    /* terminal is final: later reports are refused */
     expect(DOWNLOADS.applyState(id, "error", { error: "late" })).toBeNull();
     expect(DOWNLOADS.applyState(id + 999, "done", {})).toBeNull();
-    
+
     const rows = await (dl.search as (q?: Record<string, unknown>) => Promise<unknown[]>)();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id, extId: rec.id, status: "done", received: 10, url: "https://example.com/s.bin" });
-    /* onChanged fires only when the SW notifies post-wake */
     DOWNLOADS.notify(rec.id, { id, status: "done", received: 10 });
     expect(deltas).toHaveLength(1);
     expect(deltas[0]).toMatchObject({ id, status: "done", received: 10 });

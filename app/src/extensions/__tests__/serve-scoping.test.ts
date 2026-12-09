@@ -5,7 +5,6 @@ import { serveExtensionAsset, CS_ROUTE } from "../serve";
 
 const enc = new TextEncoder();
 
-
 function csPkg(name: string, matches: string[], exclude: string[] = []): Map<string, Uint8Array> {
   const manifest = {
     manifest_version: 2,
@@ -101,24 +100,24 @@ describe("content-script asset scoping (#285)", () => {
     });
     expect(res.status).toBe(200);
     const body = await res.text();
-    
+
     const m = /\}\)\((\{.*\}),("[0-9a-f-]{36}")\);$/.exec(body);
     expect(m).not.toBeNull();
     const parsed = JSON.parse(m![1]);
-    
+
     expect(parsed.js).toEqual([CS_ROUTE + id + "/cs.js"]);
     expect(parsed.css).toEqual([CS_ROUTE + id + "/cs.css"]);
     expect(parsed.runAt).toBe("document_end");
     expect(body.startsWith("(function (cfg, auth) {")).toBe(true);
     expect(body).not.toContain("ZL_CS_CFG");
-    
+
     const again = await serveExtensionAsset(onSite.req, onSite.url, {
       nav: false,
       clientId: "client-csbridge-1",
       pageUrl: "https://a.example/page.html",
     });
     expect(again.status).toBe(404);
-    
+
     const offSite = csUrl(id, "/__bridge.js", cfg);
     const off = await serveExtensionAsset(offSite.req, offSite.url, {
       nav: false,

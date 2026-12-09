@@ -8,8 +8,6 @@ import { redirectUrlFor } from "../identity";
 
 const enc = new TextEncoder();
 
-
-
 const ID = "zeolite.parity@example";
 const HASH = "f846dc68316f27ed3f13bdd3e29cc9f68e2a76a6";
 const BASE = "https://" + HASH + ".extensions.allizom.org/";
@@ -43,7 +41,7 @@ describe("identity.getRedirectURL firefox derivation (#522)", () => {
     expect(redirectUrlFor(ID, "")).toBe(BASE);
     expect(redirectUrlFor(ID, "oauth2/callback")).toBe(BASE + "oauth2/callback");
     expect(redirectUrlFor(ID, "/a/b")).toBe(BASE + "a/b");
-    
+
     expect(redirectUrlFor("other@example")).not.toContain(HASH);
   });
 

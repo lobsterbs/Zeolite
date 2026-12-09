@@ -10,8 +10,6 @@ import { TABS } from "../tabs";
 
 const enc = new TextEncoder();
 
-
-
 function pkg(name: string, hostPermissions: string[]): Map<string, Uint8Array> {
   return new Map([
     [
@@ -31,7 +29,7 @@ function pkg(name: string, hostPermissions: string[]): Map<string, Uint8Array> {
 }
 
 async function apiFor(name: string, hostPermissions = ["<all_urls>"]) {
-  
+
   await extensions.startup();
   const { id } = await extensions.installFiles(pkg(name, hostPermissions));
   const rec = extensions.get(id)!;
@@ -91,7 +89,7 @@ describe("scripting.executeScript func injection (#517)", () => {
     expect(msg.wantResult).toBe(true);
     expect(msg.func).toContain("got:");
     expect(msg.args).toEqual([21]);
-    
+
     port!.postMessage({ results: [{ result: { got: 42, even: true } }] });
     const results = await p;
     expect(results).toEqual([{ result: { got: 42, even: true }, frameId: 0 }]);
@@ -105,7 +103,7 @@ describe("scripting.executeScript func injection (#517)", () => {
       executeScript: (inj: Record<string, unknown>) => Promise<Array<{ result?: unknown; error?: string; frameId: number }>>;
     };
     const p = scripting.executeScript({ target: { tabId: 9 }, files: ["/inject.js"] });
-    
+
     await vi.waitFor(() => {
       if (capturedDispatch.length !== 1) throw new Error("dispatch not captured yet");
     });
@@ -122,7 +120,7 @@ describe("scripting.executeScript func injection (#517)", () => {
     seedTab();
     captureDispatch();
     const { api } = await apiFor("SilentPage");
-    
+
     vi.useFakeTimers();
     const scripting = api.browser.scripting as {
       executeScript: (inj: Record<string, unknown>) => Promise<unknown>;
@@ -247,7 +245,7 @@ describe("LISTENER_SOURCE removal arm (#519)", () => {
     getAttribute: (k: string) => string | null;
     remove: () => void;
   }
-  
+
   function run(): { styles: FakeStyle[]; fire: (msg: Record<string, unknown>) => void } {
     const styles: FakeStyle[] = [];
     const doc = {
@@ -292,10 +290,9 @@ describe("LISTENER_SOURCE removal arm (#519)", () => {
     expect(styles.map((s) => s.textContent)).toEqual(["a{}", "b{}", "c{}"]);
     expect(styles[0].getAttribute("data-zl-css")).toBe("a@ext");
     expect(styles[2].getAttribute("data-zl-css")).toBe("b@ext");
-    
+
     fire({ type: "zl:scripting", extId: "b@ext", dest: "https://target.example/page", js: [], css: [], removeCss: ["a{}"], wantResult: false });
     expect(styles.filter((s) => !s.removed).map((s) => s.textContent)).toEqual(["a{}", "b{}", "c{}"]);
-    /* The owner removes its exact content only. */
     fire({ type: "zl:scripting", extId: "a@ext", dest: "https://target.example/page", js: [], css: [], removeCss: ["a{}"], wantResult: false });
     expect(styles.filter((s) => !s.removed).map((s) => s.textContent)).toEqual(["b{}", "c{}"]);
   });

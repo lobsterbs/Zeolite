@@ -108,7 +108,6 @@ describe("browser.notifications", () => {
     expect(NOTIFY.event(rec.id, "unknown", "clicked")).toBe(false);
     expect(NOTIFY.event(rec.id, id, "clicked")).toBe(true);
     expect(NOTIFY.event(rec.id, id, "closed")).toBe(true);
-    /* close removed the entry: further reports match nothing */
     expect(NOTIFY.event(rec.id, id, "clicked")).toBe(false);
     expect(NOTIFY.exists(rec.id, id)).toBe(false);
     expect(clicked).toEqual([id]);

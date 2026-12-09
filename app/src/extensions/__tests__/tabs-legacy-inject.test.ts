@@ -9,8 +9,6 @@ import { TABS } from "../tabs";
 
 const enc = new TextEncoder();
 
-
-
 interface Captured {
   msg: ScriptingMessage;
   port: MessagePort | null;
@@ -128,7 +126,7 @@ describe("tabs.executeScript (#519 MV2 legacy leg)", () => {
   it("needs no scripting permission (Firefox's host-grant-only rule) and reads package files", async () => {
     seedTabs();
     captureDispatch();
-    
+
     const { api } = await apiFor("LegacyFile");
     const tabs = (api.browser as unknown as TabsApi).tabs;
     const p = tabs.executeScript(9, { file: "/inject.js" });
@@ -166,7 +164,7 @@ describe("tabs.executeScript (#519 MV2 legacy leg)", () => {
     await expect(tabs.executeScript(10, { code: "1;", allFrames: true })).rejects.toThrow(/main frame only/);
     await expect(tabs.executeScript(10, { code: "1;", runAt: "whenever" })).rejects.toThrow(/runAt/);
     await expect(tabs.executeScript(10, {})).rejects.toThrow(/requires code or file/);
-    
+
     expect(capturedDispatch).toHaveLength(1);
   });
 

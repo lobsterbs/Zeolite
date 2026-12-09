@@ -16,7 +16,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-/* Register options helper: live permission view (#282). */
 function opts(hostPatterns: string[], canBlock = false, urls: string[] = []) {
   return { perm: () => ({ hostPatterns, canBlock }), urls };
 }
@@ -159,7 +158,6 @@ describe("WebRequestRegistry", () => {
   });
 });
 
-
 describe("webRequest listener isolation (#272)", () => {
   it("beforeRequest gives each listener its own details copy", () => {
     WEBREQ.resetForTests();
@@ -174,7 +172,7 @@ describe("webRequest listener isolation (#272)", () => {
       return undefined;
     }, opts(["<all_urls>"], true));
     const r = WEBREQ.beforeRequest(details("https://original.example/a"));
-    expect(r).toBe(false); /* neither cancelled */
+    expect(r).toBe(false);
     expect(seen[0]!.url).toBe("https://mutated.example/");
     expect(seen[1]!.url).toBe("https://original.example/a");
     off1(); off2();
@@ -197,14 +195,13 @@ describe("webRequest listener isolation (#272)", () => {
     WEBREQ.errorOccurred({ ...details(), error: "boom" });
     expect(got[0].url).toBe("https://mutated.example/");
     expect(got[1].url).toBe("https://example.com/x");
-    
+
     WEBREQ.errorOccurred({ ...details(), error: "boom2" });
     expect(errs[1].error).toBe("boom2");
     off1(); off2(); offE();
     WEBREQ.resetForTests();
   });
 });
-
 
 describe("webRequest live permissions (#282)", () => {
   it("revoking host permissions stops delivery and blocking", () => {
@@ -217,12 +214,11 @@ describe("webRequest live permissions (#282)", () => {
     }, opts(hosts, true));
     expect(WEBREQ.beforeRequest(details("https://a.example/"))).toBe(true);
     expect(seen).toHaveLength(1);
-    /* Advanced-permissions backend mutates the array in place. */
     hosts.length = 0;
     hosts.push("https://other.example/*");
     expect(WEBREQ.beforeRequest(details("https://a.example/"))).toBe(false);
     expect(seen).toHaveLength(1);
-    
+
     hosts.length = 0;
     hosts.push("<all_urls>");
     const off2 = WEBREQ.register("ext-r", "beforeRequest", () => ({ cancel: true }), {

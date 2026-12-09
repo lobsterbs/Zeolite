@@ -60,7 +60,7 @@ describe("tabs typed members (#519)", () => {
     expect(ops).toHaveLength(1);
     expect(ops[0].op).toBe("create");
     expect(ops[0].props).toMatchObject({ url: "https://dup.example/", active: false });
-    
+
     TABS.syncFromUi([
       tab(10, "https://dup.example/", { active: true }),
       tab(11, "https://dup.example/", { nonce: ops[0].nonce }),

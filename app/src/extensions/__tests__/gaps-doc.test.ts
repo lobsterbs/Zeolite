@@ -1,4 +1,3 @@
-
 import "fake-indexeddb/auto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -20,7 +19,6 @@ const ALL_NS_PERMISSIONS = [
   "browsingData", "declarativeNetRequest", "bookmarks",
   "history", "topSites", "identity",
 ];
-
 
 async function mountedBrowser(): Promise<Record<string, unknown>> {
   const fixtures: Array<Record<string, unknown>> = [
@@ -58,7 +56,7 @@ describe("firefox-api-gaps.md staleness (#516)", () => {
     const browser = await mountedBrowser();
     const report = firefoxGapReport(browser);
     const rendered = renderGapsDoc(report, buildInventory(browser));
-    
+
     const update = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.ZL_UPDATE_GAPS_DOC;
     if (update === "1") {
       writeFileSync(DOC_URL, rendered);

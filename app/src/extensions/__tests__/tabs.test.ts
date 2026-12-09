@@ -120,7 +120,6 @@ describe("browser.tabs (buildApi)", () => {
     const tabsOf = (a: { api: { browser: Record<string, unknown> } }) =>
       a.api.browser.tabs as Record<string, unknown>;
 
-    
     const qAll = (await (tabsOf(withPerm).query as (q?: unknown) => Promise<Record<string, unknown>[]>)({})) as Record<string, unknown>[];
     expect(qAll[0]).toMatchObject({ id: 10, url: "https://example.com/" });
 
@@ -136,7 +135,7 @@ describe("browser.tabs (buildApi)", () => {
     await expect((tabsOf(bare).get as (id: number) => Promise<unknown>)(10)).resolves.toMatchObject({ id: 10 });
     await expect((tabsOf(bare).get as (id: number) => Promise<unknown>)(99)).rejects.toThrow(/Invalid tab ID/);
     await expect((tabsOf(bare).getCurrent as () => Promise<unknown>)()).rejects.toThrow(/tab context/);
-    
+
     await expect(
       (tabsOf(bare).query as (q?: unknown) => Promise<Record<string, unknown>[]>)({ url: "https://example.com/*" }),
     ).resolves.toHaveLength(0);
@@ -206,7 +205,6 @@ describe("browser.tabs (buildApi)", () => {
   });
 });
 
-
 describe("tabs.onUpdated changeInfo gating (#271)", () => {
   it("hides title changes on tabs outside host grants", async () => {
     TABS.setDispatch(() => undefined);
@@ -221,14 +219,13 @@ describe("tabs.onUpdated changeInfo gating (#271)", () => {
       }).addListener((...args) => sink.push(args));
     onUpdated(bare, seenBare);
     onUpdated(host, seenHost);
-    
+
     TABS.syncFromUi([tab(50, "https://example.com/", { active: true, title: "new title" })]);
     expect(seenBare).toHaveLength(0);
     expect(seenHost).toHaveLength(1);
     expect(seenHost[0][1]).toMatchObject({ title: "new title" });
   });
 });
-
 
 describe("tabs.query title patterns (#286)", () => {
   it("filters by title glob", async () => {
@@ -244,7 +241,6 @@ describe("tabs.query title patterns (#286)", () => {
     expect(await q({ title: "Nothing matches" })).toEqual([]);
   });
 });
-
 
 describe("tabs op deadlines (#283)", () => {
   afterEach(() => { vi.useRealTimers(); TABS.setDispatch(null); });

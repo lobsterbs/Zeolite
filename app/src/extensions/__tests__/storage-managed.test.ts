@@ -54,7 +54,6 @@ describe("storage.managed (#520)", () => {
     expect(typeof storage.managed).toBe("object");
     await expect((storage.managed.get as (k?: unknown) => Promise<Record<string, unknown>>)({ zl: 3 })).resolves.toEqual({ zl: 3 });
     await expect((storage.managed.set as (i: unknown) => Promise<never>)({ zl: 3 })).rejects.toThrow(/read-only/);
-    /* The other areas are untouched by managed's emptiness. */
     await (storage.local.set as (i: Record<string, unknown>) => Promise<void>)({ real: 1 });
     await expect((storage.local.get as (k: string) => Promise<Record<string, unknown>>)("real")).resolves.toEqual({ real: 1 });
   });

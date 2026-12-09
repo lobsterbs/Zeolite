@@ -112,7 +112,6 @@ describe("mounted-surface conformance (#516 seed)", () => {
     for (const ns of ["cookies", "webRequest", "notifications", "browsingData", "identity"]) {
       expect(b[ns], `${ns} mounted without its permission`).toBeUndefined();
     }
-    /* The always-on namespaces still mount. */
     for (const ns of ["runtime", "tabs", "windows", "i18n", "permissions", "scripting"]) {
       expect(b[ns], `${ns} missing`).toBeTruthy();
     }
@@ -125,7 +124,6 @@ describe("mounted-surface conformance (#516 seed)", () => {
     expect(wr.onBeforeRequest).toBeTruthy();
   });
 });
-
 
 describe("Firefox API inventory conformance (#516 slice 2)", () => {
   const FB_PERMISSIONS = [...ALL_NS_PERMISSIONS, "declarativeNetRequestFeedback"];
@@ -208,7 +206,7 @@ describe("Firefox API inventory conformance (#516 slice 2)", () => {
   it("the gap report answers the documented honest gaps (#517-#524 diff baseline)", async () => {
     const { browser } = await mountSurface();
     const report = firefoxGapReport(browser);
-    
+
     const absent = new Map(report.absentNamespaces.map((a) => [a.name, a.reason]));
     for (const ns of ["idle", "sessions", "sidebarAction", "userScripts"]) {
       expect(absent.get(ns)?.length, `${ns} absent without a reason`).toBeGreaterThan(0);
@@ -217,19 +215,18 @@ describe("Firefox API inventory conformance (#516 slice 2)", () => {
     expect(absent.has("history"), "history mounted by the #520 slice").toBe(false);
     expect(absent.has("topSites"), "topSites mounted by the #520 slice").toBe(false);
     expect(absent.has("identity"), "identity mounted by the #522 slice").toBe(false);
-    
+
     const missingOf = (ns: string) => report.missingMembers.find((m) => m.namespace === ns)?.members ?? [];
     expect(missingOf("i18n")).toContain("detectLanguage");
     expect(missingOf("storage"), "managed mounted by the #520 slice").toEqual([]);
-    
+
     expect(missingOf("runtime")).toContain("connectNative");
     expect(missingOf("runtime")).not.toContain("setUninstallURL");
     expect(missingOf("runtime")).not.toContain("requestUpdateCheck");
-    
+
     expect(missingOf("tabs")).toContain("reload");
     expect(missingOf("tabs")).not.toContain("duplicate");
     expect(missingOf("tabs")).not.toContain("highlight");
-    /* exactly the four justified extras */
     expect(report.engineExtras.map((e) => `${e.namespace}.${e.member}`)).toEqual([
       "browsingData.removeServiceWorkers",
       "declarativeNetRequest.getMatchedRules",

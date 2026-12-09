@@ -5,7 +5,6 @@ import { ExtensionStorageArea } from "../storage";
 import { ExtensionMessenger } from "../messaging";
 import { extensions } from "../manager";
 
-
 describe("storage get parity for missing keys (Zeolite #697)", () => {
   const enc = new TextEncoder();
   const sender = (id: string) => ({ extensionId: id, context: "background" as const, url: null });

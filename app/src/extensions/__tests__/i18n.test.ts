@@ -25,7 +25,6 @@ function pkg(name: string, files: Record<string, string> = {}): Map<string, Uint
   return m;
 }
 
-
 let seq = 0;
 
 async function install(name: string, files: Record<string, string> = {}): Promise<ExtensionRecord> {
@@ -60,7 +59,7 @@ describe("chrome.i18n (#560)", () => {
   });
 
   it("falls back per key to the default_locale catalog when the UI catalog misses the key (#523)", async () => {
-    
+
     const en = {
       extName: { message: "Extension" },
       v0version0: { message: "v$version$", placeholders: { version: { content: "$1" } } },
@@ -127,7 +126,7 @@ describe("chrome.i18n (#560)", () => {
     const body = await res.text();
     expect(body).toContain('"i18n"');
     expect(body).toContain("Hello $USER$ ($1)");
-    
+
     expect(PAGE_BRIDGE_SOURCE).toContain("getMessage");
     expect(PAGE_BRIDGE_SOURCE).toContain("getUILanguage");
     expect(PAGE_BRIDGE_SOURCE).toContain("getAcceptLanguages");
@@ -203,10 +202,9 @@ describe("manifest surface localization (#523)", () => {
     expect(out.name).toBe("Utvidelse");
     expect(out.description).toBe("__MSG_missing__");
     expect(out.action.default_title).toBe("Utvidelse");
-    
+
     expect(out.arr[0]).toBe("__MSG_extName__");
     expect(manifest.name).toBe("__MSG_extName__");
-    /* Install-time semantics: $placeholder$ text stays unexpanded. */
     expect(substituteManifestStrings({ v: "__MSG_v0version0__" }, res).v).toBe("v$version$");
   });
 
@@ -228,7 +226,7 @@ describe("manifest surface localization (#523)", () => {
     await extensions.startup();
     const { id } = await extensions.installFiles(m);
     const rec = extensions.get(id)!;
-    
+
     (rec.manifest as Record<string, unknown>).name = "__MSG_extName__";
     const url = "https://sw.example" + EXT_ROUTE + id + "/__page.js";
     const served = await serveExtensionAsset(new Request(url), new URL(url));

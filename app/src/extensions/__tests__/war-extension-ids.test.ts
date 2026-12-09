@@ -4,8 +4,6 @@ import { extensions } from "../manager";
 
 const enc = new TextEncoder();
 
-
-
 function pkg(manifest: Record<string, unknown>): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>([
     ["manifest.json", enc.encode(JSON.stringify(manifest))],
@@ -29,14 +27,12 @@ describe("web_accessible_resources extension_ids (#524)", () => {
         { resources: ["pub/shared.js"], matches: ["https://other.example/*"], extension_ids: [aId] },
       ],
     });
-    /* Page match still works. */
     expect(
       await extensions.getResource(bId, "/pub/shared.js", {
         fromWeb: true,
         pageUrl: "https://allowed.example/page",
       }),
     ).not.toBeNull();
-    /* Extension ids admit the registered requester even off-match. */
     expect(
       await extensions.getResource(bId, "/pub/shared.js", {
         fromWeb: true,
@@ -44,7 +40,7 @@ describe("web_accessible_resources extension_ids (#524)", () => {
         fromExtensionId: aId,
       }),
     ).not.toBeNull();
-    
+
     expect(
       await extensions.getResource(bId, "/pub/shared.js", {
         fromWeb: true,

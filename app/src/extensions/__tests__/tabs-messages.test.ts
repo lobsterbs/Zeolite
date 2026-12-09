@@ -14,7 +14,6 @@ function tab(id: number, url: string, extra: Partial<UiTab> = {}): UiTab {
   return { id, index: id, url, title: "t" + id, active: false, ...extra };
 }
 
-
 function fakeExt(hostPermissions: string[]): ExtensionRecord {
   return { id: "test-ext", hostPermissions } as unknown as ExtensionRecord;
 }
@@ -91,13 +90,13 @@ describe("TabRegistry.sendMessage", () => {
     const p = r.sendMessage(fakeExt(["<all_urls>"]), 6, "x");
     const pOther = r.sendMessage(fakeExt(["<all_urls>"]), 7, "y");
     expect(nonces).toHaveLength(2);
-    
+
     // 30s timeout; tab 7's pending message must be untouched.
     r.syncFromUi([tab(7, "https://g.example/")]);
     await expect(p).rejects.toThrow(/tab closed before a content script replied/);
     r.resolveTabMessage(nonces[1], "test-ext", { ok: true });
     await expect(pOther).resolves.toEqual({ ok: true });
-    
+
     r.resolveTabMessage(nonces[0], "test-ext", { ignored: true });
     r.rejectTabMessage("nope", "test-ext", "never registered");
   });
@@ -148,7 +147,6 @@ describe("browser.tabs.sendMessage (buildApi)", () => {
     TABS.setMessageDispatch(null);
   });
 });
-
 
 describe("sendMessage reply binding (#185)", () => {
   it("mints unguessable per-send nonces", async () => {

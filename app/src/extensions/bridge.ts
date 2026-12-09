@@ -1,5 +1,3 @@
-
-
 export const BRIDGE_SOURCE = `(function (cfg, auth) {
   "use strict";
   var origin = location.origin;

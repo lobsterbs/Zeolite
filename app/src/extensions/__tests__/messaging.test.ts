@@ -21,7 +21,6 @@ describe("ExtensionMessenger", () => {
   it("resolves undefined for sync listeners that do not keep the channel open", async () => {
     const m = new ExtensionMessenger();
     m.onMessage(ID, () => {
-      /* returns undefined: no async response */
     });
     await expect(m.sendMessage(ID, sender, {})).resolves.toBeUndefined();
   });
@@ -62,7 +61,6 @@ describe("ExtensionMessenger", () => {
   it("lets a later listener answer when an earlier one stays silent", async () => {
     const m = new ExtensionMessenger();
     m.onMessage(ID, () => {
-      /* silent */
     });
     m.onMessage(ID, () => "second wins");
     await expect(m.sendMessage(ID, sender, {})).resolves.toBe("second wins");

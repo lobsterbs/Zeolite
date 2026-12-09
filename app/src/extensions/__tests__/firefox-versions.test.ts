@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from "vitest";
 import { FIREFOX_API } from "../firefox-inventory";
 import { FIREFOX_VERSIONS, VERSION_GAPS, type FirefoxVersionInfo } from "../firefox-versions";

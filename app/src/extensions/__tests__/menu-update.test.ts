@@ -8,8 +8,6 @@ import { ExtensionStorageArea } from "../storage";
 
 const enc = new TextEncoder();
 
-
-
 function pkg(name: string): Map<string, Uint8Array> {
   const manifest = {
     manifest_version: 2,
@@ -50,7 +48,7 @@ describe("menus.update (#519)", () => {
     MENUS.create(rec, { id: "cb", title: "Box", type: "checkbox" });
     MENUS.update(id, "cb", { checked: true });
     expect(MENUS.itemsFor(id).find((x) => x.id === "cb")!.checked).toBe(true);
-    
+
     expect(() => MENUS.update(id, "p", { parentId: "c" })).toThrow(/descendant/);
     MENUS.update(id, "cb", { parentId: "p" });
     expect(MENUS.itemsFor(id).find((x) => x.id === "cb")!.parentId).toBe("p");
@@ -146,7 +144,6 @@ describe("OnClickData enrichment (#519)", () => {
     expect(info.editable).toBe(false);
     expect(info.documentUrl).toBe("https://page.example/doc");
     expect((info as unknown as Record<string, unknown>).NOT_A_MOD).toBeUndefined();
-    /* No checked/wasChecked/parentId keys for a plain item click. */
     expect("checked" in info).toBe(false);
     expect("parentId" in info).toBe(false);
   });

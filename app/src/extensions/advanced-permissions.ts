@@ -1,5 +1,3 @@
-
-
 import type { ExtensionId, ExtensionRecord } from "./types";
 
 export interface ApiPermissions {
@@ -19,7 +17,7 @@ export class PermissionRegistry {
   private backend: PermBackend | null = null;
   private readonly added = new Set<PermListener>();
   private readonly removed = new Set<PermListener>();
-  
+
   private readonly views = new Map<ExtensionId, { permissions: string[]; origins: string[] }>();
 
   setBackend(b: PermBackend | null): void {
@@ -34,7 +32,6 @@ export class PermissionRegistry {
           origins: [...(perms.origins ?? [])],
         });
       } catch {
-        /* a broken listener is the extension's own problem */
       }
     }
   }
@@ -73,7 +70,6 @@ export class PermissionRegistry {
     return { permissions: [...v.permissions], origins: [...v.origins] };
   }
 
-  
   private static delta(
     requested: ApiPermissions,
     prior: { permissions: ReadonlySet<string>; origins: ReadonlySet<string> },
@@ -110,7 +106,7 @@ export class PermissionRegistry {
     const after = await this.backend(ext.id, "revoke", perms);
     if (!after) return false;
     this.views.set(ext.id, after);
-    
+
     const revoked: ApiPermissions = {
       permissions: (perms.permissions ?? []).filter((p) => priorSets.permissions.has(p) && !after.permissions.includes(p)),
       origins: (perms.origins ?? []).filter((p) => priorSets.origins.has(p) && !after.origins.includes(p)),

@@ -1,9 +1,6 @@
-
-
 import { jarClear, jarClearScope } from "../cookies";
 import { siteToken } from "../pageload";
 import { DOWNLOADS } from "./downloads";
-
 
 export interface BrowsingDataOptions {
   since?: number;
@@ -11,7 +8,6 @@ export interface BrowsingDataOptions {
   excludeOrigins?: string[];
 }
 
-/** The data types Firefox's settings() reports. */
 export interface BrowsingDataTypes {
   cache: boolean;
   cookies: boolean;
@@ -25,12 +21,10 @@ export interface BrowsingDataTypes {
   serviceWorkers: boolean;
 }
 
-
 let cacheDropper: (() => Promise<void>) | null = null;
 export function setBrowsingDataCacheDropper(fn: (() => Promise<void>) | null): void {
   cacheDropper = fn;
 }
-
 
 let downloadClearer: ((filter: { origins?: string[]; since?: number }) => number) | null = null;
 export function setBrowsingDataDownloadClear(
@@ -57,7 +51,6 @@ function isPlainOrigin(o: unknown): o is string {
   }
 }
 
-
 export function keptOrigins(options: BrowsingDataOptions): string[] | null {
   const origins = options.origins ?? null;
   if (origins === null) {
@@ -74,7 +67,6 @@ export function keptOrigins(options: BrowsingDataOptions): string[] | null {
   return kept;
 }
 
-
 export async function purgeAllCaches(): Promise<number> {
   const cs = (globalThis as { caches?: { keys(): Promise<string[]>; delete(n: string): Promise<boolean> } }).caches;
   if (!cs) throw new Error("zeolite: no CacheStorage in this context");
@@ -90,9 +82,9 @@ export const browsingDataSettings = (): { options: Record<string, never>; dataTy
     cookies: true,
     downloads: true,
     formData: false,
-    
+
     history: true,
-    
+
     indexedDB:
       typeof (globalThis as { indexedDB?: { databases?: unknown } }).indexedDB?.databases === "function",
     localStorage: false,
@@ -116,10 +108,9 @@ export async function browsingDataRemoveCookies(options: BrowsingDataOptions = {
   } else {
     jarClear();
   }
-  
+
   if (cacheDropper) await cacheDropper();
 }
-
 
 export async function browsingDataRemoveDownloads(options: BrowsingDataOptions = {}): Promise<void> {
   if (!downloadClearer) {
@@ -127,10 +118,9 @@ export async function browsingDataRemoveDownloads(options: BrowsingDataOptions =
   }
   const kept = keptOrigins(options);
   downloadClearer({ ...(kept === null ? {} : { origins: kept }), ...(typeof options.since === "number" ? { since: options.since } : {}) });
-  
+
   DOWNLOADS.clearHistory({ since: options.since });
 }
-
 
 export async function browsingDataRemoveIndexedDB(options: BrowsingDataOptions = {}): Promise<void> {
   const idb = (
@@ -157,13 +147,12 @@ export async function browsingDataRemoveIndexedDB(options: BrowsingDataOptions =
           const req = idb.deleteDatabase(n);
           req.onsuccess = () => resolve();
           req.onerror = () => reject(req.error ?? new Error("zeolite: indexeddb delete failed for " + n));
-          
+
           req.onblocked = () => resolve();
         }),
     ),
   );
 }
-
 
 export function browsingDataRemoveServiceWorkers(): Promise<void> {
   if (!guestTerminator) {
@@ -174,7 +163,6 @@ export function browsingDataRemoveServiceWorkers(): Promise<void> {
   guestTerminator();
   return Promise.resolve();
 }
-
 
 export function browsingDataUnreachable(kind: string): () => Promise<never> {
   return async () => {
