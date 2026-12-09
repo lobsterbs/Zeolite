@@ -159,3 +159,47 @@ describe("zlRwArm /zl-rw/ sentinel rewrite route (#789)", () => {
     expect(served.status).toBe(400);
   });
 });
+
+
+describe("zl-rw key install prepend (#841)", () => {
+  beforeEach(() => {
+    mockRwCtl.mod = null;
+    mockRwCtl.err = null;
+    vi.stubGlobal("self", {
+      location: { origin: ORIGIN, href: ORIGIN + "/sw.js" },
+      registration: { scope: ORIGIN + "/" },
+      clients: { get: async () => null },
+    });
+    vi.stubGlobal("caches", {
+      open: async () => {
+        throw new Error("no cache storage");
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("prepends the __zlLocation install after a leading directive when the sentinel output uses the key", async () => {
+    mockRwCtl.mod = {
+      rewriteGlobalsSentinel: (js: string) => js.replace(/\bX\.window\.location\b/g, "X.window[Symbol.for('__zlLocation')]"),
+    };
+    const body = "\"use strict\";\nvar p = X.window.location.protocol;";
+    const { ev, armed } = mkEvent(post(body));
+    expect(zlRwArm(ev, null)).toBe(true);
+    const text = await (await armed[0]!).text();
+    expect(text.startsWith("\"use strict\";")).toBe(true);
+    expect(text).toContain("X.window[Symbol.for('__zlLocation')].protocol");
+    expect(text.indexOf("Object.defineProperty")).toBeGreaterThan(text.indexOf("\"use strict\";"));
+    expect(text.indexOf("Object.defineProperty")).toBeLessThan(text.indexOf("X.window[Symbol"));
+  });
+
+  it("leaves bodies without the key byte-identical", async () => {
+    mockRwCtl.mod = { rewriteGlobalsSentinel: sentinel };
+    const { ev, armed } = mkEvent(post("top.x();"));
+    zlRwArm(ev, null);
+    const text = await (await armed[0]!).text();
+    expect(text).toBe("__zlAnc.x();");
+  });
+});

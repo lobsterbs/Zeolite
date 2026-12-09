@@ -19,7 +19,10 @@ export const SWEEP_MAX_ROOTS = 64;
 
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
-/* #840: also define __zl for sentinel-renamed location reads. */
+/* #840: also define __zl for sentinel-renamed location reads.
+   #841: alias-receiver location reads (X.window.location -> the
+   Symbol.for("__zlLocation") dispatch key) are installed server-side by
+   zlrw.ts into the rewritten body, so this prelude stays small. */
 const RW_PRELUDE =
   "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}return w})()}catch(e){}try{if(!window.__zl){var a=window.__zlAnc;window.__zl=(a&&a.__zl)||window.location}}catch(e){}</script>";
 const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;

@@ -1,5 +1,6 @@
 
 
+import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyNavGuard } from "../bootstrap/navguard";
 
@@ -457,5 +458,34 @@ describe("docwrite prelude installs __zl (#840)", () => {
     const win: Record<string, any> = { location: { href: LOC } };
     expect(() => new Function("window", m![1])(win)).not.toThrow();
     expect(win.__zl).toBe(win.location);
+  });
+});
+
+describe("docwrite realm gets the __zlLocation key via the /zl-rw/ body (#841)", () => {
+  const KEY_SNIPPET = "try{var K=Symbol.for('__zlLocation'),OP=Object.prototype;Object.defineProperty(OP,K,{get:function(){return this===window||this===document?window.__zl||this.location:this.location},configurable:true,enumerable:false})}catch(e){}";
+
+  it("pdfjs mock shape: P.window[Symbol.for('__zlLocation')].protocol resolves instead of throwing", () => {
+    installXHR((c) =>
+      c.method === "POST" && c.url === RW
+        ? { status: 200, text: KEY_SNIPPET + "\n" + String(c.body).replace(/\bPdfJS_window\.window\.location\b/g, "PdfJS_window.window[Symbol.for('__zlLocation')]") }
+        : { status: 404, text: "" },
+    );
+    const { w, doc } = makeWin(true);
+    applyNavGuard(w, LOC, ENGINE);
+    doc.proto.write("<script>var PdfJS_window = Object.create(window); PdfJS_window.window = PdfJS_window; PdfJS_window.location = { protocol: '' }; var protocol = PdfJS_window.window.location.protocol;</script>");
+    const sandbox: Record<string, unknown> = {};
+    vm.createContext(sandbox);
+    vm.runInContext("var document = {}; var window = { location: { href: " + JSON.stringify(LOC) + " } }; window.window = window; window.parent = window;", sandbox);
+    const re = /<script>([\s\S]*?)<\/script>/g;
+    for (const chunk of doc.written) {
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(chunk)) !== null) vm.runInContext(m[1], sandbox);
+    }
+    expect(vm.runInContext("protocol", sandbox)).toBe("");
+    const viaKey = vm.runInContext("var P = Object.create(window); P.window = P; P.location = { protocol: 'fallback' }; P.window[Symbol.for('__zlLocation')].protocol", sandbox);
+    expect(viaKey).toBe("fallback");
+    const win = (sandbox as Record<string, any>).window;
+    expect(win.__zl).toBe(win.location);
+    expect(vm.runInContext("window[Symbol.for('__zlLocation')]", sandbox)).toBe(win.__zl);
   });
 });
