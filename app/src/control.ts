@@ -1183,7 +1183,7 @@ case "zl:tracing":
         }
         const r = setFingerprint(msg.profile ?? null);
         
-        if (r.ok) setEpoxyUserAgent(r.profile ? r.profile.userAgent : "");
+        if (r.ok) setEpoxyUserAgent(r.profile ? r.profile.userAgent : (self.navigator?.userAgent ?? ""));
         
         if (r.ok)
           setEpoxyIdentityVoice(

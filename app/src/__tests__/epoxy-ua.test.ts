@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleControlEvent, type ControlMessage } from "../control";
 import { epoxyUserAgentValue, setEpoxyUserAgent } from "../libcurl-transport-vendored";
 
+const REAL_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
 const deps = { ready: Promise.resolve(), persistRoute: async () => {} };
 
 const MAC_UA =
@@ -28,7 +29,7 @@ const mkEvent = (msg: ControlMessage) => {
 };
 
 beforeEach(() => {
-  vi.stubGlobal("self", { location: { origin: "https://w.example.org" } });
+  vi.stubGlobal("self", { location: { origin: "https://w.example.org" }, navigator: { userAgent: REAL_UA } });
   setEpoxyUserAgent("");
 });
 
@@ -44,12 +45,12 @@ describe("zl:fingerprint wires the epoxy wire-default UA", () => {
     expect(epoxyUserAgentValue()).toBe(MAC_UA);
   });
 
-  it("re-arms on a profile change and clears on native restore", async () => {
+  it("re-arms on a profile change and arms the real browser UA on native restore (#843)", async () => {
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: MAC_UA } }).ev, deps);
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: { userAgent: WIN_UA } }).ev, deps);
     expect(epoxyUserAgentValue()).toBe(WIN_UA);
     await handleControlEvent(mkEvent({ type: "zl:fingerprint", profile: null }).ev, deps);
-    expect(epoxyUserAgentValue()).toBe("");
+    expect(epoxyUserAgentValue()).toBe(REAL_UA);
   });
 
   it("keeps the current default when the profile is rejected", async () => {
