@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({ calls: 0 }));
 
 vi.mock("../transport", () => ({
@@ -23,7 +21,6 @@ import { b64uEncode } from "../codec";
 import { DIAG } from "../diag";
 
 const ORIGIN = "https://e.example";
-
 
 const fakeToken = b64uEncode(new Uint8Array([1, ...new Array(45).fill(0x41)]));
 

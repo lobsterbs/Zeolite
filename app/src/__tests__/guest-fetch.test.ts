@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_FETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
 
@@ -58,7 +56,7 @@ describe("guest fetch harness facade (#477 wave 2)", () => {
   it("gives fetch events a plain request and a respondWith that posts one bounded reply", async () => {
     const self: Record<string, unknown> = {};
     const bridge: Record<string, unknown> = {};
-    
+
     self.addEventListener = (t: string, f: unknown) => {
       bridge[t] = f;
     };
@@ -110,10 +108,10 @@ describe("GuestKernel.dispatchFetch (#477 wave 2)", () => {
     const guest = mkPort();
     kernel.registerHost(host);
     kernel.spawn({ pageUrl: ORIGIN + "/", scriptURL: ORIGIN + "/sw.js", script: "" }, () => {});
-    
+
     expect(await kernel.dispatchFetch(ORIGIN, req)).toEqual({ handled: false });
     host.onmessage!({ data: { kind: "zl:guestSpawned", origin: ORIGIN, port: guest } });
-    
+
     const pr = kernel.dispatchFetch(ORIGIN, req);
     await vi.advanceTimersByTimeAsync(GUEST_FETCH_BUDGET_MS + 10);
     await expect(pr).resolves.toEqual({ handled: false });
@@ -161,4 +159,3 @@ describe("GuestKernel.dispatchFetch (#477 wave 2)", () => {
     await expect(pr).resolves.toEqual({ handled: false });
   });
 });
-

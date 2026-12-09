@@ -17,8 +17,6 @@ import {
   setJarProfile,
 } from "../cookies";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -33,19 +31,19 @@ describe("worker jar clients (#366)", () => {
     applySetCookie("https://a.example/", resp(["normal=1"]));
     setJarProfile("inc-w", "hostW");
     applySetCookie("https://a.example/", resp(["w=1"]), "hostW");
-    
+
     inheritJarClient("hostW", "workerW", "/j/worker-script-keyed-route");
     expect(jarClientHasRoot("workerW")).toBe(true);
     expect(jarProfileState("workerW")).toBe("inc-w");
     expect(cookieHeaderFor("https://a.example/", { clientId: "workerW" })).toBe("w=1");
-    
+
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
   });
 
   it("pruneJarClients keeps a lone worker client's binding and profile alive", () => {
     setJarProfile("inc-w", "hostW");
     inheritJarClient("hostW", "workerW", "/j/worker-script");
-    
+
     pruneJarClients(new Set(["workerW"]));
     expect(jarClientHasRoot("workerW")).toBe(true);
     expect(jarProfileState("workerW")).toBe("inc-w");
@@ -53,19 +51,17 @@ describe("worker jar clients (#366)", () => {
 
   it("an unattributable worker client stays cookie-free while a session profile is active", () => {
     applySetCookie("https://a.example/", resp(["normal=1"]));
-    setJarProfile("inc-x", "clientX"); /* a session profile is active somewhere */
+    setJarProfile("inc-x", "clientX");
     expect(anySessionProfileActive()).toBe(true);
     markJarClientUnbound("workerU");
-    /* no default-jar cookies out, no session cookies in */
     expect(cookieHeaderFor("https://a.example/", { clientId: "workerU" })).toBe(null);
     expect(applySetCookie("https://a.example/", resp(["leak=1"]), "workerU")).toEqual([]);
     expect(jarEnumeration().find((p) => p.profile === "default")?.cookies).toBe(1);
-    /* the default jar itself is unaffected */
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
   });
 
   it("the shared unbound namespace admits nothing, so unbound clients cannot observe each other", () => {
-    setJarProfile("inc", "clientX"); /* the unbound namespace exists only under profiles */
+    setJarProfile("inc", "clientX");
     markJarClientUnbound("u1");
     expect(applySetCookie("https://a.example/", resp(["x=1"]), "u1")).toEqual([]);
     markJarClientUnbound("u2");
@@ -84,7 +80,7 @@ describe("worker jar clients (#366)", () => {
     expect(token).toBeTruthy();
     inheritJarClient(undefined, "pageA", NAVH + "/" + token);
     setRouteKey(null);
-    
+
     pruneJarClients(new Set(["pageA"]));
     expect(jarProfileState("pageA")).toBe("default");
     expect(applySetCookie("https://a.example/", resp(["fx=1"]), "pageA")).toHaveLength(1);
@@ -101,7 +97,6 @@ describe("worker jar clients (#366)", () => {
     pruneJarClients(new Set(["pageA", "clientX"]));
     expect(cookieHeaderFor("https://a.example/", { clientId: "pageA" })).toBe(null);
     expect(applySetCookie("https://a.example/", resp(["x=1"]), "pageA")).toEqual([]);
-    /* fail-closed, not fail-wrong: the default jar is untouched */
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
   });
 
@@ -111,7 +106,7 @@ describe("worker jar clients (#366)", () => {
     markJarClientUnbound("u1");
     expect(documentCookieWrite("https://a.example/", "leak=1", "u1").stored).toBe(false);
     expect(documentCookieRead("https://a.example/", "u1")).toBe("");
-    
+
     markJarClientUnbound("u2");
     expect(documentCookieRead("https://a.example/", "u2")).toBe("");
   });

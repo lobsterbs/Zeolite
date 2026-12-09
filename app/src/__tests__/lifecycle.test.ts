@@ -13,8 +13,6 @@ import { DIAG } from "../diag";
 import { b64uEncode, buildNavHandleUrl, setRouteKey, setScheme } from "../codec";
 import type { ActionOp, DevtoolsOp, DownloadOp, NotifyOp, ScriptingMessage, TabMessage, TabsOp } from "../extensions";
 
-
-
 const ORIGIN = "https://engine.test";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 
@@ -296,7 +294,6 @@ describe("dispatch wiring (#243)", () => {
     expect(page.messages.length).toBe(2);
     expect(other.messages.length).toBe(0);
     expect(host.messages.length).toBe(0);
-    /* An unmatched scripting destination is dropped, not broadcast. */
     captured.scripting!(
       {
         type: "zl:scripting",
@@ -341,7 +338,7 @@ describe("dispatch wiring (#243)", () => {
     expect(pageMessages).toHaveLength(1);
     expect(transfers[0]).toEqual([port]);
     expect(otherMessages).toHaveLength(0);
-    
+
     const port2 = { close: vi.fn() } as unknown as MessagePort;
     captured.scripting!(
       { type: "zl:scripting", extId: "ext0", dest: "https://nowhere.example/", js: ["1"], css: [], wantResult: true },
@@ -351,7 +348,6 @@ describe("dispatch wiring (#243)", () => {
     expect(port2.close).toHaveBeenCalled();
   });
 });
-
 
 describe("bounded boot gates (#249)", () => {
   it("raceBoot passes a settled value through and propagates rejection", async () => {

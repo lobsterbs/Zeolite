@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuestKernel } from "../kernel/guests/executor";
 
@@ -76,7 +74,7 @@ describe("GuestKernel.dispatchFetchForUrl (#477 P3 scope router)", () => {
     const url = "https://other.example/x";
     const pr = kernel.dispatchFetchForUrl(url, { url, method: "GET" });
     await expect(pr).resolves.toEqual({ handled: false });
-    
+
     expect(guest.sent).toEqual([
       { zl: "guestEvent", type: "install" },
       { zl: "guestEvent", type: "activate" },
@@ -110,7 +108,6 @@ describe("GuestKernel.dispatchFetchForUrl (#477 P3 scope router)", () => {
       },
       () => {},
     );
-    /* Still spawning: no synthetic dispatch may leak. */
     const url = "https://site.example/x";
     const pr = kernel.dispatchFetchForUrl(url, { url, method: "GET" });
     await expect(pr).resolves.toEqual({ handled: false });

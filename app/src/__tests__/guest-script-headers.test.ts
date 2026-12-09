@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
 const scriptFetch = vi.hoisted(() =>
   vi.fn(async (_dest: string, _init?: RequestInit) => new Response("self.x = 1;", { status: 200 })),);
 

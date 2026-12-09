@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   queue: [] as Response[],
@@ -84,7 +82,6 @@ const noCache = () =>
     },
   });
 
-
 const streamResp = (opts: {
   chunks?: string[];
   onStart?: (c: ReadableStreamDefaultController<Uint8Array>) => void;
@@ -109,7 +106,6 @@ const streamResp = (opts: {
 const route = (path: string, destination = "") =>
   mkEvent(ORIGIN + encodeDestLegacy("https://site.example/" + path), destination);
 
-/* handler-declared plugin pipes */
 const passthrough = (sizes: number[]) =>
   new TransformStream<Uint8Array, Uint8Array>({
     transform(c, ctl) {
@@ -129,7 +125,7 @@ const appending = (suffix: string) =>
 const stuck = () =>
   new TransformStream<Uint8Array, Uint8Array>({
     transform() {
-      
+
       return new Promise<void>(() => {});
     },
   });
@@ -252,7 +248,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    
+
     expect(served.headers.get("content-length")).toBeNull();
     expect(await served.text()).toBe("hello world|END");
   });
@@ -286,7 +282,6 @@ describe("streaming transforms through the fetch path (#552)", () => {
     const { ev, armed } = route("over.txt");
     handleFetch(ev);
     const served = await armed[0]!;
-    /* raw passthrough: the pipe never touched the body */
     expect(await served.text()).toBe("0123456789");
     expect(sizes).toEqual([]);
   });
@@ -306,7 +301,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     const reader = served.body!.getReader();
     const first = await reader.read();
     expect(new TextDecoder().decode(first.value)).toBe("first|");
-    
+
     expect(ctl).toBeTypeOf("object");
     ctl!.enqueue(te("second|"));
     ctl!.close();
@@ -444,7 +439,7 @@ describe("streaming transforms through the fetch path (#552)", () => {
     );
     const { ev, armed } = mkEvent(ORIGIN + "/zl-bw/?c=" + tok, "script");
     handleFetch(ev);
-    
+
     expect(seen.filter((u) => u.includes("/zl-bw/"))).toEqual([]);
   });
 });

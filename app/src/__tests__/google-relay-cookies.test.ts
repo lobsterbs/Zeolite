@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { relayFetch, relayRegister } from "../relayfetch";
 import { applySetCookie, cookieHeaderFor, cookiesResetForTests, jarHeaders } from "../cookies";
 
-
-
 class FakePort {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   posted: unknown[] = [];
@@ -51,18 +49,15 @@ describe("relay Set-Cookie -> jar -> Cookie header (#633 seam d)", () => {
     relayRegister(p as unknown as MessagePort);
     const resp = await relayedServiceLogin(p);
 
-    
     const raw = (resp as unknown as { rawHeaders?: Array<[string, string]> }).rawHeaders ?? [];
     const sc = raw.filter(([k]) => k.toLowerCase() === "set-cookie").map(([, v]) => v);
     expect(sc).toHaveLength(3);
 
-    /* the SW admission seam: applySetCookie(dest, jarHeaders(resp)) */
     const admitted = applySetCookie(ACCTS, jarHeaders(resp));
     expect(admitted.filter((r) => r.stored).map((r) => r.name).sort()).toEqual(
       ["HSID", "SID", "__Secure-OSID"],
     );
 
-    
     const rpc = cookieHeaderFor("https://accounts.google.com/batchexecute?rpcids=MI613e", {
       initiator: ACCTS,
     });
@@ -75,7 +70,6 @@ describe("relay Set-Cookie -> jar -> Cookie header (#633 seam d)", () => {
     );
     expect(restart).toContain("SID=g.a000xyz");
 
-    
     const www = cookieHeaderFor("https://www.google.com/", { initiator: ACCTS });
     expect(www).toContain("__Secure-OSID=osid123");
     expect(www).not.toContain("SID=g.a000xyz");

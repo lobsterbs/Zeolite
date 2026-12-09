@@ -1,10 +1,8 @@
-
-
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@ghostery/adblocker", () => ({
   FiltersEngine: {
-    
+
     parse: async () => {
       return {
         getFilters: () => ({ networkFilters: new Array(1200), cosmeticFilters: [] }),
@@ -28,7 +26,6 @@ async function fresh(): Promise<{ ghostery: typeof import("../ghostery"); loadst
   };
 }
 
-
 function settle(s: Streams): void {
   s.streamAlive("https://page.example/doc.html");
   s.streamDone("https://page.example/doc.html");
@@ -40,7 +37,7 @@ describe("ghostery idle-gated list load (#577)", () => {
     ghostery.configureGhostery(() => new Promise<Response>(() => {}));
     expect(ghostery.ghosteryBlock("https://page.example/x.js", "script")).toBeNull();
     await tick(700);
-    
+
     expect(ghostery.ghosteryLoadInProgress()).toBeNull();
     settle(streams);
     await tick(700);
@@ -97,11 +94,11 @@ describe("ghostery idle-gated list load (#577)", () => {
     const streams2 = await import("../streams-alive");
     const fresh2 = await import("../ghostery");
     fresh2.configureGhostery(() => Promise.reject(new Error("unreachable")));
-    
+
     settle(streams2);
     expect(fresh2.ghosteryBlock("https://page.example/x.js", "script")).toBeNull();
     await tick(300);
-    
+
     expect(fresh2.ghosteryLoadInProgress()).toBeNull();
     fresh2.ghosteryBlock("https://page.example/y.js", "script");
     await tick(700);

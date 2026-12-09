@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIAG } from "../diag";
 import { applySetCookie, cookiesResetForTests, flushJarPersist } from "../cookies";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -28,7 +26,6 @@ describe("resilient jar persistence (#254)", () => {
     try {
       applySetCookie("https://s.example/", resp(["s=1"]));
       await expect(flushJarPersist()).resolves.toBeUndefined();
-      /* read before mockRestore: restoring clears the call log */
       sawStorageDiag = emit.mock.calls.some(([e]) => e.category === "STORAGE" && e.severity === "error");
     } finally {
       emit.mockRestore();

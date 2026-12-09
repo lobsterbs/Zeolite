@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_NETFETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
 
@@ -73,7 +71,6 @@ describe("registration.update() (#538)", () => {
     expect(calls).toEqual([ORIGIN + "/sw.js"]);
     expect(updateResult(guest)?.ok).toBe(true);
     expect(kernel.pendingNetFetches()).toBe(0);
-    /* No realm replacement happened. */
     expect(host.sent.filter((m) => (m as { op?: string }).op === "terminate")).toEqual([]);
     expect(kernel.active()).toEqual([{ origin: ORIGIN, state: "running" }]);
   });
@@ -84,7 +81,7 @@ describe("registration.update() (#538)", () => {
       if (r.url === ORIGIN + "/sw.js") return { status: 200, headers: {}, body: NEW_SCRIPT };
       return { status: 200, headers: {}, body: "sub" };
     });
-    
+
     guest.onmessage!({
       data: { zl: "guestCaches", id: 10, op: "open", payload: { name: "v1" } },
     });
@@ -99,7 +96,7 @@ describe("registration.update() (#538)", () => {
     guest.onmessage!({ data: { zl: "guestControl", op: "update", id: 3 } });
     await vi.advanceTimersByTimeAsync(0);
     expect(updateResult(guest)?.ok).toBe(true);
-    
+
     vi.advanceTimersByTime(1);
     const spawnFrames = host.sent.filter((m) => (m as { op?: string }).op === "spawn") as Array<{
       origin: string;
@@ -109,7 +106,7 @@ describe("registration.update() (#538)", () => {
     expect(spawnFrames[1].script).toContain(NEW_SCRIPT);
     expect(spawnFrames[1].script).not.toContain(OLD_SCRIPT);
     expect(spawnFrames[1].script.startsWith(guestHarness(ORIGIN + "/", ORIGIN + "/sw.js"))).toBe(true);
-    
+
     const reborn = mkPort();
     host.onmessage!({ data: { kind: "zl:guestSpawned", origin: ORIGIN, port: reborn } });
     expect(kernel.active()).toEqual([{ origin: ORIGIN, state: "running" }]);
@@ -117,7 +114,6 @@ describe("registration.update() (#538)", () => {
       { zl: "guestEvent", type: "install" },
       { zl: "guestEvent", type: "activate" },
     ]);
-    /* The site's caches survived the realm swap. */
     reborn.onmessage!({
       data: { zl: "guestCaches", id: 12, op: "match", payload: { name: "v1", url: ORIGIN + "/keep" } },
     });
@@ -140,7 +136,6 @@ describe("registration.update() (#538)", () => {
     kernel.wireFetch(
       () =>
         new Promise(() => {
-          /* never settles */
         }),
     );
     guest.onmessage!({ data: { zl: "guestControl", op: "update", id: 3 } });

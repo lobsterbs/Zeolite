@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
-
-
 const SRC = readFileSync(join(__dirname, "../../public/hooks/x-passkey.js"), "utf8");
 
 function rig(impl: (kind: string, opts: unknown) => unknown) {

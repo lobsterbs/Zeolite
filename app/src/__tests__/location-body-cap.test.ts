@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
-
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
     process(s: string) {
@@ -82,7 +80,7 @@ describe("boundedBody (#456 buffering bound)", () => {
     const out = await readAll(passthroughStream(null, bb.head, bb.rest));
     expect(out.byteLength).toBe(JS_BODY_CAP + 1 + 4);
     expect(new TextDecoder().decode(out.subarray(JS_BODY_CAP + 1))).toBe("tail");
-    
+
     expect(activeStreams()).toBe(0);
   });
 

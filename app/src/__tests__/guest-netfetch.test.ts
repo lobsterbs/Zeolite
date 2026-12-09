@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_NETFETCH_BUDGET_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
 
@@ -212,7 +210,6 @@ describe("GuestKernel guest fetch bridge (#538)", () => {
     expect(call.url).toBe(ORIGIN + "/rel?a=1");
     expect(call.method).toBe("POST");
     expect(call.headers["x-a"]).toBe("1");
-    /* Forbidden header names never cross the guest boundary. */
     expect(call.headers["cookie"]).toBeUndefined();
     expect(call.headers["host"]).toBeUndefined();
     expect(call.body).toBe("b");
@@ -272,7 +269,6 @@ describe("GuestKernel guest fetch bridge (#538)", () => {
     kernel.wireFetch(
       () =>
         new Promise(() => {
-          /* never settles */
         }),
     );
     deliver(guest, { zl: "guestNetFetch", id: 1, url: ORIGIN + "/x", method: "GET", headers: {}, body: null });
@@ -280,7 +276,7 @@ describe("GuestKernel guest fetch bridge (#538)", () => {
     kernel.terminate(ORIGIN);
     expect(kernel.pendingNetFetches()).toBe(0);
     vi.advanceTimersByTime(GUEST_NETFETCH_BUDGET_MS + 1);
-    
+
     expect(lastResult(guest)).toBeUndefined();
   });
 });

@@ -13,8 +13,6 @@ import {
   setJarProfile,
 } from "../cookies";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -30,9 +28,8 @@ describe("per-client jar profiles (#267)", () => {
     expect(setJarProfile("inc-a", "clientA")).toEqual({ ok: true, profile: "inc-a" });
     applySetCookie("https://a.example/", resp(["a=1"]), "clientA");
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientA" })).toBe("a=1");
-    /* the default jar is untouched by clientA's session */
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
-    
+
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientB" })).toBe("normal=1");
   });
 
@@ -40,7 +37,6 @@ describe("per-client jar profiles (#267)", () => {
     setJarProfile("inc-b", "clientB");
     expect(documentCookieWrite("https://b.example/", "b=2", "clientB")).toMatchObject({ name: "b", stored: true });
     expect(documentCookieRead("https://b.example/", "clientB")).toBe("b=2");
-    /* the global view never sees clientB's session cookie */
     expect(documentCookieRead("https://b.example/")).toBe("");
   });
 
@@ -51,9 +47,8 @@ describe("per-client jar profiles (#267)", () => {
     applySetCookie("https://a.example/", resp(["a=1"]), "clientA");
     applySetCookie("https://a.example/", resp(["c=1"]), "clientC");
     expect(setJarProfile(null, "clientA")).toEqual({ ok: true, profile: "default" });
-    
+
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientA" })).toBe("normal=1");
-    /* clientC keeps its own session */
     expect(cookieHeaderFor("https://a.example/", { clientId: "clientC" })).toBe("c=1");
   });
 
@@ -69,7 +64,7 @@ describe("per-client jar profiles (#267)", () => {
     expect(globalView.find((p) => p.profile === "default")?.active).toBe(true);
     const clientView = jarEnumeration("clientD");
     expect(clientView.find((p) => p.profile === "inc-d")?.active).toBe(true);
-    
+
     expect(clientView.find((p) => p.profile === "default")).toBeUndefined();
   });
 
@@ -99,7 +94,7 @@ describe("resilient jar persistence (#254)", () => {
     await flushJarPersist();
     cookiesResetForTests();
     await jarLoad();
-    
+
     expect(cookieHeaderFor("https://q.example/")).toBe("q=2");
   });
 });

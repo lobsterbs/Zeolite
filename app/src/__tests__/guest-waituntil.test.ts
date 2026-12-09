@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GUEST_WAITUNTIL_MS, GuestKernel, guestHarness } from "../kernel/guests/executor";
 

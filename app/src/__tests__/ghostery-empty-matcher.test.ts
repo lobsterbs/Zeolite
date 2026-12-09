@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cap = vi.hoisted(() => ({
@@ -45,7 +43,7 @@ async function fresh(): Promise<Fresh> {
   const emit = d.DIAG.emit as unknown as ReturnType<typeof vi.fn>;
   emit.mockClear();
   const s = await import("../streams-alive");
-  
+
   const settle = () => {
     s.streamAlive("https://page.example/doc.html");
     s.streamDone("https://page.example/doc.html");
@@ -62,7 +60,7 @@ async function fresh(): Promise<Fresh> {
 async function load(x: Fresh): Promise<void> {
   x.settle();
   x.ghosteryBlock(LIST_URL, "script");
-  
+
   await new Promise<void>((r) => setTimeout(r, 300));
   const pending = x.ghosteryLoadInProgress();
   if (pending) await pending;
@@ -123,12 +121,12 @@ describe("ghostery empty or partial matcher (#500)", () => {
     x.configureGhostery(() => Promise.resolve(new Response("ok", { status: 200 })));
     await load(x);
     expect(x.ghosteryBlock(AD_URL, "script")).not.toBeNull();
-    
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(Date.now() + 8 * 24 * 60 * 60 * 1000));
     cap.filtersPerLoad.push(0);
     expect(x.ghosteryBlock(AD_URL, "script")).not.toBeNull();
-    
+
     await new Promise<void>((r) => setTimeout(r, 300));
     const pending = x.ghosteryLoadInProgress();
     if (pending) await pending;

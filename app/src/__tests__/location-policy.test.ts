@@ -22,30 +22,26 @@ describe("location rewrite policy (#456)", () => {
   it("ships hybrid for the #432 play2048.co class only (#456 Wave 2)", () => {
     const kdl = readFileSync(new URL("../../public/siteconfig.kdl", import.meta.url), "utf8");
     const rules = rulesFromNodes(parseKdl(kdl));
-    /* #744: poki.com ships its own row too. */
-    /* #811: login.live.com ships the literal-split opt-out too. */
     expect(Object.keys(rules)).toEqual(["play2048.co", "accounts.google.com", "x.com", "creepjs.org", "poki.com", "login.live.com"]);
-    /* #724: creepjs.org ships only the literal-rewrite opt-out. */
     expect(ruleFor(rules, "https://creepjs.org/").literalRewrite).toBe("off");
     expect(ruleFor(rules, "https://www.creepjs.org/").literalRewrite).toBe("off");
-    
+
     expect(ruleFor(rules, "https://x.com/").literalSplit).toBe("off");
     expect(ruleFor(rules, "https://x.com/").evalShim).toBeUndefined();
-  
+
   expect(ruleFor(rules, "https://x.com/").locationOrigin).toBe("native");
   expect(ruleFor(rules, "https://jf.x.com/").locationOrigin).toBe("native");
   expect(ruleFor(rules, "https://x.com/").perfStack).toBe("off");
   expect(ruleFor(rules, "https://x.com/").antiframeComputed).toBe("off");
     expect(locationPolicy(ruleFor(rules, "https://play2048.co/"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
     expect(locationPolicy(ruleFor(rules, "https://www.play2048.co/game"))).toEqual({ mode: "hybrid", maxBytes: 4 * 1024 * 1024 });
-    /* Every other origin keeps the legacy default. */
     expect(locationPolicy(ruleFor(rules, "https://example.com/")).mode).toBe("legacy");
-    
+
     expect(ruleFor(rules, "https://accounts.google.com/").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://www.accounts.google.com/signin").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://play2048.co/").locationOrigin).toBeUndefined();
     expect(ruleFor(rules, "https://example.com/").locationOrigin).toBeUndefined();
-    
+
     expect(ruleFor(rules, "https://accounts.google.com/").evalShim).toBe("off");
     expect(ruleFor(rules, "https://www.accounts.google.com/signin").evalShim).toBe("off");
     expect(ruleFor(rules, "https://play2048.co/").evalShim).toBeUndefined();
@@ -55,7 +51,7 @@ describe("location rewrite policy (#456)", () => {
     const rules = rulesFromNodes(parseKdl('site "a.com" { location-origin "virtual" }\nsite "b.org" { location-origin "native" }\nsite "c.io" { location-origin "bogus" }'));
     expect(ruleFor(rules, "https://a.com/").locationOrigin).toBe("virtual");
     expect(ruleFor(rules, "https://b.org/").locationOrigin).toBe("native");
-    
+
     expect(ruleFor(rules, "https://c.io/").locationOrigin).toBeUndefined();
   });
 });

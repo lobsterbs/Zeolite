@@ -9,8 +9,6 @@ import {
 } from "../swstate";
 import { httpProceedHref } from "../request";
 
-
-
 beforeEach(() => {
   setScheme("/j/");
   setHttpsUpgrade(true);

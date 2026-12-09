@@ -10,7 +10,6 @@ import {
   type GuestSpawnMessage,
 } from "../kernel/guests/executor";
 
-
 class FakePort implements GuestPortLike {
   sent: unknown[] = [];
   closed = false;
@@ -82,7 +81,6 @@ describe("guest kernel", () => {
     const frame = host.sent[0] as { op: string; origin: string; script: string };
     expect(frame.op).toBe("spawn");
     expect(frame.origin).toBe("https://a.example");
-    /* The body rides verbatim after the harness prelude. */
     expect(frame.script).toContain("self.x=1;");
     expect(frame.script).toContain("harnessPort");
     const guest = new FakePort();
@@ -104,11 +102,10 @@ describe("guest kernel", () => {
     k.listener((origin, data) => hits.push([origin, data]));
     guest.deliver({ zl: "guestMessage", data: { n: 1 } });
     expect(hits).toEqual([["https://a.example", { n: 1 }]]);
-    
+
     expect(() => guest.deliver({ zl: "bogus" })).not.toThrow();
     expect(() => guest.deliver("garbage")).not.toThrow();
     expect(hits.length).toBe(1);
-    /* A throwing listener is contained too. */
     k.listener(() => {
       throw new Error("listener crash");
     });
@@ -131,7 +128,6 @@ describe("guest kernel", () => {
     host.deliver({ kind: "zl:guestTerminated", ...firstFrame });
     expect(k.active()).toEqual([]);
 
-    /* A new running generation can independently unregister itself. */
     k.spawn(spawnMsg(), () => {});
     const frames = host.sent.filter((m) => (m as { op?: string }).op === "spawn") as Array<{ origin: string; scope: string; id: number }>;
     const secondFrame = frames[1];
@@ -156,7 +152,6 @@ describe("guest kernel", () => {
     const first = collect();
     k.spawn(spawnMsg(), first.push);
     expect(first.replies[0].ok).toBe(true);
-    /* No guest confirmation ever arrives; the deadline passes. */
     t = GUEST_HANDSHAKE_MS + 1;
     const again = collect();
     k.spawn(spawnMsg(), again.push);
@@ -211,14 +206,12 @@ describe("guest kernel", () => {
     const origin = (host.sent[0] as { origin: string }).origin;
     host.deliver({ kind: "zl:guestSpawned", origin, port: new FakePort() });
     k.terminate(origin);
-    /* Re-spawn while the old terminate is in flight. */
     const again = collect();
     k.spawn(spawnMsg(), again.push);
     expect(again.replies[0].ok).toBe(true);
     expect(k.active()[0].state).toBe("spawning");
-    
+
     host.deliver({ kind: "zl:guestTerminated", origin });
-    /* The new spawning record must survive it. */
     expect(k.active()).toEqual([{ origin, state: "spawning" }]);
   });
 
@@ -239,14 +232,14 @@ describe("guest kernel", () => {
 describe("guest harness prelude", () => {
   it("shadows raw network and storage globals and carries no kernel handles", () => {
     const h = guestHarness("https://a.example/", "https://a.example/sw.js");
-    
+
     expect(h).toContain('"XMLHttpRequest","WebSocket","importScripts","indexedDB"');
     expect(h).toContain("guestNetFetch");
     expect(h).toContain("guestCaches");
     expect(h).toContain("harnessPort");
     expect(h).toContain("guestReady");
     expect(h).toContain('"scope":"https://a.example/"');
-    
+
     expect(h).not.toContain("caches.open");
     expect(h).not.toContain("indexedDB.open");
     expect(h).not.toMatch(/kernel|storage\.open|fetchEvent/);
@@ -258,7 +251,7 @@ describe("guest harness prelude", () => {
   });
 
   it("installs facades over getter-only accessors like a real Worker realm", () => {
-    
+
     const h = guestHarness("https://a.example/", "https://a.example/sw.js");
     const proto: Record<string, unknown> = {
       addEventListener(t: string, f: unknown) {
@@ -280,14 +273,13 @@ describe("guest harness prelude", () => {
   });
 });
 
-
 describe("guest host page contract", () => {
   it("registers with the control-plane type field, not a foreign shape", () => {
     const html = readFileSync(new URL("../../guest-host.html", import.meta.url), "utf8");
-    
+
     expect(html).toContain('postMessage({ type: "zl:guestHost" }');
     expect(html).not.toContain('kind: "zl:guestHost"');
-    
+
     expect(html).toContain('d.op === "spawn"');
     expect(html).toContain('d.op === "terminate"');
   });
@@ -302,14 +294,12 @@ describe("guest clients facade (#596)", () => {
     const frame = host.sent[0] as { origin: string };
     const guest = new FakePort();
     host.deliver({ kind: "zl:guestSpawned", origin: frame.origin, port: guest });
-    /* Unwired: honest empty list, never a hang. */
     guest.deliver({ zl: "guestControl", op: "matchAll", id: 1 });
     expect(guest.sent.find((m) => (m as { zl?: string; id?: number }).zl === "guestClientsResult")).toEqual({
       zl: "guestClientsResult",
       id: 1,
       clients: [],
     });
-    /* Wired: the engine's live virtual contexts enumerate. */
     k.wireClients(() => [
       { id: "c1", url: "https://a.example/", kind: "window" },
       { id: "w1", url: "https://a.example/w.js", kind: "worker" },
@@ -331,7 +321,7 @@ describe("guest clients facade (#596)", () => {
     k.registerHost(host);
     k.spawn(spawnMsg(), () => {});
     const guest = new FakePort();
-    
+
     guest.deliver({ zl: "guestControl", op: "matchAll", id: 1 });
     expect(guest.sent.some((m) => (m as { zl?: string }).zl === "guestClientsResult")).toBe(false);
   });
@@ -356,12 +346,12 @@ describe("guest clients facade (#596)", () => {
     };
     const asks = () =>
       guestPort.sent.filter((m) => (m as { zl?: string; op?: string }).op === "matchAll") as Array<{ id: number }>;
-    
+
     expect(await clients.matchAll()).toEqual([]);
     expect(asks().length).toBe(0);
     expect(await clients.matchAll({ type: "window" })).toEqual([]);
     expect(asks().length).toBe(0);
-    
+
     const winP = clients.matchAll({ type: "window", includeUncontrolled: true });
     guestPort.deliver({
       zl: "guestClientsResult",
@@ -372,7 +362,7 @@ describe("guest clients facade (#596)", () => {
       ],
     });
     expect(await winP).toEqual([{ id: "c1", url: "https://a.example/", frameType: "top-level", type: "window" }]);
-    
+
     const allP = clients.matchAll({ type: "all", includeUncontrolled: true });
     guestPort.deliver({
       zl: "guestClientsResult",
@@ -380,7 +370,6 @@ describe("guest clients facade (#596)", () => {
       clients: [{ id: "w1", url: "https://a.example/w.js", kind: "worker" }],
     });
     expect(await allP).toEqual([{ id: "w1", url: "https://a.example/w.js", frameType: "none", type: "worker" }]);
-    /* get resolves a snapshot entry by id. */
     const getP = clients.get("c1");
     guestPort.deliver({
       zl: "guestClientsResult",
@@ -402,12 +391,12 @@ describe("guest clients facade (#596)", () => {
     const fakeSelf = Object.create(proto) as Record<string, unknown>;
     const run = new Function("self", h) as (s: unknown) => void;
     run(fakeSelf);
-    
+
     const reg0 = fakeSelf.registration as { unregister(): Promise<boolean> };
     await expect(reg0.unregister()).resolves.toBe(false);
     const guestPort = new FakePort();
     listeners["message"][0]({ data: { zl: "harnessPort" }, ports: [guestPort] });
-    
+
     const reg = fakeSelf.registration as { unregister(): Promise<boolean> };
     await expect(reg.unregister()).resolves.toBe(true);
     expect(guestPort.sent).toContainEqual({ zl: "guestControl", op: "unregister" });

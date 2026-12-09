@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeLargeBodyGate, withLargeBodyGate } from "../request";
 
-
-
 const BIG = 500 * 1024;
 const never = (): Promise<void> => new Promise<void>(() => undefined);
 
@@ -20,7 +18,7 @@ describe("makeLargeBodyGate (#730 large-body burst gate)", () => {
       third = t;
     });
     await tick();
-    expect(third).toBe(null); /* both slots held: the third parks */
+    expect(third).toBe(null);
     t1();
     await p3;
     expect(third).not.toBe(null);
@@ -30,9 +28,9 @@ describe("makeLargeBodyGate (#730 large-body burst gate)", () => {
 
   it("passes small and unknown-length bodies ungated", async () => {
     const gate = makeLargeBodyGate(1, 100 * 1024, 60_000, never);
-    const t1 = await gate.acquire(BIG); /* the only slot held */
-    await gate.acquire(1024); /* below the threshold */
-    await gate.acquire(null); /* unknown content-length */
+    const t1 = await gate.acquire(BIG);
+    await gate.acquire(1024);
+    await gate.acquire(null);
     t1();
   });
 
@@ -49,17 +47,17 @@ describe("makeLargeBodyGate (#730 large-body burst gate)", () => {
       expired = t;
     });
     await tick();
-    expect(expired).toBe(null); /* parked: no slot, budget pending */
-    fireBudget(); /* the budget elapses */
+    expect(expired).toBe(null);
+    fireBudget();
     await pExp;
-    expect(expired).not.toBe(null); /* the fail-open ticket */
-    t1(); /* settle() must skip the dead waiter */
+    expect(expired).not.toBe(null);
+    t1();
     let fresh: (() => void) | null = null;
     const pFresh = gate.acquire(BIG).then((t) => {
       fresh = t;
     });
     await tick();
-    expect(fresh).not.toBe(null); /* fast path: the slot was not stolen */
+    expect(fresh).not.toBe(null);
     await pFresh;
     (fresh ?? ((): void => undefined))();
   });
@@ -68,14 +66,14 @@ describe("makeLargeBodyGate (#730 large-body burst gate)", () => {
     const gate = makeLargeBodyGate(1, 100 * 1024, 60_000, never);
     const t1 = await gate.acquire(BIG);
     t1();
-    t1(); 
+    t1();
     const t2 = await gate.acquire(BIG);
     let third: (() => void) | null = null;
     const p3 = gate.acquire(BIG).then((t) => {
       third = t;
     });
     await tick();
-    expect(third).toBe(null); /* a phantom slot would have admitted it */
+    expect(third).toBe(null);
     t2();
     await p3;
     expect(third).not.toBe(null);
@@ -98,7 +96,6 @@ describe("withLargeBodyGate (the seam wrapper, #730)", () => {
     await expect(
       withLargeBodyGate(resp, (): Promise<number> => Promise.reject(new TypeError("cut mid-body"))),
     ).rejects.toThrowError("mid-body");
-    /* the slot returned: the next gated read completes */
     expect(await withLargeBodyGate(resp, async () => 7)).toBe(7);
   });
 });

@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
-
 const store = new Map<string, string>();
 vi.stubGlobal("caches", {
   open: async () => ({
@@ -40,7 +38,7 @@ describe("jar profile restore fail-closed (#471)", () => {
     h.append("set-cookie", "a=1; Path=/");
     expect(c.applySetCookie("https://s.example/", h, "clientB")).toEqual([]);
     expect(c.cookieHeaderFor("https://s.example/", { clientId: "clientB" })).toBeNull();
-    
+
     expect(c.setJarProfile("sess", "clientB").profile).toBe("sess");
     expect(c.applySetCookie("https://s.example/", h, "clientB").length).toBeGreaterThan(0);
     expect(c.cookieHeaderFor("https://s.example/", { clientId: "clientB" })).toContain("a=1");

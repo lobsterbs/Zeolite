@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   queue: [] as Response[],
@@ -169,7 +167,7 @@ describe("#663 JS_BODY_CAP seam at the request layer", () => {
     const want = enc.encode(body);
     expect(sameBytes(out, want)).toBe(true); // byte-identical verbatim serve
     const text = new TextDecoder().decode(out);
-    
+
     expect(text).toContain('"./big-chunk.js"');
     expect(text).toContain(marker);
     // the diag stage and the netlog annotate both fired

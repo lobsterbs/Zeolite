@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { httpsUpgraded } from "../config";
 
-
 describe("httpsUpgraded (#53)", () => {
   it("upgrades http:// destinations only when enabled", () => {
     expect(httpsUpgraded("http://example.com/", true)).toBe("https://example.com/");

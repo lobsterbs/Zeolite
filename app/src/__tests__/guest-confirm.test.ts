@@ -7,8 +7,6 @@ import {
   type GuestSpawnMessage,
 } from "../kernel/guests/executor";
 
-
-
 class FakePort implements GuestPortLike {
   sent: unknown[] = [];
   closed = false;
@@ -46,7 +44,6 @@ describe("guest kernel confirmed spawn (#576)", () => {
     expect(c.replies.length).toBe(1);
     expect(c.replies[0].ok).toBe(true);
     expect(c.replies[0].origin).toBe(origin);
-    /* A stray duplicate confirmation settles nobody. */
     host.deliver({ kind: "zl:guestSpawned", origin, port: new FakePort() });
     expect(c.replies.length).toBe(1);
   });
@@ -90,7 +87,6 @@ describe("guest kernel confirmed spawn (#576)", () => {
     const origin = (host.sent[0] as { origin: string }).origin;
     const second = collect();
     k.spawn(spawnMsg(), second.push);
-    /* Neither caller settles before the realm is running. */
     expect(first.replies.length).toBe(0);
     expect(second.replies.length).toBe(0);
     host.deliver({ kind: "zl:guestSpawned", origin, port: new FakePort() });
@@ -98,7 +94,6 @@ describe("guest kernel confirmed spawn (#576)", () => {
     expect(second.replies.length).toBe(1);
     expect(first.replies[0].ok).toBe(true);
     expect(second.replies[0].ok).toBe(true);
-    /* Exactly one spawn reached the host. */
     expect(host.sent.filter((m) => (m as { op?: string }).op === "spawn").length).toBe(1);
   });
 

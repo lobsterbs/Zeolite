@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualHcaptchaHost } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const frame = (host: string) =>
   "https://newassets.hcaptcha.com/captcha/v1/abc123/static/hcaptcha.html?frame=iframe&render=explicit&host=" +
@@ -67,7 +66,7 @@ describe("virtualHcaptchaHost (#433 hcaptcha class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/search";
     expect(virtualHcaptchaHost(frame(ENGINE), ref, ENGINE))
       .toBe(frame("www.google.com"));

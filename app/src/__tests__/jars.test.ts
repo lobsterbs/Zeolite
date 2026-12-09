@@ -94,7 +94,6 @@ describe("jar clear (#41 zl:clearJar)", () => {
     expect(jarClearScope("a\u0000b", undefined)).toEqual({ ok: false, error: "invalid profile", jars: 0, cookies: 0 });
     expect(jarClearScope(undefined, "!!!")).toEqual({ ok: false, error: "invalid origin", jars: 0, cookies: 0 });
     expect(jarClearScope(undefined, "UPPER")).toEqual({ ok: false, error: "invalid origin", jars: 0, cookies: 0 });
-    /* nothing was cleared by the refused calls */
     expect(jarEnumeration()[0].cookies).toBe(1);
   });
 });
@@ -123,7 +122,7 @@ describe("jar persistence hardening (2026-10 audit)", () => {
       expires: 0,
       created: 1,
     };
-    
+
     const db = await openDb();
     const payload = JSON.parse(JSON.stringify([[id, [valid, { junk: "x" }]]]));
     await idbPut(db, STORE_COOKIES, "jar", payload);

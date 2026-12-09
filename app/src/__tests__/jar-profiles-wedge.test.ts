@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({ calls: 0, urls: [] as string[] }));
 
 vi.mock("../transport", () => ({
@@ -26,7 +24,7 @@ const DEST = "https://site.example/x?y=1";
 const hang = (): Promise<never> => new Promise(() => {});
 
 beforeEach(async () => {
-  
+
   await routeReady;
   setScheme("/j/");
   setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i + 32)));
@@ -37,7 +35,7 @@ beforeEach(async () => {
     registration: { scope: ORIGIN + "/" },
     clients: { get: async () => null },
   });
-  
+
   vi.stubGlobal("caches", {
     delete: async () => true,
     open: async () => ({
@@ -74,7 +72,7 @@ describe("jar-profile restore is bounded in the fetch gate", () => {
     async () => {
       const { ev, armed } = mkEvent(ORIGIN + encodeDestLegacy(DEST));
       handleFetch(ev);
-      
+
       const served = await armed[0]!;
 
       expect(served.status).toBe(200);

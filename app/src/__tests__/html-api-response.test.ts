@@ -97,7 +97,7 @@ describe("HTML-typed API payloads (#414)", () => {
 
   it("retains document rewriting for all document-loading destinations", async () => {
     for (const destination of DOC_DESTS) {
-      
+
       navLoopResetForTests();
       seam.queue.push(new Response("<html><a href='/'>home</a></html>", {
         headers: { "content-type": "text/html" },
@@ -110,7 +110,7 @@ describe("HTML-typed API payloads (#414)", () => {
 
 describe("query-shape initiator decode (the claude.ai Referer class, #414 reopen)", () => {
   it("restores the Referer for a fetch whose client URL is a query-shape route", async () => {
-    
+
     await routeReady;
     setRouteKey(b64uEncode(new Uint8Array(16).map((_, i) => i)));
     const page = "https://page.example/dir/page";
@@ -137,7 +137,6 @@ describe("query-shape initiator decode (the claude.ai Referer class, #414 reopen
     expect(seam.inits[0]!.get("referer")).toBe("https://page.example/");
   });
 });
-
 
 beforeEach(() => {
   navLoopResetForTests();

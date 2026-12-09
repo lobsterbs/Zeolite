@@ -14,7 +14,6 @@ import {
   utf8ContentType,
 } from "../headers";
 
-
 const TARGET = "https://leaky.example.org/private/page?secret=1";
 
 describe("page-visible surfaces never carry the plaintext destination (#32)", () => {
@@ -41,7 +40,7 @@ describe("page-visible surfaces never carry the plaintext destination (#32)", ()
   });
 
   it("b64u is obfuscation, not encryption: the codec decodes its own routes", () => {
-    
+
     expect(decodePath(encodeDest(TARGET))).toBe(TARGET);
   });
 });
@@ -87,7 +86,7 @@ describe("response-header surgery never carries the plaintext destination", () =
   });
 
   it("unresolvable Refresh url= fails closed", () => {
-    
+
     const h = new Headers({ refresh: "5; url=https://leaky.example.org:99999" });
     mapRefreshHeader(h, "https://leaky.example.org/private/page");
     expect(h.get("refresh")).toBeNull();
@@ -130,7 +129,6 @@ describe("response-header surgery never carries the plaintext destination", () =
     expect(out.has("timing-allow-origin")).toBe(false);
   });
 });
-
 
 describe("destination fragments ride committed routes raw (#543)", () => {
   it("navEncode keeps the fragment off the marker payload", () => {
@@ -197,7 +195,6 @@ describe("charset resolution (issue B)", () => {
     const bom8 = new Uint8Array([0xef, 0xbb, 0xbf, ...enc('body{content:"\u00e9"}')]);
     expect(resolveCharset("text/css; charset=ISO-8859-1", bom8, false)).toBe("utf-8");
     expect(decodeBody(bom8.buffer as ArrayBuffer, "text/javascript; charset=iso-8859-1")).toBe('body{content:"\u00e9"}');
-    /* no BOM: the header still decides */
     expect(resolveCharset("text/css; charset=ISO-8859-1", enc("a{}"), false)).toBe("ISO-8859-1");
   });
 
@@ -229,7 +226,7 @@ describe("charset resolution (issue B)", () => {
   });
 
   it("legacy encodings round-trip instead of mangling", () => {
-    
+
     expect(makeDecoder("windows-1252").decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9]))).toBe("café");
     expect(makeDecoder("shift_jis").decode(new Uint8Array([0x93, 0xfa, 0x96, 0x7b]))).toBe("日本");
     expect(decodeBody(new Uint8Array([0x63, 0x61, 0x66, 0xe9]).buffer, "text/html; charset=windows-1252")).toBe("café");
@@ -237,9 +234,9 @@ describe("charset resolution (issue B)", () => {
 
   it("a truncated multi-byte tail flushes to a replacement char, never silence", () => {
     const d = makeDecoder("utf-8");
-    let out = d.decode(new Uint8Array([0xe3, 0x81, 0x82, 0xe6]), { stream: true }); /* あ + orphan first byte of 日 */
+    let out = d.decode(new Uint8Array([0xe3, 0x81, 0x82, 0xe6]), { stream: true });
     expect(out).toBe("あ");
-    out = d.decode(); /* the flush the done-branch used to skip */
+    out = d.decode();
     expect(out).toBe("\uFFFD");
   });
 

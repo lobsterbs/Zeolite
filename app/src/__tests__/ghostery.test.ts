@@ -1,5 +1,3 @@
-
-
 import { describe, expect, it, vi } from "vitest";
 
 const cap = vi.hoisted(() => ({
@@ -38,11 +36,11 @@ async function prime(): Promise<void> {
     cap.inits.push(init);
     return Promise.resolve(new Response("ok", { status: 200 }));
   });
-  
+
   streamAlive("https://page.example/doc.html");
   streamDone("https://page.example/doc.html");
   ghosteryBlock(LIST_URL, "script");
-  
+
   await new Promise<void>((r) => setTimeout(r, 300));
   const pending = ghosteryLoadInProgress();
   if (pending) await pending;

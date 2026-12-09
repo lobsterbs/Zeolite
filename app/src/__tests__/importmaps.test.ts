@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-
-
 import {
   IMPORTMAP_BODY_CAP,
   IMPORTMAP_ENTRIES_CAP,
@@ -70,9 +68,9 @@ describe("importmapScanner", () => {
     const bodies: string[] = [];
     const scan = importmapScanner((b) => bodies.push(b));
     const big = "x".repeat(IMPORTMAP_BODY_CAP + 1);
-    
+
     scan.feed('<script type="importmap">' + big + "</script>");
-    
+
     expect(bodies).toEqual([]);
   });
 
@@ -94,7 +92,7 @@ describe("importmapNote", () => {
     expect(reg.pages.size).toBe(0);
     importmapNote(reg, "https://page.host/app", '{"imports":{"react":"https://esm.sh/react"}}');
     expect(reg.pages.size).toBe(1);
-    
+
     importmapNote(reg, "https://page.host/app", '{"imports":{"vue":"https://esm.sh/vue","react":"https://esm.sh/react-19"}}');
     expect(reg.pages.size).toBe(1);
     expect(resolveBareImport(reg, "https://page.host/app", "vue")).toBe("https://esm.sh/vue");
@@ -114,7 +112,7 @@ describe("importmapNote", () => {
 
   it("records a scopes-only map and skips invalid rules", () => {
     const reg = newImportmapRegistry();
-    
+
     importmapNote(reg, "https://page.host/app", '{"scopes":"x"}');
     expect(reg.pages.size).toBe(0);
     importmapNote(reg, "https://page.host/app", JSON.stringify({
@@ -154,7 +152,6 @@ describe("importmapNote", () => {
     }
     const page = reg.pages.get("https://page.host/app")!;
     expect(page.scopes.size).toBe(IMPORTMAP_SCOPES_CAP);
-    /* The first IMPORTMAP_SCOPES_CAP scopes won; later ones dropped. */
     expect(page.scopes.has("https://page.host/s0/")).toBe(true);
     expect(page.scopes.has("https://page.host/s" + (IMPORTMAP_SCOPES_CAP + 2) + "/")).toBe(false);
   });
@@ -207,7 +204,7 @@ describe("resolveBareImport", () => {
 });
 
 describe("resolveBareImportFor (scope-aware)", () => {
-  
+
   const reg = newImportmapRegistry();
   importmapNote(reg, "https://page.host/app", JSON.stringify({
     imports: { a: "https://x/top-a", onlytop: "https://x/top-only", blocked: null },
@@ -228,10 +225,10 @@ describe("resolveBareImportFor (scope-aware)", () => {
   });
 
   it("cascades from the longest scope to shorter scopes on a miss, then top-level", () => {
-    
+
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/deep/mod.mjs", "mid"))
       .toBe("https://x/mid");
-    
+
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/mod.mjs", "onlytop"))
       .toBe("https://x/top-only");
   });
@@ -241,10 +238,9 @@ describe("resolveBareImportFor (scope-aware)", () => {
   });
 
   it("a matched block form decides and never falls back to a less specific map", () => {
-    /* /other/ blocks "blocked" outright. */
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/other/mod.mjs", "blocked"))
       .toBeNull();
-    
+
     expect(resolveBareImportFor(reg, "https://page.host/app", "https://page.host/sub/mod.mjs", "blocked"))
       .toBeNull();
   });
@@ -265,13 +261,12 @@ describe("resolveBareImportFor (scope-aware)", () => {
   });
 });
 
-
 describe("importmap serve-seam key space (#554 scoped workers)", () => {
   it("recovers the page-space page URL from an engine-route referrer", () => {
     const pageUrl = "https://fx.example/dir/scoped.html";
     const route = "https://sw.example" + encodeDest(pageUrl);
     expect(referrerDest(route, "")).toBe(pageUrl);
-    
+
     expect(referrerDest(pageUrl, "")).toBeNull();
   });
 
@@ -287,19 +282,17 @@ describe("importmap serve-seam key space (#554 scoped workers)", () => {
         },
       },
     }));
-    
+
     const inScope = "https://fx.example/dir/sub/worker.mjs";
     expect(resolveBareImportFor(reg, pk, inScope, "scopedlib")).toBe("https://fx.example/lib/s.js");
     expect(resolveBareImportFor(reg, pk, inScope, "mylib")).toBe("https://fx.example/lib/sublib.js");
-    /* Out-of-scope importer: the scope-only key never leaks. */
     expect(resolveBareImportFor(reg, pk, "https://fx.example/dir/leakworker.mjs", "scopedlib")).toBeNull();
-    /* Importer-unknown: top-level imports only. */
     expect(resolveBareImportFor(reg, pk, null, "mylib")).toBe("https://fx.example/lib/lib.js");
   });
 
   it("never matches a page-space importer through an engine-route key (the pre-fix drift)", () => {
     const reg = newImportmapRegistry();
-    
+
     const engineKey = pageKeyOf("https://sw.example" + encodeDest("https://fx.example/dir/scoped.html"), "https://sw.example")!;
     importmapNote(reg, engineKey, JSON.stringify({
       scopes: { "/dir/sub/": { scopedlib: "https://fx.example/lib/s.js" } },

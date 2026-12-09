@@ -17,8 +17,6 @@ import {
 } from "../cookies";
 import { openDb, idbGet, STORE_COOKIES } from "../extensions/idb";
 
-
-
 beforeEach(() => cookiesResetForTests());
 afterEach(() => cookiesResetForTests());
 
@@ -32,11 +30,10 @@ describe("jar profiles (zl:jarProfile)", () => {
   it("a session profile isolates cookies from the default jar", () => {
     applySetCookie("https://a.example/", resp(["normal=1"]));
     expect(setJarProfile("inc-session")).toEqual({ ok: true, profile: "inc-session" });
-    
+
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     applySetCookie("https://a.example/", resp(["inc=1"]));
     expect(cookieHeaderFor("https://a.example/")).toBe("inc=1");
-    /* switching back drops the session jar entirely */
     expect(setJarProfile(null)).toEqual({ ok: true, profile: "default" });
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=1");
   });
@@ -57,7 +54,6 @@ describe("jar profiles (zl:jarProfile)", () => {
     await jarPersist();
     cookiesResetForTests();
     await jarLoad();
-    /* only the default profile came back */
     expect(cookieHeaderFor("https://a.example/")).toBe("keep=2");
   });
 
@@ -86,7 +82,7 @@ describe("jar profiles (zl:jarProfile)", () => {
     applySetCookie("https://a.example/", resp(["inc=6"]));
     const r = setJarProfile("");
     expect(r.profile).toBe("default");
-    
+
     expect(cookieHeaderFor("https://a.example/")).toBeNull();
     expect(setJarProfile(42 as never).profile).toBe("default");
   });
@@ -116,12 +112,11 @@ describe("jar profiles (zl:jarProfile)", () => {
     ]);
     expect(cookieHeaderFor("https://a.example/")).toBe("imp=x");
     setJarProfile("default");
-    
+
     expect(cookieHeaderFor("https://a.example/")).toBe("normal=4");
   });
 });
 
-/* #41 (zl:getJars / zl:clearJar): enumeration and scoped clear. */
 describe("jar enumeration + scoped clear (#41)", () => {
   it("enumerates profiles with per-origin cookies and resolved origins", () => {
     applySetCookie("https://a.example/", resp(["a=1"]));
@@ -200,7 +195,6 @@ describe("jar enumeration + scoped clear (#41)", () => {
     expect(cookieHeaderFor("https://a.example/")).toBe("keep=1");
   });
 });
-
 
 describe("persisted origin metadata (#289)", () => {
   it("keeps incognito-only origins out of the persisted origins record", async () => {

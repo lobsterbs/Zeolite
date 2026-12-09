@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cap = vi.hoisted(() => ({
@@ -94,7 +92,7 @@ async function fresh(): Promise<Fresh> {
 
 async function load(x: Fresh): Promise<void> {
   x.ghosteryBlock("https://page.example/doc.js", "script");
-  
+
   await new Promise<void>((r) => setTimeout(r, 300));
   const pending = x.ghosteryLoadInProgress();
   if (pending) await pending;
@@ -129,7 +127,7 @@ describe("ghostery wasm arm preference (#613)", () => {
     expect(cap.inits).toBe(1);
     expect(cap.builds).toBe(1);
     expect(cap.tsLoads).toBe(0);
-    
+
     expect(cap.urls.length).toBe(WASM_LIST_URLS.length);
     expect(new Set(cap.urls).size).toBe(cap.urls.length);
     for (const u of cap.urls) {
@@ -216,7 +214,7 @@ describe("ghostery wasm arm preference (#613)", () => {
   });
 
   it("the wasm list URL set is the uBlock Origin default set", () => {
-    
+
     expect(WASM_LIST_URLS.length).toBe(13);
     for (const u of WASM_LIST_URLS) {
       expect(u.endsWith(".txt")).toBe(true);

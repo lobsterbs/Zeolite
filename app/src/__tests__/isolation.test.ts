@@ -1,12 +1,8 @@
-
-
 import { describe, expect, it, vi } from "vitest";
 import { applyStorage } from "../bootstrap/storage";
 import { applyIsolation } from "../bootstrap/isolation";
 
-
 vi.mock("../bootstrap/cookiestore", () => ({ applyCookieStore: vi.fn() }));
-
 
 function fakeStore(): { store: Storage; map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -29,7 +25,6 @@ function fakeStore(): { store: Storage; map: Map<string, string> } {
 
 type Fn = (...a: unknown[]) => unknown;
 
-
 function fakeWindow(local?: Storage, session?: Storage) {
   const listeners: { t: string; l: Fn }[] = [];
   class FakeBC {
@@ -37,7 +32,7 @@ function fakeWindow(local?: Storage, session?: Storage) {
     static sent: unknown[][] = [];
     onmessage: Fn | null = null;
     onmessageerror: Fn | null = null;
-    
+
     private readonly chan: string;
     constructor(name: string) {
       this.chan = name;
@@ -75,7 +70,6 @@ function isolate(w: Record<string, unknown>, P: string) {
   applyIsolation(w, P, st);
   return st;
 }
-
 
 function realStorageListener(listeners: { t: string; l: Fn }[]): Fn {
   const all = listeners.filter((e) => e.t === "storage");
@@ -158,7 +152,7 @@ describe("#37 isolation", () => {
     const seen: unknown[] = [];
     const obj = { handleEvent: (e: unknown) => seen.push(e) };
     (w.addEventListener as Fn)("storage", obj);
-    
+
     realStorageListener(listeners)(ev("zl:bbb:k", null));
     expect(seen).toHaveLength(0);
     // Own key: delivered through handleEvent, prefix stripped.
@@ -178,7 +172,7 @@ describe("#37 isolation", () => {
     isolate(a1.w, P);
     (a1.w as { name: unknown }).name = "alpha";
     expect((a1.w as { name: unknown }).name).toBe("alpha");
-    
+
     const a2 = fakeWindow(undefined, session.store);
     isolate(a2.w, P);
     expect((a2.w as { name: unknown }).name).toBe("alpha");
@@ -210,7 +204,7 @@ describe("#37 isolation", () => {
     const top = fakeWindow(undefined, fakeStore().store);
     isolate(top.w, P);
     expect((top.w as { name: unknown }).name).toBe("");
-    
+
     const bel = {
       getAttribute: (n: string) => (n === "name" ? "a-1b2c" : null),
     };
@@ -252,7 +246,6 @@ describe("#37 isolation", () => {
     expect(ch instanceof BC).toBe(true);
     expect(ch.name).toBe("c");
     expect(() => (BC as unknown as (n: string) => unknown)("c")).toThrow();
-    /* the internal channel got the prefixed name */
     expect(a.FakeBC.built[a.FakeBC.built.length - 1]).toBe("zl:aaa:c");
   });
 
@@ -272,7 +265,7 @@ describe("#37 isolation", () => {
     (b.w.localStorage as Storage).setItem("k", "b");
     expect((a.w.localStorage as Storage).getItem("k")).toBe("a");
     expect((b.w.localStorage as Storage).getItem("k")).toBe("b");
-    
+
     expect(local.map.get("zl:aaa:k")).toBe("a");
     expect(local.map.get("zl:bbb:k")).toBe("b");
   });
@@ -286,7 +279,6 @@ describe("#37 isolation", () => {
   });
 });
 
-
 describe("storage listener registration identity (#475)", () => {
   it("a capture-flag remove drops only that variant; the bubble registration survives", () => {
     const { w, listeners } = fakeWindow(fakeStore().store, fakeStore().store);
@@ -295,14 +287,14 @@ describe("storage listener registration identity (#475)", () => {
     const seen: unknown[] = [];
     const h = (e: unknown) => seen.push(e);
     (w.addEventListener as Fn)("storage", h, { capture: true });
-    (w.addEventListener as Fn)("storage", h); /* the bubble variant */
+    (w.addEventListener as Fn)("storage", h);
     (w.removeEventListener as Fn)("storage", h, { capture: true });
     const fire = realStorageListener(listeners);
     fire(ev(P + "k", st.realLocal));
-    expect(seen).toHaveLength(1); /* the bubble registration survived */
+    expect(seen).toHaveLength(1);
     (w.removeEventListener as Fn)("storage", h);
     fire(ev(P + "k", st.realLocal));
-    expect(seen).toHaveLength(1); /* both variants are gone now */
+    expect(seen).toHaveLength(1);
   });
 
   it("an once storage listener is dropped after its first delivery (#475)", () => {
@@ -315,7 +307,7 @@ describe("storage listener registration identity (#475)", () => {
     const fire = realStorageListener(listeners);
     fire(ev(P + "k", st.realLocal));
     fire(ev(P + "k", st.realLocal));
-    expect(seen).toHaveLength(1); /* delivered once, then dropped */
+    expect(seen).toHaveLength(1);
   });
 
   it("an AbortSignal removes its storage listener on abort (#475)", () => {
@@ -328,10 +320,9 @@ describe("storage listener registration identity (#475)", () => {
     (w.addEventListener as Fn)("storage", h, { signal: ac.signal });
     ac.abort();
     realStorageListener(listeners)(ev(P + "k", st.realLocal));
-    expect(seen).toHaveLength(0); /* the abort dropped the registration */
+    expect(seen).toHaveLength(0);
   });
 });
-
 
 describe("cookieStore install shape (#812)", () => {
   it("installs as an enumerable readonly accessor", async () => {

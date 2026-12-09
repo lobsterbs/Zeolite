@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
-
 const store = new Map<string, string>();
 vi.stubGlobal("caches", {
   open: async () => ({

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const fetchState = vi.hoisted(() => ({ status: 404, body: "" }));
 const scriptFetch = vi.hoisted(() =>
   vi.fn(
@@ -121,7 +119,7 @@ describe("#745 register outcomes are attributed to the requesting document", () 
   it("acceptance and the spawn handshake outcome are scoped to the document too", async () => {
     fetchState.status = 200;
     fetchState.body = "self.x = 1;";
-    
+
     const host = mkEvent(ORIGIN + "/guest-host.html", { type: "zl:guestHost" }, { sourceId: "c745-host" });
     await handleControlEvent(host.ev, mkDeps());
     expect(host.posted[0]).toEqual({ ok: true });
@@ -130,7 +128,7 @@ describe("#745 register outcomes are attributed to the requesting document", () 
     establishContext(VCTX, sid, "https://x.com/", "window", true);
     const ev = mkEvent(ORIGIN + "/", registerMsg, { sourceId: sid });
     await handleControlEvent(ev.ev, mkDeps());
-    
+
     const spawnMsg = host.portState!.posted.find(
       (m) => (m as { op?: string }).op === "spawn",
     ) as { id: number; origin: string; scope: string } | undefined;
@@ -139,7 +137,6 @@ describe("#745 register outcomes are attributed to the requesting document", () 
     expect(accepted).toBeDefined();
     expect(accepted!.clientId).toBe(sid);
 
-    
     host.port!.onmessage!({
       data: {
         kind: "zl:guestSpawnFailed",

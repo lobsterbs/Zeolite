@@ -1,5 +1,3 @@
-
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   GUEST_CACHE_MAX_CACHES,
@@ -151,7 +149,7 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     ca(guest, { id: nid(), op: "open", payload: { name: "over" } });
     expect(lastCa(guest)?.ok).toBe(false);
     expect(lastCa(guest)?.error).toContain("quota");
-    
+
     ca(guest, { id: nid(), op: "open", payload: { name: "c0" } });
     for (let i = 0; i < GUEST_CACHE_MAX_ENTRIES; i++) {
       put(guest, nid(), "c0", ORIGIN + "/e" + i, "b" + i);
@@ -171,7 +169,7 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     let id = 0;
     const nid = () => ++id;
     ca(guest, { id: nid(), op: "open", payload: { name: "big" } });
-    
+
     ca(guest, {
       id: nid(),
       op: "put",
@@ -193,7 +191,6 @@ describe("guest CacheStorage kernel ops (#538)", () => {
     ca(other, { id: 3, op: "storeMatch", payload: { url: ORIGIN + "/a" } });
     expect(lastCa(other)?.result).toBeNull();
 
-    
     kernel.terminate(OTHER);
     ca(guest, { id: 4, op: "match", payload: { name: "v1", url: ORIGIN + "/a" } });
     expect((lastCa(guest)?.result as { body: string } | null)?.body).toBe("alpha");
@@ -241,7 +238,7 @@ describe("guest harness caches facade (#538)", () => {
       ports: [port],
     });
     port.onmessage!({ data: { zl: "guestEvent", type: "install" } });
-    
+
     let seen = 0;
     const nextOp = async (): Promise<{ id: number; op: string; payload: Record<string, unknown> }> => {
       for (let i = 0; i < 100; i++) {
@@ -263,7 +260,7 @@ describe("guest harness caches facade (#538)", () => {
     port.onmessage!({ data: { zl: "guestCachesResult", id: open.id, ok: true, result: "v1" } });
     const putOp = await nextOp();
     expect(putOp.op).toBe("put");
-    
+
     expect(putOp.payload.url).toBe("/a");
     port.onmessage!({ data: { zl: "guestCachesResult", id: putOp.id, ok: true, result: true } });
     const matchOp = await nextOp();

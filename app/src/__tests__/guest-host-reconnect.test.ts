@@ -1,8 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import type { GuestPortLike } from "../kernel/guests/executor";
 
-
-
 describe("guest host reconnect after a worker restart (#745)", () => {
   let guestRegisterHost: (p: GuestPortLike) => void;
   let guestHostConnected: () => boolean;

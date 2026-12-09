@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 
-
 vi.mock("../transport", () => ({ currentEngine: () => "libcurl" }));
 
 import { isImageLazy } from "../swstate";

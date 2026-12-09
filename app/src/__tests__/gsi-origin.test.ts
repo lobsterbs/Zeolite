@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualGsiOrigin } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const PAGE = "https://shop.example/products?id=1";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));

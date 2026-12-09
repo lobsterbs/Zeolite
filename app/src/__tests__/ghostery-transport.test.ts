@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import swSrc from "../sw.ts?raw";
 import requestSrc from "../request.ts?raw";
 
-
-
 vi.mock("@ghostery/adblocker", () => ({
   FiltersEngine: {
     parse: async () => {
@@ -74,7 +72,7 @@ describe("ghostery list transport (#381)", () => {
     streamAlive("https://page.example/doc.html");
     streamDone("https://page.example/doc.html");
     expect(ghosteryBlock(LIST_URL, "script")).toBeNull();
-    
+
     await new Promise<void>((r) => setTimeout(r, 300));
     const pending = ghosteryLoadInProgress();
     if (pending) await pending;
