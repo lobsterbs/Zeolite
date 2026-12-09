@@ -46,6 +46,8 @@ allow "recaptcha.net"
 
 // Fetch-typed: the /log beacons ride empty-destination requests.
 allow "play.google.com" { types "fetch" }
+// Sign-in gen204 beacons: BotGuard scoring consumes them (#843).
+allow "accounts.google.com" { types "fetch" "image" }
 // YouTube watch streams: generic uBO/EasyList video-ad filters
 // otherwise catch the rr*.googlevideo.com videoplayback hosts, so
 

@@ -144,6 +144,21 @@ describe("shipped rules.kdl", () => {
   });
 });
 
+  it("allows accounts.google.com gen204 beacons so sign-in telemetry survives the live lists (#843)", async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(shippedRules, { status: 200 })) as typeof fetch;
+    const r = await loadRules();
+    expect(
+      applyRules(r, "https://accounts.google.com/v3/signin/_/AccountsSignInUi/gen204/?tmambps=0.0007", "fetch"),
+    ).toMatchObject({ action: "allow", matched: "accounts.google.com" });
+    expect(
+      applyRules(r, "https://accounts.google.com/v3/signin/_/AccountsSignInUi/gen204/?tmambps=0.0007", "image"),
+    ).toMatchObject({ action: "allow", matched: "accounts.google.com" });
+    expect(
+      applyRules(r, "https://accounts.google.com/v3/signin/_/AccountsSignInUi/gen204/?tmambps=0.0007", "script").action,
+    ).toBe("pass");
+    globalThis.fetch = orig;
+  });
 describe("site overrides (zl:rules)", () => {
   it("adblock false spares the host and its subdomains only", () => {
     setSiteOverrides([{ host: "doubleclick.net", adblock: false }]);
