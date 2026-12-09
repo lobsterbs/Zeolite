@@ -15,15 +15,16 @@ pub fn is_url_attr(tag: &str, attr: &str) -> bool {
         // working page.
         "href" => matches!(
             tag,
-            "a" | "area" | "link" | "base" | "use" | "image" | "script"
+            "a" | "area" | "link" | "base" | "use" | "image" | "script" | "feimage"
         ),
         // SVG 1.1 spelling of the same references.
-        "xlink:href" => matches!(tag, "use" | "image" | "a" | "script"),
+        "xlink:href" => matches!(tag, "use" | "image" | "a" | "script" | "feimage"),
         "src" => matches!(
             tag,
             "img"
                 | "script"
                 | "iframe"
+                | "frame"
                 | "source"
                 | "video"
                 | "audio"
@@ -314,5 +315,15 @@ mod tests {
             rewrite_svg_paint("url(#a) blur(2px)", &enc),
             "url(#a) blur(2px)"
         );
+    }
+
+    /// Legacy <frame src> still loads in browsers and SVG <feImage href>
+    /// fetches a cross-origin image; both stayed pointed at the real host.
+    #[test]
+    fn frame_src_and_feimage_href_are_url_attrs() {
+        assert!(is_url_attr("frame", "src"));
+        assert!(is_url_attr("feimage", "href"));
+        assert!(is_url_attr("feimage", "xlink:href"));
+        assert!(!is_url_attr("div", "src"));
     }
 }
