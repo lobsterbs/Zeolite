@@ -7648,8 +7648,8 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   if (sf.upgradeInsecureRequests) out.set("upgrade-insecure-requests", "1");
   
   
-  if (rewriteRequiredDest(req.destination)) out.set("accept-encoding", "identity");
-  else if (!out.has("accept-encoding")) out.set("accept-encoding", "br, gzip, deflate");
+  if (rewriteRequiredDest(req.destination)) out.set("accept-encoding", "gzip, deflate");
+  else if (!out.has("accept-encoding")) out.set("accept-encoding", "gzip, deflate, br, zstd");
   if (!out.has("priority")) {
     if (req.mode === "navigate") out.set("priority", "u=0, i");
     else if (req.mode === "cors") out.set("priority", "u=1, i");

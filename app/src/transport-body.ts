@@ -101,3 +101,38 @@ export async function materializeBlobBody(init: { headers?: HeadersInit | null; 
   }
   await frameStreamBody(init);
 }
+
+/* #843: the wisp path synthesizes accept-encoding (real Chrome never
+   sends identity), so origin responses can arrive gzip/deflate
+   encoded. The SW runtime DecompressionStream covers exactly those
+   (br/zstd are unavailable engine-side and stay pass-through for the
+   page to decode). Decode once at the transport seam so the rewriter,
+   cache and cosmetics all see plain bytes. */
+export function decodeTransportResponse(resp: Response): Response {
+  try {
+    const enc = (resp.headers.get("content-encoding") ?? "").trim().toLowerCase();
+    if (enc !== "gzip" && enc !== "x-gzip" && enc !== "deflate") return resp;
+    if (!resp.body) return resp;
+    const fmt = enc === "x-gzip" ? "gzip" : enc;
+    let stream: ReadableStream<Uint8Array>;
+    try {
+      stream = resp.body.pipeThrough(new DecompressionStream(fmt as "gzip" | "deflate"));
+    } catch {
+      return resp;
+    }
+    const h = new Headers(resp.headers);
+    h.delete("content-encoding");
+    h.delete("content-length");
+    const out = new Response(stream, { status: resp.status, statusText: resp.statusText, headers: h });
+    const raw = (resp as Response & { rawHeaders?: unknown }).rawHeaders;
+    if (Array.isArray(raw)) {
+      (out as Response & { rawHeaders?: unknown }).rawHeaders = (raw as Array<[string, string]>).filter(([k]) => {
+        const lk = k.toLowerCase();
+        return lk !== "content-encoding" && lk !== "content-length";
+      });
+    }
+    return out;
+  } catch {
+    return resp;
+  }
+}

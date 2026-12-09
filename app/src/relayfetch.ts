@@ -2,6 +2,7 @@
 
 import { deliverySuccess, deliveryFailure, TransportDeliveryError, type DeliveryResult } from "./delivery";
 import { DIAG } from "./diag";
+import { decodeTransportResponse } from "./transport-body";
 import { isHostClient, type WinClient } from "./lifecycle";
 
 type RelayMsg =
@@ -628,7 +629,7 @@ async function relayFetchRaw(
       ...first.headers,
       ...(first.setCookies ?? []).map((c): [string, string] => ["set-cookie", c]),
     ];
-    return out;
+    return decodeTransportResponse(out);
   } catch (error) {
     cleanup();
     queue.length = 0;

@@ -674,6 +674,7 @@ async function getClient(cfg: { websocket: string }): Promise<LibcurlClientLike>
 
 
 import { setTransportState, transportState } from "./transport-lifecycle";
+import { decodeTransportResponse } from "./transport-body";
 
 
 const CONNECT_CLASS_RE =
@@ -1010,7 +1011,7 @@ export async function altFetch(url: string, init?: RequestInit): Promise<Respons
     headers: h2,
   });
   (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = res.headers;
-  return resp;
+  return decodeTransportResponse(resp);
 }
 
 
@@ -1202,7 +1203,7 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       headers: h,
     });
     (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = pairs;
-    return resp;
+    return decodeTransportResponse(resp);
   }
   if (!client) throw new Error("zeolite: transport not initialized (call init first)");
   const c = client;
@@ -1227,7 +1228,7 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
   });
   
   (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = res.headers;
-  return resp;
+  return decodeTransportResponse(resp);
 }
 
 
