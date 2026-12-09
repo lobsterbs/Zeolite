@@ -1,8 +1,5 @@
-
-
 import { swc } from "./siteid";
 import { childProxyByFrame, onlyStashlessProxy, patchRawChildPm } from "./postmsg";
-
 
 const frameVOs = new Map<string, string>();
 const frameVORoutes = new Map<string, string>();
@@ -24,7 +21,7 @@ function noteFrameVO(keys: unknown, vo: unknown, voRoute: unknown): void {
 export function applyVirtualOrigin(w: Record<string, unknown>): void {
   const ctl = swc();
   if (!ctl) return;
-  
+
   let rawIdentity = false;
   try {
     rawIdentity = (w as { __ZL?: { rawFrame?: string } }).__ZL?.rawFrame === "on";
@@ -39,7 +36,6 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
   }
   if (!real) return;
 
-  /* ---- marker: this realm's own virtual origin ------------------ */
   const ch = new MessageChannel();
   ch.port1.onmessage = (ev) => {
     const vo = (ev.data as { vo?: unknown }).vo;
@@ -47,7 +43,7 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
     try {
       Object.defineProperty(w, "__zlVO", { value: vo, configurable: true });
     } catch {
-      
+
     }
   };
   try {
@@ -56,7 +52,6 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
     return; // no channel: no marker, and no filter to feed
   }
 
-  
   try {
     const sw = (navigator as { serviceWorker?: ServiceWorkerContainer }).serviceWorker;
     sw?.addEventListener("message", (ev: MessageEvent) => {
@@ -64,35 +59,33 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
       if (d && d.type === "zl:frameVO") noteFrameVO(d.keys, d.vo, d.voRoute);
     });
   } catch {
-    
+
   }
 
-  /* ---- filter: re-label engine-origin message event sources ------ */
   const relabel = (ev: unknown): unknown => {
     const e = ev as { origin?: unknown; source?: unknown };
     if (!e || e.origin !== real) return ev;
-    
+
     const src = e.source;
-    
+
     if (src && typeof src === "object" && (src as object) !== (w as object)) {
       try {
         if (typeof (src as Record<string, unknown>).__zlNativePM !== "function") {
           patchRawChildPm(src as Record<string, unknown>, real);
         }
-      } catch { /* cross-origin: skip */ }
-      
+      } catch {  }
+
       if (!rawIdentity) {
         const px = childProxyByFrame(w, real, src);
         if (px) {
           try {
             Object.defineProperty(e, "source", { get: () => px, configurable: true });
           } catch {
-            /* not redefinable: the listener sees the raw window */
           }
         }
       }
     }
-    
+
     const own = (w as Record<string, unknown>).__zlVO;
     let svo: unknown;
     let href: string | undefined;
@@ -100,19 +93,19 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
       try {
         svo = (src as Record<string, unknown>).__zlVO;
       } catch {
-        svo = undefined; /* cross-origin sender: keep engine origin */
+        svo = undefined;
       }
       try {
         href = ((src as { location?: Location }).location as Location | undefined)?.href;
       } catch {
-        href = undefined; /* opaque sender */
+        href = undefined;
       }
       if ((typeof svo !== "string" || !svo) && href) {
-        
+
         svo = frameVOs.get(href);
       }
     } else if (src && (src as object) === (w as object)) {
-      
+
       let cand: string | null = null;
       let n = 0;
       for (const v of new Set(frameVOs.values())) {
@@ -129,39 +122,37 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
             break;
           }
         }
-        
+
         if (!rawIdentity) {
           const spx = onlyStashlessProxy(real);
           if (spx) {
             try {
               Object.defineProperty(e, "source", { get: () => spx, configurable: true });
             } catch {
-              /* not redefinable: the listener sees the raw window */
             }
           }
         }
       }
     }
     if (typeof svo === "string" && svo && svo !== own) {
-      
+
       const label = (href && frameVORoutes.get(href)) || svo;
       try {
         Object.defineProperty(e, "origin", { get: () => label, configurable: true });
       } catch {
-        /* not redefinable: the listener sees the engine origin */
       }
     }
-    
+
     return ev;
   };
 
   const nativeAdd = (w.addEventListener as (...a: unknown[]) => unknown).bind(w);
   const nativeRemove = (w.removeEventListener as (...a: unknown[]) => unknown).bind(w);
-  
+
   const fwd = new WeakMap<object, Map<boolean, (this: unknown, ev: unknown) => unknown>>();
   const capOf = (o: unknown): boolean =>
     !!o && (typeof o === "object" ? !!(o as { capture?: unknown }).capture : true);
-  
+
   const isListener = (l: unknown): l is object =>
     typeof l === "function" ||
     (!!l && typeof (l as { handleEvent?: unknown }).handleEvent === "function");
@@ -194,15 +185,13 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
         : undefined;
     return nativeRemove(a[0], f ?? a[1], a[2]);
   };
-  
+
   try {
     Object.defineProperty(w, "addEventListener", { value: addWrap, configurable: true });
     Object.defineProperty(w, "removeEventListener", { value: remWrap, configurable: true });
   } catch {
-    /* read-only: listeners see the engine origin (documented) */
   }
 
-  
   let onmsg: ((ev: unknown) => unknown) | null = null;
   try {
     Object.defineProperty(w, "onmessage", {
@@ -217,6 +206,5 @@ export function applyVirtualOrigin(w: Record<string, unknown>): void {
       },
     });
   } catch {
-    /* read-only: onmessage sees the engine origin (documented) */
   }
 }

@@ -1,18 +1,14 @@
-
-
 import { makeRel, navExcluded, navqToken, tokenShaped } from "./navguard";
 import { NativeURL } from "./anchorshim";
 import { controlQuery } from "./controlquery";
 
 type AnyRecord = Record<string, any>;
 
-
 const MINT_MEMO_CAP = 256;
 const memo = new Map<string, Promise<string | null>>();
 
-
 export function mintRoute(dest: string, nav = false, timeout = 5000): Promise<string | null> {
-  
+
   const key = nav ? "nav:" + dest : dest;
   const hit = memo.get(key);
   if (hit) {
@@ -32,12 +28,11 @@ export function mintRoute(dest: string, nav = false, timeout = 5000): Promise<st
   }
   memo.set(key, p);
   p.then((route) => {
-    
+
     if (!route && memo.get(key) === p) memo.delete(key);
   });
   return p;
 }
-
 
 export function routeAnchor(loc: string): string | undefined {
   let u: URL;
@@ -48,7 +43,7 @@ export function routeAnchor(loc: string): string | undefined {
   }
   const p = u.pathname;
   if (p.startsWith("/__zl_") || tokenShaped(p)) return p;
-  
+
   if (navExcluded(p)) return undefined;
   return navqToken(u.search) !== null ? p : undefined;
 }
@@ -60,7 +55,7 @@ export function applyReemit(
 ): void {
   const loc = w.location as { href: string; origin: string } | undefined;
   if (!loc || typeof loc.href !== "string") return;
-  
+
   const crossDest = (v: string): string | null => {
     let u: URL;
     try {
@@ -73,17 +68,14 @@ export function applyReemit(
     return u.href;
   };
 
-  
   const relRoute = makeRel(parentRoutePath, loc.origin, parentNavq);
 
-  /* Internal label stays on engine-routed requests. */
   const mark = (init: RequestInit | undefined, kind: string): RequestInit => {
     const headers = new Headers(init?.headers);
     headers.set("x-zl-i", kind);
     return { ...init, headers };
   };
 
-  
   const OF = w.fetch as typeof fetch | undefined;
   if (typeof OF === "function") {
     w.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
@@ -100,13 +92,11 @@ export function applyReemit(
     };
   }
 
-  
-  /* pagehide (not unload: also covers the back/forward cache). */
   let unloading = false;
   const wadd = (w as { addEventListener?: (t: string, l: () => void) => void })
     .addEventListener;
   if (typeof wadd === "function") wadd.call(w, "pagehide", () => { unloading = true; });
-  
+
   if (typeof wadd === "function") wadd.call(w, "pageshow", () => { unloading = false; });
   const navg = w.navigator as
     | { sendBeacon?: (u: string | URL, d?: BodyInit | null) => boolean }
@@ -123,11 +113,11 @@ export function applyReemit(
     navg.sendBeacon = function (u: string | URL, d?: BodyInit | null): boolean {
       const s = typeof u === "string" ? u : u instanceof URL ? u.href : null;
       if (s === null || unloading) return native(u, d);
-      
+
       const post = (t: string): boolean => {
         if (!OF) return false;
         OF(t, mark({ method: "POST", body: d ?? null, keepalive: true }, "beacon")).catch(() => {
-          
+
         });
         return true;
       };
@@ -142,7 +132,6 @@ export function applyReemit(
     };
   }
 
-  
   const OX = w.XMLHttpRequest as AnyRecord | undefined;
   if (OX && typeof OX.prototype.open === "function") {
     type Pend = {
@@ -164,7 +153,7 @@ export function applyReemit(
       if (!dest) {
         pend.delete(this);
         delete this.readyState;
-        
+
         const rel = isAsync ? relRoute(s) : null;
         const result = rel
           ? OOpen.call(this, a[0], rel, a[2], a[3], a[4])
@@ -178,7 +167,7 @@ export function applyReemit(
         pw: a[4] == null ? null : String(a[4]),
         headers: [],
       });
-      
+
       Object.defineProperty(this, "readyState", {
         configurable: true,
         enumerable: false,
@@ -207,7 +196,7 @@ export function applyReemit(
         OSend.apply(self, a);
       });
     };
-    
+
     const OAbort = OX.prototype.abort as ((...a: unknown[]) => unknown) | undefined;
     OX.prototype.abort = function (this: AnyRecord, ...a: unknown[]) {
       pend.delete(this);
@@ -216,7 +205,6 @@ export function applyReemit(
     };
   }
 
-  
   const OES = w.EventSource as
     | (new (u: string, o?: { withCredentials?: boolean }) => EventSource)
     | undefined;
@@ -225,7 +213,7 @@ export function applyReemit(
     const SHIM = function (this: AnyRecord, target0: string, o?: { withCredentials?: boolean }) {
       const es = new EventTarget() as AnyRecord;
       const on: Record<string, ((e: unknown) => unknown) | undefined> = {};
-      
+
       type Reg = {
         type: string;
         l: EventListenerOrEventListenerObject;
@@ -243,7 +231,6 @@ export function applyReemit(
             try {
               on[type]?.call(es, e);
             } catch {
-              /* contained, like a native handler */
             }
           };
       };
@@ -255,7 +242,7 @@ export function applyReemit(
       };
       const nativeAdd = es.addEventListener.bind(es) as (...a: unknown[]) => void;
       const nativeRemove = es.removeEventListener.bind(es) as (...a: unknown[]) => void;
-      
+
       Object.setPrototypeOf(es, CES.prototype);
       const isListener = (l: unknown): l is EventListenerOrEventListenerObject =>
         typeof l === "function" ||
@@ -267,7 +254,6 @@ export function applyReemit(
           if (typeof l === "function") (l as (ev: unknown) => void).call(es, e);
           else (l as { handleEvent: (ev: unknown) => void }).handleEvent(e);
         } catch {
-          /* contained */
         }
       };
       const drop = (r: Reg) => {

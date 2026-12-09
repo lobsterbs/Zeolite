@@ -1,4 +1,3 @@
-
 import { controlQuery } from "./controlquery";
 import { onVlocChange } from "./vloc";
 import { NativeURL } from "./anchorshim";
@@ -42,7 +41,7 @@ export function popupFacade(w: object): object | null {
       focus() {
         send("popupFocus");
       },
-      
+
       close() {
         shut.add(f as object);
         const p = pendingByPid.get(pidOf.get(f as object) ?? pid);
@@ -64,7 +63,7 @@ export function popupFacade(w: object): object | null {
     byPid.set(pid, f);
     if (n) namedFacades.set(n, f);
   } else {
-    
+
     const old = pidOf.get(f);
     if (old !== undefined) {
       const q = pendingByPid.get(old);
@@ -98,7 +97,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
   let clientId = "";
   const pending: Popup[] = [];
   let settled = false;
-  
+
   let cancel = () => {};
   let attempts = 0;
   const finish = (standalone: boolean): void => {
@@ -107,25 +106,25 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
     cancel();
     facadeRouted.delete(w);
     ops.delete(w);
-    
+
     for (const f of byPid.values()) shut.add(f);
     byPid.clear();
     pendingByPid.clear();
     namedFacades.clear();
     if (standalone) popups.delete(w);
-    else popups.set(w, () => {}); 
+    else popups.set(w, () => {});
     for (const p of pending.splice(0)) {
-      if (standalone) { try { p.fallback(); } catch { /* popup blocked */ } }
+      if (standalone) { try { p.fallback(); } catch {  } }
     }
   };
   popups.set(w, (p) => { if (pending.length < 32) { pending.push(p); pendingByPid.set(p.pid, p); } });
-  
+
   facadeRouted.add(w);
   const post = (m: unknown): void => {
     try { (parent as { postMessage(m: unknown, o: string): void }).postMessage(m, origin); }
-    catch { /* embedder gone */ }
+    catch {  }
   };
-  
+
   let mediaPausedByUs: HTMLMediaElement[] = [];
   const setMediaPaused = (paused: boolean): void => {
     const doc = w.document as Document | undefined;
@@ -135,18 +134,18 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       for (const el of doc.querySelectorAll("video, audio")) {
         const m = el as HTMLMediaElement;
         if (m.paused || m.ended) continue;
-        try { m.pause(); } catch { /* realm policy */ }
+        try { m.pause(); } catch {  }
         mediaPausedByUs.push(m);
       }
       return;
     }
     for (const m of mediaPausedByUs.splice(0)) {
       if (m.ended || !m.paused) continue;
-      try { void Promise.resolve(m.play()).catch(() => { /* autoplay refused */ }); }
-      catch { /* play blocked */ }
+      try { void Promise.resolve(m.play()).catch(() => {  }); }
+      catch {  }
     }
   };
-  
+
   const iconCache = new Map<string, { mime: string; bytes: ArrayBuffer } | null>();
   const iconInflight = new Set<string>();
   const iconQueue: string[] = [];
@@ -187,7 +186,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
     try {
       title = doc ? doc.title : "";
       favicon = String((doc?.querySelector('link[rel~="icon"]') as HTMLLinkElement | null)?.href ?? "").slice(0, 2048);
-    } catch { /* no readable metadata */ }
+    } catch {  }
     if (favicon && !iconCache.has(favicon) && !iconInflight.has(favicon)) {
       iconQueue.push(favicon);
       pumpIcons();
@@ -212,7 +211,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       cur = d.url;
       clientId = typeof d.clientId === "string" ? d.clientId : "";
       const open = (p: Popup): void => {
-        
+
         pendingByPid.delete(p.pid);
         if (p.dead) return;
         if (p.top) return post({ lb: "navigateTab", data: { href: p.href } });
@@ -226,7 +225,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
         const send = (href: string) => post({ lb: "navigate", data: { href, newTab: true, clientId, pid: p.pid, name: p.name } });
         const loc = w.location as { origin?: string } | undefined;
         if (u.origin !== loc?.origin) { send(u.href); return; }
-        
+
         if (!u.pathname.startsWith("/__zl_") && !/^[\w-]{12,}$/.test(u.pathname.split("/")[2] ?? "") &&
             !u.searchParams.has("zlNavh")) {
           send(new NativeURL(u.pathname + u.search + u.hash, cur).href);
@@ -243,7 +242,7 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       for (const p of pending.splice(0)) open(p);
       emit();
       onVlocChange((virt: string) => { if (base) { cur = base + virt; emit(); } });
-      
+
       try {
         (w.addEventListener as Window["addEventListener"] | undefined)?.call(
           w as unknown as Window,
@@ -261,15 +260,15 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
             if (f && d.data.closed === true) shut.add(f);
           }) as EventListener,
         );
-      } catch { /* host state reports are optional */ }
+      } catch {  }
     });
   };
-  
+
   const sw = (navigator as { serviceWorker?: { addEventListener?: (t: string, fn: () => void) => void } })
     .serviceWorker;
   try { sw?.addEventListener?.("controllerchange", () => {
     if (!settled) { cancel(); pending.length = 0; startHandshake(); }
-  }); } catch { /* clock retries remain */ }
+  }); } catch {  }
   startHandshake();
   (w.addEventListener as Window["addEventListener"] | undefined)?.call(w as unknown as Window, "load", emit);
   const MO = (w as { MutationObserver?: typeof MutationObserver }).MutationObserver;
@@ -279,6 +278,6 @@ export function applyEmbedSync(w: Record<string, unknown>): void {
       const mo = new MO(emit);
       if (doc.head) mo.observe(doc.head, { subtree: true, characterData: true, childList: true,
         attributes: true, attributeFilter: ["href", "rel"] });
-    } catch { /* changes still ride load and location events */ }
+    } catch {  }
   }
 }

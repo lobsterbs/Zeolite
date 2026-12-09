@@ -1,5 +1,3 @@
-
-
 type AnyRecord = Record<string, unknown>;
 type Callable = (...a: unknown[]) => unknown;
 
@@ -14,7 +12,6 @@ const JS_ESSENCES = new Set([
   "text/javascript1.5",
 ]);
 
-
 function isScriptType(t: unknown): boolean {
   if (t == null) return true;
   if (typeof t !== "string") return false;
@@ -26,21 +23,20 @@ export function applySCTextShim(
   originMode?: "virtual" | "native",
   evalShim?: "on" | "off",
 ): void {
-  
+
   if (originMode !== "virtual" || evalShim !== "on") return;
-  if (w.__zlSCTShim) return; /* once per realm */
+  if (w.__zlSCTShim) return;
   const SE = w.HTMLScriptElement as (new () => object) | undefined;
   const NP = w.Node as { prototype?: object } | undefined;
   const sep = SE?.prototype;
   const npp = NP?.prototype;
   if (!sep || !npp) return;
-  
+
   let frame = false;
   try {
     const t = w.top;
     frame = t !== undefined && w !== t;
   } catch {
-    /* sealed: top mode */
   }
   const originals = new WeakMap<object, string>();
   const trap = (target: object, key: string): boolean => {
@@ -80,7 +76,7 @@ export function applySCTextShim(
             }
           }
         } catch {
-          
+
         }
         return Reflect.apply(natSet, thisArg, args);
       },
@@ -92,7 +88,6 @@ export function applySCTextShim(
             return originals.get(thisArg as object);
           }
         } catch {
-          /* non-object receiver: native */
         }
         return Reflect.apply(natGet, thisArg, []);
       },
@@ -105,11 +100,11 @@ export function applySCTextShim(
         enumerable: desc.enumerable,
       });
     } catch {
-      return false; /* non-configurable native: stay native */
+      return false;
     }
     return true;
   };
-  
+
   const ownTC = trap(sep, "textContent");
   const alias = trap(sep, "text");
   const nodeTC = ownTC ? false : trap(npp, "textContent");
@@ -117,6 +112,5 @@ export function applySCTextShim(
   try {
     Object.defineProperty(w, "__zlSCTShim", { value: installed, configurable: true });
   } catch {
-    /* sealed global: the traps above still run */
   }
 }

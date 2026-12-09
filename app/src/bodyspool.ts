@@ -1,12 +1,10 @@
 /// <reference lib="webworker" />
 
-
 export const REPLAY_SPOOL_CAP = 256 * 1024 * 1024;
 export const TOTAL_SPOOL_BUDGET = 512 * 1024 * 1024;
 const SPOOL_DIR = "zl-replay-spool";
 const SPOOL_SWEEP_AGE_MS = 10 * 60 * 1000;
 const SPOOL_SWEEP_MAX = 64;
-
 
 export interface SpoolRoot {
   getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<SpoolDir>;
@@ -37,7 +35,6 @@ async function spoolRoot(): Promise<SpoolRoot | null> {
     const st = (globalThis as unknown as { navigator?: { storage?: { getDirectory?: () => Promise<SpoolRoot> } } }).navigator?.storage;
     if (typeof st?.getDirectory === "function") return await st.getDirectory();
   } catch {
-    /* storage unavailable: the caller keeps the one-shot behavior */
   }
   return null;
 }
@@ -50,7 +47,6 @@ let liveSpooledBytes = 0;
 let inFlightSpooledBytes = 0;
 let spoolSeq = 0;
 
-
 async function sweepOrphans(dir: SpoolDir): Promise<void> {
   const now = Date.now();
   const victims: string[] = [];
@@ -62,18 +58,16 @@ async function sweepOrphans(dir: SpoolDir): Promise<void> {
     }
     for (const v of victims) await dir.removeEntry(v).catch(() => undefined);
   } catch {
-    /* best effort only */
   }
 }
 
 export interface SpoolHandle {
-  
+
   file: File;
   bytes: number;
-  
+
   release(): Promise<void>;
 }
-
 
 interface SpoolSink {
   dir: SpoolDir;
@@ -93,21 +87,19 @@ async function spoolSink(): Promise<SpoolSink> {
     const writable = await fh.createWritable();
     return { dir, fh, writable, name };
   } catch (err) {
-    
+
     throw new SpoolUnavailableError("replay spool unavailable: " + String(err));
   }
 }
-
 
 export async function spoolBody(
   stream: ReadableStream<Uint8Array>,
   opts: { cap?: number; totalBudget?: number } = {},
 ): Promise<SpoolHandle> {
-  
+
   const sink = await spoolSink();
   return spoolToSink(sink, stream.getReader(), opts);
 }
-
 
 export async function spoolFromReader(
   reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -125,7 +117,7 @@ async function spoolToSink(
   const budget = opts.totalBudget ?? TOTAL_SPOOL_BUDGET;
   const { dir, fh, writable, name } = sink;
   let total = 0;
-  
+
   let reserved = 0;
   const cleanup = async (): Promise<void> => {
     inFlightSpooledBytes -= reserved;
@@ -133,16 +125,14 @@ async function spoolToSink(
     try {
       await writable.abort?.();
     } catch {
-      /* already closed or gone */
     }
     try {
       await reader.cancel();
     } catch {
-      /* already consumed or errored */
     }
     await dir.removeEntry(name).catch(() => undefined);
   };
-  
+
   const ingest = async (value: Uint8Array): Promise<void> => {
     total += value.byteLength;
     if (total > cap) throw new SpoolCapError("replay spool cap exceeded at " + total + " of " + cap + " bytes");

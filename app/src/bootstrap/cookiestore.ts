@@ -1,5 +1,3 @@
-
-
 import { swc } from "./siteid";
 
 export interface FacadeRecord {
@@ -8,7 +6,6 @@ export interface FacadeRecord {
   path?: string;
   secure?: boolean;
   sameSite?: string;
-  /** Epoch ms, 0 for a session cookie. */
   expires?: number;
 }
 
@@ -19,7 +16,6 @@ interface ChangeEv {
 }
 
 type ChangeHandler = (ev: ChangeEv) => void;
-
 
 export function applyCookieStore(
   site: string,
@@ -67,14 +63,14 @@ export function applyCookieStore(
       }
     }
   };
-  
+
   const send = (cs: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; items?: FacadeRecord[] }> =>
     new Promise((res) => {
       const rid = ++seq;
       waiting.set(rid, res);
       ch.port1.postMessage({ cs: { ...cs, rid } });
     });
-  
+
   const expectOk = (r: { ok?: boolean; error?: string }): void => {
     if (r.ok === false) throw new TypeError(r.error || "rejected");
   };
@@ -86,7 +82,7 @@ export function applyCookieStore(
     sameSite: i.sameSite,
     expires: i.expires,
   });
-  
+
   const nameOf = (a: unknown): string | undefined =>
     typeof a === "string" ? a : a && typeof a === "object" && "name" in a ? String((a as { name: unknown }).name) : undefined;
   return {

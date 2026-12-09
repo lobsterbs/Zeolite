@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyWs } from "../bootstrap/ws";
 
-
 const ctlState = vi.hoisted(() => ({
   ctl: null as { postMessage(msg: unknown, transfer?: unknown[]): void } | null,
 }));
 vi.mock("../bootstrap/siteid", () => ({ swc: () => ctlState.ctl }));
-
-
 
 class FakeCloseEvent extends Event {
   code: number;
@@ -24,7 +21,6 @@ afterEach(() => {
   ctlState.ctl = null;
 });
 
-
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function settle(cond: () => boolean) {
   for (let i = 0; !cond() && i < 200; i++) await tick();
@@ -33,7 +29,7 @@ async function settle(cond: () => boolean) {
 describe("page WebSocket shim (#54 parity)", () => {
   it("adopts the real prototype and keeps on-handlers plain own props", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; 
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     const w: Record<string, unknown> = { WebSocket: Real };
     applyWs(w);
@@ -44,8 +40,8 @@ describe("page WebSocket shim (#54 parity)", () => {
     expect(es instanceof WS).toBe(true);
     const h = () => undefined;
     es.onopen = h;
-    expect(es.onopen).toBe(h); /* plain data, not a brand-checked accessor */
-    await new Promise((r) => setTimeout(r, 0)); /* let the no-controller fail-closed fire contained */
+    expect(es.onopen).toBe(h);
+    await new Promise((r) => setTimeout(r, 0));
   });
 
   it("reads extensions without the brand-check throw", async () => {
@@ -63,7 +59,7 @@ describe("page WebSocket shim (#54 parity)", () => {
 describe("page WebSocket shim abnormal close (#61)", () => {
   it("delivers a bridge-initiated 1006 close in native order", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm */
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     let port2: MessagePort | null = null;
     ctlState.ctl = {
@@ -82,12 +78,11 @@ describe("page WebSocket shim abnormal close (#61)", () => {
       order.push("close");
       seen = { code: ev.code, wasClean: ev.wasClean };
     };
-    /* the closure assignment is invisible to control-flow analysis */
     const port = port2 as MessagePort | null;
     port?.postMessage({ ev: "open", protocol: "chat" });
     port?.postMessage({ ev: "close", code: 1006, clean: false });
-    await settle(() => es.readyState === 3); /* let port delivery flush */
-    await tick(); /* let queued events flush */
+    await settle(() => es.readyState === 3);
+    await tick();
     expect(order).toEqual(["open", "close"]);
     expect(es.readyState).toBe(3);
     expect(seen).toEqual({ code: 1006, wasClean: false });
@@ -97,7 +92,7 @@ describe("page WebSocket shim abnormal close (#61)", () => {
 describe("page WebSocket shim control-reply failure (#755 residual)", () => {
   it("fails the socket error+1006 when the port answers a non-ev control reply", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm */
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     let port2: MessagePort | null = null;
     ctlState.ctl = {
@@ -117,7 +112,7 @@ describe("page WebSocket shim control-reply failure (#755 residual)", () => {
       seen = { code: ev.code, wasClean: ev.wasClean };
     };
     const port = port2 as MessagePort | null;
-    
+
     port?.postMessage({ ok: false, error: "control handler failed" });
     await settle(() => es.readyState === 3);
     await tick();
@@ -129,7 +124,7 @@ describe("page WebSocket shim control-reply failure (#755 residual)", () => {
 describe("page WebSocket shim send and close states (#460/#461)", () => {
   it("throws when connecting, sends when open, and discards sends after close", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm */
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     let port2: MessagePort | null = null;
     ctlState.ctl = {
@@ -146,7 +141,7 @@ describe("page WebSocket shim send and close states (#460/#461)", () => {
     expect(() => es.send("a")).toThrowError(expect.objectContaining({ name: "InvalidStateError" }));
     const port = port2 as MessagePort | null;
     port?.postMessage({ ev: "open", protocol: "chat" });
-    await settle(() => es.readyState === 1); /* port delivery */
+    await settle(() => es.readyState === 1);
     expect(es.readyState).toBe(1);
     es.send("open");
     es.close();
@@ -188,7 +183,7 @@ describe("page WebSocket shim send and close states (#460/#461)", () => {
     expect(ws.bufferedAmount).toBe(0);
     port.postMessage({ ev: "drain", bytes: 500 });
     await new Promise((r) => setTimeout(r, 0));
-    expect(ws.bufferedAmount).toBe(0); /* never underflows: late ack keeps 0 either way */
+    expect(ws.bufferedAmount).toBe(0);
   });
 
   it("posts converted close arguments to the bridge", async () => {
@@ -240,17 +235,14 @@ describe("page WebSocket shim relative URLs (#279)", () => {
     applyWs(w);
     const WS = w.WebSocket as new (u: string) => WebSocket;
     const urlOf = (i: number) => (posted[i] as { url: string }).url;
-    
+
     const root = new WS("/socket");
     expect(urlOf(0)).toBe("wss://engine.example/socket");
     expect(root.url).toBe("wss://engine.example/socket");
-    /* path-relative: resolved against the base directory */
     new WS("api/ws");
     expect(urlOf(1)).toBe("wss://engine.example/app/dir/api/ws");
-    /* query-bearing */
     new WS("/socket?rooms=2");
     expect(urlOf(2)).toBe("wss://engine.example/socket?rooms=2");
-    /* absolute ws/wss keep current behavior */
     new WS("wss://relay.example/ws");
     expect(urlOf(3)).toBe("wss://relay.example/ws");
   });
@@ -267,7 +259,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
     };
     applyWs(w);
     const WS = w.WebSocket as new (u: string) => WebSocket;
-    
+
     const cases = [
       ["http://engine.example/socket", "ws://engine.example/socket"],
       ["https://engine.example/socket", "wss://engine.example/socket"],
@@ -284,7 +276,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
     const Real = globalThis.WebSocket;
     if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
-    ctlState.ctl = { postMessage() { /* unused */ } };
+    ctlState.ctl = { postMessage() {  } };
     const w: Record<string, unknown> = {
       WebSocket: Real,
       document: { baseURI: "https://engine.example/page.html" },
@@ -300,7 +292,7 @@ describe("page WebSocket shim relative URLs (#279)", () => {
       }
       expect((err as DOMException).name).toBe("SyntaxError");
     }
-    
+
     let shimErr: unknown = null;
     let realErr: unknown = null;
     try {
@@ -318,7 +310,6 @@ describe("page WebSocket shim relative URLs (#279)", () => {
       expect((shimErr as DOMException).name).toBe((realErr as DOMException).name);
   });
 });
-
 
 describe("page WebSocket shim url parity (#546)", () => {
   const mkEnv = (base: string) => {
@@ -345,7 +336,7 @@ describe("page WebSocket shim url parity (#546)", () => {
     expect((env.posted[0] as { url: string }).url).toBe("wss://engine.example/socket");
     const rel = new env.WS("api/ws");
     expect(rel.url).toBe("wss://engine.example/dir/api/ws");
-    
+
     const plain = new env.WS("ws://relay.example/chat");
     expect(plain.url).toBe("ws://relay.example/chat");
     const tls = new env.WS("wss://relay.example/chat");
@@ -378,22 +369,21 @@ describe("page WebSocket shim url parity (#546)", () => {
   it("never re-mints the page URL: the property and the bridge message agree verbatim", () => {
     const env = mkEnv("https://engine.example/dir/page.html");
     if (!env) return;
-    
+
     const abs = new env.WS("wss://relay.example/ws");
     expect(abs.url).toBe("wss://relay.example/ws");
     expect((env.posted.at(-1) as { url: string }).url).toBe("wss://relay.example/ws");
-    
+
     const rel = new env.WS("/socket");
     expect(rel.url).toBe("wss://engine.example/socket");
     expect((env.posted.at(-1) as { url: string }).url).toBe(rel.url);
   });
 });
 
-
 describe("page WebSocket shim shared-backed views (#493)", () => {
   it("rejects SAB-backed views without posting or counting; unshared payloads flow", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm */
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     let port2: MessagePort | null = null;
     ctlState.ctl = {
@@ -410,14 +400,13 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
     if (port) port.onmessage = (ev: MessageEvent) => {
       posted.push(ev.data);
     };
-    /* CONNECTING: the shared view throws and never counts */
     expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)))).toThrow(TypeError);
     expect((es as unknown as { bufferedAmount: number }).bufferedAmount).toBe(0);
     expect(() => es.send("queued")).toThrow(DOMException);
     expect(es.bufferedAmount).toBe(0);
     port?.postMessage({ ev: "open", protocol: "chat" });
     await settle(() => (es as WebSocket).readyState === 1);
-    
+
     expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)))).toThrow(TypeError);
     expect(() => es.send(new DataView(new SharedArrayBuffer(8)))).toThrow(TypeError);
     es.send("text");
@@ -430,7 +419,7 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
 
   it("throws TypeError over InvalidStateError on a closing socket (native order)", async () => {
     const Real = globalThis.WebSocket;
-    if (!Real) return; /* no WebSocket global in this realm */
+    if (!Real) return;
     vi.stubGlobal("CloseEvent", FakeCloseEvent);
     let port2: MessagePort | null = null;
     ctlState.ctl = {
@@ -452,6 +441,6 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
     } catch (e) {
       err = e;
     }
-    expect(err).toBeInstanceOf(TypeError); /* conversion beats the state check */
+    expect(err).toBeInstanceOf(TypeError);
   });
 });

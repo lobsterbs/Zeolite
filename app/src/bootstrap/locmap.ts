@@ -1,6 +1,3 @@
-
-
-
 const KEY = Symbol.for("__zlLocation");
 
 export function applyLocMap(w: Record<string, unknown>): void {
@@ -32,12 +29,8 @@ export function applyLocMap(w: Record<string, unknown>): void {
       enumerable: false,
     });
   } catch {
-    /* sealed prototype: the realm keeps fully native reads */
   }
 
-  
-
-  
   const isZlMark = (v: unknown): boolean =>
     typeof v !== "string" || (!v.startsWith("__zl") && !v.startsWith("__ZL"));
   const hide = (v: unknown): boolean => v !== KEY && isZlMark(v);
@@ -56,7 +49,7 @@ export function applyLocMap(w: Record<string, unknown>): void {
       });
       O.defineProperty(holder, name, { value: p, writable: true, configurable: true });
     } catch {
-      
+
     }
   };
   wrapNames(O as unknown as Record<string, unknown>, "getOwnPropertyNames");
@@ -96,6 +89,5 @@ export function applyLocMap(w: Record<string, unknown>): void {
       O.defineProperty(O, "getOwnPropertyDescriptors", { value: p, writable: true, configurable: true });
     }
   } catch {
-    /* Reflect stays native: the key stays visible there */
   }
 }

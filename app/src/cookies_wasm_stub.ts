@@ -1,4 +1,3 @@
-
 function missing(): never {
   throw new Error(
     "zeolite: cookies wasm glue is not generated in this environment " +

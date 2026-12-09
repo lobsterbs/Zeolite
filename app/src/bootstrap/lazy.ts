@@ -1,8 +1,3 @@
-
-/* #821: on-demand shim payload channel. Non-load-bearing shims (the engine
-   update notice, the page-error reporter) live in dist/lazy-shims.js and
-   install on first use instead of at boot. Identity/location/storage shims
-   stay eager in bootstrap.ts. */
 export function applyLazy(w: Record<string, unknown>): void {
   const addEvt = w.addEventListener as ((t: string, f: (ev: Event) => void) => void) | undefined;
   const nav = w.navigator as
@@ -16,7 +11,6 @@ export function applyLazy(w: Record<string, unknown>): void {
     try {
       ctl?.postMessage?.({ type: "zl:wantLazy", name });
     } catch {
-      /* no channel */
     }
   };
   const stash: Record<string, unknown[]> = {};
@@ -37,7 +31,6 @@ export function applyLazy(w: Record<string, unknown>): void {
       try {
         f(stash[name]);
       } catch {
-        /* shim stays off */
       }
     }
     delete stash[name];
@@ -57,7 +50,6 @@ export function applyLazy(w: Record<string, unknown>): void {
           if (!reg()) (w.eval as (s: string) => unknown)(m.code);
           install(m.name);
         } catch {
-          /* payload eval failed: shim stays off */
         }
         return;
       }

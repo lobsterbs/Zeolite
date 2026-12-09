@@ -1,5 +1,3 @@
-
-
 import { DIAG, redactSecrets } from "./diag";
 
 export type CaptchaProvider = "recaptcha" | "hcaptcha" | "turnstile" | "unknown";
@@ -11,34 +9,28 @@ export type CaptchaStage =
   | "SUBMISSION"
   | "VERIFY_OUTCOME";
 
-
 export type CaptchaOutcome = "200" | "403" | "429" | "other-status" | "transport-failure";
 
 export interface CaptchaStageRecord {
   stage: CaptchaStage;
   ts: number;
-  /** Response-shaped stages only; absent means not observed. */
   outcome?: CaptchaOutcome;
-  
+
   transport?: string;
-  /** Provider-relative ms from attempt start when known. */
   ms?: number;
-  /** Redacted URL of the observed request/response. */
   url?: string;
-  /** Fixed note from the call site (redacted). */
   note?: string;
-  
+
   unknown?: boolean;
 }
 
 export interface CaptchaObservationBase {
-  
+
   attemptId?: string;
   clientId?: string;
   url?: string;
   stage: CaptchaStage;
   note?: string;
-  /** Test seam: wall-clock override (production uses Date.now). */
   ts?: number;
 }
 
@@ -48,13 +40,12 @@ export interface CaptchaAttempt {
   provider: CaptchaProvider;
   startedAt: number;
   stages: CaptchaStageRecord[];
-  
+
   closed: boolean;
 }
 
 export interface CaptchaTraceSnapshot {
   attempts: CaptchaAttempt[];
-  /** Honest boundedness counters (adaptive-evidence precedent). */
   droppedAttempts: number;
   droppedStages: number;
 }
@@ -63,7 +54,6 @@ const ATTEMPT_LIMIT = 64;
 const STAGE_LIMIT = 16;
 
 const MERGE_WINDOW_MS = 5 * 60 * 1000;
-
 
 export function classifyProvider(url: string): CaptchaProvider {
   let u: URL;
@@ -74,7 +64,7 @@ export function classifyProvider(url: string): CaptchaProvider {
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return "unknown";
   const h = u.hostname;
-  
+
   if (
     (h === "www.google.com" || h === "www.recaptcha.net" || h === "recaptcha.net" || h === "www.gstatic.com") &&
     u.pathname.startsWith("/recaptcha/")
@@ -85,7 +75,6 @@ export function classifyProvider(url: string): CaptchaProvider {
   if (h === "hcaptcha.com" || h === "newassets.hcaptcha.com") return "hcaptcha";
   return "unknown";
 }
-
 
 export function outcomeOf(status: number): CaptchaOutcome {
   if (status === 200) return "200";
@@ -98,7 +87,7 @@ export interface CaptchaObservation extends CaptchaObservationBase {
   outcome?: CaptchaOutcome;
   transport?: string;
   unknown?: boolean;
-  
+
   provider?: CaptchaProvider;
 }
 
@@ -113,13 +102,12 @@ class CaptchaTrace {
     this.droppedStages = 0;
   }
 
-  
   observe(a: CaptchaObservation): string | null {
     const now = a.ts ?? Date.now();
     const provider = a.provider ?? (a.url ? classifyProvider(a.url) : "unknown");
     let att = this.findAttempt(a, provider, now);
     if (!att) {
-      
+
       let id = a.attemptId;
       if (id === undefined || this.attempts.has(id)) id = DIAG.trace(a.clientId);
       att = { attemptId: id, clientId: a.clientId, provider, startedAt: now, stages: [], closed: false };
@@ -149,7 +137,6 @@ class CaptchaTrace {
     return att.attemptId;
   }
 
-  
   markUnknown(a: CaptchaObservationBase): string | null {
     return this.observe({ ...a, unknown: true, note: a.note ?? "unknown" });
   }
@@ -158,7 +145,7 @@ class CaptchaTrace {
     if (a.attemptId) {
       const att = this.attempts.get(a.attemptId);
       if (att && !att.closed && (att.provider === provider || provider === "unknown")) return att;
-      
+
     }
     if (!a.clientId) return null;
     let best: CaptchaAttempt | null = null;
@@ -171,7 +158,6 @@ class CaptchaTrace {
     return best;
   }
 
-  
   snapshot(): CaptchaTraceSnapshot {
     return {
       attempts: [...this.attempts.values()].map((att) => ({

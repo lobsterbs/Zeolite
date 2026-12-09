@@ -1,4 +1,3 @@
-
 import type { DiagEvent } from "./diag";
 import type { NetEntry } from "./netlog";
 import type { TraceEntry } from "./tracing";
@@ -62,7 +61,6 @@ const fromSet = (v: unknown, allowed: Set<string>, fallback = "unknown") =>
 const safeNumber = (v: unknown, max: number) =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0;
 
-
 export function buildCompatibilityReport(args: {
   clientId: string;
   traceId: string;
@@ -100,7 +98,7 @@ export function buildCompatibilityReport(args: {
   for (const ev of args.tracing) {
     if (ev.traceId !== args.traceId) continue;
     if (steps.length >= 160) break;
-    
+
     const planner = ev.subsystem === "transport" &&
       (ev.rule === "adaptive-picker" || ev.rule === "adaptive-shadow") &&
       typeof ev.result === "string" && ev.result.length <= 64

@@ -1,5 +1,3 @@
-
-
 export interface ScopedStorages {
   scopedLocal?: Storage;
   scopedSession?: Storage;
@@ -34,7 +32,6 @@ function siteKeys(store: Storage): string[] {
  return ks;
 }
 
-
 const HIDE = new Set(["zl:reload-guard", "__zl-name"]);
 function pageKeys(store: Storage): string[] {
  return siteKeys(store).filter((k) => !HIDE.has(k.slice(P.length)));
@@ -59,7 +56,7 @@ function pageKeys(store: Storage): string[] {
  return pageKeys(LS).length;
  },
  };
- 
+
  const scoped = new Proxy(base, {
  get: (t, p) =>
   typeof p === "symbol" || p in t
@@ -92,7 +89,6 @@ function pageKeys(store: Storage): string[] {
  try {
  asAccessor(w, name, scoped);
  } catch {
- /* read-only context: storage then stays unscoped */
  st.installed = false;
  continue;
  }
@@ -106,16 +102,12 @@ function pageKeys(store: Storage): string[] {
  }
 }
 
-/* ---- IndexedDB + Cache API names ---------------------------------- */
-
-
-
 {
  const IDB = w.indexedDB as IDBFactory | undefined;
  if (IDB) {
  const OPEN = IDB.open.bind(IDB);
  const DEL = IDB.deleteDatabase.bind(IDB);
- 
+
  const shim: Record<string, unknown> = {
  open: (n: string, v?: number) => OPEN(pre(n), v),
  deleteDatabase: (n: string) => DEL(pre(n)),
@@ -132,13 +124,13 @@ function pageKeys(store: Storage): string[] {
  }
  if (typeof IDB.cmp === "function") {
  const CMP = IDB.cmp.bind(IDB);
- 
+
  shim.cmp = (a: unknown, b: unknown) => CMP(a, b);
  }
  try {
  asAccessor(w, "indexedDB", shim);
  } catch {
- 
+
  st.installed = false;
  }
  }
@@ -158,7 +150,7 @@ function pageKeys(store: Storage): string[] {
  has: (n: string) => HAS(pre(n)),
  keys: () => KEYS().then((ks) => ks.filter(own).map((n) => n.slice(P.length))),
  match: async (rq: Request | string, o?: CacheQueryOptions & { cacheName?: string }) => {
- 
+
  if (o && typeof o.cacheName === "string") {
  const n = pre(o.cacheName);
  if (!(await HAS(n))) return undefined;
@@ -175,13 +167,10 @@ function pageKeys(store: Storage): string[] {
  try {
  asAccessor(w, "caches", shim);
  } catch {
- /* #262: same honest-failure rule as IndexedDB above. */
  st.installed = false;
  }
  }
 }
 
-
 return st;
 }
-

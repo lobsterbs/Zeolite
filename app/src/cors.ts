@@ -1,5 +1,3 @@
-
-
 export const CORS_RESPONSE_HEADERS = [
   "access-control-allow-origin",
   "access-control-allow-credentials",
@@ -9,7 +7,6 @@ export const CORS_RESPONSE_HEADERS = [
   "access-control-max-age",
 ] as const;
 
-/** Engine CORS values for one engine-route response. Pure. */
 export function engineCorsValues(
   engineOrigin: string,
   credentials: string,
@@ -22,7 +19,6 @@ export function engineCorsValues(
     "access-control-allow-credentials": "true",
   };
 }
-
 
 export function applyEngineCors(
   out: Headers,

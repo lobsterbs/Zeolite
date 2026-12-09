@@ -1,10 +1,7 @@
-
-
 import { swc } from "./siteid";
 import { validateWsClose } from "../ws-close";
 import { wsPayload } from "../ws-payload";
 import { NativeURL } from "./anchorshim";
-
 
 function wsProtocolsList(protocols: unknown): string[] {
   let list: unknown[];
@@ -27,8 +24,6 @@ function wsProtocolsList(protocols: unknown): string[] {
 }
 
 export function applyWs(w: Record<string, unknown>): void {
-/* ---- WebSocket ---------------------------------------------------- */
-
 
 {
   const OWS = w.WebSocket as
@@ -37,7 +32,7 @@ export function applyWs(w: Record<string, unknown>): void {
   if (OWS) {
     const LJWS = function (url: string, protocols?: string | string[]) {
       let u: URL;
-      
+
       const base =
         (w.document as { baseURI?: string } | undefined)?.baseURI ||
         (w.location as { href?: string } | undefined)?.href;
@@ -46,7 +41,7 @@ export function applyWs(w: Record<string, unknown>): void {
       } catch {
         throw new DOMException(url, "SyntaxError");
       }
-      
+
       if (u.protocol === "http:") u.protocol = "ws:";
       else if (u.protocol === "https:") u.protocol = "wss:";
       if (!/^wss?:$/.test(u.protocol)) {
@@ -55,10 +50,10 @@ export function applyWs(w: Record<string, unknown>): void {
       if (u.href.includes("#")) {
         throw new DOMException(url, "SyntaxError");
       }
-      
+
       const protoList = wsProtocolsList(protocols);
       const es = new EventTarget() as unknown as WebSocket;
-      
+
       Object.setPrototypeOf(es, OWS.prototype);
       for (const h of ["onopen", "onmessage", "onerror", "onclose"])
         Object.defineProperty(es, h, {
@@ -73,7 +68,7 @@ export function applyWs(w: Record<string, unknown>): void {
       let bufferedBytes = 0;
       const ch = new MessageChannel();
       let q = Promise.resolve();
-      
+
 const fire = (e: Event) => {
   es.dispatchEvent(e);
   const h = (es as unknown as Record<string, unknown>)["on" + e.type] as
@@ -81,7 +76,7 @@ const fire = (e: Event) => {
     | undefined;
   try {
     if (h) h.call(es, e);
-  } catch { /* contained, like a native listener */ }
+  } catch {  }
 };
 const disp = (e: Event) => {
   q = q.then(() => {
@@ -89,7 +84,7 @@ const disp = (e: Event) => {
   });
 };
       ch.port1.onmessage = (ev) => {
-        
+
         const m = ev.data as {
           ev: string;
           data?: unknown;
@@ -98,7 +93,7 @@ const disp = (e: Event) => {
           protocol?: string;
           bytes?: number;
         };
-        
+
         if (m.ev === "open") {
           if (wsState >= 2) return;
           wsState = 1;
@@ -114,18 +109,18 @@ const disp = (e: Event) => {
             fire(new MessageEvent("message", { data, origin: u.origin }));
           });
         } else if (m.ev === "drain") {
-          
+
           if (typeof m.bytes === "number" && Number.isSafeInteger(m.bytes) && m.bytes >= 0)
             bufferedBytes = Math.max(0, bufferedBytes - m.bytes);
         } else if (m.ev === "error") {
-          
+
           wsState = 3;
           disp(new Event("error"));
         } else if (m.ev === "close") {
           wsState = 3;
           disp(new CloseEvent("close", { code: m.code, wasClean: m.clean }));
         } else if ((m as { ok?: unknown }).ok === false) {
-          
+
           wsState = 3;
           disp(new Event("error"));
           disp(new CloseEvent("close", { code: 1006, wasClean: false }));
@@ -133,7 +128,7 @@ const disp = (e: Event) => {
       };
       const ctl = swc();
       if (!ctl) {
-        
+
         wsState = 3;
         disp(new Event("error"));
         disp(new CloseEvent("close", { code: 1006, wasClean: false }));
@@ -141,7 +136,7 @@ const disp = (e: Event) => {
         ctl.postMessage(
           {
             type: "zl:wsOpen",
-            
+
             url: u.href,
             protocols: protoList,
           },
@@ -151,10 +146,10 @@ const disp = (e: Event) => {
 
       Object.defineProperties(es, {
         readyState: { get: () => wsState },
-        
+
         url: { value: u.href },
         protocol: { get: () => proto },
-        
+
         extensions: { get: () => "" },
         binaryType: {
           get: () => binType,
@@ -179,7 +174,7 @@ const disp = (e: Event) => {
             bufferedBytes += payload.bytes;
           },
         },
-        
+
         bufferedAmount: { get: () => bufferedBytes },
       });
       return es;

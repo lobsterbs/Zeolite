@@ -1,5 +1,3 @@
-
-
 import { applyReemit, mintRoute } from "./mint";
 import { applyCookie } from "./cookie";
 import { applyIsolation } from "./isolation";
@@ -12,30 +10,17 @@ export const NAV = "/__zl_nav__";
 
 export const NAVP = "/__zl_prel__";
 
-
 export const SWEEP_MAX_ELEMENTS = 8192;
 export const SWEEP_MAX_ROOTS = 64;
 
-
 const RW_REALMS = new WeakSet<object>();
 const RW_PRELUDE_DONE = new WeakSet<object>();
-/* #842: guarded docs are tracked module-wide so a realm armed
-   synchronously through the iframe getter is not re-armed (and its
-   fetch hook re-clobbered over page wrappers) by the async MO/load
-   path from another navguard closure. */
 const GUARDED_DOCS = new WeakSet<object>();
-/* #840: also define __zl for sentinel-renamed location reads.
-   #841: alias-receiver location reads (X.window.location -> the
-   Symbol.for("__zlLocation") dispatch key) are installed server-side by
-   zlrw.ts into the rewritten body, so this prelude stays small. */
 const RW_PRELUDE =
   "<script>try{window.__zlAnc=(function(){var w=window;for(;;){var p;try{p=w.parent}catch(e){break}if(!p||p===w)break;try{void p.document}catch(e){break}w=p}return w})()}catch(e){}try{if(!window.__zl){var a=window.__zlAnc;window.__zl=(a&&a.__zl)||window.location}}catch(e){}</script>";
 const RW_SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const RW_SRC_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const RW_TYPE_RE = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-
-
-
 
 function ownOriginPath(v: string, origin: string): string | null {
   let u: URL;
@@ -44,7 +29,7 @@ function ownOriginPath(v: string, origin: string): string | null {
   } catch {
     return null;
   }
-  
+
   return /^https?:$/.test(u.protocol) && u.origin === origin ? u.pathname + u.search : null;
 }
 
@@ -55,7 +40,7 @@ export const navExcluded = (v: string, engPrefix?: string): boolean =>
   v.startsWith("//") ||
   v.startsWith("/__zl_") ||
   v === "/bootstrap.js" ||
-  
+
   v === "/evalrw.js" ||
   v === "/rewriter_wasm.js" ||
   v === "/rewriter_wasm_bg.wasm" ||
@@ -64,18 +49,15 @@ export const navExcluded = (v: string, engPrefix?: string): boolean =>
   v.startsWith("/zl-") ||
   /^[a-z][a-z0-9+.-]*:/i.test(v);
 
-
 export const tokenShaped = (v: string): boolean => {
   const seg = v.split("/")[2] ?? "";
   return /^[\w-]{12,}$/.test(seg);
 };
 
-
 export function navqToken(search: string): string | null {
   const m = /(?:^|[?&])zlNavh=([^&#]+)/.exec(search);
   return m ? m[1] : null;
 }
-
 
 export function makeRel(
   routePath: string | undefined,
@@ -83,7 +65,7 @@ export function makeRel(
   navq?: string | null,
 ): (v: string) => string | null {
   const engPrefix = routePath?.match(/^\/[^\/]+\//)?.[0];
-  
+
   const navArm =
     !!navq &&
     !!routePath &&
@@ -92,7 +74,7 @@ export function makeRel(
     !tokenShaped(routePath) &&
     routePath.indexOf(NAVP + "/") < 0;
   return (v: string): string | null => {
-    
+
     const s = String(v);
     const p = ownOriginPath(s, origin) ?? s;
     if (
@@ -103,7 +85,7 @@ export function makeRel(
       p.indexOf(NAVP + "/") >= 0
     )
       return null;
-    
+
     const cut = p.indexOf("#");
     const body = cut < 0 ? p : p.slice(0, cut);
     const tail = cut < 0 ? "" : p.slice(cut);
@@ -112,12 +94,11 @@ export function makeRel(
       NAVP +
       "/" +
       encodeURIComponent(body) +
-      
+
       (navArm ? "?zlNavh=" + navq + tail : tail)
     );
   };
 }
-
 
 function navB64u(s: string): string {
   let binary = "";
@@ -125,9 +106,8 @@ function navB64u(s: string): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-
 export function navEncode(u: string): string {
-  
+
   const cut = u.indexOf("#");
   const body = cut < 0 ? u : u.slice(0, cut);
   const tail = cut < 0 ? "" : u.slice(cut);
@@ -140,10 +120,10 @@ export function applyNavGuard(
   w: Record<string, unknown>,
   loc: string,
   engineOrigin: string,
-  
+
   site?: string,
 ): void {
-  
+
   const destAbs = (v: string): string | null => {
     let u: URL;
     try {
@@ -155,26 +135,25 @@ export function applyNavGuard(
     if (u.origin === engineOrigin) return null;
     return u.href;
   };
-  /* The synchronous fallback every mint failure degrades to. */
   const rewire = (v: string): string => {
     const d = destAbs(v);
     return d === null ? String(v) : navEncode(d);
   };
-  
+
   let ownRoutePath: string | undefined;
   let ownNavq: string | null = null;
   try {
     const own = new NativeURL(loc);
     ownRoutePath = own.pathname;
-    
+
     ownNavq = navqToken(own.search);
   } catch {
-    
+
   }
   const navRel = makeRel(ownRoutePath, engineOrigin, ownNavq);
-  
+
   const raw = new WeakMap<object, Record<string, string>>();
-  
+
   type Mode = "sync" | "swap" | "defer";
   const mintUp = (
     el: AnyRecord,
@@ -188,7 +167,6 @@ export function applyNavGuard(
       try {
         write(route ?? navEncode(dest));
       } catch {
-        /* a newer write owns the element */
       }
     });
   };
@@ -208,7 +186,7 @@ export function applyNavGuard(
         const rw = raw.get(this)?.[prop];
         if (rw !== undefined) return rw;
         const n = d.get!.call(this);
-        
+
         if (mode === "swap") {
           const v = anchorVirtual(n);
           if (v !== undefined) return v;
@@ -244,7 +222,7 @@ export function applyNavGuard(
   ): void => {
     const O = proto.setAttribute;
     if (typeof O !== "function") return;
-    
+
     proto.setAttribute = function (this: AnyRecord, n: string, v: string) {
       const hit = String(n).toLowerCase() === attr;
       if (!hit) return O.call(this, n, v);
@@ -260,15 +238,14 @@ export function applyNavGuard(
       mintUp(this, attr, s, dest, (r) => O.call(this, n, r));
     };
   };
-  
+
   const safe = (f: () => void) => {
     try {
       f();
     } catch {
-      /* hook stays native */
     }
   };
-  
+
   const FORM_PROTO = w.HTMLFormElement as AnyRecord | undefined;
   const FORM_SET = FORM_PROTO
     ? (FORM_PROTO.prototype.setAttribute as (
@@ -277,7 +254,7 @@ export function applyNavGuard(
         v: string,
       ) => void)
     : undefined;
-  
+
   const table: Array<[AnyRecord | undefined, string, "swap" | "defer", boolean]> = [
     [w.HTMLAnchorElement as AnyRecord, "href", "swap", true],
     [w.HTMLAreaElement as AnyRecord, "href", "swap", true],
@@ -291,7 +268,7 @@ export function applyNavGuard(
     safe(() => guardProp(proto, prop, mode, nav));
     safe(() => guardAttr(proto, prop, mode, nav));
   }
-  
+
   const rewireSrcdocText = (v: string): string =>
     v.replace(
       /(\s(?:href|src|action|formaction|poster|background|cite|data)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/gi,
@@ -301,7 +278,7 @@ export function applyNavGuard(
         return p + rewire(val);
       },
     );
-  
+
   const rewireSrcdoc = (v: string): string => {
     let out = "";
     let last = 0;
@@ -318,7 +295,7 @@ export function applyNavGuard(
   if (IFR) {
     safe(() => guardProp(IFR.prototype, "srcdoc", "sync", false, (_el, v) => rewireSrcdoc(v)));
     safe(() => guardAttr(IFR.prototype, "srcdoc", "sync", false, (_el, v) => rewireSrcdoc(v)));
-    
+
     let ing = false;
     for (const prop of ["contentWindow", "contentDocument"]) {
       safe(() => {
@@ -342,7 +319,7 @@ export function applyNavGuard(
       });
     }
   }
-  
+
   const META = w.HTMLMetaElement as AnyRecord | undefined;
   if (META) {
     const rewireMeta = (el: AnyRecord, v: string): string =>
@@ -355,7 +332,7 @@ export function applyNavGuard(
     safe(() => guardProp(META.prototype, "content", "sync", false, rewireMeta));
     safe(() => guardAttr(META.prototype, "content", "sync", false, rewireMeta));
   }
-  
+
   const sriGuard = (C: AnyRecord | undefined): void => {
     const proto = C && C.prototype;
     if (!proto) return;
@@ -393,11 +370,11 @@ export function applyNavGuard(
     safe(() => {
       w.open = function (this: AnyRecord, u?: string | URL, t?: string, f?: string) {
         const s = u == null ? undefined : typeof u === "string" ? u : u.href;
-        
+
         if (s != null && /^_(top|parent)$/i.test(t ?? "")) {
           const d = destAbs(s);
           if (d !== null && embedPopup(w, d, () => {
-            try { (OW as AnyRecord).call(this, navEncode(d), t, f); } catch { /* refused */ }
+            try { (OW as AnyRecord).call(this, navEncode(d), t, f); } catch {  }
           }, true)) {
             return ((/^_top$/i.test(t ?? "") ? w.top : w.parent) as unknown) ?? null;
           }
@@ -409,22 +386,21 @@ export function applyNavGuard(
         if (s == null) return (OW as AnyRecord).call(this, u, t, f);
         const d = destAbs(s);
         if (!d) return (OW as AnyRecord).call(this, rewire(s), t, f);
-        
+
         try {
           return (OW as AnyRecord).call(this, navEncode(d), t, f);
         } catch {
-          /* a window that refuses the popup stays contained */
           return null;
         }
       };
     });
   }
-  
+
   const AE = w.addEventListener as
     | ((t: string, fn: (e: Event) => void, c?: boolean) => void)
     | undefined;
   if (typeof AE === "function") {
-    
+
     const driven = new WeakSet<object>();
     const drivePopup = (ev: Event): void => {
       const e = ev as MouseEvent;
@@ -452,12 +428,12 @@ export function applyNavGuard(
       }
       const d = destAbs(href);
       if (d === null) return;
-      
+
       ev.preventDefault();
       if (driven.has(n)) return;
       driven.add(n);
       if (popup) {
-        
+
         const rel = String(n.rel ?? "");
         const keepOpener = /(^|\s)opener(\s|$)/i.test(rel);
         const feats = keepOpener ? "" : /no(open|referr)er/i.test(rel) || tgt === "_blank" ? "noopener" : "";
@@ -466,7 +442,6 @@ export function applyNavGuard(
           try {
             (OW as AnyRecord).call(w, navEncode(d), name, feats);
           } catch {
-            /* a window that refuses the popup stays contained */
           }
         }
         setTimeout(() => driven.delete(n));
@@ -486,27 +461,25 @@ export function applyNavGuard(
             const l = tw && (tw.location as { href: string } | undefined);
             if (l) l.href = r;
           } catch {
-            /* a closed or cross-origin window cannot be driven */
           }
         });
       };
-      
+
       embedPopup(w, d, driveNative, true) || driveNative();
     };
     safe(() => AE.call(w, "click", drivePopup, true));
     safe(() => AE.call(w, "auxclick", drivePopup, true));
   }
-  
+
   const loadHooked = new WeakSet<object>();
-  
+
   const armRwRealm = (w0: AnyRecord, engineOrigin: string): void => {
-    
+
     let w = w0;
     try {
       const dv = w0.document && (w0.document as AnyRecord).defaultView;
       if (dv && dv !== w0) w = dv as AnyRecord;
     } catch {
-      /* keep the passed window */
     }
     if (RW_REALMS.has(w) || RW_REALMS.has(w0)) return;
     RW_REALMS.add(w);
@@ -517,7 +490,7 @@ export function applyNavGuard(
         const proto = D && (D.prototype as AnyRecord | undefined);
         if (proto && typeof proto.write === "function") {
           const XHR = w.XMLHttpRequest ?? XMLHttpRequest;
-          
+
           const rwSync = (method: string, url: string, body: string | null): { status: number; text: string } | null => {
             try {
               const x = new XHR();
@@ -534,7 +507,7 @@ export function applyNavGuard(
             const srcM = RW_SRC_RE.exec(attrs);
             const src = srcM ? String(srcM[1] ?? srcM[2] ?? srcM[3] ?? "") : "";
             if (src) {
-              
+
               if (!/^blob:|^data:/i.test(src)) return m;
               const got = rwSync("GET", src, null);
               if (!got || got.status !== 200) return m;
@@ -542,7 +515,6 @@ export function applyNavGuard(
               if (!post || post.status !== 200) return m;
               return "<script>" + rwEsc(post.text) + "</script>";
             }
-            /* Inline body: module and non-JS types stay native. */
             const typeM = RW_TYPE_RE.exec(attrs);
             const type = typeM ? String(typeM[1] ?? typeM[2] ?? typeM[3] ?? "") : "";
             if (type && !/javascript/i.test(type)) return m;
@@ -570,9 +542,8 @@ export function applyNavGuard(
         }
       }
     } catch {
-      /* fail closed: the realm keeps native write */
     }
-    
+
     try {
       const IFR = w.HTMLIFrameElement as AnyRecord | undefined;
       if (IFR) {
@@ -586,16 +557,11 @@ export function applyNavGuard(
             if (!ing) {
               ing = true;
               try {
-                
+
                 const cw = this.contentDocument?.defaultView ?? this.contentWindow;
                 if (cw) armRwRealm(cw as AnyRecord, engineOrigin);
-                /* #842: arm the child's fetch/nav shims now, before any
-                   docwrite'd script installs its own fetch wrapper; the
-                   async MO/load path lands after those scripts and would
-                   install the reemit hook over them as outermost. */
                 guardChild(this);
               } catch {
-                /* cross-origin child: nothing to arm */
               } finally {
                 ing = false;
               }
@@ -611,7 +577,7 @@ export function applyNavGuard(
         }
       }
     } catch {
-      
+
     }
   };
   const guardChild = (el: AnyRecord): void => {
@@ -621,16 +587,15 @@ export function applyNavGuard(
       try {
         el.addEventListener("load", () => guardChild(el));
       } catch {
-        
+
       }
     }
-    
+
     try {
-      
+
       const cw = (el.contentDocument?.defaultView ?? el.contentWindow) as AnyRecord | undefined;
       if (cw) armRwRealm(cw, engineOrigin);
     } catch {
-      /* cross-origin child: nothing to arm */
     }
     const win = el.contentWindow as AnyRecord | undefined;
     let doc: AnyRecord | undefined;
@@ -643,27 +608,27 @@ export function applyNavGuard(
     try {
       if (win.__ZL) return;
     } catch {
-      return; /* cross-origin window: any property access throws */
+      return;
     }
     GUARDED_DOCS.add(doc);
     try {
       applyNavGuard(win, String(doc.baseURI ?? loc), engineOrigin);
-      
+
       let routePath: string | undefined;
       let parentNavq: string | null = null;
       try {
-        
+
         const pu = new NativeURL(loc);
         routePath = pu.pathname;
-        
+
         parentNavq = navqToken(pu.search);
       } catch {
-        
+
       }
       applyReemit(win, routePath, parentNavq);
-      
+
       applySenderShim(win);
-      
+
       if (site) {
         const CP = "zl:" + site + ":";
         const cst = applyStorage(win, CP);
@@ -671,10 +636,9 @@ export function applyNavGuard(
         applyCookie(site, (doc as unknown) as Document);
       }
     } catch {
-      /* a realm that refuses hooks stays native */
     }
   };
-  
+
   const nav = w.navigation as
     | { addEventListener(t: string, fn: (e: unknown) => void): void }
     | undefined;
@@ -689,12 +653,12 @@ export function applyNavGuard(
           preventDefault(): void;
         };
         if (!ev.cancelable || ev.destination?.sameDocument) return;
-        
+
         if (ev.defaultPrevented) return;
         const dest = destAbs(String(ev.destination?.url ?? ""));
         if (dest === null) return;
         ev.preventDefault();
-        
+
         mintRoute(dest, true).then((route) => {
           const target = route ?? navEncode(dest);
           if (!ev.formData) {
@@ -703,11 +667,11 @@ export function applyNavGuard(
           }
           const f = (w.document as Document).createElement("form") as HTMLFormElement;
           f.method = "POST";
-          
+
           if (FORM_SET) FORM_SET.call(f, "action", target);
           else f.action = target;
           f.style.display = "none";
-          
+
           for (const [k, v] of (ev.formData as FormData).entries()) {
             const i = (w.document as Document).createElement("input") as HTMLInputElement;
             i.type = "hidden";
@@ -722,7 +686,7 @@ export function applyNavGuard(
       }),
     );
   }
-  
+
   const F = w.HTMLFormElement as AnyRecord;
   if (F) {
     for (const m of ["submit", "requestSubmit"]) {
@@ -738,7 +702,7 @@ export function applyNavGuard(
       });
     }
   }
-  
+
   const D = w.document as Document | undefined;
   if (D) safe(() => Object.defineProperty(D, "referrer", {
     configurable: true,
@@ -748,11 +712,11 @@ export function applyNavGuard(
           const pvo = (w.parent as unknown as AnyRecord).__zlVO;
           if (typeof pvo === "string" && pvo) return pvo + "/";
         }
-      } catch { /* cross-realm parent: fall through to empty */ }
+      } catch {  }
       return "";
     },
   }));
-  
+
   const MO = w.MutationObserver as
     | (new (cb: (muts: Array<{ type: string; addedNodes: ArrayLike<AnyRecord> }>) => void) => {
         observe(t: AnyRecord, o: AnyRecord): void;
@@ -768,7 +732,7 @@ export function applyNavGuard(
         const r = xf(s);
         if (r !== s && typeof el.setAttribute === "function") el.setAttribute(n, r);
       };
-      
+
       {
         const s0 = typeof el.getAttribute === "function" ? el.getAttribute("src") : null;
         if (typeof s0 === "string" && s0 && typeof el.setAttribute === "function") {
@@ -779,15 +743,14 @@ export function applyNavGuard(
               try {
                 if (el.getAttribute("src") === "") el.setAttribute("src", route ?? navEncode(d));
               } catch {
-                /* the frame left the DOM */
               }
             });
           }
         }
       }
-      
+
       if (tag === "IFRAME") attr("srcdoc", rewireSrcdoc);
-      
+
       guardChild(el);
     };
     const scan = (n: AnyRecord): void => {
@@ -808,7 +771,7 @@ export function applyNavGuard(
       });
       obs.observe(D.documentElement as unknown as AnyRecord, { childList: true, subtree: true });
     });
-    
+
     const ES = w.Element as AnyRecord | undefined;
     const OAS = ES && ES.prototype && ES.prototype.attachShadow;
     if (typeof OAS === "function" && !(OAS as AnyRecord).__zlShadow) {
@@ -821,12 +784,12 @@ export function applyNavGuard(
         ((ES as AnyRecord).prototype.attachShadow as AnyRecord).__zlShadow = true;
       });
     }
-    
+
     if (typeof D.querySelectorAll === "function") {
       const frames = D.querySelectorAll("iframe,frame") as ArrayLike<AnyRecord>;
       for (let i = 0; i < frames.length; i++) guardChild(frames[i]);
     }
-    
+
     if (typeof D.querySelectorAll === "function") {
       let elsLeft = SWEEP_MAX_ELEMENTS;
       let rootsLeft = SWEEP_MAX_ROOTS;
@@ -860,12 +823,10 @@ export function applyNavGuard(
           sweepRoot(root);
         }
       } catch {
-        /* a hostile querySelectorAll never breaks the guard */
       }
     }
   }
-  
-  
+
   safe(() => armRwRealm(w as unknown as AnyRecord, engineOrigin));
   delete w.RTCPeerConnection;
   delete w.webkitRTCPeerConnection;

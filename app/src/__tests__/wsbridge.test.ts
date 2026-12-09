@@ -196,13 +196,12 @@ describe("WsBridge", () => {
     const b = new WsBridge(factory, hooks);
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
-    
+
     p.onmessage?.({ data: { op: "send", data: "early" } });
     expect(sent).toEqual([]);
     handlers[0].h.onopen("chat");
     expect(p.posted).toContainEqual({ ev: "open", protocol: "chat" });
     expect(rec.readies).toHaveLength(1);
-    /* the buffered frame flushed after the open event */
     expect(sent).toEqual(["early"]);
     expect(rec.bytes).toContainEqual({ rx: 0, tx: 5 });
     p.onmessage?.({ data: { op: "send", data: "hi" } });
@@ -268,7 +267,7 @@ describe("WsBridge", () => {
     b.open(p, "wss://auth.example/ws", ["chat"], identity);
     expect(handlers[0].url).toBe("wss://auth.example/ws");
     expect(headerSets[0]).toEqual(identity);
-    
+
     const p2 = fakePort();
     b.open(p2, "wss://plain.example/", []);
     expect(headerSets[1]).toEqual([]);
@@ -292,7 +291,6 @@ describe("WsBridge", () => {
     expect(p2.closed).toBe(true);
   });
 });
-
 
 describe("WsHandle drainAt write-acceptance seam (#546)", () => {
   function drainFactory(drainAt: () => number | null): {
@@ -326,17 +324,17 @@ describe("WsHandle drainAt write-acceptance seam (#546)", () => {
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
     handlers[0]!.h.onopen("");
-    
+
     p.onmessage?.({ data: { op: "send", data: "hello" } });
     expect(drainsOf(p)).toEqual([0]);
-    
+
     accepted = 5;
     p.onmessage?.({ data: { op: "send", data: "x" } });
     expect(drainsOf(p)).toEqual([0, 5]);
     accepted = 6;
     p.onmessage?.({ data: { op: "send", data: "y" } });
     expect(drainsOf(p)).toEqual([0, 5, 1]);
-    
+
     expect(drainsOf(p).reduce((a, c) => a + c, 0)).toBe(6);
   });
 
@@ -348,9 +346,9 @@ describe("WsHandle drainAt write-acceptance seam (#546)", () => {
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
     handlers[0]!.h.onopen("");
-    p.onmessage?.({ data: { op: "send", data: "abc" } }); /* accepted 5 > sent 3 */
+    p.onmessage?.({ data: { op: "send", data: "abc" } });
     expect(drainsOf(p)).toEqual([5]);
-    accepted = 2; /* the transport restarted its counter */
+    accepted = 2;
     p.onmessage?.({ data: { op: "send", data: "d" } });
     expect(drainsOf(p)).toEqual([5, 0]);
     accepted = 9;
@@ -379,7 +377,6 @@ describe("WsHandle drainAt write-acceptance seam (#546)", () => {
     expect(drainsOf(p2)).toEqual([2]);
   });
 });
-
 
 describe("WsBridge keepalive watchdog (#61)", () => {
   afterEach(() => {
@@ -432,7 +429,6 @@ describe("WsBridge keepalive watchdog (#61)", () => {
       ),
     ).toBe(true);
     expect(p.posted).toContainEqual({ ev: "close", code: 1006, clean: false, reason: "keepalive timeout" });
-    /* the watchdog timer died with the connection */
     vi.advanceTimersByTime(5000);
     expect(pings.count).toBe(1);
   });
@@ -445,13 +441,13 @@ describe("WsBridge keepalive watchdog (#61)", () => {
     const p = fakePort();
     b.open(p, "wss://example.com/", []);
     handlers[0].h.onopen("");
-    vi.advanceTimersByTime(1000); /* tick 1: missed = 1 */
-    handlers[0].h.onmessage("x"); /* rx resets */
-    pong(); /* the ping was answered */
-    vi.advanceTimersByTime(1000); /* tick 2: answered -> 0 */
-    vi.advanceTimersByTime(1000); /* tick 3: missed = 1 */
+    vi.advanceTimersByTime(1000);
+    handlers[0].h.onmessage("x");
     pong();
-    vi.advanceTimersByTime(1000); /* tick 4: answered -> 0 */
+    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(1000);
+    pong();
+    vi.advanceTimersByTime(1000);
     expect(b.size).toBe(1);
     expect(pings.count).toBe(4);
   });
@@ -465,7 +461,7 @@ describe("WsBridge keepalive watchdog (#61)", () => {
     b.open(p, "wss://example.com/", []);
     handlers[0].h.onopen("");
     vi.advanceTimersByTime(10000);
-    expect(b.size).toBe(1); /* no timer, no kills: quiet sockets stay open */
+    expect(b.size).toBe(1);
   });
 
   it("clears watchdog timers on closeAll", () => {
@@ -484,7 +480,7 @@ describe("WsBridge keepalive watchdog (#61)", () => {
     expect(b.size).toBe(0);
     expect(pings.count).toBe(2);
     vi.advanceTimersByTime(10000);
-    expect(pings.count).toBe(2); /* no dangling intervals */
+    expect(pings.count).toBe(2);
   });
 });
 

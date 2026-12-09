@@ -1,9 +1,5 @@
-
-
-
 import { NativeURL } from "./anchorshim";
 import { applyPerfStackShim } from "./perfstack";
-
 
 function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): void {
   let zlWin: Record<string, unknown> | undefined;
@@ -37,24 +33,22 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
         return null;
       }
     };
-    
+
     const parentZl = (): Record<string, unknown> | null => {
       try {
         const pz = natParent.__zl as Record<string, unknown> | undefined;
         if (pz && typeof pz.href === "string") return pz;
       } catch {
-        /* cross-origin or sealed parent: native members below */
       }
       return null;
     };
-    
+
     let swAnc: [string, string, string] | null = null;
     if (typeof ancPath === "string" && ancPath.startsWith("/")) {
       try {
         const u = new NativeURL(ancPath, "https://zl-anc.invalid");
         swAnc = [u.pathname, u.search, u.hash];
       } catch {
-        /* unparseable: no payload */
       }
     }
     const pPath = (): string => {
@@ -70,7 +64,7 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
       return natParentLoc.pathname + natParentLoc.search + natParentLoc.hash;
     };
     const hostOf = (vo: string): string => vo.slice(vo.indexOf("//") + 2);
-    
+
     const zlLoc = {
       get href(): string {
         const vo = voOf();
@@ -153,7 +147,7 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
     zlWin.parent = zlWin;
     zlWin.top = zlWin;
   } catch {
-    return; 
+    return;
   }
   try {
     Object.defineProperty(w, "__zlAnc", {
@@ -162,10 +156,8 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
       enumerable: false,
     });
   } catch {
-    /* a sealed realm keeps native eval renames only */
   }
 }
-
 
 const RENAME_TOKENS =
   /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
@@ -179,33 +171,31 @@ export function applyEvalShim(
   evalShimRenamer?: "on" | "off",
   evalRewrite?: "on" | "off",
   evalSentinel?: "on" | "off",
-  
+
   ancPath?: string,
 ): void {
-  
+
   if (originMode !== "virtual") return;
-  
+
   try {
     const zl = (w as { __ZL?: { perfStack?: string } }).__ZL;
     if (zl && zl.perfStack === "on") applyPerfStackShim(w);
   } catch {
-    /* unreadable init: the seam stays off */
   }
   const pageShim = evalShim === "on";
-  
+
   if (!pageShim && evalShimRenamer !== "on" && evalRewrite !== "on") return;
-  if (w.__zlEvalShim) return; /* once per realm */
-  
+  if (w.__zlEvalShim) return;
+
   try {
     const NP = (w as { Navigator?: { prototype?: Record<string, unknown> } }).Navigator
       ?.prototype as Record<string, unknown> | undefined;
     if (NP && "bluetooth" in NP) delete NP.bluetooth;
   } catch {
-    /* a sealed prototype keeps the API: fail-closed */
   }
   const nat = w.eval;
   if (typeof nat !== "function") return;
-  
+
   let src = "";
   try {
     const cs = (w.document as { currentScript?: { src?: string } } | undefined)?.currentScript;
@@ -214,7 +204,7 @@ export function applyEvalShim(
     return;
   }
   if (!src) return;
-  
+
   if (evalRewrite === "on") {
     const stub = (a: unknown): unknown => a;
     try {
@@ -227,11 +217,10 @@ export function applyEvalShim(
       try {
         w.__zlRG = stub;
       } catch {
-        /* sealed realm: the lane fails closed */
       }
     }
   }
-  
+
   try {
     const doc = w.document as
       | {
@@ -258,23 +247,21 @@ export function applyEvalShim(
       }
     }
   } catch {
-    
+
   }
   try {
     load(new URL("evalrw.js", src).href).catch(() => {});
   } catch {
-    return; /* no dynamic import in the realm: stay native */
+    return;
   }
-  
+
   let frame = false;
   try {
     const t = (w as { top?: unknown }).top;
     frame = t !== undefined && w !== t;
   } catch {
-    /* sealed: top mode */
   }
-  
-  
+
   let remintCP: ((name: string, rules: unknown) => { createScript?: (s: unknown) => unknown } | undefined) | undefined;
   try {
     const tt0 = (w as { trustedTypes?: { createPolicy?: unknown } }).trustedTypes;
@@ -282,14 +269,13 @@ export function applyEvalShim(
       remintCP = tt0.createPolicy.bind(tt0) as typeof remintCP;
     }
   } catch {
-    /* unreadable factory: the re-mint lane fails closed */
   }
   let remintPolicy: { createScript: (s: unknown) => unknown } | null | undefined;
-  
+
   let remintSeq = 0;
   try {
     const tt = (w as { trustedTypes?: Record<string, unknown> }).trustedTypes;
-    
+
     if ((pageShim || evalProxy === "on") && tt && typeof tt.createPolicy === "function") {
       const natCP = tt.createPolicy.bind(tt);
       const wrappedCP = new Proxy(tt.createPolicy, {
@@ -308,7 +294,7 @@ export function applyEvalShim(
               try {
                 renamed = rg(src, frame);
               } catch {
-                return Reflect.apply(natCS, policy, csArgs); /* fail closed */
+                return Reflect.apply(natCS, policy, csArgs);
               }
               try {
                 return Reflect.apply(natCS, policy, [renamed, ...csArgs.slice(1)]);
@@ -326,13 +312,13 @@ export function applyEvalShim(
           });
         },
       });
-      
+
       Object.defineProperty(tt, "createPolicy", { value: wrappedCP, configurable: true });
     }
   } catch {
-    
+
   }
-  
+
   try {
     const natF = w.Function as ((...a: unknown[]) => unknown) | undefined;
     if (pageShim && typeof natF === "function") {
@@ -341,7 +327,7 @@ export function applyEvalShim(
         if (typeof rg !== "function") return args;
         for (let i = 0; i + 1 < args.length; i++) {
           if (typeof args[i] !== "string" || RENAME_TOKENS.test(args[i] as string)) {
-            return args; /* a shadowing parameter list stays native */
+            return args;
           }
         }
         const body = args[args.length - 1];
@@ -350,7 +336,7 @@ export function applyEvalShim(
         try {
           renamed = rg(body, frame);
         } catch {
-          return args; /* fail closed */
+          return args;
         }
         return args.slice(0, -1).concat(renamed);
       };
@@ -385,10 +371,9 @@ export function applyEvalShim(
       });
     }
   } catch {
-    
+
   }
-  
-  
+
   if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w, ancPath);
   if (evalProxy !== "on") return;
   const wrapped = new Proxy(nat, {
@@ -398,7 +383,7 @@ export function applyEvalShim(
         | undefined;
       const s = args[0];
       if (typeof s !== "string") {
-        
+
         try {
           const tt = (w as { trustedTypes?: { isScript?: (v: unknown) => boolean } }).trustedTypes;
           if (
@@ -412,7 +397,7 @@ export function applyEvalShim(
             const renamed = rg(src, frame, w.__zlAnc !== undefined);
             if (remintPolicy === undefined) {
               try {
-                
+
                 const p = remintCP("__zl_rg_" + ++remintSeq, {
                   createScript: (x: unknown) => x,
                 });
@@ -421,7 +406,7 @@ export function applyEvalShim(
                     ? (p as { createScript: (s: unknown) => unknown })
                     : null;
               } catch {
-                remintPolicy = null; /* policy name rejected: passthrough */
+                remintPolicy = null;
               }
             }
             if (remintPolicy) {
@@ -429,7 +414,6 @@ export function applyEvalShim(
               try {
                 return Reflect.apply(target, w, [minted, ...args.slice(1)]);
               } catch (e) {
-                /* same parse-only fallback contract as the string lane */
                 if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
                 throw e;
               }
@@ -441,25 +425,25 @@ export function applyEvalShim(
       if (typeof rg !== "function") {
         return Reflect.apply(target, w, args);
       }
-      
+
       if (!RENAME_TOKENS.test(s)) return Reflect.apply(target, w, args);
       let renamed: string;
       try {
-        
+
         renamed = rg(s, frame, w.__zlAnc !== undefined);
       } catch {
-        return Reflect.apply(target, w, args); /* fail closed */
+        return Reflect.apply(target, w, args);
       }
       try {
         return Reflect.apply(target, w, [renamed, ...args.slice(1)]);
       } catch (e) {
-        
+
         if (e instanceof SyntaxError) return Reflect.apply(target, w, args);
         throw e;
       }
     },
   });
-  
+
   try {
     Object.defineProperty(w, "__zlEvalShim", { value: true, configurable: true });
   } catch {
@@ -468,11 +452,10 @@ export function applyEvalShim(
   try {
     w.eval = wrapped;
   } catch {
-    /* a non-writable realm global keeps native eval */
     try {
       Object.defineProperty(w, "__zlEvalShim", { value: false, configurable: true });
     } catch {
-      
+
     }
   }
 }

@@ -1,9 +1,6 @@
-
-
 import type { ScopedStorages } from "./storage";
 import { applyCookieStore } from "./cookiestore";
 
-/* The real channel the wrapper forwards to. */
 interface RealChannel {
   onmessage: ((ev: MessageEvent) => unknown) | null;
   onmessageerror: ((ev: MessageEvent) => unknown) | null;
@@ -21,8 +18,7 @@ export function applyIsolation(
   P: string,
   st: ScopedStorages,
 ): void {
-  /* ---- storage events ---------------------------------------------- */
-  
+
   if (st.installed) {
     const add = w.addEventListener as
       | ((t: string, l: unknown, o?: unknown) => void)
@@ -31,7 +27,7 @@ export function applyIsolation(
       | ((t: string, l: unknown, o?: unknown) => void)
       | undefined;
     if (typeof add === "function" && typeof rem === "function") {
-      
+
       type Reg = { h: StorageHandler; once: boolean };
       const handlers = new Map<unknown, Map<boolean, Reg>>();
       const capOf = (o?: unknown): boolean =>
@@ -47,7 +43,7 @@ export function applyIsolation(
       };
       let onstorage: StorageHandler | null = null;
       const wrappedAdd = (t: string, l: unknown, o?: unknown): void => {
-        
+
         if (t === "storage") {
           const h: StorageHandler | null =
             typeof l === "function"
@@ -71,7 +67,7 @@ export function applyIsolation(
               try {
                 sig.addEventListener("abort", () => drop(l, cap));
               } catch {
-                
+
               }
             }
             return;
@@ -86,7 +82,7 @@ export function applyIsolation(
         }
         rem(t, l, o);
       };
-      
+
       let interceptOk = true;
       try {
         Object.defineProperty(w, "addEventListener", {
@@ -114,10 +110,10 @@ export function applyIsolation(
           configurable: true,
         });
       } catch {
-        
+
       }
       if (interceptOk) {
-        
+
         add("storage", (ev: Event) => {          const e = ev as StorageEvent;
           if (
             typeof e.key !== "string" ||
@@ -146,14 +142,13 @@ export function applyIsolation(
           try {
             fake = new StorageEvent("storage", init);
           } catch {
-            
+
             fake = { type: "storage", ...init } as unknown as StorageEvent;
           }
           if (onstorage) {
             try {
               onstorage(fake);
             } catch {
-              /* a page handler threw: not ours to surface */
             }
           }
           for (const [l, byCap] of [...handlers.entries()]) {
@@ -161,21 +156,19 @@ export function applyIsolation(
               try {
                 reg.h(fake);
               } catch {
-                /* ditto */
               }
               if (reg.once) drop(l, cap);
             }
           }
         });
       } else {
-        
+
         try {
           Object.defineProperty(w, "addEventListener", {
             value: add,
             configurable: true,
           });
         } catch {
-          /* nothing more to try */
         }
         try {
           Object.defineProperty(w, "removeEventListener", {
@@ -183,13 +176,11 @@ export function applyIsolation(
             configurable: true,
           });
         } catch {
-          /* nothing more to try */
         }
       }
     }
   }
 
-  /* ---- window.name --------------------------------------------------- */
   {
     const SS = st.scopedSession;
     if (SS) {
@@ -199,17 +190,15 @@ export function applyIsolation(
         const cur = SS.getItem(KEY);
         nm = cur ?? "";
         if (cur === null) {
-          
+
           try {
             const fe = (w as { frameElement?: Element | null }).frameElement;
             const attr = fe?.getAttribute("name") ?? "";
             if (attr) nm = attr;
           } catch {
-            /* frameElement unreadable (cross-origin): empty start */
           }
         }
       } catch {
-        /* storage threw: name starts empty */
       }
       try {
         Object.defineProperty(w, "name", {
@@ -219,32 +208,29 @@ export function applyIsolation(
             try {
               SS.setItem(KEY, nm);
             } catch {
-              /* quota: the in-memory value still holds */
             }
           },
           configurable: true,
         });
       } catch {
-        /* read-only: window.name stays native (documented) */
       }
     }
   }
 
-  /* ---- BroadcastChannel ----------------------------------------------- */
   {
     const BC = w.BroadcastChannel as
       | (new (name: string) => RealChannel)
       | undefined;
     if (typeof BC === "function") {
-      
+
       const BCtor: new (name: string) => RealChannel = BC;
-      
+
       class ScopedChannel extends BCtor {
         private readonly visible: string;
         constructor(name: string) {
           super(P + name);
           this.visible = name;
-          
+
           Object.defineProperty(this, "name", {
             configurable: true,
             get: () => this.visible,
@@ -257,17 +243,13 @@ export function applyIsolation(
           configurable: true,
         });
       } catch {
-        /* read-only: channels stay native (documented) */
       }
     }
   }
 
-  /* ---- cookieStore ----------------------------------------------------- */
-  
   try {
     delete (w as unknown as Record<string, unknown>).cookieStore;
   } catch {
-    /* not configurable: the defineProperty below may still apply */
   }
   try {
     const store = applyCookieStore(P.slice(3, -1), w);
@@ -275,13 +257,11 @@ export function applyIsolation(
       Object.defineProperty(w, "cookieStore", {
         get: () => store,
         set: () => {
-          /* native cookieStore is a readonly accessor: ignore writes */
         },
         configurable: true,
         enumerable: true,
       });
     }
   } catch {
-    /* read-only: stays native (documented) */
   }
 }

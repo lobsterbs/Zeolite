@@ -1,6 +1,5 @@
 import { swc } from "./siteid";
 
-
 export function pageErrHandler(): (ev: Event) => void {
   let n = 0;
   const f = (k: string, m: unknown, at: string, st: unknown): void => {

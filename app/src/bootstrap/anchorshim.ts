@@ -1,12 +1,8 @@
-
-
 import { controlQuery } from "./controlquery";
 
 type AnyRecord = Record<string, any>;
 
-
 export const NativeURL = URL;
-
 
 const memo = new Map<string, string>();
 const MEMO_MAX = 512;
@@ -20,7 +16,6 @@ const SCAN_DEBOUNCE = 200;
 const HARVEST_RE = /(?:https?:\/\/|\/zl\/)[^\s"'`<>{}\\]+/g;
 
 const harvested = new WeakSet<AnyRecord>();
-
 
 function routeShaped(v: string): boolean {
   try {
@@ -36,7 +31,6 @@ function memoSet(k: string, v: string): void {
   if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
 }
 
-
 let realm: AnyRecord | null = null;
 
 let nativeGetAttr: ((this: AnyRecord, n: string) => string | null) | null = null;
@@ -50,7 +44,6 @@ function scheduleScan(): void {
     scan();
   }, SCAN_DEBOUNCE);
 }
-
 
 function scan(): void {
   scanning = true;
@@ -68,7 +61,7 @@ function scan(): void {
       if (!a || elMemo.get(n)?.attr === a) continue;
       if (batch.size >= BATCH_MAX) { more = true; break; }
       let abs = a;
-      try { abs = new NativeURL(a, w!.location.href).href; } catch { /* keep raw */ }
+      try { abs = new NativeURL(a, w!.location.href).href; } catch {  }
       for (const r of new Set([a, abs])) {
         if (!routeShaped(r)) continue;
         const hit = memo.get(r);
@@ -76,7 +69,7 @@ function scan(): void {
         else if (!inflight.has(r)) { batch.add(r); rows.push([n, a, r]); }
       }
     }
-    
+
     for (const n of doc.querySelectorAll("script:not([src])") as Iterable<AnyRecord>) {
       if (harvested.has(n)) continue;
       const t = typeof n.textContent === "string" ? n.textContent : "";
@@ -95,7 +88,6 @@ function scan(): void {
     });
   } finally { scanning = false; }
 }
-
 
 function decodeBatch(
   routes: string[],
@@ -121,12 +113,11 @@ function decodeBatch(
       memoSet(uniq[i], typeof dst === "string" ? dst : "");
       if (fill) fill(uniq[i], typeof dst === "string" ? dst : null);
     }
-    
+
     if (more) scheduleScan();
   });
 
 }
-
 
 export function anchorVirtual(v: string): string | undefined {
   const hit = memo.get(v);
@@ -137,7 +128,6 @@ export function anchorVirtual(v: string): string | undefined {
   return undefined;
 }
 
-
 export function applyAnchorShim(w: Record<string, unknown>): void {
   realm = w as AnyRecord;
   const doc = (w as AnyRecord).document as AnyRecord | undefined;
@@ -146,7 +136,7 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
       try {
         (w as AnyRecord).addEventListener("DOMContentLoaded", scheduleScan, { once: true });
       } catch {
-        
+
       }
     } else {
       scheduleScan();
@@ -162,7 +152,7 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
         subtree: true, attributes: true, attributeFilter: ["href"],
       });
     } catch {
-      
+
     }
   }
   const ES = (w as AnyRecord).Element as AnyRecord | undefined;
@@ -179,7 +169,7 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
     }
     return v;
   };
-  
+
   for (const C of [(w as AnyRecord).HTMLAnchorElement, (w as AnyRecord).HTMLAreaElement]) {
     const hp = C && C.prototype;
     if (!hp) continue;
@@ -193,7 +183,7 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
     }
     if (Object.getOwnPropertyDescriptor(hp, "toString")?.value) hp.toString = function(this: AnyRecord) { return String(this.href); };
   }
-  
+
   const SAE = (w as AnyRecord).SVGAElement as AnyRecord | undefined;
   if (SAE && SAE.prototype) {
     const sd = Object.getOwnPropertyDescriptor(SAE.prototype, "href");
@@ -215,7 +205,6 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
               try {
                 raw.baseVal = x;
               } catch {
-                /* a refused write stays native */
               }
             },
             get animVal() {
@@ -228,7 +217,6 @@ export function applyAnchorShim(w: Record<string, unknown>): void {
   }
 }
 
-
 export function urlVirtual(v: string): string | undefined {
   const hit = memo.get(v);
   if (hit !== undefined) return hit === "" ? undefined : hit;
@@ -236,7 +224,6 @@ export function urlVirtual(v: string): string | undefined {
   decodeBatch([v], false);
   return undefined;
 }
-
 
 export function applyUrlShim(w: Record<string, unknown>): void {
   const NU = (w as AnyRecord).URL as
@@ -253,7 +240,7 @@ export function applyUrlShim(w: Record<string, unknown>): void {
   } as AnyRecord;
   Wrapped.__zlUrlWrap = true;
   const rec = NU as unknown as AnyRecord;
-  
+
   for (const k of Object.getOwnPropertyNames(rec)) {
     if (k === "prototype" || k === "length" || k === "name") continue;
     const fn = rec[k];
@@ -275,6 +262,6 @@ export function applyUrlShim(w: Record<string, unknown>): void {
       }
     };
   }
-  try { Wrapped.prototype = rec.prototype; } catch { /* a locked prototype keeps the wrapper's own */ }
+  try { Wrapped.prototype = rec.prototype; } catch {  }
   (w as AnyRecord).URL = Wrapped;
 }

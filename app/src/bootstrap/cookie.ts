@@ -1,7 +1,4 @@
-
-
 import { swc } from "./siteid";
-
 
 export function deletionShaped(v: string): boolean {
   let maxAge: number | null = null;
@@ -21,16 +18,14 @@ export function deletionShaped(v: string): boolean {
 }
 
 export function applyCookie(site: string, doc: Document = document): void {
-/* ---- document.cookie (virtual, per-origin) ------------------------ */
-
 
 {
  const ctl = swc();
  if (ctl && site) {
  let cur = "";
- 
+
  let lastAsk = 0;
- 
+
  const ch = new MessageChannel();
  ch.port1.onmessage = (ev) => {
  const d = ev.data as { cookie?: string };
@@ -39,7 +34,7 @@ export function applyCookie(site: string, doc: Document = document): void {
  ctl.postMessage({ type: "zl:docCookie" }, [ch.port2]);
  const sy = (set?: string) => ch.port1.postMessage({ set });
  try {
- 
+
  Object.defineProperty(doc, "cookie", {
  configurable: true,
  get: () => {
@@ -59,16 +54,15 @@ export function applyCookie(site: string, doc: Document = document): void {
  const keep = (cur ? cur.split("; ") : []).filter(
  (p) => p.slice(0, p.indexOf("=")) !== name,
  );
- 
+
  if (!deletionShaped(v)) keep.push(name + "=" + val);
  cur = keep.join("; ");
  sy(v);
  },
  });
  sy();
- } catch { /* non-configurable: cookie stays native */ }
+ } catch {  }
  }
 }
-
 
 }

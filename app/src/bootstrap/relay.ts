@@ -1,21 +1,17 @@
-
-
 import { swShimApply } from "../swshim";
 import { NativeURL } from "./anchorshim";
 import { controlQuery } from "./controlquery";
 import { swc } from "./siteid";
-
 
 const isWrapper = (d: unknown): boolean =>
  !!d &&
  typeof d === "object" &&
  ((d as { zl?: unknown }).zl === "ws" || (d as { zl?: unknown }).zl === "mint");
 
-
 export const tapChannel = (t: Worker | MessagePort): void => {
  const nativeAdd = t.addEventListener.bind(t) as (...a: unknown[]) => void;
  const nativeRemove = t.removeEventListener.bind(t) as (...a: unknown[]) => void;
- 
+
  const wrapped = new WeakMap<object, Map<boolean, EventListener>>();
  const capOf = (o: unknown): boolean =>
   !!o && (typeof o === "object" ? !!(o as { capture?: unknown }).capture : true);
@@ -25,7 +21,7 @@ export const tapChannel = (t: Worker | MessagePort): void => {
   if (app && !isWrapper((ev as MessageEvent).data)) {
    try {
     app.call(t, ev as MessageEvent);
-   } catch { /* contained, like a native handler */ }
+   } catch {  }
   }
  };
  Object.defineProperty(t, "onmessage", {
@@ -42,7 +38,7 @@ export const tapChannel = (t: Worker | MessagePort): void => {
    }
   },
  });
- 
+
  const isListener = (l: unknown): l is object =>
   typeof l === "function" ||
   (!!l && typeof (l as { handleEvent?: unknown }).handleEvent === "function");
@@ -80,13 +76,12 @@ export const tapChannel = (t: Worker | MessagePort): void => {
  } as unknown as (...a: unknown[]) => void;
 };
 
-
 export const zlBwUrl = (origin: string, site: string, base: string): string =>
  origin + "/zl-bw/?c=" + encodeURIComponent(JSON.stringify({ s: site, b: base }));
 
 export const zlBlobWrapSource = (kind: "classic" | "module", preludeUrl: string, text: string): string =>
  kind === "module"
-  
+
   ? "import " + JSON.stringify(preludeUrl) + ";\n" + text +
     "\n;try{URL.revokeObjectURL(self.location.href)}catch{}"
   : "importScripts(" + JSON.stringify(preludeUrl) + ");\n" + text;
@@ -101,8 +96,6 @@ export const zlSyncBlobText = (u: string): string | null => {
   return null;
  }
 };
-
-
 
 let zlNatFetch: ((u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>) | null = null;
 export const zlBwSetFetchForTests = (f: unknown): void => {
@@ -154,7 +147,7 @@ export const zlBwPreludeText = (preludeUrl: string): string | null => {
   zlBwPreludeStore(preludeUrl, t);
   return t;
  }
- 
+
  void zlBwPreludeWarm(preludeUrl);
  return null;
 };
@@ -164,7 +157,6 @@ export const zlBwPreludeClearForTests = (): void => {
  zlBwPreludeInflight.clear();
  zlNatFetch = null;
 };
-
 
 export const zlBlobWrapInlineSource = (kind: "classic" | "module", preludeText: string, text: string): string =>
  kind === "module"
@@ -186,7 +178,7 @@ export const zlWrapWorkerUrl = (
 ): string | null => {
  if (typeof u !== "string" || !u.startsWith("blob:")) return null;
  if (!site) return null;
- 
+
  const ctl = swc();
  if (!ctl || typeof ctl.scriptURL !== "string") return null;
  let origin = "";
@@ -203,7 +195,7 @@ export const zlWrapWorkerUrl = (
  const preludeUrl = zlBwUrl(origin, site, base);
  let preludeText = zlBwPreludeText(preludeUrl);
  if (preludeText === null && base !== pageUrl) {
-  
+
   preludeText = zlBwPreludeText(zlBwUrl(origin, site, pageUrl));
  }
  const src = preludeText !== null
@@ -228,7 +220,7 @@ try {
    zlNatFetch = wf.bind(w) as (u: string, i?: unknown) => Promise<{ ok: boolean; text(): Promise<string> }>;
   }
  }
-} catch { /* best effort: the warm falls back to globalThis.fetch */ }
+} catch {  }
 
 try {
  const ctl0 = swc();
@@ -236,10 +228,7 @@ try {
  if (ctl0 && typeof ctl0.scriptURL === "string" && b0) {
   void zlBwPreludeWarm(zlBwUrl(new URL(ctl0.scriptURL).origin, site, b0));
  }
-} catch { /* best effort: the first wrap re-kicks the warm */ }
-
-/* ---- worker WebSocket relay + serviceWorker shim ------------------- */
-
+} catch {  }
 
 const relay = (e: MessageEvent) => {
  const d = e.data as { zl?: string; msg?: unknown };
@@ -247,10 +236,10 @@ const relay = (e: MessageEvent) => {
     const ctl = swc();
  if (ctl) ctl.postMessage(d.msg, e.ports as unknown as MessagePort[]);
  else {
- 
+
  const p = e.ports[0];
  if (p) {
- 
+
  if (d.zl === "mint") p.postMessage({ ok: false, error: "no controller" });
  else p.postMessage({ ev: "error", code: 1006, clean: false });
  p.close();
@@ -265,18 +254,17 @@ const windowRelay = (e: MessageEvent) => {
 };
 addEventListener("message", windowRelay);
 
-
 {
- 
+
  type SWArg = string | { name?: string; type?: string; credentials?: string };
- 
+
  const swBlobWrapCache = new Map<string, string>();
  const OSW = w.SharedWorker as (new (u: string, o?: SWArg) => SharedWorker) | undefined;
  if (OSW) {
  const SWC: new (u: string, o?: SWArg) => SharedWorker = OSW;
  class ZlSharedWorker extends SWC {
   constructor(u: string, o?: SWArg) {
-   
+
    const mode = typeof o === "object" && o ? o.type ?? "classic" : "classic";
    const credentials = typeof o === "object" && o ? o.credentials ?? "same-origin" : "same-origin";
    const suffix = "\u0000zl:" + site + ":" + mode + ":" + credentials;
@@ -297,10 +285,9 @@ addEventListener("message", windowRelay);
  }
  try {
  w.SharedWorker = ZlSharedWorker;
- } catch { /* read-only: shared workers stay unrelayed */ }
+ } catch {  }
  }
 }
-
 
 {
  const OW = w.Worker as (new (u: string, o?: WorkerOptions) => Worker) | undefined;
@@ -312,29 +299,26 @@ addEventListener("message", windowRelay);
    super(wrapped ?? u, o);
    this.addEventListener("message", relay);
    tapChannel(this);
-   
+
    if (wrapped && (!o || o.type !== "module")) {
     try {
      URL.revokeObjectURL(wrapped);
-    } catch { /* best effort */ }
+    } catch {  }
    }
   }
  }
  try {
  w.Worker = ZlWorker;
- } catch { /* read-only: dedicated workers stay unrelayed */ }
+ } catch {  }
  }
 }
-
-
 
 {
  const NS = (navigator as { serviceWorker?: unknown }).serviceWorker;
  if (NS && site) {
   const LS = w.localStorage as unknown as Storage;
   const K = "swreg";
-  
-  
+
   const swEngOrigin = (() => {
     try {
       return new NativeURL(pageUrl).origin;
@@ -368,6 +352,5 @@ addEventListener("message", windowRelay);
   );
  }
 }
-
 
 }

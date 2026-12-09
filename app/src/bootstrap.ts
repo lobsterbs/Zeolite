@@ -1,5 +1,3 @@
-
-
 import { fnv1a, hideInitMark, pageOrigin } from "./bootstrap/siteid";
 import { applyStorage } from "./bootstrap/storage";
 import { applyIsolation } from "./bootstrap/isolation";
@@ -29,7 +27,6 @@ const site = ZL.site || fnv1a(pageOrigin(document.baseURI) || "unknown");
 
 const P = "zl:" + site + ":";
 
-
 runShim("lazy", applyLazy, w);
 const st = runShim("storage", applyStorage, w, P) as ReturnType<typeof applyStorage>;
 runShim("cookie", applyCookie, site);
@@ -45,9 +42,7 @@ runShim("anchor", applyAnchorShim, w);
 runShim("url", applyUrlShim, w);
 runShim("findload", applyFindLoad, w);
 
-
 runShim("postmsg", applyPostMessage, w, ZL.rawFrame === "on");
-/* #130: virtual-origin marker + message-event origin filter. */
 runShim("vorigin", applyVirtualOrigin, w);
 
 runShim("vloc", applyVloc, w, ZL.vpath, ZL.locationOrigin, ZL.queryRoutes === "on");
@@ -71,7 +66,6 @@ runShim("chrome", () => {
           value: function (): void {},
         });
       } catch {
-        /* sealed chrome object: keep the native key set */
       }
     }
   }
@@ -79,7 +73,6 @@ runShim("chrome", () => {
 });
 
 runShim("locmap", applyLocMap, w);
-
 
 runShim("evalshim", applyEvalShim, w, ZL.locationOrigin, ZL.evalShim, ZL.evalProxy, undefined, ZL.evalShimRenamer, ZL.evalRewrite, ZL.evalSentinel, ZL.ancPath);
 

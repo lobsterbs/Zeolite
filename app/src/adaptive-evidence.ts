@@ -1,5 +1,3 @@
-
-
 import { ZEOLITE_VERSION } from "./swstate";
 
 export interface AdaptiveOriginEvidence {
@@ -11,7 +9,7 @@ export interface AdaptiveOriginEvidence {
   bodyPassFailures: number;
   failureTraces: string[];
   demotionsServed: number;
-  
+
   upstream3xx: number;
   upstream4xx: number;
   upstream5xx: number;
@@ -22,7 +20,6 @@ export interface AdaptiveOriginEvidence {
   lastSeen: number;
 }
 
-
 export type ServeFailureClass =
   | "UPSTREAM_3XX"
   | "UPSTREAM_4XX"
@@ -30,7 +27,6 @@ export type ServeFailureClass =
   | "CHALLENGE_PAGE"
   | "TRANSPORT_ERROR"
   | "REWRITE_STAGE_ERROR";
-
 
 export function classifyServeFailure(
   status: number | null,
@@ -46,7 +42,6 @@ export function classifyServeFailure(
   return "UPSTREAM_5XX";
 }
 
-
 const MAX_ORIGINS = 512;
 const MAX_TRACES = 8;
 const CORROBORATE_FAILURES = 3;
@@ -56,11 +51,9 @@ export const ADAPTIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const evidence = new Map<string, AdaptiveOriginEvidence>();
 let dropped = 0;
 
-
 let stampedVersion: string | null = null;
 let versionResets = 0;
 let versionSource: () => string = () => ZEOLITE_VERSION;
-
 
 export function adaptiveEvidenceVersionForTests(v: string | null): void {
   versionSource = v === null ? () => ZEOLITE_VERSION : () => v;
@@ -121,7 +114,6 @@ function entry(origin: string): AdaptiveOriginEvidence {
   return e;
 }
 
-
 export function recordJsServeOutcome(
   target: string,
   o: { specifierChanged: boolean; literalChanged: boolean; literalSkipped: boolean },
@@ -135,7 +127,6 @@ export function recordJsServeOutcome(
   if (!o.specifierChanged && !o.literalChanged && !o.literalSkipped) e.provenUnchanged++;
 }
 
-
 export function recordBodyPassFailure(target: string, traceId: string): void {
   const h = hostOf(target);
   if (!h) return;
@@ -146,7 +137,6 @@ export function recordBodyPassFailure(target: string, traceId: string): void {
     e.failureTraces.push(traceId);
   }
 }
-
 
 export function recordServeFailure(target: string, cls: ServeFailureClass | null): void {
   if (!cls) return;
@@ -161,7 +151,6 @@ export function recordServeFailure(target: string, cls: ServeFailureClass | null
   else e.rewriteStageErrors++;
 }
 
-
 export function literalPassDemotion(target: string): boolean {
   versionGate();
   const h = hostOf(target);
@@ -175,19 +164,16 @@ export function literalPassDemotion(target: string): boolean {
   return e.bodyPassFailures >= CORROBORATE_FAILURES && e.failureTraces.length >= CORROBORATE_TRACES;
 }
 
-
 export function noteDemotionServed(target: string): void {
   const h = hostOf(target);
   if (!h) return;
   entry(h).demotionsServed++;
 }
 
-
 export const NATIVE_CANDIDATE_MIN_SERVES = 20;
 function isNativeCandidate(e: AdaptiveOriginEvidence): boolean {
   return e.observed >= NATIVE_CANDIDATE_MIN_SERVES && e.provenUnchanged === e.observed && e.bodyPassFailures === 0;
 }
-
 
 export function adaptiveEvidenceSnapshot(): {
   version: string;
@@ -203,7 +189,6 @@ export function adaptiveEvidenceSnapshot(): {
   }
   return { version: versionSource(), origins: evidence.size, dropped, versionResets, entries: Array.from(evidence.values(), (e) => ({ ...e, nativeCandidate: isNativeCandidate(e) })) };
 }
-
 
 export function adaptiveEvidenceReset(): void {
   evidence.clear();

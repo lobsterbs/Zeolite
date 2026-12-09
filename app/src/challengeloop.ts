@@ -1,4 +1,3 @@
-
 import { DIAG } from "./diag";
 
 export const CHALLENGE_LOOP_WINDOW_MS = 60_000;
@@ -14,7 +13,6 @@ export interface ChallengeServe {
 
 let serves: ChallengeServe[] = [];
 const lastWarn = new Map<string, number>();
-
 
 export function challengeLoopVerdict(
   windowServes: ChallengeServe[],
@@ -38,7 +36,7 @@ export function recordChallengeServeAt(
   if (serves.length > CHALLENGE_LOOP_CAP) serves = serves.slice(-CHALLENGE_LOOP_CAP);
   const verdict = challengeLoopVerdict(serves, host, now);
   if (!verdict || !clientId) return;
-  
+
   const last = lastWarn.get(host);
   if (last !== undefined && now - last <= CHALLENGE_LOOP_WINDOW_MS) return;
   lastWarn.set(host, now);
@@ -73,7 +71,6 @@ export function recordChallengeServe(
   recordChallengeServeAt(host, clientId, provider, Date.now());
 }
 
-/* Test seam: reset the window between tests. */
 export function challengeLoopResetForTests(): void {
   serves = [];
   lastWarn.clear();

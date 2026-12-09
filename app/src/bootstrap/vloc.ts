@@ -1,21 +1,15 @@
-
-
 import { NAVP } from "./navguard";
 import { NativeURL } from "./anchorshim";
 import { swc } from "./siteid";
 
-
 const NAVH = "/__zl_navh__";
 
-
 const NAVQ = "zlNavh";
-
 
 const escapeLeading = (p: string): string =>
   p.replace(/^(\/)(\/+)/, (_s: string, one: string, rest: string) => one + "%2F".repeat(rest.length));
 const restoreLeading = (p: string): string =>
   p.replace(/^\/((?:%2F)+)/, (_all: string, run: string) => "/" + "/".repeat(run.length / 3));
-
 
 function navqStrip(search: string): [string, string] | null {
   const raw = search.startsWith("?") ? search.slice(1) : search;
@@ -30,13 +24,11 @@ function navqStrip(search: string): [string, string] | null {
   return null;
 }
 
-
 const EMPTY_ANCESTOR_ORIGINS = Object.freeze({
   length: 0,
   item: (_index: number): string | null => null,
   contains: (_s: string): boolean => false,
 });
-
 
 let vlocHook: ((virt: string) => void) | null = null;
 
@@ -48,7 +40,7 @@ const moved = (v: string): void => {
   try {
     if (vlocHook) vlocHook(v);
   } catch {
-    
+
   }
 };
 
@@ -75,9 +67,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   } catch {
     return;
   }
-  
-  
-  
+
   if (natUrl.protocol === "about:") {
     const zlAbout = {
       get href(): string {
@@ -93,7 +83,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         try {
           (nat as unknown as { pathname?: string }).pathname = v;
         } catch {
-          /* a sealed location keeps the native value */
         }
       },
       get search(): string {
@@ -106,7 +95,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         try {
           (nat as { hash: string }).hash = v;
         } catch {
-          /* a sealed location keeps the native hash */
         }
       },
       origin: natUrl.origin,
@@ -131,7 +119,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     try {
       Object.defineProperty(w, "__zl", { value: zlAbout, configurable: true });
     } catch {
-      /* a sealed realm keeps the native location view */
     }
     return;
   }
@@ -139,11 +126,10 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   const navpCut = natUrl.pathname.indexOf(NAVP);
   const entry =
     navpCut > 0 ? natUrl.pathname.slice(0, navpCut) : natUrl.pathname;
-  
+
   if (entry.length < 2 && navq === null && !cleanRoutes) return;
   const origin = natUrl.origin;
 
-  
   const voUrl = (): URL | null => {
     if (originMode !== "virtual") return null;
     const m = w.__zlVO;
@@ -157,20 +143,19 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
   };
   const vOrigin = (): string => voUrl()?.origin ?? origin;
 
-  
   const fromNative = (u: URL): string | null => {
     const pn = u.pathname;
-    
+
     const qs = navqStrip(u.search);
     if (qs !== null && !pn.startsWith(NAVH + "/") && pn.indexOf(NAVP + "/") < 0) {
-      
+
       return restoreLeading(pn) + qs[1] + u.hash;
     }
     if (pn.startsWith(NAVH + "/")) {
       const tail = pn.slice(NAVH.length + 1);
       const slash = tail.indexOf("/");
       const rest = slash < 0 ? "/" : tail.slice(slash);
-      
+
       const tcut = rest.indexOf(NAVP);
       if (tcut >= 0) {
         try {
@@ -179,16 +164,15 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
             (seg.startsWith("/") ? seg.slice(1) : seg).split("#")[0],
           );
           if (d.charAt(0) === "/") {
-            
+
             const emb = d.indexOf(NAVP);
             if (emb >= 0) d = d.slice(0, emb);
             return u.hash ? d + u.hash : d;
           }
         } catch {
-          /* an undecodable tail falls to the visible path */
         }
       }
-      
+
       return restoreLeading(rest) + u.search + u.hash;
     }
     const cut = pn.indexOf(NAVP + "/");
@@ -200,26 +184,24 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         return null;
       }
       if (d.charAt(0) !== "/") return null;
-      
+
       const emb = d.indexOf(NAVP);
       if (emb >= 0) d = d.slice(0, emb);
-      
+
       return u.hash ? d.split("#")[0] + u.hash : d;
     }
     return null;
   };
 
-  
   let cur =
     typeof vpath === "string" && vpath.startsWith("/")
       ? vpath
       : fromNative(natUrl) ?? natUrl.pathname + natUrl.search + natUrl.hash;
-  
+
   if (typeof vpath === "string" && vpath.startsWith("/") && !vpath.includes("#") && natUrl.hash) {
     cur = cur.split("#")[0] + natUrl.hash;
   }
 
-  
   const toVirtual = (v: string): string | null => {
     const s = String(v);
     if (s === "") return null;
@@ -231,7 +213,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       return null;
     }
     if (!/^https?:$/.test(u.protocol)) return null;
-    
+
     const lead = s.replace(/^[\u0000-\u0020]+/, "");
     if (
       (/^[a-z][a-z0-9+.-]*:/i.test(lead) || /^[\\/][\\/]/.test(lead)) &&
@@ -240,7 +222,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     ) {
       return null;
     }
-    
+
     if (
       u.pathname.startsWith(NAVH + "/") ||
       u.pathname.indexOf(NAVP + "/") > 0 ||
@@ -250,17 +232,15 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         const dec = fromNative(new NativeURL("http://v" + u.pathname + u.search + u.hash));
         if (dec !== null) return dec;
       } catch {
-        /* fall through to the plain-path read */
       }
     }
     return u.pathname + u.search + u.hash;
   };
 
-  
   const anchor = (virt: string): string => {
     if (navq === null && !cleanRoutes) return entry + NAVP + "/" + encodeURIComponent(virt);
     if (navq === null) {
-      
+
       const hashCut0 = virt.indexOf("#");
       const base0 = hashCut0 >= 0 ? virt.slice(0, hashCut0) : virt;
       const hash0 = hashCut0 >= 0 ? virt.slice(hashCut0) : "";
@@ -272,7 +252,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       }
       const clean = escapeLeading(path0) + query0 + hash0;
       try {
-        
+
         swc()?.postMessage({ type: "zl:navRecord", url: clean });
       } catch {  }
       return clean;
@@ -280,10 +260,10 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     const hashCut = virt.indexOf("#");
     const base = hashCut >= 0 ? virt.slice(0, hashCut) : virt;
     const hash = hashCut >= 0 ? virt.slice(hashCut) : "";
-    
+
     const qCut = base.indexOf("?");
     const path = qCut >= 0 ? base.slice(0, qCut) : base;
-    
+
     let query = qCut >= 0 ? base.slice(qCut) : "";
     for (let strip = navqStrip(query); strip !== null; strip = navqStrip(query)) {
       query = strip[1];
@@ -291,7 +271,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     return escapeLeading(path) + query + (query ? "&" : "?") + NAVQ + "=" + navq[0] + hash;
   };
 
-  
   let servedVbase: string | null = null;
   let servedHrefRaw: string | null = null;
   const firstBaseHref = (): string | null => {
@@ -303,11 +282,10 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         if (h) return h;
       }
     } catch {
-      /* no DOM access: the spec default below */
     }
     return null;
   };
-  
+
   const resolveBase = (raw: string): string => {
     const s = String(raw);
     let u: URL;
@@ -330,7 +308,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         );
         if (dec !== null) return dec;
       } catch {
-        /* fall through to the plain-path read */
       }
     }
     return u.pathname + u.search + u.hash;
@@ -344,7 +321,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
         if (raw === servedHrefRaw) return vOrigin() + servedVbase;
       }
       const resolved = resolveBase(raw);
-      
+
       if (/^[a-z][a-z0-9+.-]*:/i.test(resolved)) return resolved;
       return vOrigin() + resolved;
     } catch {
@@ -372,18 +349,17 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     const s = String(v);
     if (s === "") return;
     if (s.charAt(0) === "#") {
-      
+
       try {
         if (replace) nat.replace(s);
         else (nat as { hash: string }).hash = s;
       } catch {
-        /* a sealed location keeps the native hash */
       }
       return;
     }
     const virt = toVirtual(s);
     if (virt === null) {
-      
+
       if (replace) nat.replace(s);
       else nat.assign(s);
       return;
@@ -408,7 +384,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     }
   }
 
-  
   const sync = (): void => {
     let u: URL;
     try {
@@ -422,7 +397,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       moved(p);
       return;
     }
-    
+
     cur = cur.split("#")[0] + u.hash;
   };
   const AE = w.addEventListener as
@@ -433,8 +408,6 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     AE.call(w, "hashchange", sync);
   }
 
-  /* The location-like view the #235 renames read. */
-  
   const RL_KEY = "zl:reload-guard";
   const RL_WINDOW_MS = 15_000;
   const readReloadGuard = (): { v: string; t: number } | null => {
@@ -443,22 +416,22 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       if (!raw) return null;
       const o = JSON.parse(raw) as { v?: unknown; t?: unknown };
       if (typeof o.v === "string" && typeof o.t === "number") return { v: o.v, t: o.t };
-    } catch { /* sandboxed or sealed: guard disabled */ }
+    } catch {  }
     return null;
   };
   const writeReloadGuard = (v: string, t: number): void => {
     try {
       (w.sessionStorage as Storage | undefined)?.setItem(RL_KEY, JSON.stringify({ v, t }));
-    } catch { /* sandboxed: guard disabled */ }
+    } catch {  }
   };
-  
+
   writeReloadGuard(cur, Date.now());
 
   const zl = {
     get href(): string {
       return vOrigin() + cur;
     },
-    
+
     get baseURI(): string {
       return vbaseOf();
     },
@@ -468,7 +441,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     get pathname(): string {
       return new NativeURL("http://v" + cur).pathname;
     },
-    
+
     set pathname(v: string) {
       let u: URL;
       try {
@@ -482,7 +455,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     get search(): string {
       return new NativeURL("http://v" + cur).search;
     },
-    
+
     set search(v: string) {
       const c = new NativeURL("http://v" + cur);
       const q = v === "" ? "" : v.startsWith("?") ? v : "?" + v;
@@ -491,7 +464,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     get hash(): string {
       return new NativeURL("http://v" + cur).hash;
     },
-    
+
     set hash(v: string) {
       const h = v.startsWith("#") ? v : "#" + v;
       cur = cur.split("#")[0] + h;
@@ -499,10 +472,9 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       try {
         (nat as { hash: string }).hash = h;
       } catch {
-        /* a sealed location keeps the native hash */
       }
     },
-    
+
     get origin(): string {
       return vOrigin();
     },
@@ -518,7 +490,7 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     get port(): string {
       return voUrl()?.port ?? natUrl.port;
     },
-    
+
     get ancestorOrigins(): typeof EMPTY_ANCESTOR_ORIGINS {
       return EMPTY_ANCESTOR_ORIGINS;
     },
@@ -529,14 +501,14 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       go(u, true);
     },
     reload(): void {
-      
+
       const self = (w as Record<string, unknown>).__zlSelfReload === true;
       if (self) {
-        try { delete (w as Record<string, unknown>).__zlSelfReload; } catch { /* sealed realm */ }
+        try { delete (w as Record<string, unknown>).__zlSelfReload; } catch {  }
         const g = readReloadGuard();
         const now = Date.now();
         if (g !== null && g.v === cur && now - g.t >= 0 && now - g.t < RL_WINDOW_MS) {
-          try { console.warn("[zl] engine self-reload of unchanged URL paused (#830)"); } catch { /* sealed console */ }
+          try { console.warn("[zl] engine self-reload of unchanged URL paused (#830)"); } catch {  }
           return;
         }
       }
@@ -547,31 +519,18 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
       return vOrigin() + cur;
     },
   };
-  
+
   try {
     const LP = (w as { Location?: { prototype?: object } }).Location?.prototype;
     if (LP) Object.setPrototypeOf(zl, LP);
   } catch {
-    
+
   }
   try {
     Object.defineProperty(w, "__zl", { value: zl, configurable: true });
   } catch {
-    /* a sealed realm keeps the native location view */
   }
 }
-/**
- * #843 gsign: the rewriter wraps ancestor-rooted location object reads
- * (top.location, x.parent.location) in __zlAncLoc(<receiver>). The
- * native cross-origin Location answers the object read but throws on
- * every property read, and the sign-in evidence collector records that
- * failure. The helper answers property reads from the realm's own
- * virtual view (same-origin parity: top.location.href ===
- * location.href) and forwards navigation writes and methods to the
- * real ancestor. Same-origin ancestors and non-window receivers keep
- * their native location; a realm without a virtual view falls back to
- * native reads.
- */
 export function applyAncLoc(w: Record<string, unknown>): void {
   if (typeof w.__zlAncLoc === "function") return;
   const ancLoc = (win: unknown): unknown => {
@@ -618,6 +577,5 @@ export function applyAncLoc(w: Record<string, unknown>): void {
       configurable: true,
     });
   } catch {
-    /* a sealed realm keeps native ancestor reads */
   }
 }

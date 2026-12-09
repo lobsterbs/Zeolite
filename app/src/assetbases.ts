@@ -1,5 +1,3 @@
-
-
 import { DIAG } from "./diag";
 
 export type FlatFetch = (url: string, init: { method: string; headers: Headers }) => Promise<Response>;
@@ -7,7 +5,6 @@ export type FlatFetch = (url: string, init: { method: string; headers: Headers }
 const ASSET_BASES_PER_ORIGIN = 4;
 const ASSET_BASES_TOTAL = 128;
 const assetBases = new Map<string, string[]>();
-
 
 const RECOVERY_CANDIDATE_TIMEOUT_MS = 8_000;
 
@@ -18,14 +15,14 @@ async function fetchCandidateWithTimeout(
 ): Promise<Response> {
   let timedOut = false;
   const attempt = fetchUpstream(url, { method: "GET", headers });
-  
+
   attempt.then(
     (late) => {
       if (timedOut) late.body?.cancel().catch(() => undefined);
     },
     () => undefined,
   );
-  
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bound = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -40,7 +37,6 @@ async function fetchCandidateWithTimeout(
   }
 }
 
-
 const RECOVERABLE_DESTS = new Set(["script", "style", "image", "video", "audio", "font", "empty"]);
 
 export function isRecoverableAssetDest(dest: string): boolean {
@@ -54,7 +50,6 @@ export function originOf(u: string): string {
     return "";
   }
 }
-
 
 export function recordAssetBase(initiator: string, assetUrl: string): void {
   const page = originOf(initiator);
@@ -76,24 +71,21 @@ export function recordAssetBase(initiator: string, assetUrl: string): void {
   }
 }
 
-
 export function isFlatPath(pathname: string): boolean {
   return /^\/[^/]+$/.test(pathname);
 }
-
 
 export function isRecoverableAssetPath(pathname: string): boolean {
   const segs = pathname.split("/").filter(Boolean);
   const last = segs.length ? segs[segs.length - 1] : "";
   if (!last) return false;
   if (segs.length === 1) return true;
-  
+
   if (segs.length > 8) return false;
   if (/[0-9a-f]{6,}/i.test(last) || last.includes(".module.")) return true;
-  
+
   return /^[^/]+\.[A-Za-z0-9_-]{6,12}\.[a-z0-9]{1,8}$/i.test(last);
 }
-
 
 export function assetBaseCount(initiator: string): number {
   return (assetBases.get(originOf(initiator)) ?? []).length;
@@ -110,7 +102,7 @@ function mimeOkFor(dest: string, ct: string): boolean {
       c.endsWith("+javascript")
     );
   }
-  
+
   const octet = c === "application/octet-stream" || c === "binary/octet-stream";
   if (dest === "image") return c.startsWith("image/") || octet;
   if (dest === "video") return c.startsWith("video/") || octet;
@@ -120,21 +112,20 @@ function mimeOkFor(dest: string, ct: string): boolean {
   return octet || (c !== "" && c !== "text/html" && c !== "text/plain");
 }
 
-
 export async function recoverFlatAsset(
   initiator: string,
   target: string,
   dest: string,
   reqHeaders: Headers,
   fetchUpstream: FlatFetch,
-  
+
   maxTries = ASSET_BASES_PER_ORIGIN,
 ): Promise<{ url: string; resp: Response } | null> {
   if (!isRecoverableAssetDest(dest)) return null;
   if (!initiator) return null;
   const page = originOf(initiator);
   const bases = assetBases.get(page) ?? [];
-  
+
   const scriptDirs: string[] = [];
   for (const su of scriptUrls.get(page) ?? []) {
     const dir = su.slice(0, su.lastIndexOf("/") + 1);
@@ -156,7 +147,7 @@ export async function recoverFlatAsset(
   }
   const flat = u.pathname.split("/").filter(Boolean).pop() || "";
   if (!flat) return null;
-  
+
   if (dest === "empty") {
     const dot = flat.lastIndexOf(".");
     if (dot < 1 || flat.length - dot > 9) return null;
@@ -172,7 +163,7 @@ export async function recoverFlatAsset(
   for (const base of candidates) {
     let cand: URL;
     try {
-      
+
       cand = new URL(flat + u.search, base);
     } catch {
       continue;
@@ -182,18 +173,14 @@ export async function recoverFlatAsset(
       if (r.ok && mimeOkFor(dest, r.headers.get("content-type") ?? "")) return { url: cand.href, resp: r };
       await r.body?.cancel().catch(() => undefined);
     } catch {
-      /* try the next base */
     }
   }
   return null;
 }
 
-
-
 const SCRIPT_URLS_PER_ORIGIN = 8;
 const SCRIPT_URLS_TOTAL = 64;
 const scriptUrls = new Map<string, string[]>();
-
 
 export function recordScriptUrl(initiator: string, url: string): void {
   const page = originOf(initiator);
@@ -204,7 +191,7 @@ export function recordScriptUrl(initiator: string, url: string): void {
   if (i >= 0) list.splice(i, 1);
   list.unshift(clean);
   if (list.length > SCRIPT_URLS_PER_ORIGIN) list.length = SCRIPT_URLS_PER_ORIGIN;
-  
+
   scriptUrls.delete(page);
   scriptUrls.set(page, list);
   if (scriptUrls.size > SCRIPT_URLS_TOTAL) {
@@ -229,18 +216,15 @@ interface GoogleMssPath {
   tail: string;
 }
 
-
 function parseGoogleMssPath(pathname: string): GoogleMssPath | null {
   const m = /^\/([A-Za-z0-9_-]{24,128})\/_\/mss\/([A-Za-z0-9._-]{1,80})\/_\/js\/(k=[^/]+(?:\/.*)?)$/.exec(pathname);
   return m ? { token: m[1], app: m[2], tail: m[3] } : null;
 }
 
-
 function parseGoogleStaticMssPath(pathname: string): GoogleMssPath | null {
   const m = /^\/_\/mss\/([A-Za-z0-9._-]{1,80})\/_\/js\/(k=[^/]+(?:\/.*)?)$/.exec(pathname);
   return m ? { token: "", app: m[1], tail: m[2] } : null;
 }
-
 
 export function isFlagSurgeryPath(pathname: string): boolean {
   const segs = pathname.split("/").filter(Boolean);
@@ -250,7 +234,6 @@ export function isFlagSurgeryPath(pathname: string): boolean {
   });
   return keys.filter((key) => GOOGLE_FLAG_KEYS.has(key)).length >= MIN_GOOGLE_FLAGS;
 }
-
 
 export async function recoverFlagSurgeryScript(
   initiator: string,
@@ -287,7 +270,6 @@ export async function recoverFlagSurgeryScript(
   if (!isFlagSurgeryPath(u.pathname)) return null;
   if (!pageOrigin) return null;
 
-  
   const targetKey = u.origin + u.pathname + u.search;
   const attempted = flagRecoveryTargets.get(pageOrigin);
   if (attempted?.has(targetKey)) {
@@ -298,7 +280,7 @@ export async function recoverFlagSurgeryScript(
     miss("per-origin distinct-target budget already exhausted");
     return null;
   }
-  
+
   const rememberTarget = (): void => {
     const targets = flagRecoveryTargets.get(pageOrigin) ?? new Set<string>();
     targets.add(targetKey);
@@ -321,7 +303,6 @@ export async function recoverFlagSurgeryScript(
   const tried = new Set<string>();
   const uMss = parseGoogleMssPath(u.pathname);
 
-  
   if (uMss) {
     const candidates = new Set<string>();
     for (const c of cands) {
@@ -337,7 +318,7 @@ export async function recoverFlagSurgeryScript(
       const prefix = cu.pathname.slice(0, cu.pathname.indexOf("/_/js/") + "/_/js/".length);
       candidates.add(cu.origin + prefix + uMss.tail + u.search);
     }
-    
+
     const bridge: string[] = [];
     const modSeg = uMss.tail.split("/").pop() ?? "";
     if (modSeg.startsWith("m=") && /^[A-Za-z0-9,_-]{1,512}$/.test(modSeg.slice(2))) {
@@ -398,14 +379,12 @@ export async function recoverFlagSurgeryScript(
         }
         await r.body?.cancel().catch(() => undefined);
       } catch {
-        /* try the next observed mss base */
       }
     }
     miss(tried.size + " observed mss bases and gstatic bridge candidates answered without JavaScript");
     return null;
   }
 
-  /* Existing Google flag-surgery behavior for non-mss paths. */
   if ((flagRecoveryRequests.get(pageOrigin) ?? 0) >= FLAG_RECOVERY_REQUESTS_PER_ORIGIN) {
     miss("per-origin candidate request budget exhausted");
     return null;
@@ -458,7 +437,6 @@ export async function recoverFlagSurgeryScript(
           if (r.ok && mimeOkFor("script", r.headers.get("content-type") ?? "")) return { url: candUrl, resp: r };
           await r.body?.cancel().catch(() => undefined);
         } catch {
-          /* try the next candidate */
         }
       }
     }
@@ -467,7 +445,6 @@ export async function recoverFlagSurgeryScript(
   return null;
 }
 
-/* Test seam: clear the registry between cases. */
 export function resetAssetBases(): void {
   assetBases.clear();
   scriptUrls.clear();

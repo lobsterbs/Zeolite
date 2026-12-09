@@ -1,5 +1,3 @@
-
-
 import { buildNavHandleUrl, buildNavSetUrl, currentPrefix, decodeClientUrl, decodeCommittedHandle, encodeDest, encodeNavHandle, mintableDest, NAVH, NAVH_TTL_MS, queryHandlePathShaped, recoverJoinedPath, recoverSchemeGlued, setScheme, validSchemePrefix, routeCodec } from "./codec";
 import { navGet, navPut } from "./navstore";
 import type { JarConflictRule } from "./cookies";
@@ -22,9 +20,7 @@ import { policyDoctorState } from "./policy";
 import { rulesDoctorState } from "./rules";
 import { siteconfigDoctorState } from "./siteconfig";
 import { DIAG, allowPageError, traceClient } from "./diag";
-/* #711 C0: lag stats for the zl:getDiag piggyback. */
 import { loopLagStats } from "./looplag";
-/* #451: the bounded per-attempt captcha trace snapshot (zl:captchaTrace). */
 import { CAPTCHA_TRACE } from "./captcha-trace";
 import { buildCompatibilityReport, compatibilityKdl } from "./compat-debugger";
 
@@ -88,14 +84,9 @@ import { wsIdentityHeaders } from "./wsidentity";
 
 declare const self: ServiceWorkerGlobalScope;
 
-/* 1.9 Fullerene: active session recording, when any. */
 let rec: RecordingState | null = null;
 
-
 const DECODE_ROUTES_MAX = 64;
-
-
-
 
 export interface ControlMessage {
   type:
@@ -180,116 +171,95 @@ export interface ControlMessage {
   | "zl:modulesList"
   | "zl:privacy"
   | "zl:loadState";
-  /** Experimental selections are preferences only, not security bypasses. */
   experimental?: unknown;
-  
+
   expectedScope?: string;
   expectedVersion?: string;
-  
+
   probeAssets?: boolean;
-  
+
   format?: "kdl";
   extId?: string;
   msg?: unknown;
-  /** #542 signed modules: bundle for zl:modulesInstall. */
   module?: unknown;
-  
+
   moduleId?: string;
   keyId?: string;
-  
+
   prefix?: string;
-  
+
   scheme?: string;
-  
+
   httpsUpgrade?: boolean;
-  
+
   spoolUploads?: boolean;
-  
+
   replayCapMb?: number;
-  
+
   imageLazy?: boolean;
-  
+
   adaptiveTransit?: boolean;
-  
+
   locationTargeting?: boolean;
-  
+
   navHandles?: boolean;
-  
+
   queryRoutes?: boolean;
-  
+
   coi?: boolean;
-  
+
   bodyCapture?: boolean;
-  
+
   strictOpacity?: boolean;
-  
+
   strict?: boolean;
-  
+
   storage?: boolean;
-  
+
   nav?: boolean;
-  
+
   engine?: "libcurl" | "epoxy";
-  
+
   ua?: string | null;
-  /** zl:rules: host-app per-site overrides, longest host suffix wins. */
   rules?: Array<{ host: string; adblock?: boolean; ua?: string | null }>;
   site?: string;
   enabled?: boolean;
-  /** UI -> SW authoritative tab sync payload. */
   tabs?: UiTab[];
-  /** Delta sync cursor for zl:getNetLog. */
   since?: number;
-  /** Host-only diagnostic scope. */
   clientId?: string;
-  
+
   traceId?: string;
-  
+
   wispAuth?: { op: "set" | "clear"; endpoint?: string; username?: string; password?: string };
-  /** zl:wsOpen: page WebSocket bridge destination + protocols. */
   url?: string;
   protocols?: string[];
-  
+
   origin?: string;
   set?: string;
-  /** zl:cancelDownload: registry entry id. */
   id?: string;
-  /** zl:exportSession / zl:importSession: blob passphrase. */
   passphrase?: string;
-  /** zl:importSession: the encrypted session blob. */
   blob?: unknown;
-  /** zl:importSession: "replace" (default) or "merge" (2.2 Arsenide). */
   mode?: "replace" | "merge";
-  /** zl:importSession merge conflict rule. */
   rule?: string;
-  /** zl:sameSite: jar SameSite policy knob ("off" | "approx"). */
   policy?: unknown;
-  /** zl:exportSession: caller-supplied payload, encrypted whole. */
   extra?: unknown;
-  
+
   profile?: unknown;
-  /** zl:recordStart: caller-supplied recording id. */
   recId?: string;
-  /** zl:installExt: packaged (.xpi/.zip) bytes. */
   bytes?: Uint8Array;
-  /** zl:installExtFiles: unpacked directory listing, path -> bytes. */
   files?: Array<[string, Uint8Array]>;
-  
+
   dest?: string;
-  /** zl:find command: search, step or clear. */
   cmd?: "find" | "next" | "prev" | "clear";
-  /** zl:find search pattern (cmd "find"). */
   pattern?: string;
-  
+
   options?: { caseSensitive?: boolean; wholeWord?: boolean; wrap?: boolean };
-  
+
   routes?: unknown[];
-  
+
   op?: "authorize" | "revoke" | "snapshot" | "styles" | "console";
-  /** zl:domInspect styles op: the snapshot node index. */
   nodeId?: number;
 }
-
 
 let finderSource: Promise<string | null> | null = null;
 
@@ -302,7 +272,6 @@ function loadFinderSource(): Promise<string | null> {
   return finderSource;
 }
 
-
 let lazyShimSource: Promise<string | null> | null = null;
 function loadLazyShimSource(): Promise<string | null> {
   lazyShimSource ??= fetch(new URL("lazy-shims.js", self.location.href))
@@ -310,7 +279,6 @@ function loadLazyShimSource(): Promise<string | null> {
     .catch(() => null);
   return lazyShimSource;
 }
-
 
 function senderOrigin(e: ExtendableMessageEvent): string | null {
   const client = e.source;
@@ -320,7 +288,6 @@ function senderOrigin(e: ExtendableMessageEvent): string | null {
   return null;
 }
 
-
 function verifiedPageUrl(e: ExtendableMessageEvent): string | null {
   const src = e.source as (Client & { id?: string }) | null;
   if (src && src.url) {
@@ -328,13 +295,11 @@ function verifiedPageUrl(e: ExtendableMessageEvent): string | null {
       const d = decodeClientUrl(new URL(src.url, self.location.origin));
       if (d !== null) return d;
     } catch {
-      /* fall through to the serve-time records */
     }
   }
   const sid = src && "id" in src ? src.id : undefined;
   return contextOf(VCTX, sid)?.currentUrl ?? realmOriginFor(sid);
 }
-
 
 export function guestScriptFetchHeaders(): Headers {
   const h = new Headers();
@@ -351,11 +316,10 @@ export function guestScriptFetchHeaders(): Headers {
   return h;
 }
 
-
 const WS_PROTOCOL_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,255}$/;
 function wsProtocolsValid(protocols: unknown): boolean {
   if (protocols === undefined || protocols === null) return true;
-  
+
   if (!Array.isArray(protocols)) return true;
   const seen = new Set<string>();
   for (const p of protocols) {
@@ -365,7 +329,6 @@ function wsProtocolsValid(protocols: unknown): boolean {
   }
   return true;
 }
-
 
 function wsPreBridgeFail(
   port: MessagePort | null | undefined,
@@ -398,23 +361,17 @@ function wsPreBridgeFail(
     port?.postMessage({ ev: "close", code: 1006, clean: false });
     port?.close();
   } catch {
-    /* a dead port needs no event */
   }
 }
 
-
-
 function senderIsProxiedPage(e: ExtendableMessageEvent): boolean {
-  
+
   const src = e.source as Client | null;
   if (!src || !src.url) return true;
-  
+
   if (isProxiedClientId(src.id)) return true;
   return !senderIsHostPage(src.url, self.location.origin);
 }
-
-
-
 
 export interface ControlDeps {
   ready: Promise<unknown>;
@@ -427,7 +384,6 @@ export interface CoreCtx {
   port: any;
   persistRoute: (...args: any[]) => any;
 }
-
 
 let embedderOrigin = "";
 
@@ -445,19 +401,16 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         !jarClientHasRoot(sourceClient.id)
       ) markJarClientUnbound(sourceClient.id);
     } catch {
-      /* An opaque/unparseable message source has no recoverable jar. */
     }
   }
   switch (msg?.type) {
-    
+
     case "zl:doctor":
     case "zl:exportDiagnostics":
     case "zl:captchaTrace":
       reply({ ok: false, error: "host-only diagnostic preflight required" });
       break;
     case "zl:wantLazy": {
-      /* #821: a proxied page asks for an on-demand shim payload; answer
-         with the code so bootstrap/lazy.ts can eval + install it. */
       const name = (msg as unknown as { name?: unknown }).name;
       if (typeof name !== "string" || !/^[a-z]{2,24}$/.test(name) || !senderIsProxiedPage(e)) {
         reply({ ok: false, error: "bad zl:wantLazy" });
@@ -477,7 +430,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:relayRegister": {
-      
+
       const rp = e.ports[0];
       if (rp) {
         relayRegister(rp, (msg as unknown as { credits?: unknown }).credits);
@@ -488,7 +441,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:guestHost": {
-      
+
       const gp = e.ports[0];
       if (gp) {
         guestRegisterHost(gp as unknown as GuestPortLike);
@@ -499,7 +452,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:guestSpawn": {
-      
+
       const gm = msg as unknown as {
         pageUrl?: unknown;
         scriptURL?: unknown;
@@ -523,13 +476,13 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:guestRegister": {
-      
+
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
-      
+
       const grSrc = e.source as (Client & { id?: string }) | null;
       const grTrace =
         grSrc && typeof grSrc.id === "string" && grSrc.id ? DIAG.trace(grSrc.id) : undefined;
-      
+
       if (grTrace) {
         DIAG.emit({
           traceId: grTrace,
@@ -541,7 +494,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
             typeof gr.scriptURL === "string" && gr.scriptURL ? gr.scriptURL.slice(0, 120) : "no script URL",
         });
       }
-      
+
       const grReject = (error: string, technical: string): void => {
         DIAG.emit({
           traceId: grTrace,
@@ -588,7 +541,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         );
         break;
       }
-      
+
       if (!(await requestGuestHost())) {
         grReject("no guest host page connected", "guest host reconnect unanswered after idle restart");
         break;
@@ -601,11 +554,11 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         message: "guest register accepted",
         technicalReason: identity.origin,
       });
-      
+
       guestSpawn(
         { pageUrl: identity.origin + "/", scriptURL: identity.scriptURL, scope: identity.scope, script, confirm: true },
         (r) => {
-          
+
           DIAG.emit({
             traceId: grTrace,
             category: "SERVICE_WORKER",
@@ -620,7 +573,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:guestUnregister": {
-      
+
       const gr = msg as unknown as { scriptURL?: unknown; scope?: unknown };
       const guPage = verifiedPageUrl(e);
       if (!guPage || typeof gr.scriptURL !== "string" || typeof gr.scope !== "string") {
@@ -637,7 +590,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
     }
 
     case "zl:wispPrimary": {
-      
+
       if (typeof msg.url === "string" && setPrimaryWisp(msg.url)) {
         void persistRoute(currentPrefix());
         reply({ ok: true });
@@ -647,10 +600,10 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:wispRegister": {
-      
+
       if (typeof msg.url === "string" && (msg.url === "" || msg.url.startsWith("ws://") || msg.url.startsWith("wss://"))) {
         altRegister(msg.url);
-        
+
         void persistRoute(currentPrefix());
         reply({ ok: true });
       } else {
@@ -659,7 +612,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:wispAuth": {
-      
+
       const w = msg.wispAuth;
       if (!w || w.op === "clear") {
         clearWispAuth();
@@ -679,32 +632,31 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:ping":
-      
+
       reply({
         ok: true,
         version: ZEOLITE_VERSION,
         degraded: getEngineDegraded(),
         prefix: currentPrefix(),
-        
+
         scheme: "b64u",
         httpsUpgrade: isHttpsUpgrade(),
-        
+
         imageLazy: isImageLazy(), adaptiveTransit: adaptiveTransitEnabled(),
-        
+
         locationTargeting: locationTargetingEnabled(),
-        
+
         navHandles: navHandlesEnabled(),
-        /* Injector phase 2: the live query-shape opt-in. */
         queryRoutes: queryRoutesEnabled(),
-        
+
         bodyCapture: bodyCaptureEnabled(),
-        
+
         strictOpacity: strictOpacityEnabled(),
         custody: routeCodec(),
         experimental: experimentalSnapshot(),
         profile: jarProfileState((e.source as { id?: string } | null)?.id),
         wispAuth: wispAuthStatus(),
-        
+
         capabilities: {
           websocket: relayAvailable() ? "relay" : "native-bridge",
           websocketPlaintext: true,
@@ -715,13 +667,12 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     case "zl:config": {
       // Rotate the URL shape at runtime.
-      
+
       if (typeof msg.scheme === "string" && msg.scheme !== "b64u") {
         reply({ ok: false, error: "scheme removed: routes are b64u only (#32)" });
         break;
       }
-      
-      
+
       if (msg.prefix !== undefined && !validSchemePrefix(msg.prefix)) {
         reply({
           ok: false,
@@ -730,7 +681,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         });
         break;
       }
-      
+
       if (msg.experimental !== undefined) {
         const accepted = selectExperimental(msg.experimental);
         if (!accepted.ok) {
@@ -738,61 +689,57 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
           break;
         }
       }
-      /* #53: absent leaves the persisted choice (old embedders). */
       if (typeof msg.httpsUpgrade === "boolean") setHttpsUpgrade(msg.httpsUpgrade);
-      /* #556: same rule for the replay-spool authorization. */
       if (typeof msg.spoolUploads === "boolean") setSpoolUploads(msg.spoolUploads);
       if (typeof msg.replayCapMb === "number") setReplayCapMb(msg.replayCapMb);
-      
+
       if (typeof msg.imageLazy === "boolean") setImageLazy(msg.imageLazy);
-      
+
       if (typeof msg.adaptiveTransit === "boolean") setAdaptiveTransit(msg.adaptiveTransit);
-      
+
       if (typeof msg.locationTargeting === "boolean") setLocationTargeting(msg.locationTargeting);
-      /* #63: same migration-window rule for the ?url= refusal. */
       if (typeof msg.navHandles === "boolean") setNavHandles(msg.navHandles);
-      
+
       if (typeof msg.queryRoutes === "boolean") setQueryRoutes(msg.queryRoutes);
-      
+
       if (typeof msg.coi === "boolean") setCoi(msg.coi);
       if (typeof msg.bodyCapture === "boolean") setBodyCapture(msg.bodyCapture);
-      /* #609: same rule for the strict-opacity custody policy. */
       if (typeof msg.strictOpacity === "boolean") setStrictOpacity(msg.strictOpacity);
-      
+
       if (typeof msg.prefix === "string") setScheme(msg.prefix);
-      
+
       void persistRoute(currentPrefix());
       reply({ ok: true, prefix: currentPrefix(), scheme: "b64u", httpsUpgrade: isHttpsUpgrade(), imageLazy: isImageLazy(), adaptiveTransit: adaptiveTransitEnabled(), locationTargeting: locationTargetingEnabled(), navHandles: navHandlesEnabled(), queryRoutes: queryRoutesEnabled(), strictOpacity: strictOpacityEnabled(), spoolUploads: spoolUploadsEnabled(), replayCapMb: replayCapMbValue(), experimental: experimentalSnapshot() });
       break;
     }
     case "zl:reloadBypass":
-      
+
       setReloadBypass(true);
       reply({ ok: true });
       break;
     case "zl:mint": {
-      
+
       if (typeof msg.dest !== "string" || !mintableDest(msg.dest)) {
         reply({ ok: false, error: "mint needs an absolute http(s) dest" });
         break;
       }
-      
+
       const sourceId = e.source && "id" in e.source ? e.source.id : undefined;
       const home = contextOf(VCTX, sourceId)?.targetOrigin ?? senderOrigin(e) ?? undefined;
       const dest = virtualHcaptchaFrameFragment(msg.dest, self.location.origin, home);
-      
+
       const hash = dest.indexOf("#");
       let body = hash < 0 ? dest : dest.slice(0, hash);
       const tail = hash < 0 ? "" : dest.slice(hash);
-      
+
       try {
         const ju = new URL(body);
         const jrec = recoverJoinedPath(ju.pathname);
         if (jrec !== null) body = jrec + ju.search;
       } catch {
-        
+
       }
-      
+
       if (strictOpacityEnabled() && routeCodec() === "legacy") {
         reply({
           ok: false,
@@ -800,24 +747,23 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         });
         break;
       }
-      
-      
+
       const mintRoot =
         msg.nav === true && contextOf(VCTX, sourceId)?.browsingSurface === true
           ? sourceId
           : undefined;
-      
+
       const ns = msg.nav === true && queryRoutesEnabled()
         ? buildNavSetUrl(msg.dest, undefined, mintRoot)
         : null;
-      
+
       const route = ns !== null ? ns.url : encodeDest(body) + tail;
-      
+
       reply({ ok: true, route, codec: routeCodec() });
       break;
     }
     case "zl:decodeRoutes": {
-      
+
       const routes = Array.isArray(msg.routes) ? msg.routes.slice(0, DECODE_ROUTES_MAX) : [];
       const dests = routes.map((v: unknown): string | null => {
         if (typeof v !== "string" || v.length > 2048) return null;
@@ -832,13 +778,12 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
     case "zl:navHandle": {
-      
+
       if (typeof msg.dest !== "string" || !mintableDest(msg.dest)) {
         reply({ ok: false, error: "navHandle needs an absolute http(s) dest" });
         break;
       }
-      
-      
+
       const ns = queryRoutesEnabled()
         ? buildNavSetUrl(msg.dest, undefined, sourceClientId)
         : null;
@@ -848,18 +793,17 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
         break;
       }
       registerJarNavHandle(ns ? NAVH + "/" + ns.token : url, sourceClientId);
-      
+
       reply({ ok: true, url, codec: "keyed" });
       break;
     }
     case "zl:adblock":
-      
+
       setRulesEnabled(msg.enabled !== false);
       reply({ ok: true });
       break;
     case "zl:rules":
-      
-      
+
       if (msg.ua !== lastRulesUa) {
         lastRulesUa = msg.ua;
         void pageCacheClear();
@@ -867,25 +811,24 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       reply({ ok: true, count: setSiteOverrides(msg.rules, msg.ua) });
       break;
     case "zl:jarProfile":
-      
+
       reply(setJarProfile(msg.profile, (e.source as { id?: string } | null)?.id));
-      
+
       void pageCacheClear();
       break;
     case "zl:getJars":
-      
-      
+
       const jarViews = jarEnumeration((e.source as { id?: string } | null)?.id);
       reply({ ok: true, active: jarViews.find((p) => p.active)?.profile ?? jarProfileState(), profiles: jarViews });
       break;
     case "zl:clearJar": {
-      
+
       const r = jarClearScope(msg.profile, msg.origin, (e.source as { id?: string } | null)?.id);
-      
+
       if (r.ok) void pageCacheClear();
       e.waitUntil(
         (async () => {
-          
+
           await flushJarPersist();
           reply(r.ok ? { ok: true, jars: r.jars, cookies: r.cookies } : { ok: false, error: r.error });
         })(),
@@ -893,7 +836,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
         case "zl:transport": {
-      
+
       const eng = (msg as { engine?: unknown }).engine;
       if (eng === undefined) {
         await engineReady(); // #390: answer the restored choice, not the pre-restore default
@@ -907,18 +850,18 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
       break;
     }
 case "zl:loadState": {
-  
+
   const host = typeof (msg as { host?: unknown }).host === "string" ? (msg as { host?: string }).host : undefined;
   reply({ ok: true, inflight: loadInflight(host || undefined), streams: activeStreams(host || undefined) });
   break;
 }
 case "zl:tracing":
-      
+
       setTracing(msg.enabled !== false);
       reply({ ok: true, enabled: msg.enabled !== false });
       break;
     case "zl:getTracing": {
-      
+
       const since = (msg as { since?: number }).since ?? 0;
       reply({ ok: true, generation: netLogGeneration(), ...tracingSnapshot(since) });
       break;
@@ -932,7 +875,7 @@ case "zl:tracing":
       reply({ ok: true });
       break;
     case "zl:wsOpen": {
-      
+
       if (
         !port ||
         typeof msg.url !== "string" ||
@@ -942,10 +885,10 @@ case "zl:tracing":
         wsPreBridgeFail(port, typeof msg.url === "string" ? msg.url : "", "bad zl:wsOpen");
         break;
       }
-      
+
       const viaRelay = relayAvailable();
       if (!viaRelay) {
-        
+
         try {
           await wispTransport.ready();
         } catch {
@@ -953,14 +896,13 @@ case "zl:tracing":
           break;
         }
       }
-      
-      
+
       let wsOrigin: string | null = senderOrigin(e);
-      
+
       let wsUrl = msg.url;
       try {
         const u = new URL(msg.url);
-        
+
         if (u.host !== self.location.host && /^(wss?|https?)$/.test(u.host.toLowerCase()) && u.pathname.startsWith("//")) {
           const glued = recoverSchemeGlued(new URL(u.host.toLowerCase().replace(/^wss?$/, "https") + ":" + u.pathname + u.search));
           if (glued !== null) {
@@ -969,11 +911,11 @@ case "zl:tracing":
             wsUrl = g.href;
           }
         }
-        
+
         if (u.host === self.location.host) {
           const srcId = (e.source as { id?: string } | null)?.id;
           let home = contextOf(VCTX, srcId)?.targetOrigin ?? null;
-          
+
           if (!home && srcId) home = (await rehydrateClientContext(srcId))?.targetOrigin ?? null;
           if (!home) {
             const client = e.source;
@@ -984,14 +926,13 @@ case "zl:tracing":
             wsPreBridgeFail(port, msg.url, "unknown ws context");
             break;
           }
-          
+
           const full = decodeClientUrl(u);
           const t = new URL(full ?? u.pathname + u.search, home);
           t.protocol = u.protocol;
           wsUrl = t.href;
         }
       } catch {
-        /* unparseable URL: the wss?: validation already answered */
       }
       const wsHeaders = wsIdentityHeaders(wsOrigin, wsUrl, {
         profile: getFpProfile(),
@@ -1001,30 +942,28 @@ case "zl:tracing":
       break;
     }
     case "zl:cosmeticTokens": {
-      
+
       e.waitUntil(handleCosmeticTokens(e));
       break;
     }
     case "zl:docCookie": {
-      
-      
-      
+
       const origin = senderOrigin(e) ?? realmOriginFor((e.source as { id?: string } | null)?.id);
       if (!port || !origin) {
         reply({ ok: false, error: "bad zl:docCookie" });
         break;
       }
-      
+
       type CsMsg = { op?: unknown; init?: unknown; rid?: unknown };
       const handle = (set?: unknown, cs?: CsMsg) => {
-        
+
         const cid = (e.source as { id?: string } | null)?.id;
         if (typeof set === "string") documentCookieWrite(origin, set, cid);
         let items: FacadeCookie[] | undefined;
         let facadeError: string | undefined;
         if (cs && typeof cs === "object" && typeof cs.rid === "number") {
           const init = cs.init && typeof cs.init === "object" ? (cs.init as Record<string, unknown>) : undefined;
-          
+
           try {
             items = cookieStoreOp(typeof cs.op === "string" ? cs.op : undefined, init, origin, cid).items;
           } catch (err) {
@@ -1039,13 +978,13 @@ case "zl:tracing":
         const d = ev.data as { set?: unknown; cs?: CsMsg };
         handle(d.set, d.cs);
       };
-      
+
       const cid = (e.source as { id?: string } | null)?.id;
       if (cid) registerDocCookiePort(cid, port, origin);
       break;
     }
     case "zl:navRecord": {
-      
+
       const origin = contextOf(VCTX, sourceClientId)?.targetOrigin ?? senderOrigin(e);
       const raw = typeof (msg as { url?: unknown }).url === "string" ? (msg as { url: string }).url : "";
       let u: URL | null = null;
@@ -1068,7 +1007,7 @@ case "zl:tracing":
       break;
     }
     case "zl:pageError": {
-      
+
       if (!sourceClientId || !allowPageError(sourceClientId)) break;
       const pe = msg as { k?: unknown; m?: unknown; at?: unknown; st?: unknown };
       const clip = (v: unknown, n: number): string | undefined => (typeof v === "string" && v ? v.slice(0, n) : undefined);
@@ -1085,7 +1024,7 @@ case "zl:tracing":
       break;
     }
     case "zl:shimError": {
-      
+
       if (!sourceClientId || !allowPageError(sourceClientId)) break;
       const se = msg as { n?: unknown; m?: unknown };
       const n = typeof se.n === "string" ? se.n.slice(0, 64) : "?";
@@ -1102,13 +1041,13 @@ case "zl:tracing":
       break;
     }
     case "zl:spa404": {
-      
+
       const origin = senderOrigin(e);
       if (origin) recordSpa404Report(origin, sourceClientId);
       break;
     }
     case "zl:dlIntent": {
-      
+
       const p = msg as { url?: unknown; filename?: unknown };
       const url = typeof p.url === "string" ? p.url.slice(0, 8192) : "";
       const filename = typeof p.filename === "string" ? p.filename.slice(0, 512) : "";
@@ -1116,13 +1055,13 @@ case "zl:tracing":
       break;
     }
     case "zl:getVirtualOrigin": {
-      
+
       const src = e.source as { id?: string } | null;
       reply({ ok: true, vo: senderOrigin(e) ?? realmOriginFor(src?.id) });
       break;
     }
     case "zl:embedderOrigin": {
-      
+
       const o = typeof msg.origin === "string" ? msg.origin : "";
       if (/^https:\/\/[^/]+$/.test(o)) {
         embedderOrigin = o;
@@ -1134,7 +1073,7 @@ case "zl:tracing":
       break;
     }
     case "zl:getEmbedder": {
-      
+
       let url: string | null = null;
       const src = e.source as Client | null;
       if (src && src.url) {
@@ -1144,12 +1083,12 @@ case "zl:tracing":
           url = null;
         }
       }
-      
+
       if (url === null) {
         const ctx = contextOf(VCTX, src?.id);
         if (ctx) url = ctx.currentUrl;
       }
-      
+
       if (url === null && src?.id && src.url) {
         try {
           const cu = new URL(src.url, self.location.origin);
@@ -1157,24 +1096,21 @@ case "zl:tracing":
           const committed = rec ? decodeCommittedHandle(cu, rec.token) : null;
           if (committed) url = committed.destination;
         } catch {
-          /* fail closed: url stays null */
         }
       }
-      
-      
+
       await ensureSplitConfigSeededDeep();
       reply({ ok: true, origin: getEmbedderOrigin() || embedderOrigin || null, url, clientId: src?.id ?? null });
       break;
     }
     case "zl:learnEmbedder": {
-      
+
       const learned = await learnEmbedderFromBootPage();
       reply({ ok: !!learned, origin: learned || null });
       break;
     }
     case "zl:fingerprint":
-      
-      
+
       {
         const fpKey = JSON.stringify(msg.profile ?? null);
         if (fpKey !== lastFingerprintKey) {
@@ -1182,9 +1118,9 @@ case "zl:tracing":
           void pageCacheClear();
         }
         const r = setFingerprint(msg.profile ?? null);
-        
+
         if (r.ok) setEpoxyUserAgent(r.profile ? r.profile.userAgent : (self.navigator?.userAgent ?? ""));
-        
+
         if (r.ok)
           setEpoxyIdentityVoice(
             epoxyIdentityVoiceOf((msg.profile as { tlsVoice?: unknown } | null | undefined)?.tlsVoice),
@@ -1193,7 +1129,7 @@ case "zl:tracing":
       }
       break;
     case "zl:recordStart": {
-      
+
       if (rec) {
         reply({ ok: false, error: "recording already active: " + rec.id });
         break;
@@ -1229,7 +1165,7 @@ case "zl:tracing":
       break;
     }
     case "zl:find": {
-      
+
       if (
         !port ||
         typeof msg.dest !== "string" ||
@@ -1286,7 +1222,7 @@ case "zl:tracing":
                 target = c;
                 break;
               }
-            } catch { /* not a routable client URL: skip */ }
+            } catch {  }
           }
           if (!target) {
             finish({ ok: false, error: "find: no proxied page at dest" });
@@ -1301,7 +1237,6 @@ case "zl:tracing":
       break;
     }
     case "zl:downloads":
-      /* 1.7 Sulfide: registry snapshot, newest first. */
       reply({ ok: true, downloads: DL.snapshot() });
       break;
     case "zl:cancelDownload": {
@@ -1319,7 +1254,7 @@ case "zl:tracing":
         reply({ ok: false, error: "missing id" });
         break;
       }
-      
+
       reply({ ok: DL.pause(id) });
       break;
     }
@@ -1329,7 +1264,7 @@ case "zl:tracing":
         reply({ ok: false, error: "missing id" });
         break;
       }
-      
+
       e.waitUntil(
         DL.resume(id).then(
           (r) => reply({ ok: r.ok, error: r.error }),
@@ -1344,7 +1279,7 @@ case "zl:tracing":
         reply({ ok: false, error: "missing id" });
         break;
       }
-      
+
       e.waitUntil(
         DL.assemble(id).then(
           (a) =>
@@ -1359,7 +1294,7 @@ case "zl:tracing":
       break;
     }
     case "zl:exportSession": {
-      
+
       const pass = msg.passphrase;
       if (typeof pass !== "string" || pass.length < 8) {
         reply({ ok: false, error: "passphrase must be at least 8 characters" });
@@ -1399,18 +1334,18 @@ case "zl:tracing":
               extra?: unknown;
             };
             if (!Array.isArray(data.cookies)) throw new Error("no cookies in session blob");
-            
+
             const cid = (e.source as { id?: string } | null)?.id;
             if (msg.mode === "merge") {
               const rule: JarConflictRule =
                 msg.rule === "import-wins" || msg.rule === "keep-newest" ? msg.rule : "keep-existing";
               const counts = jarMerge(data.cookies, rule, cid);
-              
+
               await flushJarPersist();
               reply({ ok: true, extra: data.extra ?? null, merged: counts });
             } else {
               jarReplace(data.cookies, cid);
-              
+
               await flushJarPersist();
               reply({ ok: true, extra: data.extra ?? null });
             }
@@ -1422,7 +1357,7 @@ case "zl:tracing":
       break;
     }
     case "zl:sameSite":
-      
+
       reply({ ok: true, policy: setSameSitePolicy(msg.policy) });
       break;
     case "zl:teardown":
@@ -1436,13 +1371,10 @@ case "zl:tracing":
           adaptiveEvidenceReset();
           // #254: the empty jar is durable before the ack.
           await flushJarPersist();
-          // Drop every cache this SW owns, then unregister. Existing
-          // pages lose their controller on next navigation; the adapter
-          // also reloads them.
           const names = await caches.keys();
           await Promise.all(names.map((n) => caches.delete(n)));
           reply({ ok: true });
-          
+
           try {
             await self.registration.unregister();
           } catch (err) {
@@ -1458,8 +1390,7 @@ case "zl:tracing":
       );
       break;
     case "zl:getNetLog": {
-      
-      
+
       const since = (msg as { since?: number }).since ?? 0;
       const clientId = msg.clientId === undefined ? undefined : String(msg.clientId).slice(0, 256);
       const scoped = clientId === undefined ? null : netLogSince(0, clientId);
@@ -1472,7 +1403,7 @@ case "zl:tracing":
       break;
     }
     case "zl:navLoopBypass": {
-      
+
       const dest = String((msg as { dest?: unknown }).dest ?? "").slice(0, 2048);
       if (!/^https?:\/\//i.test(dest)) {
         reply({ ok: false, error: "bad dest" });
@@ -1484,21 +1415,20 @@ case "zl:tracing":
     }
     case "zl:getDiag": {
 
-      
       const since = (msg as { since?: number }).since ?? 0;
       const clientId = msg.clientId === undefined ? undefined : String(msg.clientId).slice(0, 256);
-      reply({ ok: true, generation: netLogGeneration(), clientId: clientId ?? null, /* #711 C0 piggyback: */ loopLag: loopLagStats(), ...DIAG.snapshot(since, clientId) });
+      reply({ ok: true, generation: netLogGeneration(), clientId: clientId ?? null,  loopLag: loopLagStats(), ...DIAG.snapshot(since, clientId) });
       break;
     }
     case "zl:privacy": {
-      
+
       const strict = (msg as { strict?: unknown }).strict === true;
       setStrictPrivacy(strict);
       reply({ ok: true, strict });
       break;
     }
     case "zl:domInspect": {
-      
+
       const op = msg.op;
       const cid = typeof msg.clientId === "string" ? msg.clientId : "";
       if (!cid || cid.length > 256) {
@@ -1506,7 +1436,7 @@ case "zl:tracing":
         break;
       }
       if (op === "authorize") {
-        
+
         const storage = (msg as { storage?: unknown }).storage === true;
         e.waitUntil(
           domInspectAuthorize(cid, 3000, { storage }).then((r) => reply(r), (err) => reply({ ok: false, error: String(err) })),
@@ -1537,16 +1467,16 @@ export async function handleControlEvent(
   e: ExtendableMessageEvent,
   deps: ControlDeps,
 ): Promise<void> {
-  
+
   const msg = e.data as ControlMessage;
   const port = e.ports[0];
   const reply = (payload: unknown) => port?.postMessage(payload);
-  
+
   if (isStrictPrivacy() && STRICT_REFUSED.has(String(msg?.type))) {
     reply({ ok: false, error: "strict privacy mode: diagnostic surface refused" });
     return;
   }
-  
+
   if (msg?.type === "zl:doctor") {
     if (senderIsProxiedPage(e)) {
       reply({ ok: false, error: "host-only control message" });
@@ -1596,7 +1526,7 @@ export async function handleControlEvent(
     reply({ ...report, kdl: msg.format === "kdl" ? doctorKdl(report) : undefined });
     return;
   }
-  
+
   if (msg?.type === "zl:exportDiagnostics") {
     if (senderIsProxiedPage(e)) {
       reply({ ok: false, error: "host-only control message" });
@@ -1613,14 +1543,14 @@ export async function handleControlEvent(
     }
     let client: Client | undefined;
     try { client = await self.clients.get(id); }
-    catch { /* client enumeration unavailable or stale: fail closed */ }
+    catch {  }
     let valid = false;
     if (client?.url) {
       try {
         const u = new URL(client.url);
         valid = u.origin === self.location.origin &&
           senderIsProxiedPath(u.pathname, u.search);
-      } catch { /* client URL is not an attributable proxied page */ }
+      } catch {  }
     }
     if (!valid) {
       reply({ ok: false, status: "identity-unavailable" });
@@ -1636,7 +1566,7 @@ export async function handleControlEvent(
     reply({ ok: true, ...report, kdl: compatibilityKdl(report) });
     return;
   }
-  
+
   if (msg?.type === "zl:captchaTrace") {
     if (senderIsProxiedPage(e)) {
       reply({ ok: false, error: "host-only control message" });
@@ -1647,7 +1577,6 @@ export async function handleControlEvent(
   }
   await deps.ready;
 
-  
   if (senderIsProxiedPage(e) && !PAGE_MESSAGES.has(String(msg?.type))) {
     const src = e.source as Client | null;
     const srcId = src && src.url ? src.id : "";
@@ -1672,15 +1601,10 @@ export async function handleControlEvent(
 
 }
 
-
-
-
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
   "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister", "zl:wantLazy",
 ]);
-
-
 
 export function messageListener(deps: ControlDeps) {
   return (e: ExtendableMessageEvent): void => {
@@ -1695,10 +1619,9 @@ export function messageListener(deps: ControlDeps) {
         try {
           (e.ports[0] as PortLike | undefined)?.postMessage({ ok: false, error: "control handler failed" });
         } catch {
-          /* reply port already dead: nothing to answer */
         }
       })
-        
+
         .then(() => (e.data as ControlMessage)?.type === "zl:doctor" ||
           (e.data as ControlMessage)?.type === "zl:exportDiagnostics" ||
           (e.data as ControlMessage)?.type === "zl:captchaTrace" ? undefined : flushJarPersist()),

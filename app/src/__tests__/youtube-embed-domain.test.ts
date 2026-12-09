@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualYouTubeEmbedDomain } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const chat = (domain: string) =>
   "https://www.youtube.com/live_chat?v=abc123&embed_domain=" +
@@ -76,7 +75,7 @@ describe("virtualYouTubeEmbedDomain (#721 live_chat class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/watch";
     expect(virtualYouTubeEmbedDomain(chat(ENGINE), ref, ENGINE))
       .toBe(chat("www.youtube.com"));

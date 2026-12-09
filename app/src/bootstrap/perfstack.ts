@@ -1,9 +1,6 @@
-
-
 import { decodePath, engineOwnedPath } from "../codec";
 
 type Relabel = (u: string) => string | null;
-
 
 function makeRelabel(w: Record<string, unknown>): { entry: Relabel; frame: (u: string) => string } {
   const engineOrigin = (): string => {
@@ -32,9 +29,9 @@ function makeRelabel(w: Record<string, unknown>): { entry: Relabel; frame: (u: s
         const decoded = decodePath(rest);
         if (decoded) return decoded;
       } catch {
-        
+
       }
-      
+
       if (engineOwnedPath(rest)) return null;
     }
     return swap(rest);
@@ -45,13 +42,12 @@ function makeRelabel(w: Record<string, unknown>): { entry: Relabel; frame: (u: s
   };
 }
 
-
 function relabelEntry(e: unknown, relabel: Relabel): unknown {
   if (!e || typeof e !== "object") return e;
   const name = (e as { name?: unknown }).name;
   if (typeof name !== "string") return e;
   const r = relabel(name);
-  if (r === null) return null; /* #812: engine-internal entry dropped */
+  if (r === null) return null;
   if (r === name) return e;
   return new Proxy(e as object, {
     get(t, p, rec) {
@@ -62,7 +58,6 @@ function relabelEntry(e: unknown, relabel: Relabel): unknown {
   });
 }
 
-/** Proxy a PerformanceObserverEntryList so getEntries() relabels. */
 function relabelList(list: unknown, relabel: Relabel): unknown {
   if (!list || typeof list !== "object") return list;
   const natGet = (list as { getEntries?: unknown }).getEntries;
@@ -83,7 +78,6 @@ function relabelList(list: unknown, relabel: Relabel): unknown {
 
 type CallSiteLike = { getFileName(): unknown; toString(): string };
 
-
 function defaultStack(err: Error, sites: CallSiteLike[]): string {
   const head = err && err.message ? `${err.name}: ${err.message}` : String(err?.name ?? "Error");
   let s = head;
@@ -92,7 +86,7 @@ function defaultStack(err: Error, sites: CallSiteLike[]): string {
 }
 
 export function applyPerfStackShim(w: Record<string, unknown>): void {
-  if (w.__zlPerfStack) return; /* once per realm */
+  if (w.__zlPerfStack) return;
   try {
     Object.defineProperty(w, "__zlPerfStack", { value: true, configurable: true });
   } catch {
@@ -100,7 +94,6 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
   }
   const { entry: relabel, frame } = makeRelabel(w);
 
-  /* performance.getEntries* : wrap the three accessors in place. */
   const perf = w.performance as Record<string, unknown> | undefined;
   if (perf) {
     for (const m of ["getEntries", "getEntriesByName", "getEntriesByType"]) {
@@ -118,12 +111,10 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
           configurable: true,
         });
       } catch {
-        /* sealed performance object: this accessor stays native */
       }
     }
   }
 
-  
   const PO = w.PerformanceObserver;
   if (typeof PO === "function") {
     const wrapCb = (cb: unknown): unknown => {
@@ -149,11 +140,9 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
         configurable: true,
       });
     } catch {
-      /* sealed global: observers stay native */
     }
   }
 
-  
   const E = w.Error as (ErrorConstructor & { prepareStackTrace?: unknown }) | undefined;
   if (E) {
     try {
@@ -187,8 +176,6 @@ export function applyPerfStackShim(w: Record<string, unknown>): void {
         return defaultStack(err, frames);
       };
     } catch {
-      /* sealed Error: stacks stay native */
     }
   }
 }
-

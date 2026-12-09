@@ -1,5 +1,3 @@
-
-
 export function updateNoticeHandler(w: Record<string, unknown>): (ev: MessageEvent) => void {
   let lastSha: string | null = null;
   return (ev: MessageEvent): void => {
@@ -12,7 +10,6 @@ export function updateNoticeHandler(w: Record<string, unknown>): (ev: MessageEve
       if (ss.getItem("zlUpd") === d.sha) return;
       ss.setItem("zlUpd", d.sha);
     } catch {
-      /* storage unavailable: still notify below */
     }
     const con = w.console as { info?: (m: string) => void } | undefined;
     if (con && typeof con.info === "function") {
@@ -24,7 +21,6 @@ export function updateNoticeHandler(w: Record<string, unknown>): (ev: MessageEve
         de(new CustomEvent("zl:engineUpdate", { detail: { sha: d.sha, version: d.version } }));
       }
     } catch {
-      /* CustomEvent unavailable: the console note above still fired */
     }
   };
 }

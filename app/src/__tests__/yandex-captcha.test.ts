@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualYandexCaptchaUrl } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 const ENC = new TextEncoder();
@@ -94,7 +93,7 @@ describe("virtualYandexCaptchaUrl (#673 smartcaptcha class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/account?next=%2Fmail&x=1";
     expect(virtualYandexCaptchaUrl(widget(ENGINE, ENGINE + encodeDest(PAGE)), ref, ENGINE))
       .toBe(widget("shop.example", PAGE));

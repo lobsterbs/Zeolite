@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wsPayload } from "../ws-payload";
 
-
 describe("WebSocket shared-buffer conversion (#493)", () => {
   it("rejects shared typed arrays and DataViews instead of accepting their byte length", () => {
     if (typeof SharedArrayBuffer === "undefined") return;
