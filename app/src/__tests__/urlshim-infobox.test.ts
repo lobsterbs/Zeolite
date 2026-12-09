@@ -1,5 +1,3 @@
-
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyAnchorShim, applyUrlShim, urlVirtual } from "../bootstrap/anchorshim";
 import { swShimRegister } from "../swshim";
@@ -51,15 +49,14 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     };
     applyAnchorShim(w);
     applyUrlShim(w);
-    
+
     expect(await settle(() => sent.length === 1)).toBe(true);
     expect(sent[0].type).toBe("zl:decodeRoutes");
     expect(sent[0].routes).toEqual([route]);
-    
+
     expect(new (w.URL as new (i: string) => URL)(route).hostname).toBe("engine.host");
     ports[0].postMessage({ ok: true, dests: ["https://telegram.org/"] });
     expect(await settle(() => urlVirtual(route) === "https://telegram.org/")).toBe(true);
-    /* the fact-card derivation: new URL(website_url).hostname */
     const u = new (w.URL as new (i: string) => URL)(route);
     expect(u.hostname).toBe("telegram.org");
     expect(u.href).toBe("https://telegram.org/");
@@ -79,7 +76,7 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     };
     applyAnchorShim(w);
     applyUrlShim(w);
-    
+
     expect(new (w.URL as new (i: string) => URL)(route).href).toBe(route);
     expect(await settle(() => sent.length >= 1)).toBe(true);
     ports[ports.length - 1].postMessage({ ok: true, dests: ["https://web.telegram.org/"] });
@@ -103,7 +100,6 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     expect(u.hostname).toBe("plain.example");
     const rel = new (w.URL as new (i: string, b?: string) => URL)("/y/z", "https://base.example/");
     expect(rel.href).toBe("https://base.example/y/z");
-    /* a twice-guarded realm is not wrapped again */
     expect((w.URL as { __zlUrlWrap?: boolean }).__zlUrlWrap).toBe(true);
     applyUrlShim(w);
     expect((w.URL as { __zlUrlWrap?: boolean }).__zlUrlWrap).toBe(true);
@@ -119,7 +115,7 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     applyAnchorShim(w);
     applyUrlShim(w);
     const U = w.URL as typeof URL;
-    if (typeof URL.canParse !== "function") return; /* Node vintage without canParse */
+    if (typeof URL.canParse !== "function") return;
     expect(U.canParse("https://a.example/")).toBe(true);
     expect(U.canParse("nope")).toBe(false);
     expect(U.canParse("/p", "https://a.example/")).toBe(true);
@@ -130,7 +126,7 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     const sent: Array<{ type: string; routes: string[] }> = [];
     const ports: Array<{ postMessage: (p: unknown) => void }> = [];
     stubController(sent, ports);
-    
+
     const pageRoute = "https://engine.host/zl/PageRouteToken1XyZq";
     const swRoute = "https://engine.host/zl/SwScriptRoute01XyZq";
     const script = { textContent: "x=" + JSON.stringify(swRoute) };
@@ -159,7 +155,6 @@ describe("URL parse seam (#510 Brave infobox website row)", () => {
     };
     const reg = swShimRegister(store, pageRoute, swRoute);
     expect(reg.installing).not.toBeNull();
-    /* Registrations persist as an array of per-scope records. */
     const stored = JSON.parse(String(rec.v)) as Array<{ scriptURL: string; scope: string }>;
     const rec0 = stored[stored.length - 1];
     expect(rec0.scriptURL).toBe(swRoute);

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { swScriptUrl } from "../engine";
 import { parseTtfbDeadline } from "../transport";
 
-
-
 describe("parseTtfbDeadline (worker side of the ttfb seam)", () => {
   it("returns undefined for an absent or empty search", () => {
     expect(parseTtfbDeadline("")).toBeUndefined();

@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-
 const embedPopup = vi.fn();
 vi.mock("../bootstrap/embedsync", () => ({ embedPopup, popupFacade: () => null }));
 

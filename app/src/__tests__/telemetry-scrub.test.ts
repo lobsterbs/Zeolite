@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isTelemetryBeaconUrl, scrubTelemetryBody, scrubTelemetryUrl } from "../telemetry-scrub";
 
-
-
 const ENGINE = "https://engine.example";
 const VIRTUAL = "https://accounts.google.com";
 
@@ -80,7 +78,7 @@ describe("scrubTelemetryBody (#720)", () => {
     expect(out).not.toContain("abcDEF_123-");
     expect(out).not.toContain("__zl_prel__");
     expect(out).toContain(VIRTUAL);
-    
+
     const parsed = JSON.parse(out);
     expect(parsed.zlNavh).toBe("");
   });

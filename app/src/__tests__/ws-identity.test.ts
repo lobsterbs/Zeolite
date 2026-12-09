@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { wsIdentityHeaders, wsTargetForLookups, type WsIdentityProfile } from "../wsidentity";
 
-
-
 const uaFor = (url: string) => (url.includes("auth.example") ? "SiteUA/1.0" : null);
 const cookieFor = (url: string) => (url.includes("auth.example") ? "sid=1; theme=dark" : null);
 const opts = { uaFor, cookieFor };

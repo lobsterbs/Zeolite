@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { DIAG } from "../diag";
 import { frameStreamBody, TRANSPORT_BODY_BOUND } from "../transport-body";
 
-
-
 function streamOf(chunks: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
   return new ReadableStream<Uint8Array>({

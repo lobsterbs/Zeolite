@@ -20,7 +20,7 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
 
   it("routes a relative argument through the engine codec", () => {
     const out = routeWorkerUrl(P, W, E, "lib.js");
-    
+
     expect(out.startsWith(E + P)).toBe(true);
     setScheme(P);
     expect(decodePath(out.slice(E.length))).toBe("https://api.site/lib.js");
@@ -72,10 +72,9 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
       setScheme("/j/");
       expect(decodePath(calls[0][0])).toBe("https://api.site/lib.js");
       expect(calls[0][0].startsWith("/j/")).toBe(true);
-      /* No global ever carries the upstream URL (#32). */
       expect("__ZL_WORKER_URL__" in (globalThis as Record<string, unknown>)).toBe(false);
       expect((G as Record<string, unknown>).__ZL_WORKER_URL__).toBeUndefined();
-      
+
       const wrapped = (globalThis as { importScripts: unknown }).importScripts;
       installWorkerPrelude(encodeDest("https://other.site/w.js"));
       expect((globalThis as { importScripts: unknown }).importScripts).toBe(wrapped);
@@ -83,7 +82,7 @@ describe("routeWorkerUrl (1.6: importScripts and worker fetch)", () => {
       delete G.__ZL_PREFIX__;
       if (savedIS === undefined) delete G.importScripts;
       else G.importScripts = savedIS;
-      
+
       if (savedFetch !== undefined) G.fetch = savedFetch;
       setScheme("/j/");
     }
@@ -158,7 +157,7 @@ describe("navigator.serviceWorker shim (1.6)", () => {
     swShimRegister(s, "https://a.example/", "sw.js");
     const reg = swShimGet(s, "https://a.example/");
     expect(reg?.active?.state).toBe("activated");
-    
+
     expect(swShimGet(s, "https://a.example/", "/other")?.scope).toBe("https://a.example/");
     expect(swShimGet(s, "https://b.example/")).toBeUndefined();
   });
@@ -235,7 +234,6 @@ describe("navigator.serviceWorker shim (1.6)", () => {
     ).rejects.toThrow(TypeError);
   });
 });
-
 
 describe("worker storage scoping (#171)", () => {
   it("prefixes indexedDB, caches and BroadcastChannel to the site scope", async () => {

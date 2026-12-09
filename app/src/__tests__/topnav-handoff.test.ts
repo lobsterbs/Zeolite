@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyEmbedSync, embedPopup } from "../bootstrap/embedsync";
 
-
-
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 const tick = () => new Promise((r) => setTimeout(r, 20));
@@ -102,7 +100,7 @@ describe("embedder top-nav handoff (#558)", () => {
     await settle(calls, { ok: false });
     expect(parent.postMessage).not.toHaveBeenCalled();
     expect(fallback).not.toHaveBeenCalled();
-    
+
     expect(embedPopup(w, "https://accounts.example/two", fallback, true)).toBe(true);
     expect(fallback).not.toHaveBeenCalled();
   });

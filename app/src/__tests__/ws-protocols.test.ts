@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyWs } from "../bootstrap/ws";
 
-
-
 const ctlState = vi.hoisted(() => ({
   ctl: null as { postMessage(msg: unknown, transfer?: unknown[]): void } | null,
 }));
@@ -45,11 +43,11 @@ function setup() {
 describe("page WebSocket shim subprotocol contract (#419)", () => {
   it("rejects the Colyseus options object like native and lets the caller fall back", () => {
     const { WS, posted } = setup();
-    
+
     expect(() =>
       new WS("wss://engine.example/ws", { headers: {}, protocols: ["chat"] } as unknown as string),
     ).toThrow(/subprotocol/);
-    expect(posted).toHaveLength(0); /* nothing reached the bridge */
+    expect(posted).toHaveLength(0);
     new WS("wss://engine.example/ws", "chat");
     expect(posted).toHaveLength(1);
     expect(posted[0].protocols).toEqual(["chat"]);

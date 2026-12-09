@@ -3,8 +3,6 @@ import { relayRegister } from "../relayfetch";
 import { relayWsFactory } from "../ws-relay";
 import type { PortLike } from "../wsbridge";
 
-
-
 class FakePort implements PortLike {
   posted: unknown[] = [];
   onmessage: ((ev: { data: unknown }) => void) | null = null;
@@ -63,7 +61,7 @@ describe("relay ws factory (#511)", () => {
     expect(closeFrame.type).toBe("zl:wsClose");
     expect(closeFrame.rid).toBe(open.rid);
     expect(closeFrame.code).toBe(1000);
-    
+
     expect(h.onclose).not.toHaveBeenCalled();
     port.deliver({ type: "zl:wsClose", rid: open.rid, code: 1000, reason: "" });
     expect(h.onclose).toHaveBeenCalledWith(1000, "");
@@ -97,7 +95,6 @@ describe("relay ws factory (#511)", () => {
     const rid = (port.posted[0] as { rid: number }).rid;
     port.deliver({ type: "zl:wsError", rid, error: "upstream refused" });
     expect(h.onerror).toHaveBeenCalledWith("upstream refused");
-    /* the dead rid no longer dispatches */
     port.deliver({ type: "zl:wsData", rid, data: "late" });
     expect(h.onmessage).not.toHaveBeenCalled();
   });
@@ -121,11 +118,11 @@ describe("relay ws factory (#511)", () => {
       const rid = (port.posted[0] as { rid: number }).rid;
       port.deliver({ type: "zl:wsOpen", rid, protocol: "" });
       handle.close(1000, "done");
-      
+
       expect(h.onclose).not.toHaveBeenCalled();
       vi.advanceTimersByTime(5000);
       expect(h.onclose).toHaveBeenCalledWith(1000, "done");
-      
+
       port.deliver({ type: "zl:wsClose", rid, code: 1000, reason: "" });
       expect(h.onclose).toHaveBeenCalledTimes(1);
     } finally {

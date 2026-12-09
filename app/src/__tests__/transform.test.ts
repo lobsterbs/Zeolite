@@ -1,7 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-
-
 const mockState = vi.hoisted(() => ({ initFails: false, base: undefined as string | undefined, trace: false, traceDecisions: undefined as string | undefined }));
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
@@ -12,14 +10,14 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
     finish() {
       return "";
     }
-    
+
     take_base() {
       return mockState.base;
     }
     add_injection(_p: string) {}
     set_blocked_hosts(_h: string[]) {}
     set_lazy_images() {}
-    
+
     set_trace(on: boolean) { mockState.trace = on; }
     take_trace() { return mockState.trace ? (mockState.traceDecisions ?? "[]") : "[]"; }
   }
@@ -36,7 +34,6 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
     JsCssRewriter,
     rewriteCss: (css: string) => css,
     rewriteJsBody: (js: string) => js,
-    /* #235: cumulative globals-pass counters the diag seam diffs */
     globalsStats: () => "0,0,0",
     default: async () => {
       if (mockState.initFails) throw new Error("wasm 404");
@@ -92,7 +89,6 @@ function deps(): TransformDeps {
   };
 }
 
-
 async function freshTransform() {
   vi.resetModules();
   const t = await import("../transform");
@@ -134,7 +130,7 @@ describe("rewriteStream (#86)", () => {
   it("splices the init script after the doctype on a streamed (multi-chunk) response", async () => {
     const out = await readAll(rewriteStream(streamOf([DOC.slice(0, 20), DOC.slice(20, 30), DOC.slice(30)]), BASE, {}, [], "text/html"));
     expect(out).toBe(SPLICED);
-    
+
     expect(siteScript).toHaveBeenCalledWith(BASE);
   });
 
@@ -209,7 +205,7 @@ describe("cssRewriteStream (#86)", () => {
 
   it("a UTF-8 BOM beats a mislabeled header label and never reaches the output", async () => {
     const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode('a{content:"\u00e9"}')]);
-    
+
     const body = new ReadableStream<Uint8Array>({
       start(c) {
         c.enqueue(bytes.slice(0, 2));
@@ -257,7 +253,6 @@ describe("transformer seams (#86)", () => {
     expect(out).toBe("var u='/x';");
   });
 });
-
 
 describe("stream lifecycle (#201)", () => {
   it("rawFrom cancels the upstream reader when the consumer cancels", async () => {
@@ -334,7 +329,6 @@ describe("stream lifecycle (#201)", () => {
   });
 });
 
-
 describe("rewriteStream (#531 sri collector)", () => {
   it("collects script and stylesheet integrity pairs from a served document", async () => {
     const notes: Array<[string, string]> = [];
@@ -392,7 +386,7 @@ describe("effective base delivery (#532)", () => {
       ),
     );
     expect(out).toContain("<base");
-    
+
     expect(seen).toEqual(["/assets/dir/"]);
   });
 
@@ -409,8 +403,6 @@ describe("effective base delivery (#532)", () => {
   });
 });
 
-/* ---- #529: token-level rewriter decision tracing ------------------- */
-
 describe("rewrite tracing (#529)", () => {
   const DOC = '<!DOCTYPE html><html><head><title>t</title></head><body>hi</body></html>';
   afterEach(() => tracingResetForTests());
@@ -426,7 +418,7 @@ describe("rewrite tracing (#529)", () => {
         "zl-t-trace-1",
       ),
     );
-    expect(out).toContain("<body>hi</body>"); /* the stream itself is unaffected */
+    expect(out).toContain("<body>hi</body>");
     const s = tracingSnapshot(0);
     expect(s.entries.filter((x) => x.subsystem === "rewriter")).toEqual([
       { seq: expect.any(Number), ts: expect.any(Number), subsystem: "rewriter",
@@ -448,7 +440,7 @@ describe("rewrite tracing (#529)", () => {
     );
     const s = tracingSnapshot(0);
     expect(s.entries.filter((x) => x.subsystem === "rewriter")).toEqual([]);
-    expect(mockState.trace).toBe(false); /* set_trace never called */
+    expect(mockState.trace).toBe(false);
     tracingResetForTests();
   });
 });
@@ -462,7 +454,7 @@ describe("cosmetic style splice (#551)", () => {
         undefined, true, undefined, undefined, undefined, undefined, TAG),
     );
     expect(out).toContain(TAG);
-    
+
     expect(out.startsWith("<!doctype html>")).toBe(true);
     expect(out.indexOf("data-zl-cosmetic")).toBeLessThan(out.indexOf("<title>"));
   });
@@ -484,14 +476,13 @@ describe("cosmetic style splice (#551)", () => {
   });
 });
 
-
 describe("#705: the emitted base re-anchors on the clean path (stored-handle transport)", () => {
   const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i * 3 + 1));
 
   const TAG705 = "<style data-zl-cosmetic>705</style>";
 
   afterEach(() => {
-    
+
     setRouteKeys([]);
     setScheme("/j/");
   });
@@ -507,12 +498,12 @@ describe("#705: the emitted base re-anchors on the clean path (stored-handle tra
     );
     const m705 = out.match(/<base href="([^"]*)"/);
     if (m705 === null) throw new Error("#705: no base tag emitted");
-    
+
     expect(m705[1]).toBe("/assets/dir/");
     expect(m705[1]).not.toContain("zlNavh=");
-    
+
     expect(onVbase).toHaveBeenCalledWith("/assets/dir/");
-    
+
     expect(out).toContain('<base href="y">');
   });
 

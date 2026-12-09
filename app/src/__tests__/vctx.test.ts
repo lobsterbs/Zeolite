@@ -18,12 +18,11 @@ describe("VirtualContext routing (issue #33)", () => {
   });
 
   it("resolves a directory-relative tail against the document URL, not the origin root", () => {
-    
+
     const m = new Map<string, VirtualContext>();
     establishContext(m, "d", "https://s.example/dir/page.html");
     expect(resolveRelative(m, "d", "img/x.png")).toBe("https://s.example/dir/img/x.png");
     expect(resolveRelative(m, "d", "img/x.png?v=2")).toBe("https://s.example/dir/img/x.png?v=2");
-    /* Absolute paths still resolve against the origin root. */
     expect(resolveRelative(m, "d", "/root.png")).toBe("https://s.example/root.png");
   });
 
@@ -45,7 +44,6 @@ describe("VirtualContext routing (issue #33)", () => {
     const m = new Map<string, VirtualContext>();
     establishContext(m, "c1", "https://old.example/");
     const next = establishContext(m, "c1", "https://new.example/next");
-    /* whole entry, no half-replaced fields */
     expect(next).toEqual({
       id: "c1",
       clientId: "c1",
@@ -60,8 +58,8 @@ describe("VirtualContext routing (issue #33)", () => {
   it("rebuilds after a SW restart from the first decodable request", () => {
     const before = new Map<string, VirtualContext>();
     establishContext(before, "c1", "https://site.example/");
-    const after = new Map<string, VirtualContext>(); /* restarted SW: empty */
-    expect(resolveRelative(after, "c1", "/api")).toBeNull(); /* referrer carries it */
+    const after = new Map<string, VirtualContext>();
+    expect(resolveRelative(after, "c1", "/api")).toBeNull();
     establishContext(after, "c1", "https://site.example/page2");
     expect(resolveRelative(after, "c1", "/api")).toBe("https://site.example/api");
   });
@@ -88,13 +86,13 @@ describe("VirtualContext routing (issue #33)", () => {
     }
     capContexts(m, VCTX_CAP);
     expect(m.size).toBe(VCTX_CAP);
-    expect(m.has("c0")).toBe(false); /* oldest dropped */
-    expect(m.has("c" + (VCTX_CAP + 9))).toBe(true); /* newest kept */
+    expect(m.has("c0")).toBe(false);
+    expect(m.has("c" + (VCTX_CAP + 9))).toBe(true);
   });
 });
 
 describe("Virtual context rehydration (issue #535)", () => {
-  
+
   const dec = (u: URL) =>
     u.pathname.startsWith("/j/")
       ? "https://site.example/" + u.pathname.slice(3)
@@ -115,7 +113,7 @@ describe("Virtual context rehydration (issue #535)", () => {
       currentUrl: "https://site.example/dir/page.html",
       clientKind: "window",
     });
-    
+
     expect(resolveRelative(m, "c1", "sub/pixel.png")).toBe(
       "https://site.example/dir/sub/pixel.png",
     );
@@ -183,10 +181,9 @@ describe("unambiguousWindowContext (CF challenge realm fallback, #687)", () => {
     establishContext(m, "tab-b", "https://example.com/");
     establishContext(m, "tab-a", "https://en.wikipedia.org/");
     expect(unambiguousWindowContext(m)).toBeUndefined();
-    
+
     establishContext(m, "tab-b", "https://example.com/other");
     expect(unambiguousWindowContext(m)).toBeUndefined();
-    /* and even if a third same-origin-as-A tab appears */
     establishContext(m, "tab-a2", "https://en.wikipedia.org/wiki/X");
     expect(unambiguousWindowContext(m)).toBeUndefined();
   });

@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -49,7 +47,7 @@ describe("shared reset+re-init (#415)", () => {
       wispTransport.fetch("https://a.example/3"),
     ]);
     for (const r of rs) expect(r.status).toBe(200);
-    
+
     expect(h.calls).toBe(6);
     expect(h.resets).toBe(1);
   });
@@ -62,7 +60,6 @@ describe("shared reset+re-init (#415)", () => {
     for (let i = 0; i < 50 && h.pending.length < 3; i++) {
       await new Promise((r) => setTimeout(r, 1));
     }
-    /* only A fails: it retries on the SAME client, no shared reset */
     h.pending[0].reject(new Error("websocket did not open"));
     for (let i = 0; i < 50 && h.pending.length < 4; i++) {
       await new Promise((r) => setTimeout(r, 1));
@@ -70,7 +67,6 @@ describe("shared reset+re-init (#415)", () => {
     h.pending[3].resolve(new Response("a", { status: 200 }));
     expect((await a).status).toBe(200);
     expect(h.resets).toBe(0);
-    /* B and C fail too: one shared reset serves both retries */
     h.pending[1].reject(new Error("websocket did not open"));
     h.pending[2].reject(new Error("websocket did not open"));
     for (let i = 0; i < 50 && h.pending.length < 6; i++) {

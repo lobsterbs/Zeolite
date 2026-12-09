@@ -89,7 +89,7 @@ describe("rewriteModuleWorkerImports", () => {
   });
 
   it("a '/' after an if/while/for/with header is a regex, not division", () => {
-    
+
     for (const head of ["if (a)", "while (a)", "for (;;)", "with (a)"]) {
       const src = `${head} /'/.test(s); import x from "./dep.js"; f('z');`;
       const out = rewriteModuleWorkerImports(P, W, E, src);
@@ -108,13 +108,13 @@ describe("rewriteModuleWorkerImports", () => {
   it("a hostile template-substitution chain neither overflows the stack nor hides a later import", () => {
     const bomb = "import x from \"./a.js\";" + (BT + "${").repeat(100_000);
     expect(() => rewriteModuleWorkerImports(P, W, E, bomb)).not.toThrow();
-    
+
     const nested = `a = ${BT}x\${${BT}y\${${BT}z${BT}}${BT}}${BT}; import q from "./q.js";`;
     expect(rewriteModuleWorkerImports(P, W, E, nested)).not.toBe(nested);
   });
 
   it("#554 a classic worker body (no import heads) passes through verbatim", () => {
-    
+
     const src = "self.onmessage = (e) => postMessage(e.data * 2);";
     expect(rewriteModuleWorkerImports(P, W, E, src, () => "https://esm.sh/x")).toBe(src);
   });
@@ -123,7 +123,6 @@ describe("rewriteModuleWorkerImports", () => {
     const src = 'import { a } from "./a.js";\nexport * from "https://cdn.other/x.js";';
     expect(rewriteModuleWorkerImports(P, W, E, src)).toBe(rewriteModuleWorkerImports(P, W, E, src));
   });
-
 
   it("#124 does not bridge string literals: the Twitch stats-sdk patterns stay untouched", () => {
     const a = 'if(c){var w=f.length;this.emitTrace(t,"No matches from ".concat(w," payloads"))}';

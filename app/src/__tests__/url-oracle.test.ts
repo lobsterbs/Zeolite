@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { parseURL, serializeURL } from "whatwg-url";
 import { decodePath, encodeDestLegacy, mintableDest, setScheme } from "../codec";
 
-
 beforeEach(() => setScheme("/j/"));
-
 
 const CORPUS = [
   "https://example.com",
@@ -43,7 +41,7 @@ describe("native URL vs the whatwg-url reference implementation", () => {
       const rec = parseURL(u);
       expect(rec).not.toBeNull();
       expect(serializeURL(rec!)).toBe(native.href);
-      
+
       const special = native.protocol === "http:" || native.protocol === "https:";
       expect(mintableDest(u)).toBe(special);
     });

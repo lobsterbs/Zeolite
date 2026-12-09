@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   primaryResets: 0, altResets: 0, inits: 0,
@@ -13,7 +12,6 @@ vi.mock("../libcurl-transport-vendored", () => ({
   openWebSocket: () => {}, altRegister: () => {}, altConfigured: () => false, altEndpoint: () => null,
 }));
 const turn = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-/* #823: primary path waits the grace window on a real timer. */
 const wait = async () => { await turn(); await new Promise((r) => setTimeout(r, 10)); };
 beforeEach(() => {
   vi.resetModules(); h.primaryResets = h.altResets = h.inits = 0; h.pending = [];

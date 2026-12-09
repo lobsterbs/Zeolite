@@ -2,8 +2,6 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
 
-
-
 const transportMock = vi.hoisted(() => ({
   urls: [] as string[],
   queue: [] as Response[],
@@ -60,7 +58,6 @@ function opts() {
   return { perm: () => ({ hostPatterns: ["<all_urls>"], canBlock: false }), urls: [] };
 }
 
-
 let log: Array<{ ev: string; url?: string; redirectUrl?: string; status?: number }>;
 
 beforeEach(() => { navLoopResetForTests();
@@ -101,19 +98,17 @@ describe("webRequest observe lifecycle over the real pipeline (#521)", () => {
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    /* The hops the engine actually issued. */
     expect(transportMock.urls).toEqual(["https://site.example/page", "https://cdn.site.example/next"]);
 
     const names = log.map((l) => l.ev);
     const first = (a: string) => names.indexOf(a);
-    
+
     expect(first("beforeRequest")).toBeLessThan(first("sendHeaders"));
     expect(first("sendHeaders")).toBeLessThan(first("beforeRedirect"));
     expect(first("beforeRedirect")).toBeLessThan(first("responseStarted"));
     expect(first("responseStarted")).toBeLessThan(first("completed"));
     expect(names).not.toContain("headersReceived");
 
-    
     expect(log.filter((l) => l.ev === "beforeRequest").map((l) => l.url)).toEqual([
       "https://site.example/page",
       "https://cdn.site.example/next",
@@ -131,7 +126,7 @@ describe("webRequest observe lifecycle over the real pipeline (#521)", () => {
   });
 
   it("never fires onBeforeRedirect for a 3xx surfaced without a followed hop", async () => {
-    
+
     transportMock.queue = [
       new Response(null, { status: 301, headers: { "content-type": "text/plain" } }),
     ];
@@ -141,7 +136,7 @@ describe("webRequest observe lifecycle over the real pipeline (#521)", () => {
     expect(served.status).toBe(301);
 
     expect(log.map((l) => l.ev)).not.toContain("beforeRedirect");
-    
+
     expect(log.filter((l) => l.ev === "beforeRequest").map((l) => l.url)).toEqual(["https://site.example/page"]);
     expect(log.filter((l) => l.ev === "responseStarted").map((l) => [l.url, l.status])).toEqual([
       ["https://site.example/page", 301],
@@ -152,7 +147,7 @@ describe("webRequest observe lifecycle over the real pipeline (#521)", () => {
   });
 
   it("a spec'd listener cannot block a real request without the 'blocking' opt-in", async () => {
-    
+
     transportMock.queue = [new Response("ok", { headers: { "content-type": "text/plain" } })];
     const off = WEBREQ.register("e-blk-nospec", "beforeRequest", () => ({ cancel: true }),
       { perm: () => ({ hostPatterns: ["<all_urls>"], canBlock: true }), urls: [], spec: ["requestHeaders"] });
@@ -162,7 +157,7 @@ describe("webRequest observe lifecycle over the real pipeline (#521)", () => {
     expect(served.status).toBe(200);
     expect(transportMock.urls).toEqual(["https://site.example/page"]);
     off();
-    
+
     transportMock.queue = [];
     transportMock.urls = [];
     WEBREQ.register("e-blk-spec", "beforeRequest", () => ({ cancel: true }),

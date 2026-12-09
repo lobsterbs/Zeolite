@@ -1,7 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 
-
-
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
     process(s: string) {
@@ -27,12 +25,10 @@ import { decodeBody } from "../headers";
 
 const KEY = b64uEncode(new Uint8Array(16).map((_, i) => i));
 
-
 const ANOMALOUS =
   "https://rr2---sn-q4flrner.googlevideo.com/videoplayback?expire=8784516783&mt=8784516783&lmt=2944452072092938&dur=72844043&itag=18&ip=46.57.69.50";
 const GENUINE =
   "https://rr1---sn-q4flrnsd.googlevideo.com/videoplayback?expire=1794452226&mt=1794430686&lmt=1794355401938478&dur=220.000&itag=18";
-
 
 function playerFixture(): string {
   const esc = (u: string) =>
@@ -88,12 +84,11 @@ describe("#647 route codec numeric fidelity", () => {
     const route = encodeDest(ANOMALOUS);
     const tail = route.slice("/j/".length);
     const bytes = b64uDecode(tail)!;
-    
+
     bytes[20] ^= 0x01;
     const tampered = "/j/" + b64uEncode(bytes);
     expect(decodePath(tampered)).toBeNull();
-    
-    
+
     const swapped = ANOMALOUS.replace("8784516783", "8784516784");
     expect(decodePath(encodeDest(swapped))).toBe(swapped);
     expect(decodePath(encodeDest(swapped))).not.toBe(ANOMALOUS);
@@ -114,7 +109,7 @@ describe("#647 serve-seam body fidelity", () => {
     expect(bb.over).toBe(false);
     if (!bb.over) {
       expect(new TextDecoder().decode(bb.bytes)).toBe(fixture);
-      
+
       expect(decodeBody(bb.bytes.buffer as ArrayBuffer, "text/javascript; charset=utf-8")).toBe(
         fixture,
       );

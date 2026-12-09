@@ -1,7 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-
-
 const mock = vi.hoisted(() => ({
   initCalls: 0,
   failInit: false,
@@ -37,7 +35,6 @@ vi.mock("../libcurl-transport-vendored", () => ({
 import type { Transport } from "../transport";
 
 const setDegraded = vi.fn((_reason: string) => {});
-
 
 async function freshTransport(): Promise<Transport> {
   vi.resetModules();
@@ -77,7 +74,7 @@ describe("Transport contract (#84)", () => {
     await expect(t.ready()).rejects.toThrow("init boom");
     expect(setDegraded.mock.calls.some((c) => String(c[0]).startsWith("libcurl transport: "))).toBe(true);
     mock.failInit = false;
-    await t.ready(); /* retry allowed, not a dead singleton */
+    await t.ready();
     expect(mock.initCalls).toBe(2);
   });
 
@@ -86,7 +83,7 @@ describe("Transport contract (#84)", () => {
     const t = await freshTransport();
     const r = await t.fetch("https://target.example/");
     expect(mock.resetCalls).toBe(1);
-    expect(mock.initCalls).toBe(2); /* re-init after the reset */
+    expect(mock.initCalls).toBe(2);
     expect(r.status).toBe(200);
     expect(mock.fetches).toEqual(["https://target.example/", "https://target.example/"]);
   });

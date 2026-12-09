@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-
 vi.mock("../transport", () => ({
   currentEngine: () => "libcurl",
 }));
@@ -16,8 +15,6 @@ import {
 } from "../swstate";
 import { establishContext, resolveRelative } from "../vctx";
 
-
-
 const DOC = "https://site.example/app/page.html";
 
 afterEach(() => {
@@ -29,9 +26,9 @@ describe("VCTX pending promise (#831)", () => {
   it("a subresource racing the document serve resolves to the document's VCTX, not the fallback", async () => {
     armVctxPending("c1");
     expect(VCTX_PENDING.has("c1")).toBe(true);
-    
+
     expect(resolveRelative(VCTX, "c1", "/chunk.js")).toBeNull();
-    
+
     const serve = (async () => {
       await new Promise((r) => setTimeout(r, 20));
       settleVctxPending("c1", establishContext(VCTX, "c1", DOC));
@@ -61,7 +58,7 @@ describe("VCTX pending promise (#831)", () => {
     const t0 = Date.now();
     await awaitVctxPending("c3", 30);
     expect(Date.now() - t0).toBeLessThan(1000);
-    
+
     expect(VCTX_PENDING.has("c3")).toBe(true);
   });
 

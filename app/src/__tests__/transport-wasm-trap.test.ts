@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -31,7 +29,6 @@ vi.mock("../libcurl-transport-vendored", async (importOriginal) => {
     setEngine: () => {},
     currentEngine: () => "libcurl",
     openWebSocket: () => ({}) as unknown,
-    /* the classifier under test stays real */
     isConnectClassError: real.isConnectClassError,
   };
 });
@@ -71,7 +68,7 @@ describe("#514 wasm trap classification", () => {
     expect(err).toBeInstanceOf(TransportDeliveryError);
     expect(deliveryStateOf(err)).toBe("delivery-unknown");
     expect(h.calls).toBe(1);
-    
+
     await new Promise((r) => setTimeout(r, 50));
     expect(h.resets).toBe(1);
   });

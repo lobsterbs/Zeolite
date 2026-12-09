@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualVkWidgetUrl } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (url: string) =>
   "https://vk.com/widget_comments.php?app=123&url=" + encodeURIComponent(url) + "&title=Fixture";
@@ -84,7 +83,7 @@ describe("virtualVkWidgetUrl (#669 vk class)", () => {
   it("rewrites through a nav-handle referrer", () => {
     setRouteKey(KEY);
     const token = encodeNavHandle(PAGE)!;
-    
+
     const ref = ENGINE + "/__zl_navh__/" + token + "/post/vk-test?hl=en";
     expect(virtualVkWidgetUrl(widget(ENGINE + encodeDest(PAGE)), ref, ENGINE)).toBe(widget(PAGE));
   });

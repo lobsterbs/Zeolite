@@ -1,8 +1,3 @@
-/* #823: connect-class failures stay isolated to the failing stream
-   until N failures in a short window prove the connection dead.
-   Storm gate: K healthy + one poisoned stream; unrelated requests
-   must not stall. Lone requests keep the #74 reset+retry. */
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -71,16 +66,12 @@ describe("connect-class isolation (#823)", () => {
     const jobs = [];
     for (let i = 0; i < K; i++) jobs.push(wispTransport.fetch("https://cdn.example/" + i));
     jobs.push(wispTransport.fetch("https://a.example/poison"));
-    /* attach the settle handler before waiting */
     const ps = Promise.allSettled(jobs);
-    /* wait for the poisoned stream's isolated retry */
     for (let i = 0; i < 200 && h.calls.filter((d) => d.indexOf("poison") >= 0).length < 2; i++) {
       await new Promise((r) => setTimeout(r, 1));
     }
-    /* healthy requests still in flight: no reset happened */
     expect(h.resets).toBe(0);
     expect(h.calls.filter((d) => d.indexOf("poison") >= 0).length).toBe(2);
-    /* release the healthy requests: first attempt each */
     releaseHealthy();
     const settled = await ps;
     for (let i = 0; i < K; i++) expect(settled[i].status).toBe("fulfilled");

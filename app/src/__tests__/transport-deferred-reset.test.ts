@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -58,12 +56,12 @@ describe("deferred reset for non-retried transport failures (#514)", () => {
     await expect(
       wispTransport.fetch("https://a.example/echo", { method: "POST", body: "x" }),
     ).rejects.toThrow(/websocket did not open/);
-    
+
     expect(h.resets).toBe(1);
-    
+
     const r = await wispTransport.fetch("https://a.example/echo", { method: "POST", body: "y" });
     expect(r.status).toBe(200);
-    expect(h.calls).toBe(2); 
+    expect(h.calls).toBe(2);
   });
 
   it("an isolated failure defers the reset until the last in-flight request leaves", async () => {
@@ -79,14 +77,12 @@ describe("deferred reset for non-retried transport failures (#514)", () => {
     for (let i = 0; i < 50 && h.pending.length < 2; i++) {
       await new Promise((r) => setTimeout(r, 1));
     }
-    /* the isolated list load fails first */
     h.pending[0].reject(new Error("websocket did not open"));
     await expect(isolated).rejects.toThrow(/websocket did not open/);
-    
+
     expect(h.resets).toBe(0);
     h.pending[1].resolve(new Response("p", { status: 200 }));
     expect((await page).status).toBe(200);
-    /* now idle: the deferred reset fires */
     expect(h.resets).toBe(1);
   });
 
@@ -99,4 +95,3 @@ describe("deferred reset for non-retried transport failures (#514)", () => {
     expect(r.status).toBe(200);
   });
 });
-

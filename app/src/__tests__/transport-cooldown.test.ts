@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -22,7 +20,6 @@ vi.mock("../libcurl-transport-vendored", () => ({
 import { transportResetForTests, wispCoolingForTests, wispTransport } from "../transport";
 import { relayRegister } from "../relayfetch";
 import { DIAG } from "../diag";
-
 
 beforeEach(() => {
   transportResetForTests(15);
@@ -50,7 +47,7 @@ describe("wisp stall-storm cooldown", () => {
       wispTransport.fetch("https://a.example/3"),
     ]);
     expect(wispCoolingForTests()).toBe(true);
-    
+
     const fourth = await wispTransport.fetch("https://a.example/4").then(
       () => "resolved",
       (err: Error) => String(err),
@@ -72,7 +69,7 @@ describe("wisp stall-storm cooldown", () => {
   });
 
   it("during cooldown a registered relay serves the request", async () => {
-    
+
     h.fetchImpl = () => new Promise<Response>(() => {});
     await Promise.allSettled([
       wispTransport.fetch("https://a.example/1"),
@@ -120,7 +117,7 @@ describe("wisp stall-storm cooldown", () => {
 describe("cooldown diagnostics and retry accounting (#226)", () => {
   it("records the retry stall too, so two wedged requests arm the cooldown", async () => {
     h.fetchImpl = () => new Promise<Response>(() => {});
-    
+
     await Promise.allSettled([
       wispTransport.fetch("https://a.example/1"),
       wispTransport.fetch("https://a.example/2"),
@@ -130,7 +127,7 @@ describe("cooldown diagnostics and retry accounting (#226)", () => {
 
   it("cooldown relay failures carry the request trace id", async () => {
     h.fetchImpl = () => new Promise<Response>(() => {});
-    
+
     await Promise.allSettled([
       wispTransport.fetch("https://a.example/1"),
       wispTransport.fetch("https://a.example/2"),
@@ -218,7 +215,6 @@ describe("cooldown relay first-byte deadline (#261)", () => {
   });
 });
 
-
 describe("relay stalls feed the storm detector (#400)", () => {
   it("a relay stall during cooldown refreshes the storm window", async () => {
     h.fetchImpl = () => new Promise<Response>(() => {});
@@ -250,7 +246,7 @@ describe("relay stalls feed the storm detector (#400)", () => {
         (e: Error) => e,
       );
       expect(String(err)).toContain("relay transport stall");
-      
+
       t = 1_070_000;
       seen.length = 0;
       await Promise.allSettled([wispTransport.fetch("https://a.example/after")]);

@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SiteRules } from "../siteconfig";
 
-
-
 const state = vi.hoisted(() => ({
   rules: {} as SiteRules,
   sentinel: [] as string[],

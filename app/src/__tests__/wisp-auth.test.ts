@@ -45,7 +45,6 @@ function closeFrame(reason: number): Uint8Array {
 }
 
 function v1Connect(stream = 1): Uint8Array {
-  /* [type 1][stream u32 LE][stream_type u8][port u16 BE][host] */
   const host = enc.encode("127.0.0.1");
   const out = new Uint8Array(5 + 1 + 2 + host.length);
   out[0] = 0x01;
@@ -163,7 +162,7 @@ describe("wisp auth socket wrapper (#496)", () => {
       addEventListener(_t: string, fn: (ev: { data: unknown }) => void) {
         this.listeners.push(fn);
       }
-      
+
       dispatch(data: unknown) {
         for (const fn of this.listeners) {
           const ev = {
@@ -194,9 +193,8 @@ describe("wisp auth socket wrapper (#496)", () => {
     const v2 = upgradeConnectFrame(v1)!;
     expect(v2.length).toBe(v1.length + 1);
     expect(v2[0]).toBe(0x01);
-    /* stream 1 stays little-endian in place */
     expect(Array.from(v2.slice(1, 5))).toEqual([1, 0, 0, 0]);
-    
+
     expect(v2[5]).toBe(1);
     expect(v2[8]).toBe(v1.length - 8);
     expect(Array.from(v2.slice(9))).toEqual(Array.from(v1.slice(8)));
@@ -211,10 +209,9 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(sock.protocols).toEqual(["wisp"]);
     sock.send(infoFrame([]));
     sock.send(infoFrame([]));
-    
+
     expect((sent[0] as Uint8Array).length).toBe(18);
     expect((sent[0] as Uint8Array)[7]).toBe(0x02);
-    /* second frame: untouched vendor bytes */
     expect((sent[1] as Uint8Array).length).toBe(7);
   });
 
@@ -232,18 +229,18 @@ describe("wisp auth socket wrapper (#496)", () => {
     const { g, sent } = fakeGlobal();
     configureWispAuth("ws://127.0.0.1:6002/wisp/", "ada", "pw");
     const sock = new g.WebSocket("ws://127.0.0.1:6002/wisp/") as unknown as FakeSock;
-    
+
     expect(sock.protocols).toEqual(["wisp"]);
-    
+
     let vendorSaw = 0;
     sock.listeners.push(() => {
       vendorSaw += 1;
     });
-    
+
     const connect = v1Connect();
     sock.send(connect);
     expect(sent.length).toBe(0);
-    
+
     sock.dispatch(infoFrame([]));
     expect(vendorSaw).toBe(1);
     expect(sent.length).toBe(1);
@@ -251,16 +248,16 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(info[0]).toBe(0x05);
     expect(info[7]).toBe(0x02);
     expect(info.length).toBe(12 + 6);
-    
+
     sock.dispatch(continueFrame());
     expect(sent.length).toBe(2);
     const released = sent[1] as Uint8Array;
     expect(released.length).toBe(connect.length + 1);
     expect(released[8]).toBe(connect.length - 8);
     expect(Array.from(released.slice(9))).toEqual(Array.from(connect.slice(8)));
-    
+
     expect(vendorSaw).toBe(2);
-    
+
     const later = v1Connect(2);
     sock.send(later);
     const laterOut = sent[2] as Uint8Array;
@@ -268,7 +265,6 @@ describe("wisp auth socket wrapper (#496)", () => {
     expect(laterOut[8]).toBe(later.length - 8);
     expect(Array.from(laterOut.slice(9))).toEqual(Array.from(later.slice(8)));
     sock.dispatch(new Uint8Array([0x02, 2, 0, 0, 0, 1, 2]));
-    /* INFO + handshake CONTINUE + this DATA frame */
     expect(vendorSaw).toBe(3);
   });
 
@@ -280,7 +276,6 @@ describe("wisp auth socket wrapper (#496)", () => {
     sock.dispatch(closeFrame(0xc0));
     expect(wispAuthStatus().lastOutcome).toBe("invalid-credential");
     expect(sock.closed).toBe(true);
-    /* the held CONNECT never went out unauthenticated */
     expect(sent.length).toBe(0);
   });
 
@@ -330,21 +325,20 @@ describe("wisp auth socket wrapper (#496)", () => {
         (f): f is Uint8Array =>
           f instanceof Uint8Array && f.length === 9 && f[0] === 0x03 && f[1] === 1,
       );
-    
+
     sock.dispatch(continueFrame(1));
     expect(grants()).toHaveLength(1);
     expect(new DataView(grants()[0].buffer).getUint32(5, true)).toBe(WISP_GRANT_PACKETS);
-    
+
     expect(vendorSaw).toBe(3);
-    /* a stream-0 window update never earns a grant */
     sock.dispatch(continueFrame(0));
     expect(grants()).toHaveLength(1);
-    
+
     const data = new Uint8Array([0x02, 1, 0, 0, 0, 0x41]);
     for (let i = 0; i < WISP_GRANT_PACKETS / 2; i++) sock.dispatch(data);
     expect(grants()).toHaveLength(2);
-    expect(vendorSaw).toBe(4 + WISP_GRANT_PACKETS / 2); 
-    
+    expect(vendorSaw).toBe(4 + WISP_GRANT_PACKETS / 2);
+
     sock.dispatch(new Uint8Array([0x04, 1, 0, 0, 0, 0x01]));
     sock.dispatch(data);
     expect(grants()).toHaveLength(3);
@@ -360,7 +354,6 @@ describe("wisp auth socket wrapper (#496)", () => {
       sent.filter((f) => f instanceof Uint8Array && (f as Uint8Array)[0] === 0x03),
     ).toHaveLength(0);
   });
-
 
   it("stress: many streams, random chunk arrival, no lost grants or stalls (#829)", () => {
     const { g, sent } = fakeGlobal();
@@ -395,7 +388,6 @@ describe("wisp auth socket wrapper (#496)", () => {
     const model = new Map<number, M>();
     for (let id = 1; id <= STREAMS; id++) model.set(id, { has: false, n: 0, grants: 0 });
 
-    /* mirrors maybeGrant exactly: the model must match the emitted grants */
     const apply = (t: number, id: number, extra?: number[]): void => {
       sock.dispatch(frame(t, id, extra));
       if (id === 0) return;
@@ -435,7 +427,6 @@ describe("wisp auth socket wrapper (#496)", () => {
     }
     expect(grantsFor(0)).toBe(0);
 
-    /* re-grant at the half window, then stream-id reuse after close */
     for (let i = 0; i < HALF + 5; i++) apply(0x02, 1, [0x41]);
     expect(grantsFor(1)).toBe((model.get(1) as M).grants);
     apply(0x04, 1, [0x02]);

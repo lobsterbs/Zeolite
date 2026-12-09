@@ -5,7 +5,6 @@ import { onVlocChange } from "../bootstrap/vloc";
 const ENGINE = "https://engine.host";
 const ENTRY = "/j/abc123";
 
-
 function makeWin(href: string) {
   const state = { href };
   const nat = {
@@ -103,7 +102,7 @@ describe("applyVloc (#236)", () => {
   });
 
   it("reads the real path on a NAVH handle whose destination query carries the param name (#411)", () => {
-    
+
     const { w } = makeWin(ENGINE + "/__zl_navh__/TOKEN123/real/path?zlNavh=impostor");
     applyVloc(w);
     expect(zl(w).pathname).toBe("/real/path");
@@ -118,7 +117,7 @@ describe("applyVloc (#236)", () => {
   });
 
   it("re-commits a // virtual path escaped in query mode (#410)", () => {
-    
+
     const { w, state } = makeWin(ENGINE + "/%2Fp?q=1&zlNavh=TOKEN123");
     applyVloc(w);
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
@@ -262,7 +261,7 @@ describe("applyVloc (#236)", () => {
     expect(l.ancestorOrigins.length).toBe(0);
     expect(l.ancestorOrigins.item(0)).toBe(null);
     expect(l.ancestorOrigins.contains(ENGINE)).toBe(false);
-    
+
     expect(l.ancestorOrigins).toBe(l.ancestorOrigins);
   });
 });
@@ -306,7 +305,7 @@ describe("carried tokens strip on re-anchor, never stack (#558 residual)", () =>
 
 describe("query-shape re-emissions decode; the token never enters the view (#728)", () => {
   it("pushState of the page's own committed URL keeps the token out of the view", () => {
-    
+
     const { w } = makeWin(ENGINE + "/?zlNavh=TOKEN123");
     applyVloc(w, "/");
     const seen: string[] = [];
@@ -327,7 +326,7 @@ describe("query-shape re-emissions decode; the token never enters the view (#728
     h.replaceState({}, "", "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
     const zl = w.__zl as { href: string };
     expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true");
-    
+
     expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&passive=true&zlNavh=TOKEN123");
   });
 
@@ -344,7 +343,7 @@ describe("query-shape re-emissions decode; the token never enters the view (#728
     expect(zl.href).toBe(ENGINE + "/ServiceLogin?hl=en#step2");
     expect(seen).toEqual(["/ServiceLogin?hl=en#step2"]);
     expect(seen.every((v) => !v.includes("zlNavh"))).toBe(true);
-    
+
     expect(state.href).toBe(ENGINE + "/ServiceLogin?hl=en&zlNavh=TOKEN123#step2");
     expect(state.href.match(/zlNavh/g)?.length).toBe(1);
   });
@@ -372,8 +371,6 @@ describe("backslash-form absolute URLs are cross-origin (#373)", () => {
     const nav = w.location as unknown as { assign: (u: string) => void };
     void nav;
     (w.history as unknown as { pushState: (s: unknown, t: string, u: string) => void }).pushState(null, "", "\\\\evil.example/x");
-    // Cross-origin: handed to the native location as-is, never folded
-    // into a virtual path on this page's origin.
     expect(state.href).toBe("https://evil.example/x");
   });
 });
@@ -387,12 +384,11 @@ describe("onVlocChange (#107 phase 2)", () => {
     const h = w.history as { pushState(s: unknown, t: string, u?: string | null): void };
     h.pushState({}, "", "/next?q=1");
     expect(seen).toEqual(["/next?q=1"]);
-    
+
     fire("popstate");
     expect(seen).toEqual(["/next?q=1", "/next?q=1"]);
   });
 });
-
 
 describe("location member writes reach the view (#182)", () => {
   it("hash write mirrors natively and reads back immediately", () => {
@@ -435,7 +431,6 @@ describe("location member writes reach the view (#182)", () => {
   });
 });
 
-
 describe("__zl.baseURI (#532)", () => {
   type BaseEl = { href: string; getAttribute(n: string): string | null };
   const setup = (hrefs: string[], vbase?: string) => {
@@ -474,7 +469,7 @@ describe("__zl.baseURI (#532)", () => {
   it("captures the served raw href at delivery, then follows page rewrites", () => {
     const { read, bases } = setup(["/j/opaque"], "/assets/dir/");
     expect(read()).toBe(ENGINE + "/assets/dir/");
-    
+
     bases[0].href = "/x/y/";
     expect(read()).toBe(ENGINE + "/x/y/");
   });
@@ -503,7 +498,7 @@ describe("__zl.baseURI (#532)", () => {
     const { read, bases, swListeners } = setup(["/j/opaque"], "/assets/dir/");
     bases[0].href = "/page-set/";
     expect(read()).toBe(ENGINE + "/page-set/");
-    
+
     for (const f of swListeners) f({ data: { type: "zl:vbase", vbase: "/late/" } });
     expect(read()).toBe(ENGINE + "/page-set/");
   });
@@ -514,11 +509,11 @@ describe("about: nested documents (#532)", () => {
     const { w, state } = makeWin("about:srcdoc");
     applyVloc(w);
     const l = w.__zl as { href: string; baseURI: string; toString(): string; assign(u: string): void };
-    
+
     expect(l.href).toBe("about:srcdoc");
     expect(l.baseURI).toBe("about:srcdoc");
     expect(l.toString()).toBe("about:srcdoc");
-    
+
     l.assign("https://other.example/x");
     expect(state.href).toBe("https://other.example/x");
   });
@@ -531,7 +526,6 @@ describe("about: nested documents (#532)", () => {
     expect(l.baseURI).toBe("about:blank");
   });
 });
-
 
 describe("origin reporting (#725)", () => {
   it("reports the marker origin on a gated realm", () => {
@@ -596,7 +590,7 @@ describe("origin reporting (#725)", () => {
     w.__zlVO = "https://accounts.google.com";
     const l = w.__zl as { assign(u: string): void };
     l.assign("/next");
-    
+
     expect(state.href.startsWith(ENGINE + "/")).toBe(true);
     expect(state.href).not.toContain("accounts.google.com");
   });
@@ -657,10 +651,10 @@ describe("applyVloc reload guard (#745 pin 286, #830 page-vs-self split)", () =>
     (w as Record<string, unknown>).__zlSelfReload = true;
     l.reload();
     expect(reloads()).toBe(0);
-    
+
     l.reload();
     expect(reloads()).toBe(1);
-    
+
     (w as Record<string, unknown>).__zlSelfReload = true;
     l.reload();
     expect(reloads()).toBe(1);
@@ -698,7 +692,6 @@ describe("applyVloc reload guard (#745 pin 286, #830 page-vs-self split)", () =>
     expect(reloads).toBe(2);
   });
 });
-
 
 describe("virtual-origin absolute URLs re-anchor, never punt to native (#714 gsign-b13)", () => {
   const VO = "https://accounts.google.com";

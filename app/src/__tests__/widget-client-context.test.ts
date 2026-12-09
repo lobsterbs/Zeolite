@@ -114,7 +114,7 @@ describe("widget identity from browser-held context (#436)", () => {
 describe("frame navigation parent attribution (#748)", () => {
   it("borrows the parent pane context when the referrer names a known window client", async () => {
     establishContext(VCTX, "widget-page", PAGE);
-    const paneUrl = ENGINE + "/browse"; /* clean URL: no decodable token */
+    const paneUrl = ENGINE + "/browse";
     windows = [{ id: "widget-page", url: paneUrl }];
     const sent = await frameRequest(recaptcha, paneUrl);
     expect(new URL(sent.url).searchParams.get("co")).toBe(co("https://shop.example:443"));

@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -71,9 +69,9 @@ describe("dispatch gate (#733)", () => {
     const reqs = Array.from({ length: 300 }, (_, i) =>
       wispTransport.fetch("https://a.example/" + i).then(() => "ok", (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 150));
-    
+
     expect(h.calls).toBe(300);
-    
+
     await Promise.allSettled(reqs);
     expect(h.calls).toBe(600);
   });
@@ -83,15 +81,15 @@ describe("retry honors the stall-storm cooldown (#733)", () => {
   it("a request whose stall arms the cooldown sends its retry relay-first", async () => {
     transportResetForTests(15);
     h.fetchImpl = () => new Promise<Response>(() => {});
-    
+
     await Promise.allSettled([wispTransport.fetch("https://a.example/arm1")]);
     expect(h.calls).toBe(2);
-    
+
     relayRegister(new FakePort() as unknown as MessagePort);
     const resp = await wispTransport.fetch("https://a.example/arm2");
     expect(resp.status).toBe(200);
     expect(await resp.text()).toBe("");
-    
+
     expect(h.calls).toBe(3);
   });
 });
@@ -104,20 +102,20 @@ describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, goo
     const reqs = Array.from({ length: 256 }, (_, i) =>
       wispTransport.fetch("https://a.example/" + i).then((r) => r.text(), (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 10));
-    expect(h.calls).toBe(128); /* 128 dispatched, 2 queued */
-    
+    expect(h.calls).toBe(128);
+
     for (let round = 0; round < 8 && resolvers.length; round++) {
       for (const res of resolvers.splice(0)) res();
       await new Promise<void>((r) => setTimeout(r, 5));
     }
     await Promise.all(reqs);
     await new Promise<void>((r) => setTimeout(r, 10));
-    
+
     h.fetchImpl = () => Promise.resolve(new Response("ok", { status: 200 }));
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe").then((r) => r.text());
     await new Promise<void>((r) => setTimeout(r, 10));
-    expect(h.calls).toBe(before + 1); /* leaky code: probe still queued at 10ms */
+    expect(h.calls).toBe(before + 1);
     expect(await probe).toBe("ok");
     await new Promise<void>((r) => setTimeout(r, 80));
   });
@@ -137,23 +135,22 @@ describe("dispatch gate accounting (regression: gate wedge on engine 3.4.33, goo
     expect(h.calls).toBe(128);
     const extraReqs = Array.from({ length: 128 }, (_, i) =>
       wispTransport.fetch("https://a.example/extra/" + i).then(() => "ok", () => "err"));
-    await new Promise<void>((r) => setTimeout(r, 90)); 
+    await new Promise<void>((r) => setTimeout(r, 90));
     expect(h.calls).toBe(256);
     for (const res of holders.splice(0)) res();
     await Promise.allSettled(held);
     await new Promise<void>((r) => setTimeout(r, 10));
-    
+
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe2").then((r) => r.text());
     await new Promise<void>((r) => setTimeout(r, 10));
-    expect(h.calls).toBe(before + 1); /* leaky code: probe still queued at 10ms */
+    expect(h.calls).toBe(before + 1);
     expect(await probe).toBe("ok");
     for (const res of extras.splice(0)) res();
     await Promise.allSettled(extraReqs);
     await new Promise<void>((r) => setTimeout(r, 10));
   });
 });
-
 
 describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
   it("a waiter that fails open rides the relay when one is registered; the wisp never sees the overflow", async () => {
@@ -171,7 +168,7 @@ describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
     const extras = Array.from({ length: 50 }, (_, i) =>
       wispTransport.fetch("https://a.example/x/" + i).then((r) => r.status, (e: Error) => String(e)));
     await new Promise<void>((r) => setTimeout(r, 120));
-    
+
     expect(h.calls).toBe(128);
     expect((await Promise.all(extras)).filter((s) => s === 200).length).toBe(50);
     for (const res of holders.splice(0)) res();
@@ -190,16 +187,16 @@ describe("dispatch gate overflow rides the relay (#730/#733 residual)", () => {
       wispTransport.fetch("https://a.example/hold/" + i).then(() => "held", () => "err"));
     await new Promise<void>((r) => setTimeout(r, 10));
     expect(h.calls).toBe(128);
-    
+
     const extra = wispTransport.fetch("https://a.example/extra").then(() => "ok", () => "err");
     await new Promise<void>((r) => setTimeout(r, 80));
     expect(h.calls).toBe(129);
-    
+
     const before = h.calls;
     const probe = wispTransport.fetch("https://a.example/probe").then(() => "ok", () => "err");
     await new Promise<void>((r) => setTimeout(r, 10));
-    expect(h.calls).toBe(before); /* leaky code: before + 1 */
-    
+    expect(h.calls).toBe(before);
+
     await new Promise<void>((r) => setTimeout(r, 40));
     await probe;
     await extra;

@@ -273,7 +273,7 @@ describe("applyVirtualOrigin (#132 source identity)", () => {
       querySelectorAll: (sel: string) => (sel === "iframe,frame" ? [frameEl] : []),
     };
     w.postMessage = () => {};
-    applyPostMessage(w); /* contentWindow shim + stash */
+    applyPostMessage(w);
     applyVirtualOrigin(w);
     const seen: unknown[] = [];
     (w.addEventListener as unknown as (t: unknown, l: (ev: unknown) => void) => void)(
@@ -284,13 +284,12 @@ describe("applyVirtualOrigin (#132 source identity)", () => {
     );
     const ev = { origin: "https://engine.example", source: child, data: "x" };
     for (const l of listeners.get("message") ?? []) l(ev);
-    expect(seen[0]).not.toBe(child); /* minted, not raw */
+    expect(seen[0]).not.toBe(child);
     const liveRead = frameEl.contentWindow;
-    expect(seen[0]).toBe(liveRead); /* the strict listener next read matches */
+    expect(seen[0]).toBe(liveRead);
   });
 });
 });
-
 
 describe("window message wrapper identity and capture-aware removal (#472)", () => {
   afterEach(() => {
@@ -307,20 +306,19 @@ describe("window message wrapper identity and capture-aware removal (#472)", () 
     add("message", l, false);
     const arr = () => (listeners.get("message") ?? []) as Listener[];
     const fB = arr()[0];
-    add("message", l, false); /* reuse: the same wrapper function */
+    add("message", l, false);
     expect(arr()[1]).toBe(fB);
-    add("message", l, true); /* the capture variant is a distinct wrapper */
+    add("message", l, true);
     const fC = arr()[2];
     expect(fC).not.toBe(fB);
-    rem("message", l, false); /* drops one bubble wrapper */
+    rem("message", l, false);
     expect(arr()).toEqual([fB, fC]);
     rem("message", l, false);
-    expect(arr()).toEqual([fC]); /* the old single-key map removed fC here */
+    expect(arr()).toEqual([fC]);
     rem("message", l, true);
     expect(arr()).toEqual([]);
   });
 });
-
 
 describe("applyVirtualOrigin (#451 ev.origin relabel for cross-virtual-site frames)", () => {
   afterEach(() => {

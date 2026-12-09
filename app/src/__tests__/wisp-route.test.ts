@@ -1,5 +1,3 @@
-
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { altConfigured, altEndpoint, altFetch, altRegister, altReset, altStateForTests } from "../libcurl-transport-vendored";
 import { transitResetForTests, transitStats, wispRecord } from "../transit";
@@ -23,7 +21,7 @@ describe("wisp route secondary client (#168)", () => {
   it("normalizes a missing trailing slash (the client requires one)", async () => {
     altRegister("wss://public.example/no-slash");
     expect(altConfigured()).toBe(true);
-    
+
     await expect(altFetch("https://example.com/")).rejects.toThrow(/not vendored/);
   });
 
@@ -59,7 +57,7 @@ describe("wisp route secondary client (#168)", () => {
     const g0 = altStateForTests().generation;
     altReset();
     expect(altStateForTests().generation).toBe(g0 + 1);
-    
+
     expect(altStateForTests().url).toBe("wss://public.example/");
   });
 
@@ -75,7 +73,7 @@ describe("wisp route secondary client (#168)", () => {
   });
 
   it("persistRoute carries the announced endpoint in the route shape", async () => {
-    
+
     const puts: { url: string; body: string }[] = [];
     vi.stubGlobal("self", { registration: { scope: "https://engine.test/" } });
     vi.stubGlobal("caches", {

@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-
-
 const transportMock = vi.hoisted(() => ({
   calls: 0,
   urls: [] as string[],
@@ -89,7 +87,7 @@ describe("apps widget fetch rebase (#703)", () => {
     handleFetch(ev);
     const served = await armed[0]!;
     expect(served.status).toBe(200);
-    
+
     const passthroughs = fetchSpy.mock.calls.map((c) => String(c[0]));
     expect(passthroughs.some((u) => u.includes("/widget/app/so"))).toBe(false);
     expect(transportMock.calls).toBe(1);
@@ -122,7 +120,7 @@ describe("apps widget fetch rebase (#703)", () => {
   });
 
   it("does not touch other bare engine paths", async () => {
-    
+
     const h = buildQueryHandleUrl(PAGE);
     const { ev, armed } = mkEvent("/some/other/path.png", ORIGIN + h);
     handleFetch(ev);
@@ -136,7 +134,6 @@ describe("apps widget fetch rebase (#703)", () => {
     expect(served.status).toBe(200);
   });
 
-  
   it("rebases and repairs from the zlNavh riding the widget URL (#703 wild)", async () => {
     const token = encodeNavHandle(PAGE)!;
     const path =
@@ -160,13 +157,12 @@ describe("apps widget fetch rebase (#703)", () => {
     const { ev, armed } = mkEvent(path, ORIGIN + "/");
     handleFetch(ev);
     await armed[0]!;
-    
+
     expect(transportMock.calls).toBe(1);
     const up = new URL(transportMock.urls[0]);
     expect(up.searchParams.get("origin")).toBe(ORIGIN);
   });
 
-  
   it("rebases and repairs from the zlNavh riding the widget URL (#703 wild)", async () => {
     const token = encodeNavHandle(PAGE)!;
     const path =
@@ -190,7 +186,7 @@ describe("apps widget fetch rebase (#703)", () => {
     const { ev, armed } = mkEvent(path, ORIGIN + "/");
     handleFetch(ev);
     await armed[0]!;
-    
+
     expect(transportMock.calls).toBe(1);
     const up = new URL(transportMock.urls[0]);
     expect(up.searchParams.get("origin")).toBe(ORIGIN);

@@ -9,7 +9,6 @@ import {
 } from "../codec";
 import { virtualUtterancesOrigin } from "../request";
 
-
 const ENGINE = "https://lobsterbrowse-beta.onrender.com";
 const widget = (origin: string, extra = "") =>
   "https://utteranc.es/utterances.html?origin=" +
@@ -115,4 +114,3 @@ describe("virtualUtterancesOrigin (#727 utterances class)", () => {
     expect(virtualUtterancesOrigin(inUrl, ref, ENGINE)).toBe(inUrl);
   });
 });
-

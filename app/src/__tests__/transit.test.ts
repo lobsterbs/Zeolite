@@ -56,7 +56,7 @@ describe("decideTransport", () => {
       reason: "UNSUPPORTED_PROTOCOL",
     });
   });
-  
+
   it("embed, fencedframe and xslt destinations require the rewrite path", () => {
     for (const dest of DOC_DESTS) {
       expect(decideTransport("https://example.com/x", dest)).toEqual({
@@ -66,7 +66,6 @@ describe("decideTransport", () => {
     }
   });
 });
-
 
 describe("TransitDecision model (#94)", () => {
   it("every mode carries a machine-readable reason", () => {
@@ -115,7 +114,7 @@ describe("TransitDecision model (#94)", () => {
     const blocked: TransitDecision = { mode: "Blocked", reason: "BLOCKED_RULES" };
     expect(refineWithContent(blocked, "text/html", "document")).toEqual(blocked);
   });
-  
+
   it("JS_TRANSFORM_DESTS matches the refinement's JS destinations exactly", () => {
     for (const dest of JS_TRANSFORM_DESTS) {
       expect(refineWithContent(native, "text/javascript", dest)).toEqual({
@@ -130,7 +129,6 @@ describe("TransitDecision model (#94)", () => {
     }
   });
 });
-
 
 describe("docKind", () => {
   it("html for text/html and application/xhtml+xml", () => {
@@ -150,7 +148,6 @@ describe("docKind", () => {
     expect(docKind("")).toBe("none");
   });
 });
-
 
 describe("sniffsAsHtml", () => {
   const enc = (s: string) => new TextEncoder().encode(s);
@@ -188,7 +185,7 @@ describe("refineWithContent", () => {
       expect(refineWithContent(native, "application/xhtml+xml", destination)).toEqual(native);
     }
   });
-  
+
   it("XML documents on document destinations are recorded as required-but-unsupported", () => {
     expect(refineWithContent(native, "image/svg+xml", "document")).toEqual({
       mode: "RewriteFallback",
@@ -198,7 +195,7 @@ describe("refineWithContent", () => {
       mode: "RewriteFallback",
       reason: "XML_DOCUMENT_REWRITE_REQUIRED",
     });
-    
+
     expect(refineWithContent(native, "image/svg+xml", "image")).toEqual(native);
   });
   it("content-type-less document destinations demand the rewrite path", () => {
@@ -214,7 +211,7 @@ describe("refineWithContent", () => {
       reason: "DOCUMENT_REWRITE_REQUIRED",
     });
   });
-  
+
   it("JS bodies on script/worker destinations are rewrite fallbacks", () => {
     for (const ct of [
       "text/javascript",
@@ -229,7 +226,7 @@ describe("refineWithContent", () => {
         });
       }
     }
-    
+
     expect(refineWithContent(native, "application/javascript", "image")).toEqual(native);
   });
 });
@@ -264,7 +261,7 @@ describe("transitRecord", () => {
     expect(s.fallbacks[0].url).toBe("https://a.com/");
     expect(s.fallbacks[0].reason).toBe("CSS_URL_REWRITE_REQUIRED");
   });
-  
+
   it("stats carry the per-worker epoch", () => {
     const s = transitStats();
     expect(typeof s.epoch).toBe("number");
@@ -272,8 +269,6 @@ describe("transitRecord", () => {
     expect(transitStats().epoch).toBe(s.epoch);
   });
 });
-
-
 
 describe("policy upgrade decisions", () => {
   it("POLICY_REWRITE is a stable fallback reason that refinement keeps", () => {

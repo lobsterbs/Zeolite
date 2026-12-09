@@ -1,5 +1,3 @@
-
-
 import { afterEach, describe, it, expect } from "vitest";
 import { setEngine, currentEngine, stripEsmExports, inlineDataImports, reset, isConnectClassError, reconnectDelay, installWispWatcher, bustWispUrl, altRegister, installWispCloseGuard, isStreamZeroClose, LIBCURL_CONNECTIONS } from "../libcurl-transport-vendored";
 import { configureWispAuth, installWispAuthSocket, clearWispAuth, wispAuthStatus } from "../wisp-auth";
@@ -71,7 +69,6 @@ describe("inlineDataImports (epoxy glue loader)", () => {
   });
 });
 
-/* Issue #74: connect-class detection and singleton reset. */
 describe("transport reset (#74)", () => {
   it("classifies wisp-connect failures as connect-class", () => {
     expect(isConnectClassError("Wisp WebSocket failed to connect: websocket did not open")).toBe(true);
@@ -79,7 +76,7 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError("Request failed with error code 56: Failure when receiving data from the peer")).toBe(true);
     expect(isConnectClassError("Request failed with error code 52: Server returned nothing (no headers, no data)")).toBe(true);
     expect(isConnectClassError(new TypeError("Request failed with error code 55: Failed sending data to the peer"))).toBe(true);
-    
+
     // socket afterwards as error 7 (local MAX_STREAMS_PER_CONNECTION=3 rig).
     expect(isConnectClassError("Request failed with error code 35: SSL connect error")).toBe(true);
     expect(isConnectClassError("Request failed with error code 7: Could not connect to server")).toBe(true);
@@ -93,8 +90,7 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError("Websocket implementation error: websocket closed")).toBe(true);
     expect(isConnectClassError("Hyper: error reading a body from connection")).toBe(false);
     expect(isConnectClassError("Request failed with error code 3: URL using bad format")).toBe(false);
-    
-    
+
     // per-request failure.
     const trap = (msg: string) => Object.assign(new Error(msg), { name: "RuntimeError" });
     expect(isConnectClassError(trap("memory access out of bounds"))).toBe(true);
@@ -102,8 +98,6 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError(trap("some page-side RuntimeError"))).toBe(true);
     expect(isConnectClassError("RuntimeError: memory access out of bounds")).toBe(true);
     expect(isConnectClassError(new TypeError("memory access out of bounds"))).toBe(true);
-    // unrelated RuntimeErrors still classify by message only when they
-    // are trap-shaped; plain transport errors stay non-class:
     expect(isConnectClassError("Request failed with error code 75: unassigned")).toBe(false);
   });
 
@@ -120,7 +114,6 @@ describe("transport reset (#74)", () => {
   });
 });
 
-/* #133: wisp connection-cache key bust (wedged-transport heal). */
 describe("wisp url bust (#133)", () => {
   it("generation 0 rides the pristine URL (first init unchanged)", () => {
     expect(bustWispUrl("wss://e.example/wisp/", 0)).toBe("wss://e.example/wisp/");
@@ -133,7 +126,7 @@ describe("wisp url bust (#133)", () => {
     const g2 = bustWispUrl(base, 2);
     expect(g1).toBe("wss://e.example/wisp/?zlG=1/");
     expect(g1).not.toBe(g2);
-    
+
     expect(new URL(g1).pathname).toBe(new URL(base).pathname);
   });
 
@@ -143,7 +136,6 @@ describe("wisp url bust (#133)", () => {
   });
 });
 
-/* Issue #74 follow-up: wisp socket lifecycle watcher. */
 describe("wisp socket watcher (#74 follow-up)", () => {
   it("reconnectDelay: 1s doubling, 60s ceiling, negatives clamp", () => {
     expect(reconnectDelay(0)).toBe(1000);
@@ -168,12 +160,11 @@ describe("wisp socket watcher (#74 follow-up)", () => {
     const wrapped = g.WebSocket;
     installWispWatcher(g);
     expect(g.WebSocket).toBe(wrapped);
-    
+
     const ws = new g.WebSocket("wss://other.example/ws");
     ws.fire("close");
   });
 });
-
 
 describe("transport lifecycle (#119)", () => {
   afterEach(() => setTransportState("idle", "test cleanup"));
@@ -182,10 +173,10 @@ describe("transport lifecycle (#119)", () => {
     const seen: string[] = [];
     const off = onTransportState((s) => seen.push(s));
     setTransportState("connecting", "t");
-    setTransportState("connecting", "t2"); /* same-state no-op */
+    setTransportState("connecting", "t2");
     setTransportState("connected", "t3");
     off();
-    setTransportState("dead", "t4"); /* unsubscribed: no emit */
+    setTransportState("dead", "t4");
     expect(seen).toEqual(["connecting", "connected"]);
     expect(transportState()).toBe("dead");
   });
@@ -215,7 +206,6 @@ describe("transport lifecycle (#119)", () => {
   });
 });
 
-
 describe("bounded libcurl connection pool", () => {
   it("keeps the active pool, idle cache and per-host cap explicit", () => {
     expect(LIBCURL_CONNECTIONS).toEqual([64, 48, 8]);
@@ -223,7 +213,6 @@ describe("bounded libcurl connection pool", () => {
     expect(LIBCURL_CONNECTIONS[0]).toBeLessThan(256);
   });
 });
-
 
 describe("wisp close guard (#639)", () => {
   const frame = (type: number, id: number, payload: number[]): Uint8Array => {
@@ -271,18 +260,16 @@ describe("wisp close guard (#639)", () => {
     configureWispAuth("wss://e.example/wisp/", "u", "hunter2");
     const g: any = { WebSocket: FakeWS, location: { href: "https://sw.example/" } };
     installWispWatcher(g);
-    installWispAuthSocket(g); 
+    installWispAuthSocket(g);
     installWispCloseGuard(g);
     const ws: any = new g.WebSocket("wss://e.example/wisp/");
     const vendor: unknown[] = [];
     ws.addEventListener("message", (ev: MessageEvent) => vendor.push(ev.data));
 
-    
     ws.dispatchEvent(msg(frame(4, 0, [0xc2])));
     expect(wispAuthStatus().lastOutcome).toBe("auth-required");
     expect(vendor).toHaveLength(0);
 
-    /* everything else passes through untouched */
     ws.dispatchEvent(msg(frame(2, 1, [1, 2, 3, 4])));
     ws.dispatchEvent(msg(frame(3, 0, [1])));
     ws.dispatchEvent(msg(frame(5, 0, [1])));

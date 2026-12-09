@@ -4,8 +4,6 @@ import swSource from "../sw.ts?raw";
 import controlSource from "../control.ts?raw";
 import updatesSource from "../updates.ts?raw";
 
-
-
 describe("engine build id (#617)", () => {
   it("composes the build id suffix", () => {
     expect(withBuildId("3.4.33 Thomsonite", "41706739889")).toBe(
@@ -25,7 +23,7 @@ describe("engine build id (#617)", () => {
   });
 
   it("stays bare in the pristine test env (CI stamps the build step only)", () => {
-    
+
     expect(ZEOLITE_VERSION).toBe(withBuildId("3.4.33 Thomsonite", ZEOLITE_BUILD_ID));
     if (!import.meta.env.VITE_ZEOLITE_BUILD_ID) {
       expect(ZEOLITE_BUILD_ID).toBe("");

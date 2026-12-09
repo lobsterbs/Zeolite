@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyTransportEOF } from "../libcurl-transport-vendored";
 
-
-
 interface Captured {
   data: (chunk: Uint8Array) => void;
   end: (error: number) => void;
@@ -25,7 +23,7 @@ function makeSeam() {
       return captured.length - 1;
     },
   };
-  
+
   const seenMethods: Array<string | undefined> = [];
   const httpProto: Record<string, unknown> = {
     request_async(
@@ -244,9 +242,9 @@ describe("applyTransportEOF", () => {
       (stream) => headerCalls.push(stream),
       (error) => ends.push(error),
     );
-    
+
     cbs.headers(KEEPALIVE_304);
-    
+
     expect(headerCalls).toEqual([null]);
     cbs.end(56);
     expect(headerCalls).toEqual([null]);
@@ -327,7 +325,7 @@ describe("applyTransportEOF", () => {
     );
     cbs.headers(KEEPALIVE_304);
     expect(headerCalls).toHaveLength(0);
-    
+
     cbs.end(56);
     expect(ends).toEqual([56]);
   });
@@ -346,7 +344,7 @@ describe("applyTransportEOF", () => {
     );
     cbs.headers(KEEPALIVE_304);
     expect(headerCalls).toHaveLength(1);
-    
+
     controller.abort();
     expect(ends).toEqual([-1]);
   });
@@ -365,9 +363,9 @@ describe("applyTransportEOF", () => {
       __zl_req_method?: string;
     };
     await s.request_async("https://example.org/", { method: "head" }, null);
-    
+
     expect(seam.seenMethods).toEqual(["HEAD"]);
-    
+
     expect(s.__zl_req_method).toBe("GET");
   });
 
@@ -382,7 +380,7 @@ describe("applyTransportEOF", () => {
       (stream) => headerCalls.push(stream),
       (error) => ends.push(error),
     );
-    
+
     cbs.headers(HEAD_200_WITH_LENGTH);
     expect(headerCalls).toEqual([null]);
     cbs.end(56);
@@ -455,7 +453,6 @@ describe("applyTransportEOF", () => {
   });
 });
 
-
 describe("body stream backpressure and cancel (#347/#348)", () => {
   it("chunks park while the consumer is full and flush on pull (#347)", async () => {
     const seam = makeSeam();
@@ -463,7 +460,7 @@ describe("body stream backpressure and cancel (#347/#348)", () => {
     let stream: ReadableStream | undefined;
     start(seam, (st) => { stream = st; }, () => {});
     const cb = seam.captured[0];
-    
+
     const chunk = new Uint8Array(1024);
     for (let i = 0; i < 80; i++) cb.data(chunk);
     const reader = stream!.getReader();
