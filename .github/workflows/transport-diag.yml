@@ -58,7 +58,7 @@ jobs:
           exit 1
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: 26
       - name: Install transport
         run: npm i @mercuryworkshop/libcurl-transport@2.0.6 ws
       - name: Run transport gate
