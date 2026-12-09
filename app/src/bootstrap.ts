@@ -11,7 +11,7 @@ import { applyNavGuard, navqToken } from "./bootstrap/navguard";
 import { applyFindLoad } from "./bootstrap/findload";
 import { applyPostMessage } from "./bootstrap/postmsg";
 import { applyVirtualOrigin } from "./bootstrap/vorigin";
-import { applyVloc } from "./bootstrap/vloc";
+import { applyVloc, applyAncLoc } from "./bootstrap/vloc";
 import { applyLocMap } from "./bootstrap/locmap";
 import { applyEvalShim } from "./bootstrap/evalshim";
 import { applySCTextShim } from "./bootstrap/sctextshim";
@@ -51,6 +51,7 @@ runShim("postmsg", applyPostMessage, w, ZL.rawFrame === "on");
 runShim("vorigin", applyVirtualOrigin, w);
 
 runShim("vloc", applyVloc, w, ZL.vpath, ZL.locationOrigin, ZL.queryRoutes === "on");
+runShim("ancloc", applyAncLoc, w);
 
 runShim("chrome", () => {
   if (ZL.locationOrigin === "virtual") {

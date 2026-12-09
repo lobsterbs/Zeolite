@@ -3025,11 +3025,11 @@ mod tests {
         assert!(r.take_location_events().split(',').count() <= 32);
     }
 
-    /// #714 gsign-b11: frame mode - set_frame_globals(true) keeps
-    /// top/parent location receivers native while the frame's own
-    /// reads still rename.
+    /// #714 gsign-b11 / #843: frame mode - set_frame_globals(true)
+    /// routes top/parent location reads through the __zlAncLoc
+    /// helper while the frame's own reads still rename.
     #[test]
-    fn frame_globals_keeps_top_parent_native() {
+    fn frame_globals_routes_top_parent_through_helper() {
         let mut r = Rewriter::new(cfg());
         r.set_location_policy("hybrid", 512 * 1024);
         r.set_frame_globals(true);
@@ -3041,12 +3041,12 @@ mod tests {
         )
         .0;
         assert_eq!(
-            direct, "top.location.href;parent.location;__zl.href",
+            direct, "__zlAncLoc(top).href;__zlAncLoc(parent);__zl.href",
             "pure frame pass: {direct}"
         );
         let out = r.rewrite_js_body("top.location.href;parent.location;self.location.href");
         assert_eq!(
-            out, "top.location.href;parent.location;__zl.href",
+            out, "__zlAncLoc(top).href;__zlAncLoc(parent);__zl.href",
             "rewriter path: {out}"
         );
         let out = r.rewrite_js_body("location.pathname");

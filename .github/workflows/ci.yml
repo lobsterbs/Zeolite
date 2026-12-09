@@ -454,7 +454,11 @@ jobs:
           # Raised 76288 -> 76800 for the #833 controllerchange recapture
           # in swshim.ts (__zlSwCtl follows the live worker across
           # engine update swaps); measured 76296 locally.
-          if [ "$SIZE" -ge 76800 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 76800)"; exit 1; fi
+          # Raised 76800 -> 77824 for the #843 ancestor location helper
+          # (applyAncLoc in vloc.ts: the __zlAncLoc proxy answers
+          # cross-origin ancestor location reads from the realm's
+          # own virtual view); measured 76909 locally.
+          if [ "$SIZE" -ge 77824 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 77824)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         # #29: dist/finder.js is shipped into the page inside the
         # first zl:findLoad message, so its size is a per-command

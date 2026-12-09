@@ -104,6 +104,15 @@ const ZLPL_BRACKET: &str = "[Symbol.for(\"__zlLocation\")]";
 /// The computed form: a folded location key ('loc'+'ation') replaces
 /// the whole key expression with the literal.
 const ZLPL_KEY: &str = "Symbol.for(\"__zlLocation\")";
+/// #843 gsign: opens the bootstrap helper call that wraps an
+/// ancestor-rooted location object read (top.location,
+/// x.parent.location). The native cross-origin Location answers the
+/// object read but throws on every property read, and the sign-in
+/// evidence collector records that failure; the helper
+/// (app/src/bootstrap/vloc.ts applyAncLoc) answers reads from the
+/// realm's own virtual view and forwards navigation to the real
+/// ancestor.
+const ANC_LOC_OPEN: &str = "__zlAncLoc(";
 
 /// #791: the antiframe navigation sink (antiframe.rs owns the
 /// property's contract): a cross-frame navigation write through a
@@ -149,8 +158,13 @@ pub fn rewrite_globals(js: &str) -> String {
     rewrite_with_reason(js, MAX_BYTES).0
 }
 
-/// adopted /_/bscframe document) must keep top.location and
-/// parent.location reads NATIVE: renaming them to __zl conflates the
+/// adopted /_/bscframe document) must route top.location and
+/// parent.location OBJECT reads through the __zlAncLoc bootstrap
+/// helper (#843: the native cross-origin Location answers the object
+/// read but throws on every property read, which the sign-in evidence
+/// collector records; the helper answers reads from the realm's own
+/// virtual view and forwards navigation to the real ancestor):
+/// renaming them to __zl conflates the
 /// frame's own location with its embedder's, and a frame-detection
 /// check ("top.location === location") that a real browser answers
 /// first-order tamper signal. The frame's own reads (bare location,
@@ -472,8 +486,11 @@ impl Walker<'_, '_> {
     /// ancestor window, cross-origin in a framed realm: the native
     /// .location read is whitelisted there, the renamed dispatch
     /// key throws SecurityError before locmap can fall back to
-    /// native. Frame mode keeps these reads native (run 17 parity
-    /// with the bare top/parent receivers).
+    /// native. #843: frame mode routes these reads through the
+    /// __zlAncLoc bootstrap helper instead (property reads answered
+    /// from the realm's own virtual view, navigation forwarded to
+    /// the real ancestor); the bare top/parent receivers route there
+    /// too.
     fn ancestor_member_root(&self, e: &Expression) -> bool {
         match e {
             Expression::StaticMemberExpression(m) => {
@@ -630,6 +647,24 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                     {
                         self.edits
                             .push((m.span.start as usize, m.span.end as usize, VLOC));
+                    } else if self.frame
+                        && !self.sentinel
+                        && matches!(obj.name.as_str(), "top" | "parent")
+                        && self.unshadowed_global(obj)
+                        && !m.optional
+                        && !self.native_span_contains(m.span)
+                    {
+                        // #843: a bare top/parent location OBJECT read
+                        // wraps in the bootstrap helper (see
+                        // ANC_LOC_OPEN); writes and deletes keep their
+                        // native receivers.
+                        self.edits.push((
+                            obj.span.start as usize,
+                            obj.span.start as usize,
+                            ANC_LOC_OPEN,
+                        ));
+                        self.edits
+                            .push((obj.span.end as usize, m.span.end as usize, ")"));
                     } else if !RECEIVERS.contains(&obj.name.as_str())
                         && !m.optional
                         && !self.native_targets.contains(&m.span)
@@ -637,10 +672,23 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                         self.edits
                             .push((obj.span.end as usize, m.span.end as usize, ZLPL_BRACKET));
                     }
-                } else if !m.optional
-                    && !self.native_targets.contains(&m.span)
-                    && !(self.frame && !self.sentinel && self.ancestor_member_root(&m.object))
+                } else if self.frame
+                    && !self.sentinel
+                    && !m.optional
+                    && self.ancestor_member_root(&m.object)
+                    && !self.native_span_contains(m.span)
                 {
+                    // #843: ancestor-rooted alias location reads route
+                    // through the helper instead of staying native
+                    // (ANC_LOC_OPEN); the #714 dispatch-key throw class
+                    // is avoided by construction (a call, never a symbol
+                    // read on the cross-origin window), and writes and
+                    // deletes keep their native/sink receivers.
+                    let os = m.object.span();
+                    self.edits
+                        .push((os.start as usize, os.start as usize, ANC_LOC_OPEN));
+                    self.edits.push((os.end as usize, m.span.end as usize, ")"));
+                } else if !m.optional && !self.native_targets.contains(&m.span) {
                     let oe = m.object.span();
                     self.edits
                         .push((oe.end as usize, m.span.end as usize, ZLPL_BRACKET));
@@ -830,6 +878,27 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         m.span.end as usize,
                                         VLOC,
                                     ));
+                                } else if self.frame
+                                    && !self.sentinel
+                                    && matches!(obj.name.as_str(), "top" | "parent")
+                                    && self.unshadowed_global(obj)
+                                    && !m.optional
+                                    && !self.native_span_contains(m.span)
+                                {
+                                    // #843: bare top/parent computed
+                                    // location reads wrap in the helper
+                                    // (ANC_LOC_OPEN), bracket parity with
+                                    // the static arm.
+                                    self.edits.push((
+                                        obj.span.start as usize,
+                                        obj.span.start as usize,
+                                        ANC_LOC_OPEN,
+                                    ));
+                                    self.edits.push((
+                                        obj.span.end as usize,
+                                        m.span.end as usize,
+                                        ")",
+                                    ));
                                 } else if !RECEIVERS.contains(&obj.name.as_str())
                                     && !m.optional
                                     && !self.native_targets.contains(&m.span)
@@ -840,12 +909,22 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                                         ZLPL_KEY,
                                     ));
                                 }
-                            } else if !m.optional
-                                && !self.native_targets.contains(&m.span)
-                                && !(self.frame
-                                    && !self.sentinel
-                                    && self.ancestor_member_root(&m.object))
+                            } else if self.frame
+                                && !self.sentinel
+                                && !m.optional
+                                && self.ancestor_member_root(&m.object)
+                                && !self.native_span_contains(m.span)
                             {
+                                // #843: ancestor-rooted computed location
+                                // reads wrap in the helper (ANC_LOC_OPEN).
+                                let os = m.object.span();
+                                self.edits.push((
+                                    os.start as usize,
+                                    os.start as usize,
+                                    ANC_LOC_OPEN,
+                                ));
+                                self.edits.push((os.end as usize, m.span.end as usize, ")"));
+                            } else if !m.optional && !self.native_targets.contains(&m.span) {
                                 self.edits.push((
                                     m.expression.span().start as usize,
                                     m.expression.span().end as usize,
@@ -1107,23 +1186,23 @@ mod tests {
     }
 
     #[test]
-    fn frame_mode_keeps_top_parent_native() {
-        // #726 run 17: a subframe realm's top.location/parent.location
-
-        // frame-detection identity (top.location === location becomes
-
+    fn frame_mode_routes_top_parent_through_helper() {
+        // #726 run 17 kept these native; #843 routes the location
+        // OBJECT read through the __zlAncLoc helper (the cross-origin
+        // property-read throw leaked into the sign-in evidence
+        // bundle), while the frame's own reads keep the classic
+        // rename and the frame-detection identity keeps its answer.
         let rwf = rewrite_globals_frame;
         assert_eq!(
             rwf("var p = top.location.pathname;"),
-            "var p = top.location.pathname;"
+            "var p = __zlAncLoc(top).pathname;"
         );
         assert_eq!(
             rwf("var p = parent.location.href;"),
-            "var p = parent.location.href;"
+            "var p = __zlAncLoc(parent).href;"
         );
-        assert_eq!(rwf("top['location'].origin"), "top['location'].origin");
-        assert_eq!(rwf("parent['location'].href"), "parent['location'].href");
-
+        assert_eq!(rwf("top['location'].origin"), "__zlAncLoc(top).origin");
+        assert_eq!(rwf("parent['location'].href"), "__zlAncLoc(parent).href");
         assert_eq!(rwf("var p = location.pathname;"), "var p = __zl.pathname;");
         assert_eq!(
             rwf("var p = window.location.pathname;"),
@@ -1134,53 +1213,81 @@ mod tests {
             "var p = __zl.pathname;"
         );
         assert_eq!(rwf("var u = document.URL;"), "var u = __zl.href;");
-        // the frame-detection identity stays native-true.
+        // the frame-detection identity keeps its native answer: the
+        // helper proxy is never the realm's own view.
         assert_eq!(
             rwf("if (top.location === location) {}"),
-            "if (top.location === __zl) {}"
+            "if (__zlAncLoc(top) === __zl) {}"
         );
         assert_eq!(
             rwf("if (parent.location === location) {}"),
-            "if (parent.location === __zl) {}"
+            "if (__zlAncLoc(parent) === __zl) {}"
         );
-        // top mode is unchanged.
+        // page mode is unchanged.
         assert_eq!(
             rw("var p = top.location.pathname;"),
             "var p = __zl.pathname;"
         );
     }
 
-    /// #714 gsign run 18: the boq history service reads
+    /// #714 gsign run 18 / #843: the boq history service reads
     /// this.da.parent.location in its framed check; the pane parent
-    /// is cross-origin, where the native read is whitelisted but
-    /// the renamed dispatch key throws SecurityError before
-    /// locmap can fall back (the whole DI tree died on it). Frame
-    /// mode keeps ancestor-rooted alias reads native; page mode
-    /// keeps the dispatch (an unframed realm ancestors ARE this
-    /// window); sentinel keeps its __zlAnc contract.
+    /// is cross-origin, where the renamed dispatch key threw
+    /// SecurityError before locmap could fall back (the whole DI
+    /// tree died on it, #714). #843: staying native also leaks -
+    /// every property read on the cross-origin Location throws and
+    /// the sign-in evidence collector records the failure - so
+    /// frame mode now routes ancestor-rooted location OBJECT reads
+    /// through the __zlAncLoc bootstrap helper (a call, never a
+    /// symbol read on the cross-origin window). Page mode keeps the
+    /// dispatch (an unframed realm ancestors ARE this window);
+    /// sentinel keeps its __zlAnc contract; writes and deletes keep
+    /// their native/sink receivers.
     #[test]
-    fn frame_mode_ancestor_alias_location_reads_stay_native() {
+    fn frame_mode_ancestor_location_reads_route_to_helper() {
         let rwf = rewrite_globals_frame;
         assert_eq!(
             rwf("this.ea=this.da.location!=this.da.parent.location&&!1;"),
-            r#"this.ea=this.da[Symbol.for("__zlLocation")]!=this.da.parent.location&&!1;"#
+            r#"this.ea=this.da[Symbol.for("__zlLocation")]!=__zlAncLoc(this.da.parent)&&!1;"#
         );
         assert_eq!(
             rwf("var h = w.top.location.href;"),
-            "var h = w.top.location.href;"
+            "var h = __zlAncLoc(w.top).href;"
         );
         assert_eq!(
             rwf("var h = x.parent.location;"),
-            "var h = x.parent.location;"
+            "var h = __zlAncLoc(x.parent);"
         );
         assert_eq!(
             rwf("var h = window.parent.location.href;"),
-            "var h = window.parent.location.href;"
+            "var h = __zlAncLoc(window.parent).href;"
         );
         assert_eq!(
             rwf(r#"var p = location.href; var h = x["parent"]["location"];"#),
-            r#"var p = __zl.href; var h = x["parent"]["location"];"#
+            r#"var p = __zl.href; var h = __zlAncLoc(x["parent"]);"#
         );
+        // #843: the bare receiver spellings the sign-in evidence
+        // collector uses wrap too, static and computed.
+        assert_eq!(
+            rwf(r#"e["top.location"]=zia(top.location);"#),
+            r#"e["top.location"]=zia(__zlAncLoc(top));"#
+        );
+        assert_eq!(
+            rwf(r#"var h = top["location"].href;"#),
+            r#"var h = __zlAncLoc(top).href;"#
+        );
+        assert_eq!(
+            rwf("function f(a){try{return a.top.location.href!==void 0}catch(c){return!1}}"),
+            "function f(a){try{return __zlAncLoc(a.top).href!==void 0}catch(c){return!1}}"
+        );
+        // writes and deletes keep their native receivers
+        assert_eq!(rwf("top.location = u;"), "top.location = u;");
+        assert_eq!(rwf("top.location.href = u;"), "top.location.href = u;");
+        // a shadowed top/parent local never wraps
+        let js = "var top = {location:{href:1}}; top.location.href;";
+        assert_eq!(rwf(js), js);
+        // unchanged neighbors: own-receiver dispatch, call receivers,
+        // page/sentinel parity, alias write sink
         assert_eq!(
             rwf("var w = self; var p = w.location.pathname;"),
             r#"var w = self; var p = w[Symbol.for("__zlLocation")].pathname;"#
@@ -1839,15 +1946,17 @@ var o = window.location.origin;",
     }
 
     #[test]
-    fn page_and_frame_modes_never_rename_ancestors() {
-        // run 17) keep the classic behavior byte-identical.
+    fn page_mode_renames_and_frame_mode_wraps_ancestors() {
+        // run 17 kept frame-mode ancestors byte-identical; #843 wraps
+        // the location read in the helper instead. Page and sentinel
+        // modes keep the classic behavior byte-identical.
         assert_eq!(
             rw("var p = top.location.pathname;"),
             "var p = __zl.pathname;"
         );
         assert_eq!(
             rewrite_globals_frame("var p = top.location.pathname;"),
-            "var p = top.location.pathname;"
+            "var p = __zlAncLoc(top).pathname;"
         );
         assert_eq!(
             rewrite_globals_frame("var t = window.top;"),

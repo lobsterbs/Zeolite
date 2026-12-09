@@ -560,3 +560,64 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     /* a sealed realm keeps the native location view */
   }
 }
+/**
+ * #843 gsign: the rewriter wraps ancestor-rooted location object reads
+ * (top.location, x.parent.location) in __zlAncLoc(<receiver>). The
+ * native cross-origin Location answers the object read but throws on
+ * every property read, and the sign-in evidence collector records that
+ * failure. The helper answers property reads from the realm's own
+ * virtual view (same-origin parity: top.location.href ===
+ * location.href) and forwards navigation writes and methods to the
+ * real ancestor. Same-origin ancestors and non-window receivers keep
+ * their native location; a realm without a virtual view falls back to
+ * native reads.
+ */
+export function applyAncLoc(w: Record<string, unknown>): void {
+  if (typeof w.__zlAncLoc === "function") return;
+  const ancLoc = (win: unknown): unknown => {
+    const real = (win as { location?: unknown }).location;
+    const view = w.__zl;
+    if (win === w) return view ?? real;
+    if (view === undefined || real === view) return real;
+    let same = false;
+    try {
+      void (real as { href?: unknown }).href;
+      same = true;
+    } catch {
+      same = false;
+    }
+    if (same) return real;
+    return new Proxy(real as Record<string | symbol, unknown>, {
+      get(t, k): unknown {
+        if (k === "assign" || k === "replace" || k === "reload") {
+          const f = (t as Record<string, (...a: unknown[]) => unknown>)[k];
+          return (...a: unknown[]): unknown => f(...a);
+        }
+        if (k in (view as object)) {
+          return (view as Record<string | symbol, unknown>)[k];
+        }
+        try {
+          const nv = (t as Record<string | symbol, unknown>)[k];
+          return typeof nv === "function"
+            ? (nv as (...a: unknown[]) => unknown).bind(t)
+            : nv;
+        } catch {
+          return undefined;
+        }
+      },
+      set(t, k, v): boolean {
+        (t as Record<string | symbol, unknown>)[k] = v;
+        return true;
+      },
+    });
+  };
+  try {
+    Object.defineProperty(w, "__zlAncLoc", {
+      value: ancLoc,
+      writable: true,
+      configurable: true,
+    });
+  } catch {
+    /* a sealed realm keeps native ancestor reads */
+  }
+}

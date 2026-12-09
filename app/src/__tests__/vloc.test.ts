@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyVloc } from "../bootstrap/vloc";
+import { applyVloc, applyAncLoc } from "../bootstrap/vloc";
 import { onVlocChange } from "../bootstrap/vloc";
 
 const ENGINE = "https://engine.host";
@@ -740,5 +740,84 @@ describe("virtual-origin absolute URLs re-anchor, never punt to native (#714 gsi
     (w.history as { replaceState(s: unknown, t: string, u?: string | null): void })
       .replaceState(1, "", "https://evil.com/x?a=1");
     expect(calls[0]).toBe("replace https://evil.com/x?a=1");
+  });
+});
+describe("ancestor location helper (#843 gsign)", () => {
+  const anc = () => {
+    const sets: string[] = [];
+    const calls: string[] = [];
+    const loc = {
+      get href(): string {
+        throw new Error("Blocked a frame with a cross-origin location read");
+      },
+      set href(v: string) {
+        sets.push("href " + v);
+      },
+      replace(u: string) {
+        calls.push("replace " + u);
+      },
+      assign(u: string) {
+        calls.push("assign " + u);
+      },
+      reload() {
+        calls.push("reload");
+      },
+    };
+    return { win: { location: loc }, loc, sets, calls };
+  };
+  const helperOf = (w: Record<string, unknown>) =>
+    w.__zlAncLoc as (win: unknown) => Record<string, unknown>;
+
+  it("answers property reads from the realm's own virtual view", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/home");
+    applyAncLoc(w);
+    const loc = helperOf(w)(anc().win);
+    expect(loc.href).toBe(ENGINE + "/home");
+    expect(loc.origin).toBe(ENGINE);
+    expect(String(loc)).toBe(ENGINE + "/home");
+  });
+
+  it("forwards navigation writes and methods to the real ancestor", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/home");
+    applyAncLoc(w);
+    const a = anc();
+    const loc = helperOf(w)(a.win);
+    (loc as { href: string }).href = "https://shell.host/";
+    (loc as { replace: (u: string) => void }).replace("https://shell.host/x");
+    expect(a.sets).toEqual(["href https://shell.host/"]);
+    expect(a.calls).toEqual(["replace https://shell.host/x"]);
+  });
+
+  it("passes a same-origin ancestor through untouched", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/home");
+    applyAncLoc(w);
+    const same = { location: { href: "https://same.host/x" } };
+    expect(helperOf(w)(same)).toBe(same.location);
+  });
+
+  it("answers the realm's own window with its virtual view", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/home");
+    applyAncLoc(w);
+    expect(helperOf(w)(w)).toBe(w.__zl);
+  });
+
+  it("falls back to native reads when no virtual view exists", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyAncLoc(w);
+    const a = anc();
+    expect(helperOf(w)(a.win)).toBe(a.loc);
+  });
+
+  it("installs non-enumerable and is idempotent", () => {
+    const { w } = makeWin(ENGINE + ENTRY);
+    applyVloc(w, "/home");
+    applyAncLoc(w);
+    applyAncLoc(w);
+    expect(Object.keys(w).includes("__zlAncLoc")).toBe(false);
+    expect(typeof w.__zlAncLoc).toBe("function");
   });
 });
