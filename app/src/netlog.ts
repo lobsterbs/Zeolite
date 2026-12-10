@@ -67,7 +67,7 @@ function redactHeaders(v?: Record<string, string>): Record<string, string> | und
   return v && Object.fromEntries(Object.entries(v).map(([k, value]) => [k, redactHeaderValue(k, value)]));
 }
 
-export function redactNetEntry(e: NetEntry): NetEntry {
+function redactNetEntry(e: NetEntry): NetEntry {
   const d = e.detail;
   return {
     ...e,

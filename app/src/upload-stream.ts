@@ -1,5 +1,5 @@
 export const UPLOAD_CHUNK_BYTES = 65536;
-export const UPLOAD_QUEUE_CHUNKS = 2;
+const UPLOAD_QUEUE_CHUNKS = 2;
 
 export interface UploadController {
   chunkSize: number;

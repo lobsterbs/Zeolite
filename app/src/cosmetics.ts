@@ -190,7 +190,7 @@ export async function cosmeticRuntimeTag(scriptlets: ScriptletInvocation[]): Pro
   return "<script data-zl-cosmetic-run>" + src + ";__zlCosmeticRun(" + payload + ");</script>";
 }
 
-export function wasmCosmeticOutcome(
+function wasmCosmeticOutcome(
   wasm: WasmAdblockLike,
   docUrl: string,
 ): CosmeticOutcome | null {

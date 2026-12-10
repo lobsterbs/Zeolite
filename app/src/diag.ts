@@ -155,7 +155,7 @@ export function redactSecrets(s: string): string {
 const pullOpt = (v: string | undefined): string | undefined =>
   v === undefined || v === "" ? undefined : redactSecrets(v);
 
-export function redactDiagEvent(e: DiagEvent): DiagEvent {
+function redactDiagEvent(e: DiagEvent): DiagEvent {
   return {
     ...e,
     message: redactSecrets(e.message),

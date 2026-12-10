@@ -132,7 +132,7 @@ export function makeI18nNs(res: I18nResolved): {
 }
 
 const RTL = new Set(["ar", "he", "fa", "ur", "ps", "yi", "ckb", "sd", "ug"]);
-export function predefinedMessage(res: I18nResolved, name: string): string | null {
+function predefinedMessage(res: I18nResolved, name: string): string | null {
   if (name === "@@extension_id") return res.id ?? "";
   if (name === "@@ui_locale") return res.locale;
   const rtl = RTL.has(res.locale.split("-")[0].toLowerCase());

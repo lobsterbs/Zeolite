@@ -6,7 +6,7 @@ const SRI_ALGS: Record<string, string> = {
 
 export const SRI_VERIFY_BYTE_CAP = 4 * 1024 * 1024;
 
-export const SRI_SCAN_TEXT_MAX = 256 * 1024;
+const SRI_SCAN_TEXT_MAX = 256 * 1024;
 export const SRI_ENTRIES_CAP = 128;
 export const SRI_CLIENTS_CAP = 256;
 

@@ -5,7 +5,7 @@ export const BOOKMARKS_ROOT = "root________";
 export const BOOKMARKS_MENU = "menu________";
 export const BOOKMARKS_TOOLBAR = "toolbar_____";
 export const BOOKMARKS_UNFILED = "unfiled_____";
-export const BOOKMARKS_MOBILE = "mobile______";
+const BOOKMARKS_MOBILE = "mobile______";
 
 export type BookmarkTreeNodeType = "bookmark" | "folder" | "separator";
 

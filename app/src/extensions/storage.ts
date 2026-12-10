@@ -19,7 +19,7 @@ export type SessionAccessLevel =
   | "TRUSTED_AND_UNTRUSTED_CONTEXTS";
 const sessionAccess = new Map<ExtensionId, SessionAccessLevel>();
 
-export function sessionAccessLevelOf(id: ExtensionId): SessionAccessLevel {
+function sessionAccessLevelOf(id: ExtensionId): SessionAccessLevel {
   return sessionAccess.get(id) ?? "TRUSTED_CONTEXTS_ONLY";
 }
 

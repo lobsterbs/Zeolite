@@ -170,7 +170,7 @@ export function noteDemotionServed(target: string): void {
   entry(h).demotionsServed++;
 }
 
-export const NATIVE_CANDIDATE_MIN_SERVES = 20;
+const NATIVE_CANDIDATE_MIN_SERVES = 20;
 function isNativeCandidate(e: AdaptiveOriginEvidence): boolean {
   return e.observed >= NATIVE_CANDIDATE_MIN_SERVES && e.provenUnchanged === e.observed && e.bodyPassFailures === 0;
 }

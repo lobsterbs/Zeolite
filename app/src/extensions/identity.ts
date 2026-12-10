@@ -1,6 +1,6 @@
 import type { ExtensionRecord } from "./types";
 
-export function sha1Hex(input: string): string {
+function sha1Hex(input: string): string {
   const bytes = new TextEncoder().encode(input);
   const len = bytes.length;
 

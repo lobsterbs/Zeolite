@@ -41,7 +41,7 @@ export function traceDecision(d: Omit<TraceEntry, "seq" | "ts">, shadow = false)
   if (ring.length > LIMIT) ring.shift();
 }
 
-export function redactTraceEntry(e: TraceEntry): TraceEntry {
+function redactTraceEntry(e: TraceEntry): TraceEntry {
   return {
     ...e,
     ...(e.rule !== undefined ? { rule: redactSecrets(e.rule) } : {}),

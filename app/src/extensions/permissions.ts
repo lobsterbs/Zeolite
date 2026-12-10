@@ -1,4 +1,4 @@
-export const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
+const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
   "storage", "tabs", "scripting", "cookies", "webRequest",
   "webRequestBlocking", "webRequestFilterResponse", "activeTab",
   "notifications", "contextMenus", "menus", "downloads",
@@ -13,7 +13,7 @@ export const KNOWN_PERMISSIONS: ReadonlySet<string> = new Set([
   "sessions", "sidebarAction", "tabHide", "userScripts",
 ]);
 
-export function isKnownPermission(p: string): boolean {
+function isKnownPermission(p: string): boolean {
   return KNOWN_PERMISSIONS.has(p);
 }
 
