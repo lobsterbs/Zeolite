@@ -205,19 +205,8 @@ pub fn rewrite_eval_calls(js: &str) -> String {
         return js.to_string();
     }
     let allocator = Allocator::default();
-    let module = SourceType::default().with_module(true);
-    let ret = Parser::new(&allocator, js, module).parse();
-    let program = if ret.diagnostics.is_empty() {
-        ret.program
-    } else {
-        // Script-only syntax (with statements) fails the module
-        // parse; retry as script before giving up.
-        let script = Parser::new(&allocator, js, SourceType::default()).parse();
-        if script.diagnostics.is_empty() {
-            script.program
-        } else {
-            return js.to_string();
-        }
+    let Some(program) = parse_program(&allocator, js) else {
+        return js.to_string();
     };
     let semantic = SemanticBuilder::new().build(&program).semantic;
     let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
@@ -290,6 +279,82 @@ impl<'a> Visit<'a> for EvalWalker<'a> {
     }
 }
 
+/// Location renames plus the eval wrap (#726) from ONE parse and ONE
+/// semantic build; byte-identical to rewrite_with_reason_frame followed
+/// by rewrite_eval_calls (the pair the eval-armed site used to run,
+/// each with its own parse). Both walkers see the original program, so
+/// their edits share one coordinate space and splice together; an eval
+/// pair inside text a rename replaces is dropped (the old second pass
+/// never saw that text). Sizes the old pair handled specially fall back
+/// to the old pair.
+pub(crate) fn rewrite_with_eval(
+    js: &str,
+    cap: usize,
+    frame: bool,
+    sentinel: bool,
+) -> (String, &'static str) {
+    if js.len() > MAX_BYTES || !js.contains("eval") {
+        let (out, reason) = rewrite_with_reason_frame(js, cap, frame, sentinel);
+        return (rewrite_eval_calls(&out), reason);
+    }
+    let skip = location_precheck(js, cap, frame, sentinel);
+    let allocator = Allocator::default();
+    let Some(program) = parse_program(&allocator, js) else {
+        if skip.is_none() {
+            FAILED.fetch_add(1, Ordering::Relaxed);
+        }
+        return (js.to_string(), skip.unwrap_or("parse-failure"));
+    };
+    let semantic = SemanticBuilder::new().build(&program).semantic;
+    let loc = if skip.is_none() && has_trigger(&program, frame, sentinel) {
+        walk_location(&program, &semantic, frame, sentinel)
+    } else {
+        Vec::new()
+    };
+    let reason = match skip {
+        Some(r) => r,
+        None if loc.is_empty() => "no-reads",
+        None => {
+            PARSED.fetch_add(1, Ordering::Relaxed);
+            RENAMED.fetch_add(loc.len() as u32, Ordering::Relaxed);
+            "rewritten"
+        }
+    };
+    let loc_len = (js.len() + loc.iter().map(|&(_, _, r)| r.len()).sum::<usize>())
+        .saturating_sub(loc.iter().map(|&(s, e, _)| e - s).sum::<usize>());
+    let mut ev: Vec<(usize, usize, &'static str)> = Vec::new();
+    EvalWalker {
+        semantic: &semantic,
+        edits: &mut ev,
+    }
+    .visit_program(&program);
+    // sites are pushed as (open, close) pairs; keep a pair only when
+    // neither end falls inside a replaced range
+    let inside = |p: usize| loc.iter().any(|&(s, e, _)| s < p && p < e);
+    // rank breaks position ties the way the old second pass saw them: its
+    // wrap sat outside whatever the renames emitted at the same offset
+    let mut edits: Vec<(usize, u8, usize, &'static str)> =
+        loc.iter().map(|&(s, e, r)| (s, 1, e, r)).collect();
+    if loc_len <= MAX_BYTES {
+        for pair in ev.chunks(2) {
+            if !pair.iter().any(|&(p, _, _)| inside(p)) {
+                edits.push((pair[0].0, 0, pair[0].1, pair[0].2));
+                edits.push((pair[1].0, 2, pair[1].1, pair[1].2));
+            }
+        }
+    }
+    edits.sort_by_key(|&(s, rank, _, _)| (s, rank));
+    let mut out = String::with_capacity(loc_len + ev.len() * (RG.len() + 3));
+    let mut pos = 0usize;
+    for &(start, _, end, repl) in &edits {
+        out.push_str(&js[pos..start]);
+        out.push_str(repl);
+        pos = end;
+    }
+    out.push_str(&js[pos..]);
+    (out, reason)
+}
+
 pub fn rewrite_with_reason(js: &str, cap: usize) -> (String, &'static str) {
     rewrite_with_reason_frame(js, cap, false, false)
 }
@@ -300,30 +365,8 @@ pub(crate) fn rewrite_with_reason_frame(
     frame: bool,
     sentinel: bool,
 ) -> (String, &'static str) {
-    // (document.URL) and the #331 bracket form (document["URL"]);
-
-    // origin/domain tokens (not just ".origin") catch the #331 bracket
-    // forms with a literal key (window['origin'], self['domain']);
-
-    // path, the same documented residual as a fully-split
-    // location-only body.
-    if js.len() > cap.min(MAX_BYTES) {
-        return (js.to_string(), "size-cap");
-    }
-    if !(js.contains("location")
-        || js.contains("documentURI")
-        || js.contains("baseURI")
-        || js.contains("origin")
-        || js.contains("domain")
-        || (js.contains("document") && js.contains("URL"))
-        // sentinel mode: bare ancestor reads rename without any
-        // location token in the body (top === self, window.parent).
-
-
-        // path: there the bare reads stay native).
-        || ((!frame || sentinel) && (js.contains("top") || js.contains("parent"))))
-    {
-        return (js.to_string(), "no-candidate");
+    if let Some(reason) = location_precheck(js, cap, frame, sentinel) {
+        return (js.to_string(), reason);
     }
     let Some(edits) = collect(js, frame, sentinel) else {
         FAILED.fetch_add(1, Ordering::Relaxed);
@@ -345,22 +388,51 @@ pub(crate) fn rewrite_with_reason_frame(
     (out, "rewritten")
 }
 
+/// The cheap gates in front of the location pass: Some(reason) means
+/// the body is served untouched without a parse.
+fn location_precheck(js: &str, cap: usize, frame: bool, sentinel: bool) -> Option<&'static str> {
+    // (document.URL) and the #331 bracket form (document["URL"]);
+
+    // origin/domain tokens (not just ".origin") catch the #331 bracket
+    // forms with a literal key (window['origin'], self['domain']);
+
+    // path, the same documented residual as a fully-split
+    // location-only body.
+    if js.len() > cap.min(MAX_BYTES) {
+        return Some("size-cap");
+    }
+    if !(js.contains("location")
+        || js.contains("documentURI")
+        || js.contains("baseURI")
+        || js.contains("origin")
+        || js.contains("domain")
+        || (js.contains("document") && js.contains("URL"))
+        // sentinel mode: bare ancestor reads rename without any
+        // location token in the body (top === self, window.parent).
+
+
+        // path: there the bare reads stay native).
+        || ((!frame || sentinel) && (js.contains("top") || js.contains("parent"))))
+    {
+        return Some("no-candidate");
+    }
+    None
+}
+
+/// Module parse first, script parse when that fails (with statements);
+/// None when neither parses cleanly.
+fn parse_program<'a>(allocator: &'a Allocator, js: &'a str) -> Option<oxc_ast::ast::Program<'a>> {
+    let ret = Parser::new(allocator, js, SourceType::default().with_module(true)).parse();
+    if ret.diagnostics.is_empty() {
+        return Some(ret.program);
+    }
+    let script = Parser::new(allocator, js, SourceType::default()).parse();
+    script.diagnostics.is_empty().then_some(script.program)
+}
+
 fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &'static str)>> {
     let allocator = Allocator::default();
-    let module = SourceType::default().with_module(true);
-    let ret = Parser::new(&allocator, js, module).parse();
-    let program = if ret.diagnostics.is_empty() {
-        ret.program
-    } else {
-        // Script-only syntax (with statements) fails the module
-        // parse; retry as script before giving up.
-        let script = Parser::new(&allocator, js, SourceType::default()).parse();
-        if script.diagnostics.is_empty() {
-            script.program
-        } else {
-            return None;
-        }
-    };
+    let program = parse_program(&allocator, js)?;
     // Most parseable bundles hold nothing to rename (corpus: 55% of
     // bytes). Every edit arm below keys on a syntactic trigger first and
     // only then consults scopes, so a body with no trigger skips the
@@ -371,17 +443,26 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
         return Some(Vec::new());
     }
     let built = SemanticBuilder::new().build(&program);
-    let semantic = built.semantic;
+    Some(walk_location(&program, &built.semantic, frame, sentinel))
+}
 
+/// The location Walker over an already built program and semantic, so
+/// the eval pass can share both (rewrite_with_eval).
+fn walk_location(
+    program: &oxc_ast::ast::Program,
+    semantic: &Semantic,
+    frame: bool,
+    sentinel: bool,
+) -> Vec<(usize, usize, &'static str)> {
     // the same time.
     let mut aliases: HashSet<SymbolId> = HashSet::new();
     let mut ac = AliasCollector {
-        sem: &semantic,
+        sem: semantic,
         aliases: &mut aliases,
     };
-    ac.visit_program(&program);
+    ac.visit_program(program);
     let mut w = Walker {
-        sem: &semantic,
+        sem: semantic,
         frame,
         sentinel,
         aliases,
@@ -389,9 +470,9 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
         shorthand: HashSet::new(),
         edits: Vec::new(),
     };
-    w.visit_program(&program);
+    w.visit_program(program);
     w.edits.sort_by_key(|(s, _, _)| *s);
-    Some(w.edits)
+    w.edits
 }
 
 /// Scope-free superset of every node the Walker can edit: one arm per
@@ -1172,6 +1253,98 @@ fn fold_computed_key(e: &Expression) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// The one-parse path must equal the old pair (renames, then the
+    /// eval wrap on the renamed output) in every mode.
+    fn pair(js: &str, frame: bool, sentinel: bool) -> (String, &'static str) {
+        let (o, r) = rewrite_with_reason_frame(js, MAX_BYTES, frame, sentinel);
+        (rewrite_eval_calls(&o), r)
+    }
+
+    fn assert_same(js: &str) {
+        // the three production modes (page, frame, sentinel = frame + sentinel); sentinel without frame is not reachable
+        for (frame, sentinel) in [(false, false), (true, false), (true, true)] {
+            let (new, old) = (
+                rewrite_with_eval(js, MAX_BYTES, frame, sentinel),
+                pair(js, frame, sentinel),
+            );
+            if new != old {
+                let at = new
+                    .0
+                    .bytes()
+                    .zip(old.0.bytes())
+                    .take_while(|(x, y)| x == y)
+                    .count();
+                let cut = |t: &str| {
+                    t.get(at.saturating_sub(40)..(at + 60).min(t.len()))
+                        .unwrap_or("?")
+                        .to_string()
+                };
+                panic!(
+                    "frame={frame} sentinel={sentinel} reasons {}/{} diff@{at}\nnew: {}\nold: {}",
+                    new.1,
+                    old.1,
+                    cut(&new.0),
+                    cut(&old.0)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_parse_eval_matches_the_pair() {
+        for js in [
+            "var p = location.pathname; var r = eval('location.pathname');",
+            "eval(top.location.href)",
+            "eval(location)",
+            "eval(location.href + x)",
+            "eval(eval(window.location.search))",
+            "(eval(a)).location",
+            "eval(a).location.href",
+            "x = eval(a, b); y = eval(...c); z = eval();",
+            "function f(eval) { return eval(location.href); }",
+            "with (o) { eval(location.hash); }",
+            "eval(__zlRG(location.href))",
+            "var x = ; eval(location)",
+            "if (top === self) { eval(a); }",
+            "eval?.(location.href); window.eval(location.href);",
+            "no sites here: location.href",
+            "eval(x)",
+            "",
+        ] {
+            assert_same(js);
+        }
+    }
+
+    #[test]
+    fn one_parse_eval_corpus_differential() {
+        // ZL_CORPUS=<file listing js paths>; skipped when unset
+        let Ok(list) = std::env::var("ZL_CORPUS") else {
+            return;
+        };
+        let (mut n, mut tn, mut to) = (0, 0f64, 0f64);
+        for p in std::fs::read_to_string(list).unwrap().lines() {
+            let Ok(src) = std::fs::read_to_string(p) else {
+                continue;
+            };
+            if src.len() > MAX_BYTES {
+                continue;
+            }
+            // force eval sites into every body: real files rarely have them
+            let forced = format!("{src}\n;eval(location.href);eval(top.location);eval(x)");
+            assert_same(&src);
+            assert_same(&forced);
+            let t = std::time::Instant::now();
+            let _ = rewrite_with_eval(&forced, MAX_BYTES, false, false);
+            tn += t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            let _ = pair(&forced, false, false);
+            to += t.elapsed().as_secs_f64();
+            n += 1;
+        }
+        eprintln!("eval-armed, page mode: old pair {to:.2}s, one parse {tn:.2}s");
+        assert!(n > 0);
+    }
+
     use super::*;
 
     fn rw(js: &str) -> String {

@@ -29,16 +29,16 @@ pub fn antiframe_frame(js: &str) -> String {
 }
 
 fn antiframe_opts(js: &str, frame: bool) -> String {
-    let mut s = replace_bound(js, "window.self", "self");
+    let mut s = replace_bound(js.to_string(), "window.self", "self");
     // #636: window.top.location keeps the location pipeline below
 
     // script sees rendered top-level, so indirect reads
     // ((t=window.top)?...t.location.search) and document walks
     // (window.top.document.documentElement) no longer throw against
     // the cross-origin shell.
-    s = replace_bound(&s, "window.top.location", "top.location");
-    s = replace_bound(&s, "window.top", "window");
-    s = replace_bound(&s, "window.parent", "parent");
+    s = replace_bound(s, "window.top.location", "top.location");
+    s = replace_bound(s, "window.top", "window");
+    s = replace_bound(s, "window.parent", "parent");
 
     // any comparison between top, parent, self and window becomes
 
@@ -55,15 +55,15 @@ fn antiframe_opts(js: &str, frame: bool) -> String {
             for op in ["==", "===", "!=", "!=="] {
                 /* #396: folding uses the member-chain-rejecting variant
                 (see replace_bound_fold). */
-                s = replace_bound_fold(&s, &format!("{a} {op} {b}"), &format!("self {op} self"));
-                s = replace_bound_fold(&s, &format!("{a}{op}{b}"), &format!("self{op}self"));
+                s = replace_bound_fold(s, &format!("{a} {op} {b}"), &format!("self {op} self"));
+                s = replace_bound_fold(s, &format!("{a}{op}{b}"), &format!("self{op}self"));
             }
         }
     }
     if frame {
         return s;
     }
-    antiframe_scan(&s)
+    antiframe_scan(s)
 }
 
 /// check reads window['top'] through a computed string constant
@@ -80,7 +80,7 @@ pub fn antiframe_computed(js: &str) -> String {
     }
     let mut s = js.to_string();
     for ident in top_key_idents(js) {
-        s = replace_bound(&s, &format!("window[{ident}]"), "window");
+        s = replace_bound(s, &format!("window[{ident}]"), "window");
     }
     s
 }
@@ -244,7 +244,7 @@ fn is_ident(b: u8) -> bool {
 
 /// Substring replace that respects identifier boundaries, so
 /// window.topology never matches the window.top pattern.
-fn replace_bound(s: &str, pat: &str, rep: &str) -> String {
+fn replace_bound(s: String, pat: &str, rep: &str) -> String {
     replace_bound_opt(s, pat, rep, false)
 }
 
@@ -252,34 +252,39 @@ fn replace_bound(s: &str, pat: &str, rep: &str) -> String {
 /// ordinary code to wrong values (self === self.innerHeight). Full
 /// correctness needs scope resolution (globals.rs oxc); the boundary
 /// rule keeps the cheap scanner honest.
-fn replace_bound_fold(s: &str, pat: &str, rep: &str) -> String {
+fn replace_bound_fold(s: String, pat: &str, rep: &str) -> String {
     replace_bound_opt(s, pat, rep, true)
 }
 
-fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
+fn replace_bound_opt(s: String, pat: &str, rep: &str, fold: bool) -> String {
     // #664: antiframe runs one replace pass per frame-buster pattern
 
     // substring search and skip the scan entirely.
     if !s.contains(pat) {
-        return s.to_string();
+        return s;
     }
+    let s: &str = &s;
     let bytes = s.as_bytes();
     let pb = pat.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0usize;
     let mut lex = LexState::new();
     while i < bytes.len() {
-        if let Some(end) = comment_end(bytes, i) {
-            out.push_str(&s[i..end]);
-            i = end;
-            continue;
+        if bytes[i] == b'/' {
+            if let Some(end) = comment_end(bytes, i) {
+                out.push_str(&s[i..end]);
+                i = end;
+                continue;
+            }
         }
 
         // same safety rule as literals.rs.
-        if let Some(end) = regex_span(s, i, &mut lex) {
-            out.push_str(&s[i..end]);
-            i = end;
-            continue;
+        if bytes[i] == b'/' {
+            if let Some(end) = regex_span(s, i, &mut lex) {
+                out.push_str(&s[i..end]);
+                i = end;
+                continue;
+            }
         }
 
         // inside them would corrupt page strings. #368: an unterminated
@@ -293,7 +298,8 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
                 continue;
             }
         }
-        if bytes[i..].starts_with(pb)
+        if bytes[i] == pb[0]
+            && bytes[i..].starts_with(pb)
 
 
             // SyntaxError (pdf.js).
@@ -320,9 +326,14 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
             continue;
         }
         let c = bytes[i];
-        let ch = s[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
+        if c < 0x80 {
+            out.push(c as char);
+            i += 1;
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
         lex.byte(c);
     }
     out
@@ -469,7 +480,7 @@ fn find_str_end(s: &str, start: usize) -> Option<usize> {
 /// navigation, no exception, the script keeps running); reads become
 /// same-origin reads of the page's own location. Method-call sinks
 /// definitions (see module docs).
-fn antiframe_scan(s: &str) -> String {
+fn antiframe_scan(s: String) -> String {
     // #208: parent.location is as cross-frame as top.location; the
     // page's own window.location is never touched.
     // #370: the same cross-frame reference through a self./window. hop
@@ -494,23 +505,28 @@ fn antiframe_scan(s: &str) -> String {
         .iter()
         .any(|t| s.contains(std::str::from_utf8(t).unwrap_or("")))
     {
-        return s.to_string();
+        return s;
     }
+    let s: &str = &s;
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len() + 32);
     let mut i = 0usize;
     let mut lex = LexState::new();
     while i < bytes.len() {
-        if let Some(end) = comment_end(bytes, i) {
-            out.push_str(&s[i..end]);
-            i = end;
-            continue;
+        if bytes[i] == b'/' {
+            if let Some(end) = comment_end(bytes, i) {
+                out.push_str(&s[i..end]);
+                i = end;
+                continue;
+            }
         }
 
-        if let Some(end) = regex_span(s, i, &mut lex) {
-            out.push_str(&s[i..end]);
-            i = end;
-            continue;
+        if bytes[i] == b'/' {
+            if let Some(end) = regex_span(s, i, &mut lex) {
+                out.push_str(&s[i..end]);
+                i = end;
+                continue;
+            }
         }
         // #208: string literals are data, never code. #368: unterminated
         // quotes are ordinary text, see replace_bound.
@@ -523,7 +539,11 @@ fn antiframe_scan(s: &str) -> String {
             }
         }
         let mut tlen = 0usize;
-        for tok in TOKS {
+        // every token starts with s (self), t (top) or p (parent)
+        for tok in TOKS
+            .iter()
+            .filter(|_| matches!(bytes[i], b's' | b't' | b'p'))
+        {
             if bytes[i..].starts_with(tok)
 
 
@@ -546,9 +566,14 @@ fn antiframe_scan(s: &str) -> String {
                 continue;
             }
             let c = bytes[i];
-            let ch = s[i..].chars().next().unwrap();
-            out.push(ch);
-            i += ch.len_utf8();
+            if c < 0x80 {
+                out.push(c as char);
+                i += 1;
+            } else {
+                let ch = s[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
             lex.byte(c);
             continue;
         }

@@ -436,7 +436,13 @@ impl Rewriter {
         let (out, reason) = if self.cfg.rewrite_globals {
             // #714 gsign-b11: frame mode keeps top/parent receivers native
             // (the cross-origin embedder reads must never rename).
-            crate::js::globals::rewrite_with_reason_frame(
+            let rewrite = if self.eval_rewrite {
+                // one parse for both passes (#726 composes after the renames)
+                crate::js::globals::rewrite_with_eval
+            } else {
+                crate::js::globals::rewrite_with_reason_frame
+            };
+            rewrite(
                 js,
                 self.cfg.location_max_bytes,
                 self.cfg.frame_globals,
@@ -448,7 +454,7 @@ impl Rewriter {
         // #726/#708: the eval-rewrite arm composes AFTER the location
         // renames (the wrapped program renames at runtime, so the
         // two passes never fight over the same spans).
-        let out = if self.eval_rewrite {
+        let out = if self.eval_rewrite && !self.cfg.rewrite_globals {
             crate::js::globals::rewrite_eval_calls(&out)
         } else {
             out
