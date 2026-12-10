@@ -120,3 +120,21 @@ export function decodeTransportResponse(resp: Response): Response {
     return resp;
   }
 }
+
+// encodings the epoxy client decodes itself (fork client/src/lib.rs)
+export function stripDecodedFraming(resp: Response): Response {
+  const enc = resp.headers.get("content-encoding");
+  if (enc !== "gzip" && enc !== "br" && enc !== "deflate") return resp;
+  const h = new Headers(resp.headers);
+  h.delete("content-encoding");
+  h.delete("content-length");
+  const out = new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: h });
+  const raw = (resp as Response & { rawHeaders?: unknown }).rawHeaders;
+  if (Array.isArray(raw)) {
+    (out as Response & { rawHeaders?: unknown }).rawHeaders = (raw as Array<[string, string]>).filter(([k]) => {
+      const lk = k.toLowerCase();
+      return lk !== "content-encoding" && lk !== "content-length";
+    });
+  }
+  return out;
+}

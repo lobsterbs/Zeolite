@@ -633,7 +633,7 @@ async function getClient(cfg: { websocket: string }): Promise<LibcurlClientLike>
 }
 
 import { setTransportState, transportState } from "./transport-lifecycle";
-import { decodeTransportResponse } from "./transport-body";
+import { decodeTransportResponse, stripDecodedFraming } from "./transport-body";
 
 const CONNECT_CLASS_RE =
   /websocket did not open|failed sending data|failure when receiving data|server returned nothing|error code (?:7|35|52|55|56)\b|muxtaskended|multiplexor task ended|wisp transport already closed|failed to (?:send|receive) multiplexor message|websocket implementation error: websocket closed/i;
@@ -1132,7 +1132,7 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       headers: h,
     });
     (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = pairs;
-    return decodeTransportResponse(resp);
+    return stripDecodedFraming(resp);
   }
   if (!client) throw new Error("zeolite: transport not initialized (call init first)");
   const c = client;
