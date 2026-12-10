@@ -266,7 +266,7 @@ fn parses_js_literal_unescape_like_the_eval_shim_family() {
 
 #[test]
 fn parses_eval_rewrite_like_the_eval_shim_family() {
-    // #726/#708: the wasm seam parser is the worker's preferred
+    // the wasm seam parser is the worker's preferred
 
     let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";
     let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());

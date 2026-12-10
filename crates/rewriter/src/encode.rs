@@ -288,7 +288,7 @@ fn normalize_tail(tail: &str) -> String {
 }
 
 pub fn resolve(url: &str, base: &str) -> String {
-    // WHATWG normalization (#205): remove all ASCII tabs and
+    // WHATWG normalization: remove all ASCII tabs and
 
     // The browser's URL parser does this before anything else;
 
@@ -370,7 +370,7 @@ pub fn resolve(url: &str, base: &str) -> String {
     }
     // Path-relative: WHATWG dot-segment elimination against the base's
 
-    // preserved (issue #19).
+    // preserved.
     let base_dir = base_path.split(['?', '#']).next().unwrap_or("/");
     let dir = match base_dir.rfind('/') {
         Some(i) => &base_dir[..i + 1],
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn resolve_dot_segments_including_percent2e() {
-        // #722: %2e spellings are dot segments in path-relative refs,
+        // %2e spellings are dot segments in path-relative refs
 
         let b = "https://example.com/a/b/c.html";
         assert_eq!(resolve("%2e/d.png", b), "https://example.com/a/b/d.png");
@@ -572,7 +572,7 @@ mod tests {
                 "https://cdn.example.net/b?q=1",
             ),
             ("https://h/a/../b", b, "https://h/b"),
-            // #837: special-scheme slash leniency; origin-only gains "/".
+            // special-scheme slash leniency; origin-only gains "/".
             ("https:/example.com/x", b, "https://example.com/x"),
             ("https:\\example.com\\x", b, "https://example.com/x"),
             ("http:/example.com", b, "http://example.com/"),

@@ -94,7 +94,7 @@ impl RewriteConfig {
         };
         // Mirror tails carry the destination verbatim, query included:
 
-        // first '?' or '#' (issue #20).
+        // first '?' or '#'.
         match &self.codec {
             Codec::Base64Url { .. } | Codec::Keyed { .. } => {
                 crate::encode::decode_tail(&self.codec, rest)

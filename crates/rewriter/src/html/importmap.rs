@@ -2,8 +2,6 @@ use std::fmt::Write as _;
 
 pub const IMPORTMAP_CAP: usize = 256 * 1024;
 
-//
-
 pub enum Json {
     Null,
     Bool(bool),

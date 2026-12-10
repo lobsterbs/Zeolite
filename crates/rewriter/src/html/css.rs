@@ -823,7 +823,7 @@ mod tests {
 
     #[test]
     fn streaming_matches_one_shot_new_constructs() {
-        // Every issue #36 construct, split at every char boundary.
+        // Every issue construct, split at every char boundary.
         let css = "@import \"i.css\";a{background:url(x /*c*/ y.png)}b{b:url(\"q.png\");c:url(data:image/png;base64,AA,A)}d{e:url(a\\)b.png)}/*url(c.png)*/f{g:url(#h)}@import 'j.css' screen;";
         chunked_eq(css, &all_splits(css));
     }

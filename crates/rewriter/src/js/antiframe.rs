@@ -10,7 +10,7 @@ pub fn antiframe_frame(js: &str) -> String {
 
 fn antiframe_opts(js: &str, frame: bool) -> String {
     let mut s = replace_bound(js, "window.self", "self");
-    // #636: window.top.location keeps the location pipeline below
+    // window.top.location keeps the location pipeline below
 
     s = replace_bound(&s, "window.top.location", "top.location");
     s = replace_bound(&s, "window.top", "window");
@@ -204,7 +204,7 @@ fn replace_bound_fold(s: &str, pat: &str, rep: &str) -> String {
 }
 
 fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
-    // #664: antiframe runs one replace pass per frame-buster pattern
+    // antiframe runs one replace pass per frame-buster pattern
 
     // substring search and skip the scan entirely.
     if !s.contains(pat) {
@@ -229,7 +229,7 @@ fn replace_bound_opt(s: &str, pat: &str, rep: &str, fold: bool) -> String {
             continue;
         }
 
-        // inside them would corrupt page strings. #368: an unterminated
+        // inside them would corrupt page strings. an unterminated
 
         // to stop scanning the rest of the body.
         if bytes[i] == b'"' || bytes[i] == b'\'' || bytes[i] == b'`' {
@@ -277,7 +277,7 @@ struct LexState {
     word: [u8; MAX_KEYWORD],
     wlen: usize,
     w_member: bool,
-    // #722: paren-stack of header keywords (if/while/for/with), same
+    // paren-stack of header keywords (if/while/for/with), same
     paren_hdr: Vec<bool>,
     last_paren_hdr: bool,
 }
@@ -304,7 +304,7 @@ impl LexState {
         if run.len() <= MAX_KEYWORD {
             self.word[..run.len()].copy_from_slice(run);
             self.wlen = run.len();
-            // #345 (literals.rs): last_sig is still the sig BEFORE
+            // (literals.rs): last_sig is still the sig BEFORE
 
             // keyword.
             self.w_member = self.last_sig == b'.';
@@ -318,7 +318,7 @@ impl LexState {
     fn byte(&mut self, c: u8) {
         match c {
             b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => {}
-            // #206 (literals.rs): postfix ++/-- ends an expression,
+            // (literals.rs): postfix ++/-- ends an expression,
             b'+' if self.last_sig == b'+' => self.last_sig = b'x',
             b'-' if self.last_sig == b'-' => self.last_sig = b'x',
             b'(' => {
@@ -415,7 +415,7 @@ fn antiframe_scan(s: &str) -> String {
         b"top.location",
         b"parent.location",
     ];
-    // #664: same absent-pattern gate as replace_bound_opt - the sink
+    // same absent-pattern gate as replace_bound_opt - the sink
 
     // occurs in the body.
     if !TOKS

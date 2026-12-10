@@ -71,11 +71,7 @@ async fn main() {
         }
         None => zeolite_server::Config::from_env().unwrap_or_else(|e| abort(&e)),
     };
-    // --port, --static, --bind and --config are parsed here (file,
-
-    // once silently ignored: every compat fixture server bound the
-
-    // fixed ports before anyone checked whether the flag worked.
+    // CLI flags: port, static, bind, config
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {

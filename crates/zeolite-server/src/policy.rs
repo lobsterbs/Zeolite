@@ -191,7 +191,7 @@ mod tests {
             "::0.0.0.2",              // compatible form, 0.0.0.0/8
             "64:ff9b::7f00:1",        // NAT64 embedding 127.0.0.1
             "64:ff9b::a00:1",         // NAT64 embedding 10.0.0.1
-            "64:ff9b:1::7f00:1",      // RFC 8215 local-use NAT64 (#197)
+            "64:ff9b:1::7f00:1",      // RFC 8215 local-use NAT64
             "64:ff9b:1::808:808",     // RFC 6052 layout would embed 8.8.8.8: blocked outright
             "64:ff9b:1::",            // the prefix itself
             "2002:7f00:1::",          // 6to4 embedding 127.0.0.1

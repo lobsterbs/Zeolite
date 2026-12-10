@@ -117,7 +117,7 @@ pub fn continue_packet(stream_id: u32, buffer_remaining: u32) -> Vec<u8> {
 
 #[wasm_bindgen(js_name = "closePacket")]
 pub fn close_packet(stream_id: u32, reason: u8) -> Vec<u8> {
-    // #421: unknown close reasons map to Unspecified, not Voluntary.
+    // unknown close reasons map to Unspecified, not Voluntary.
     let reason = wisp_core::CloseReason::from_u8(reason).unwrap_or(CloseReason::Unspecified);
     let pkt = Packet::Close { stream_id, reason };
     encode_into_bytes(&pkt)

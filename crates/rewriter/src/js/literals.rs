@@ -7,7 +7,7 @@ pub fn rewrite_script_unescaped(js: &str, enc: &dyn Fn(&str) -> String) -> Strin
 }
 
 pub fn rewrite_script(js: &str, enc: &dyn Fn(&str) -> String) -> String {
-    // #449: an origin-pinning body keeps its URL literals verbatim:
+    // an origin-pinning body keeps its URL literals verbatim:
 
     if has_origin_pinning_regex(js) {
         return js.to_string();
@@ -107,7 +107,7 @@ fn rewrite_literals(
         };
         if qi < 3 && !dead[qi] {
             let q = c as char;
-            // #176: a template literal is ONE token, substitutions
+            // a template literal is ONE token, substitutions
 
             // template text must not restart the scanner and
 
@@ -279,7 +279,7 @@ pub(crate) fn regex_allowed(
         b"else",
         b"throw",
         b"yield",
-        // #722: `await /re/` is a regex start, not division.
+        // `await /re/` is a regex start, not division.
         b"await",
     ];
 
@@ -821,7 +821,7 @@ mod tests {
 
     #[test]
     fn module_specifiers_route() {
-        // #126: static, dynamic and export-from specifiers route when
+        // static, dynamic and export-from specifiers route when
 
         // consumed so the literal pass never double-processes them.
         let js = r#"import './a.js'; import b from "../b.js"; import("/root.js"); export {x} from 'https://cdn.example.com/m.js';"#;
@@ -858,7 +858,7 @@ mod tests {
 
     #[test]
     fn twitch_concat_shape_stays_verbatim() {
-        // #124 regression shape: the tokens around a string-concat
+        // regression shape: the tokens around a string-concat
 
         let js = r#"x="No matches from ".concat(w," payloads"); import 'https://x.example/a.js';"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));

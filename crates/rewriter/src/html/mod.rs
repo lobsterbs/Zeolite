@@ -310,7 +310,7 @@ impl Rewriter {
     pub fn set_base(&mut self, base: &str) {
         self.base = base.to_string();
 
-        // re-set must not move the #525 module base.
+        // re-set must not move the module base.
         if self.doc_base.is_empty() {
             self.doc_base = base.to_string();
         }
@@ -803,7 +803,7 @@ impl Rewriter {
         } else {
             crate::js::antiframe(&rewritten)
         };
-        // #525: import.meta.url reads see the module's virtual URL.
+        // import.meta.url reads see the module's virtual URL.
         let with_meta = self.meta_body(&neutral);
         self.location_body(&with_meta)
     }
@@ -1562,7 +1562,7 @@ fn tag_self_closed(raw: &str) -> bool {
 }
 
 fn is_raw_tag(tag: &str) -> bool {
-    // #207: RCDATA (title, textarea) and RAWTEXT (iframe, noembed,
+    // RCDATA (title, textarea) and RAWTEXT (iframe, noembed,
 
     // sees. Raw state emits their content verbatim.
     matches!(
@@ -2803,7 +2803,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn json_script_body_is_not_rewritten() {
-        // #369: a data script is passed through byte-for-byte.
+        // a data script is passed through byte-for-byte.
         let base = "https://demo.example/app.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -3644,7 +3644,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn effective_base_tracks_the_first_base_only() {
-        // #532: effective_base reports the folded absolute upstream
+        // effective_base reports the folded absolute upstream
 
         // base element appeared, and only the FIRST base counts.
         let mut r = Rewriter::new(cfg());
@@ -3665,7 +3665,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn base_href_switches_the_folding_base() {
-        // Issue #36: after <base href>, relative URLs fold against
+        // after <base href>, relative URLs fold against
 
         // rewritten, and only the first base counts.
         let base = "https://example.com/dir/page.html";
@@ -4673,7 +4673,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn split_head_tag_injects_bootstrap_before_scripts() {
-        // #187: "<he" + "ad>" recognizes the completed head; the
+        // "<he" + "ad>" recognizes the completed head; the
 
         // page's scripts.
         let mut r = Rewriter::new(RewriteConfig::default());
@@ -4852,7 +4852,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn svg_self_closed_blocked_script_keeps_document() {
-        // #619: in SVG/MathML foreign content a self-closed script is
+        // in SVG/MathML foreign content a self-closed script is
 
         // of stalling raw-text mode and draining past the cap.
         let c = RewriteConfig {
@@ -4888,7 +4888,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn math_self_closed_style_keeps_document() {
-        // #619 MathML arm: same shape as the svg one.
+        // MathML arm: same shape as the svg one.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let mut out = r.process("<math><style href='x.css'/></math><p>keep</p>");
@@ -4901,7 +4901,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn plain_self_closed_script_stays_raw() {
-        // #619 scope guard: OUTSIDE foreign content browsers ignore
+        // scope guard: OUTSIDE foreign content browsers ignore
 
         // its body still gets the JS-literal pass.
         let mut r = Rewriter::new(cfg());
@@ -4951,7 +4951,7 @@ document.write('<script src=x></script>');
     }
     #[test]
     fn userinfo_url_literals_stay_verbatim() {
-        // #499: a Sentry DSN is URL-shaped configuration parsed by
+        // a Sentry DSN is URL-shaped configuration parsed by
 
         // browser-owned fetch URL in the same bundle still routes.
         let r = Rewriter::new(cfg());
