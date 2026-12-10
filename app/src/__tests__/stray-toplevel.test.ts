@@ -905,6 +905,26 @@ describe("stray top-level content URL recapture (Xylene #299)", () => {
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/guest-host.html", { clientId: "", replacesClientId: "" }))).toBe(true);
   });
 
+  it("#843: the shell-minted sign-in tab's navset hop is not recaptured while the gate is armed", () => {
+    setEmbedderOrigin("https://app.example");
+    const ev = mkEvent(ORIGIN + "/zlsw/navset?h=tok&u=L1NlcnZpY2VMb2dpbg", { clientId: "", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("#843: the raw destination path the navset 302 lands on is not recaptured when the mint's NavRec attributes it", async () => {
+    setEmbedderOrigin("https://app.example");
+    const hop = new URL(ORIGIN + "/mail/");
+    await navPut("tab-1", hop, { token: "t", exp: Date.now() + 60000, origin: "https://outlook.live.com", at: Date.now() });
+    const ev = mkEvent(hop.href, { clientId: "", resultingClientId: "tab-1", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(false);
+  });
+
+  it("#843: the same raw destination path still folds without a NavRec (a stray bookmark of the visible path)", () => {
+    setEmbedderOrigin("https://app.example");
+    const ev = mkEvent(ORIGIN + "/mail/", { clientId: "", resultingClientId: "tab-2", replacesClientId: "" });
+    expect(shouldRecaptureStrayTopLevel(ev)).toBe(true);
+  });
+
   it("passes the inspector host page top-level under a cross-origin embedder (#813: the absolute split fold made the network inspector unreachable)", () => {
     setEmbedderOrigin("https://app.example");
     expect(shouldRecaptureStrayTopLevel(mkEvent(ORIGIN + "/zlsw/devtools.html", { clientId: "", replacesClientId: "" }))).toBe(false);
