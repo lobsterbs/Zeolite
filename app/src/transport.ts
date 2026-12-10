@@ -56,6 +56,12 @@ export function setPrimaryWisp(url: string): boolean {
   setPrimaryWispOverride(next);
   curlReady = null;
   zlCurlReset();
+  /* The reset leaves the transport dead with no reconnect scheduled:
+     the wisp watcher only reconnects on watched-socket closes, so the
+     next request parked the full reconnect wait before the new endpoint
+     came up. Kick the reconnect now; a request arriving during the swap
+     waits only until the new socket opens. */
+  void ensureCurl().catch(() => {});
   return true;
 }
 
