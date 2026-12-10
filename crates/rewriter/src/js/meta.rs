@@ -143,7 +143,7 @@ impl<'a> Visit<'a> for Walker {
             }
             AstKind::ComputedMemberExpression(m) => {
                 if let Expression::StringLiteral(lit) = &m.expression {
-                    if lit.value.as_str() == "url" {
+                    if lit.value.as_str() == Some("url") {
                         if let Expression::ImportMeta(_) = &m.object {
                             if !self.native_targets.contains(&m.span) {
                                 self.edits

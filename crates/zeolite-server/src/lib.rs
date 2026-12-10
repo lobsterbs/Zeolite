@@ -96,9 +96,7 @@ impl StreamBudget {
     }
 
     fn grant_due(&self) -> bool {
-        // ponytail: load-then-clear, not swap: the relay polls after
-
-        // before it ever reaches the threshold.
+        // load-then-clear: the relay polls before the threshold
         let hit =
             self.consumed.load(Ordering::Relaxed) >= wisp_core::handshake::INITIAL_BUFFER_SIZE / 2;
         if hit {
@@ -110,7 +108,7 @@ impl StreamBudget {
     fn settle(&self) {
         let left = self.queued.swap(0, Ordering::Relaxed);
         if left > 0 {
-            // #350: clamped for the same discharge/settle race.
+            // clamped for the same discharge/settle race.
             sub_clamped(&self.conn, left);
         }
     }
@@ -386,7 +384,7 @@ fn auth_config(
         }
     };
     if let Some(k) = &key_hex {
-        // Decode AND curve-validate here (#212): from_bytes used to run
+        // Decode AND curve-validate here: from_bytes used to run
 
         // session fail closed silently instead of stopping the server.
         if k.len() != 64 || key_from_hex(k).is_none() {
@@ -895,10 +893,10 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
     let frame_ancestors = shared.cfg.frame_ancestors.clone();
     Router::new()
         .route("/wisp/", get(wisp_handler))
-        .route("/j/*rest", get(engine_bypass_notice))
-        .route("/__zl_nav__/*rest", get(engine_bypass_notice))
-        .route("/__zl_prel__/*rest", get(engine_bypass_notice))
-        .route("/__zl_navh__/*rest", get(engine_bypass_notice))
+        .route("/j/{*rest}", get(engine_bypass_notice))
+        .route("/__zl_nav__/{*rest}", get(engine_bypass_notice))
+        .route("/__zl_prel__/{*rest}", get(engine_bypass_notice))
+        .route("/__zl_navh__/{*rest}", get(engine_bypass_notice))
         // the SW itself answers /zlsw/navset when controlling.
         .route("/zlsw/navset", get(zl_navset))
         .fallback_service(
@@ -1006,9 +1004,7 @@ pub async fn wisp_handler(
 
     // WebSocket subprotocol (ws_protocol()), and zeolite-server only
 
-    // no Sec-WebSocket-Protocol back. Browsers tolerate the missing
-
-    // subprotocol" and epoxy's string transport can never open a
+    // reject non-wisp subprotocols; browsers tolerate the omission
 
     let echo = headers
         .get("sec-websocket-protocol")
@@ -1123,7 +1119,7 @@ impl Session {
         self.streams.retain(|_, e| {
             if e.task.is_finished() {
                 e.budget.settle();
-                // #352: the finished relay releases its slot.
+                // the finished relay releases its slot.
                 shared.release_stream_slot();
                 false
             } else {
@@ -1135,9 +1131,9 @@ impl Session {
     fn close_stream(&mut self, stream_id: u32) -> bool {
         match self.streams.remove(&stream_id) {
             Some(e) => {
-                // #183: hand the queued bytes back with the task.
+                // hand the queued bytes back with the task.
                 e.budget.settle();
-                // #352: the removed entry releases its slot.
+                // the removed entry releases its slot.
                 self.shared.release_stream_slot();
                 e.task.abort();
                 tracing::info!(stream_id, kind = ?e.kind, "stream closed");
@@ -1282,7 +1278,7 @@ async fn wisp_session(
                 Some(Ok(m)) => m,
                 Some(Err(_)) | None => break,
             },
-            // #182: drop the connection when the handshake stalls.
+            // drop the connection when the handshake stalls.
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(handshake_deadline)),
                 if !handshake_done =>
             {
@@ -1308,7 +1304,7 @@ async fn wisp_session(
                 break;
             }
         };
-        // Wire layout is version-dependent: v1 CONNECT carries the
+        // wire layout differs per protocol version
 
         let parsed = if v2 {
             frame.parse_packet()
@@ -1462,7 +1458,7 @@ async fn wisp_session(
                     .await;
                     continue;
                 }
-                // #352: server-wide stream cap: one slot per relay.
+                // server-wide stream cap: one slot per relay.
                 if !shared.reserve_stream_slot() {
                     let throttled = shared.throttled_streams.fetch_add(1, Ordering::Relaxed) + 1;
                     tracing::warn!(
@@ -1562,9 +1558,9 @@ async fn wisp_session(
 
     // tasks close their sockets; nothing leaks.
     for (_, e) in sess.streams.drain() {
-        // #183: settle the budget before dropping the entry.
+        // settle the budget before dropping the entry.
         e.budget.settle();
-        // #352: release the stream slot with the entry.
+        // release the stream slot with the entry.
         shared.release_stream_slot();
         e.task.abort();
     }
@@ -1664,7 +1660,7 @@ async fn tcp_relay_loop(
     la: &Mutex<Instant>,
 ) {
     let mut buf = vec![0u8; 16 * 1024];
-    // #351: EOF (upstream Ok(0)) closes Voluntary; every upstream
+    // EOF (upstream Ok(0)) closes Voluntary; every upstream
 
     // from a normal end.
     let mut clean = true;
@@ -1690,7 +1686,7 @@ async fn tcp_relay_loop(
             r = rd.read(&mut buf) => match r {
                 Ok(0) => break,
                 Err(_) => {
-                    // #351: upstream read error, not EOF.
+                    // upstream read error, not EOF.
                     clean = false;
                     break;
                 }
@@ -1734,7 +1730,7 @@ async fn tcp_relay_loop(
                             }
                         }
                         _ => {
-                            // #351: upstream write failure, not EOF.
+                            // upstream write failure, not EOF.
                             clean = false;
                             break;
                         }
@@ -1748,7 +1744,7 @@ async fn tcp_relay_loop(
         ws_tx,
         &Packet::Close {
             stream_id,
-            // #351: Voluntary is EOF only.
+            // Voluntary is EOF only.
             reason: if clean {
                 CloseReason::Voluntary
             } else {
@@ -1955,7 +1951,7 @@ async fn spawn_udp_relay(sess: &mut Session, stream_id: u32, port: u16, hostname
     let max_bytes = cfg.max_udp_bytes;
     let max_packets = cfg.max_udp_packets;
     let task = tokio::spawn(async move {
-        // outbound connect, only one policy-checked DNS lookup, so
+        // one policy-checked DNS lookup per connect
 
         let addr = match udp_dest_validated(&dest, &host, port, cfg.connect_timeout).await {
             Ok(a) => a,
@@ -2051,7 +2047,7 @@ pub async fn send_packet(tx: &WsTx, pkt: &Packet) -> Result<(), mpsc::error::Sen
     let frame = encode_packet(pkt).expect("#620: connect hostname exceeds the u8 length prefix");
     let mut out = BytesMut::with_capacity(5 + frame.payload.len());
     frame.encode_into(&mut out);
-    tx.send(Message::Binary(out.to_vec())).await
+    tx.send(Message::Binary(out.to_vec().into())).await
 }
 
 pub async fn shutdown_signal() {
@@ -2117,7 +2113,7 @@ mod tests {
     #[test]
     fn keyauth_identity_is_configurable() {
         use ed25519_dalek::{Signature, Signer, SigningKey};
-        let sk = SigningKey::generate(&mut rand::rngs::OsRng);
+        let sk = SigningKey::generate(&mut rand::rng());
         let vk = ed25519_dalek::VerifyingKey::from(&sk);
         let cfg = Config {
             key_user: "ada".into(),
@@ -2175,7 +2171,7 @@ mod tests {
     #[test]
     fn keyauth_flow_end_to_end() {
         use ed25519_dalek::{Signature, Signer, SigningKey};
-        let sk = SigningKey::generate(&mut rand::rngs::OsRng);
+        let sk = SigningKey::generate(&mut rand::rng());
         let vk = ed25519_dalek::VerifyingKey::from(&sk);
         // Verifying key as hex, exactly as ZL_WISP_ED25519_HEX expects.
         let cfg = Config {
@@ -3472,7 +3468,7 @@ mod tests {
         assert!(auth_config(None, None, Some("zz".into())).is_err());
         assert!(auth_config(None, None, Some("g".repeat(64))).is_err());
 
-        // error too: from_bytes must run at startup (#212).
+        // error too: from_bytes must run at startup.
         let mut bad = [0xffu8; 32];
         while ed25519_dalek::VerifyingKey::from_bytes(&bad).is_ok() {
             bad[0] = bad[0].wrapping_add(1);
@@ -3567,7 +3563,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn credit_windows_stress_many_streams_random_arrival_no_stalls() {
         use rand::rngs::StdRng;
-        use rand::{Rng, SeedableRng};
+        use rand::{RngExt, SeedableRng};
         use std::collections::HashMap;
 
         const STREAMS: u32 = 32;
@@ -3644,8 +3640,8 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(0x829_0001);
             let mut closed = 0u64;
             for _ in 0..OPS {
-                let id = rng.gen_range(1..=STREAMS);
-                if rng.gen_range(0..10) < 3 {
+                let id = rng.random_range(1..=STREAMS);
+                if rng.random_range(0..10) < 3 {
                     if session_map.lock().unwrap().remove(&id).is_some() {
                         closed += 1;
                     }
@@ -3655,7 +3651,7 @@ mod tests {
                         w.grant(GRANT);
                     }
                 }
-                if rng.gen_range(0..4) == 0 {
+                if rng.random_range(0..4) == 0 {
                     tokio::task::yield_now().await;
                 }
             }

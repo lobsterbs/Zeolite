@@ -14,12 +14,12 @@ wasm-bindgen = { workspace = true, optional = true }
 
 
 # wasm-compatible, no default features beyond the parser itself.
-oxc_allocator = "0.154.0"
-oxc_parser = "0.154.0"
-oxc_span = "0.154.0"
-oxc_ast = "0.154.0"
-oxc_ast_visit = "0.154.0"
-oxc_semantic = "0.154.0"
+oxc_allocator = "0.162.0"
+oxc_parser = "0.162.0"
+oxc_span = "0.162.0"
+oxc_ast = "0.162.0"
+oxc_ast_visit = "0.162.0"
+oxc_semantic = "0.162.0"
 
 [features]
 default = ["wasm"]

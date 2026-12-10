@@ -72,29 +72,28 @@ pub fn mode_description() -> String {
     }
 }
 
-const RESOLVER_CACHE_SIZE: usize = 1024;
+const RESOLVER_CACHE_SIZE: u64 = 1024;
 
 static PINNED: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
 static PINNED_FALLBACK: OnceLock<hickory_resolver::TokioResolver> = OnceLock::new();
 
 fn pinned_config(m: &Mode) -> hickory_resolver::config::ResolverConfig {
-    use hickory_resolver::config::{NameServerConfigGroup, ResolverConfig};
-    let group = NameServerConfigGroup::from_ips_https(
-        &nameservers(m),
-        443,
-        tls_dns_name(m).to_string(),
-        true,
-    );
-    ResolverConfig::from_parts(None, vec![], group)
+    use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+    let name: std::sync::Arc<str> = tls_dns_name(m).into();
+    let servers = nameservers(m)
+        .into_iter()
+        .map(|ip| NameServerConfig::https(ip, name.clone(), None))
+        .collect();
+    ResolverConfig::from_name_servers(servers)
 }
 
 fn build_resolver(m: &Mode) -> hickory_resolver::TokioResolver {
     let mut builder = hickory_resolver::TokioResolver::builder_with_config(
         pinned_config(m),
-        hickory_resolver::name_server::TokioConnectionProvider::default(),
+        hickory_resolver::net::runtime::TokioRuntimeProvider::default(),
     );
     builder.options_mut().cache_size = RESOLVER_CACHE_SIZE;
-    builder.build()
+    builder.build().expect("pinned resolver build")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -204,7 +203,7 @@ mod tests {
     }
 
     use super::*;
-    use hickory_resolver::proto::xfer::Protocol;
+    use hickory_resolver::config::ProtocolConfig;
 
     #[test]
     fn parses_known_modes_and_rejects_everything_else() {
@@ -259,11 +258,15 @@ mod tests {
             let servers = cfg.name_servers();
             assert_eq!(servers.len(), 2);
             for ns in servers {
-                assert_eq!(ns.protocol, Protocol::Https);
-                assert_eq!(ns.socket_addr.port(), 443);
+                assert_eq!(ns.connections.len(), 1);
+                let c = &ns.connections[0];
+                assert_eq!(c.port, 443);
+                let ProtocolConfig::Https { server_name, .. } = &c.protocol else {
+                    panic!("expected https");
+                };
                 assert_eq!(
-                    ns.tls_dns_name.as_deref(),
-                    Some(tls_dns_name(&m)),
+                    server_name.as_ref(),
+                    tls_dns_name(&m),
                     "every pinned nameserver must carry the TLS name"
                 );
             }
@@ -295,7 +298,7 @@ mod tests {
         assert_eq!(test_lookup("multi.example.org"), None);
     }
 
-    // Real-network check: run manually with
+    // manual real-network test
 
     #[tokio::test]
     #[ignore]

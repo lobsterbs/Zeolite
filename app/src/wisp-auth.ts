@@ -95,7 +95,7 @@ export function wispAuthStatus(): WispAuthStatus {
   };
 }
 
-export function passwordAuthPayload(user: string, password: string): Uint8Array | null {
+export function passwordAuthPayload(user: string, password: string): Uint8Array<ArrayBuffer> | null {
   const u = enc.encode(user);
   const p = enc.encode(password);
   if (u.length === 0 || u.length > 255 || p.length === 0 || p.length > 1024) return null;
@@ -106,7 +106,7 @@ export function passwordAuthPayload(user: string, password: string): Uint8Array 
   return out;
 }
 
-export function clientInfoWithAuth(user: string, password: string): Uint8Array | null {
+export function clientInfoWithAuth(user: string, password: string): Uint8Array<ArrayBuffer> | null {
   const auth = passwordAuthPayload(user, password);
   if (!auth) return null;
   const out = new Uint8Array(12 + auth.length);
@@ -131,7 +131,7 @@ export function appendPasswordAuth(
   frame: Uint8Array,
   user: string,
   password: string,
-): Uint8Array | null {
+): Uint8Array<ArrayBuffer> | null {
   if (frame.length < 7 || frame[0] !== PKT_INFO) return null;
   if (u32le(frame, 1) !== 0) return null;
   const exts: Array<[number, Uint8Array]> = [];
@@ -163,7 +163,7 @@ export function appendPasswordAuth(
   return out;
 }
 
-export function upgradeConnectFrame(frame: Uint8Array): Uint8Array | null {
+export function upgradeConnectFrame(frame: Uint8Array): Uint8Array<ArrayBuffer> | null {
   if (frame.length < 8 || frame[0] !== PKT_CONNECT) return null;
   const hostLen = frame.length - 8;
   if (hostLen > 255) return null;
@@ -196,11 +196,13 @@ interface AuthGlobal {
   location?: { href: string };
 }
 
-function toBytes(d: unknown): Uint8Array | null {
+function toBytes(d: unknown): Uint8Array<ArrayBuffer> | null {
   if (d instanceof ArrayBuffer) return new Uint8Array(d);
   if (ArrayBuffer.isView(d)) {
     const v = d as ArrayBufferView;
-    return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    const out = new Uint8Array(v.byteLength);
+    out.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    return out;
   }
   return null;
 }
@@ -216,7 +218,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
     private nativeV2 = false;
     private hs: HsState = "wait-info";
     private rewrote = false;
-    private held: Uint8Array[] = [];
+    private held: Uint8Array<ArrayBuffer>[] = [];
 
     private credits = new Map<number, number>();
     private timer: ReturnType<typeof setTimeout> | null = null;
@@ -293,12 +295,12 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
     }
     send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
       if (!this.armed) {
-        super.send(data);
+        super.send(data as string | Blob | BufferSource);
         return;
       }
       if (this.nativeV2) {
         if (this.rewrote) {
-          super.send(data);
+          super.send(data as string | Blob | BufferSource);
           return;
         }
         this.rewrote = true;
@@ -332,7 +334,7 @@ export function installWispAuthSocket(g: AuthGlobal = globalThis as AuthGlobal):
         super.send(up);
         return;
       }
-      super.send(data);
+      super.send(data as string | Blob | BufferSource);
     }
 
     private maybeGrant(bytes: Uint8Array): void {

@@ -1,5 +1,5 @@
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-use rand::RngCore;
+use rand::Rng;
 
 pub const ED25519_MASK: u8 = 0b0000_0001;
 
@@ -12,7 +12,7 @@ pub struct KeyAuth {
 impl KeyAuth {
     pub fn new(required: bool, keys: Vec<(String, VerifyingKey)>) -> Self {
         let mut challenge = vec![0u8; 64];
-        rand::thread_rng().fill_bytes(&mut challenge);
+        rand::rng().fill_bytes(&mut challenge);
         Self {
             required,
             keys,
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn full_ed25519_flow() {
-        let sk = SigningKey::generate(&mut rand::rngs::OsRng);
+        let sk = SigningKey::generate(&mut rand::rng());
         let vk = VerifyingKey::from(&sk);
         let auth = KeyAuth::new(false, vec![("ada".into(), vk)]);
 

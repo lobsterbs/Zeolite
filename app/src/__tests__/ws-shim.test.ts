@@ -400,15 +400,15 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
     if (port) port.onmessage = (ev: MessageEvent) => {
       posted.push(ev.data);
     };
-    expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)))).toThrow(TypeError);
+    expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)) as unknown as BufferSource)).toThrow(TypeError);
     expect((es as unknown as { bufferedAmount: number }).bufferedAmount).toBe(0);
     expect(() => es.send("queued")).toThrow(DOMException);
     expect(es.bufferedAmount).toBe(0);
     port?.postMessage({ ev: "open", protocol: "chat" });
     await settle(() => (es as WebSocket).readyState === 1);
 
-    expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)))).toThrow(TypeError);
-    expect(() => es.send(new DataView(new SharedArrayBuffer(8)))).toThrow(TypeError);
+    expect(() => es.send(new Uint8Array(new SharedArrayBuffer(4)) as unknown as BufferSource)).toThrow(TypeError);
+    expect(() => es.send(new DataView(new SharedArrayBuffer(8)) as unknown as BufferSource)).toThrow(TypeError);
     es.send("text");
     es.send(new ArrayBuffer(4));
     es.send(new Uint8Array(new ArrayBuffer(4)));
@@ -437,7 +437,7 @@ describe("page WebSocket shim shared-backed views (#493)", () => {
     (es as WebSocket).close();
     let err: unknown = null;
     try {
-      es.send(new Uint8Array(new SharedArrayBuffer(4)));
+      es.send(new Uint8Array(new SharedArrayBuffer(4)) as unknown as BufferSource);
     } catch (e) {
       err = e;
     }

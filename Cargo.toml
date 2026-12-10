@@ -15,10 +15,10 @@ zeolite-config = { path = "crates/config" }
 wasm-bindgen = "0.2"
 bytes = "1"
 thiserror = "2"
-sha2 = "0.10"
-ed25519-dalek = "2"
-rand = "0.8"
-pbkdf2 = "0.12"
+sha2 = "0.11"
+ed25519-dalek = "3"
+rand = "0.10"
+pbkdf2 = "0.13"
 subtle = "2"
 
 [profile.release]

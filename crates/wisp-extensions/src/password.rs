@@ -1,5 +1,5 @@
 use pbkdf2::pbkdf2_hmac;
-use rand::RngCore;
+use rand::Rng;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
@@ -19,7 +19,7 @@ impl PasswordAuth {
                 .into_iter()
                 .map(|(u, p)| {
                     let mut salt = vec![0u8; SALT_LEN];
-                    rand::thread_rng().fill_bytes(&mut salt);
+                    rand::rng().fill_bytes(&mut salt);
                     let digest = Self::hash(&salt, &p);
                     (u, salt, digest)
                 })

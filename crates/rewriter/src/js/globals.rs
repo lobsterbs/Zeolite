@@ -151,7 +151,7 @@ pub(crate) fn rewrite_with_reason_frame(
     frame: bool,
     sentinel: bool,
 ) -> (String, &'static str) {
-    // (document.URL) and the #331 bracket form (document["URL"]);
+    // (document.URL) and the bracket form (document["URL"]);
 
     if js.len() > cap.min(MAX_BYTES) {
         return (js.to_string(), "size-cap");
@@ -763,7 +763,7 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
 
 fn fold_computed_key(e: &Expression) -> Option<String> {
     match e {
-        Expression::StringLiteral(lit) => Some(lit.value.as_str().to_string()),
+        Expression::StringLiteral(lit) => lit.value.as_str().map(str::to_string),
         Expression::ParenthesizedExpression(p) => fold_computed_key(&p.expression),
         Expression::BinaryExpression(b) if b.operator.as_str() == "+" => {
             let l = fold_computed_key(&b.left)?;
@@ -775,7 +775,7 @@ fn fold_computed_key(e: &Expression) -> Option<String> {
             .value
             .cooked
             .as_ref()
-            .map(|c| c.as_str().to_string()),
+            .and_then(|c| c.as_str().map(str::to_string)),
         _ => None,
     }
 }
@@ -1014,7 +1014,7 @@ mod tests {
 
     #[test]
     fn comment_gap_before_assignment_stays_native() {
-        // #240: the write peek must skip comments.
+        // the write peek must skip comments.
         assert_eq!(
             rw("window.location /* c */ = '/x';"),
             "window.location /* c */ = '/x';"
@@ -1032,7 +1032,7 @@ mod tests {
 
     #[test]
     fn property_delete_tail_is_not_the_keyword() {
-        // #242: ".delete" is a property access, not the operator.
+        // ".delete" is a property access, not the operator.
         assert_eq!(rw("o.delete\nwindow.location.href"), "o.delete\n__zl.href");
     }
 
@@ -1044,7 +1044,7 @@ mod tests {
         );
         assert_eq!(rw("var u = document.URL;"), "var u = __zl.href;");
         assert_eq!(rw("var u = document.documentURI;"), "var u = __zl.href;");
-        // #532: document.baseURI renames to the virtual base view.
+        // document.baseURI renames to the virtual base view.
         assert_eq!(rw("var b = document.baseURI;"), "var b = __zl.baseURI;");
         assert_eq!(rw("var b = document['baseURI'];"), "var b = __zl.baseURI;");
         // writes, deletes and update targets stay native
@@ -1149,7 +1149,7 @@ mod tests {
 
     #[test]
     fn computed_folded_keys_rename() {
-        // #715: an obfuscated bracket read ('loc'+'ation') folds to
+        // an obfuscated bracket read ('loc'+'ation') folds to
 
         // skips a body with no location-family token at all).
         assert_eq!(
@@ -1554,7 +1554,7 @@ var o = window.location.origin;",
             rws("if (parent.location === location) {}"),
             "if (__zlAnc.location === __zl) {}"
         );
-        // #744: the outer .location on window.top is a non-identifier
+        // the outer .location on window.top is a non-identifier
 
         assert_eq!(
             rws("if (window.top.location === self.location) {}"),
