@@ -151,7 +151,7 @@ export function setEmbedderOrigin(o: string): void {
 let splitConfigSeed: Promise<void> | null = null;
 const SPLIT_CONFIG_BUDGET_MS = 3_000;
 
-export const SPLIT_CONFIG_SEED_DEEP_MS = 12_000;
+const SPLIT_CONFIG_SEED_DEEP_MS = 12_000;
 let splitConfigSeedDeepMs = SPLIT_CONFIG_SEED_DEEP_MS;
 export function splitConfigSeedDeepForTests(ms: number): void {
   splitConfigSeedDeepMs = ms;
@@ -159,7 +159,7 @@ export function splitConfigSeedDeepForTests(ms: number): void {
 
 export type SplitConfigSeedOutcome = "seeded" | "standalone" | "unknown";
 let splitConfigOutcome: SplitConfigSeedOutcome = "unknown";
-export function lastSplitConfigSeedOutcome(): SplitConfigSeedOutcome {
+function lastSplitConfigSeedOutcome(): SplitConfigSeedOutcome {
   return embedderOriginState !== "" ? "seeded" : splitConfigOutcome;
 }
 

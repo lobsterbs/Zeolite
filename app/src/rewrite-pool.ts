@@ -68,7 +68,7 @@ export function poolStats(): { workers: number; ready: number; inFlight: number;
   return { workers: recs.length, ready: recs.filter((r) => r.ready && !r.dead).length, inFlight, inFlightBytes };
 }
 
-export function spawnWorker(): Rec | null {
+function spawnWorker(): Rec | null {
   const W = (globalThis as { Worker?: new (url: string, opts?: { type?: string }) => Worker }).Worker;
   if (typeof W !== "function") return null;
   let worker: Worker;

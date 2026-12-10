@@ -173,7 +173,7 @@ export function relayHeaderDeadlineMs(init: { headers: Headers; body?: BodyInit 
     ? RELAY_UPLOAD_HEADER_DEADLINE_MS : RELAY_HEADER_DEADLINE_MS;
 }
 
-export const RELAY_STALE_PROBE_MS = 6_000;
+const RELAY_STALE_PROBE_MS = 6_000;
 const STALE_LOOKUP_BOUND_MS = 1_500;
 
 async function anyHostClientAlive(): Promise<boolean> {

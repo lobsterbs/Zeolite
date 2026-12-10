@@ -132,7 +132,7 @@ export function mayRecaptureStrayTopLevelDeep(e: FetchEvent): boolean {
   return true;
 }
 
-export function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
+function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   if (embedderGateActive()) return false;
   const cid = e.clientId;
   if (cid && !initiatorIsNestedPane(e) && (contextOf(VCTX, cid)?.currentUrl || isProxiedClientId(cid))) return true;

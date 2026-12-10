@@ -1,7 +1,7 @@
 import { DIAG } from "./diag";
 
 export const CHALLENGE_LOOP_WINDOW_MS = 60_000;
-export const CHALLENGE_LOOP_THRESHOLD = 3;
+const CHALLENGE_LOOP_THRESHOLD = 3;
 const CHALLENGE_LOOP_CAP = 64;
 
 export type ChallengeProvider = "turnstile" | "hcaptcha" | "recaptcha" | "unknown";

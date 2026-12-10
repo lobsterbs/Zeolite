@@ -104,7 +104,7 @@ export interface DownloadIntent {
 
 export const ZL_DL_RESUME_MAX = 64 * 1024 * 1024;
 
-export const ZL_DL_BUFFER_TOTAL_MAX = 128 * 1024 * 1024;
+const ZL_DL_BUFFER_TOTAL_MAX = 128 * 1024 * 1024;
 
 export class DownloadTracker {
   private readonly entries: DownloadEntry[] = [];

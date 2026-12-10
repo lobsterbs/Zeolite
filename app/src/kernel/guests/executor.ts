@@ -4,7 +4,7 @@ import { DIAG } from "../../diag";
 const guestKey = (origin: string, scope: string): string => origin + "\0" + scope;
 
 export const GUEST_SCRIPT_MAX = 256 * 1024;
-export const GUEST_REGISTRATIONS_MAX_PER_ORIGIN = 64;
+const GUEST_REGISTRATIONS_MAX_PER_ORIGIN = 64;
 
 export const GUEST_HANDSHAKE_MS = 10000;
 
@@ -19,7 +19,7 @@ export const GUEST_WAITUNTIL_MS = 5000;
 export const GUEST_CACHE_MAX_CACHES = 8;
 export const GUEST_CACHE_MAX_ENTRIES = 64;
 export const GUEST_CACHE_MAX_BYTES = 16 * 1024 * 1024;
-export const GUEST_CACHE_NAME_MAX = 128;
+const GUEST_CACHE_NAME_MAX = 128;
 
 const GUEST_NETFETCH_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
 
@@ -1064,7 +1064,7 @@ const kernel = new GuestKernel(() => Date.now());
 let hostWaiters: Array<() => void> = [];
 let hostBackoffUntil = 0;
 
-export const GUEST_HOST_RECONNECT_MS = 3000;
+const GUEST_HOST_RECONNECT_MS = 3000;
 
 export function guestHostConnected(): boolean {
   return kernel.hasHost();
@@ -1121,7 +1121,7 @@ export async function requestGuestHost(deadlineMs: number = GUEST_HOST_RECONNECT
   return got;
 }
 
-export async function guestHostColdWake(): Promise<void> {
+async function guestHostColdWake(): Promise<void> {
   await broadcastGuestHostLost();
 }
 if (typeof self !== "undefined") void guestHostColdWake();

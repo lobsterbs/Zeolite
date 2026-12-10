@@ -10,7 +10,7 @@ export const NAV = "/__zl_nav__";
 
 export const NAVP = "/__zl_prel__";
 
-export const SWEEP_MAX_ELEMENTS = 8192;
+const SWEEP_MAX_ELEMENTS = 8192;
 export const SWEEP_MAX_ROOTS = 64;
 
 const RW_REALMS = new WeakSet<object>();

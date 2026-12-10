@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
-export const REPLAY_SPOOL_CAP = 256 * 1024 * 1024;
-export const TOTAL_SPOOL_BUDGET = 512 * 1024 * 1024;
+const REPLAY_SPOOL_CAP = 256 * 1024 * 1024;
+const TOTAL_SPOOL_BUDGET = 512 * 1024 * 1024;
 const SPOOL_DIR = "zl-replay-spool";
 const SPOOL_SWEEP_AGE_MS = 10 * 60 * 1000;
 const SPOOL_SWEEP_MAX = 64;

@@ -35,10 +35,10 @@ export function initTransform(d: TransformDeps): void {
   deps = d;
 }
 
-export const PUMP_YIELD_CHUNKS = 256;
-export const PUMP_YIELD_MS = 8;
+const PUMP_YIELD_CHUNKS = 256;
+const PUMP_YIELD_MS = 8;
 
-export function yieldToEventLoop(): Promise<void> {
+function yieldToEventLoop(): Promise<void> {
   const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
   if (sched && typeof sched.yield === "function") return sched.yield();
   return new Promise((resolve) => setTimeout(resolve, 0));
