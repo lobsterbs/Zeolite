@@ -6,10 +6,6 @@ export interface ExtensionUrl {
   path: string;
 }
 
-export function isExtensionUrl(u: string): boolean {
-  return parseExtensionUrl(u) !== null;
-}
-
 export function parseExtensionUrl(u: string): ExtensionUrl | null {
   if (!u.startsWith(EXT_SCHEME)) return null;
   const rest = u.slice(EXT_SCHEME.length);

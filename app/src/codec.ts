@@ -931,7 +931,6 @@ export function isEngineAsset(path: string): boolean {
     case "/devtools.html":
     case "/devtools.js":
     case "/index.html":
-    case "/rewriter_wasm.js":
     case "/rewriter_wasm_bg.wasm":
       return true;
 

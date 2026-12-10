@@ -30,10 +30,6 @@ impl ServerHandshake {
         }
     }
 
-    pub fn wants_v2(subprotocol_header_present: bool) -> bool {
-        subprotocol_header_present
-    }
-
     pub fn opening_packets(&self, use_v2: bool) -> Vec<Packet> {
         if use_v2 {
             vec![Packet::Info {

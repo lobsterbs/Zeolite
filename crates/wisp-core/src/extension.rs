@@ -62,10 +62,6 @@ pub fn motd_server(message: &str) -> Vec<u8> {
     message.as_bytes().to_vec()
 }
 
-pub fn motd_decode(payload: &[u8]) -> String {
-    String::from_utf8_lossy(payload).into_owned()
-}
-
 pub fn key_auth_server(required: bool, algorithms: u8, challenge: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(2 + challenge.len());
     out.push(u8::from(required));

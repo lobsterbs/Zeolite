@@ -28,10 +28,6 @@ export function setSameSitePolicy(p: unknown): SameSitePolicy {
   return sameSitePolicy;
 }
 
-export function sameSitePolicyState(): SameSitePolicy {
-  return sameSitePolicy;
-}
-
 export interface Cookie {
   name: string;
   value: string;
@@ -70,7 +66,7 @@ export function isValidCookieName(s: string): boolean {
   return COOKIE_NAME_RE.test(s);
 }
 
-export function isValidCookieValue(s: string): boolean {
+function isValidCookieValue(s: string): boolean {
   return COOKIE_OCTET_RE.test(s);
 }
 
@@ -577,7 +573,7 @@ export function parseCookieDate(s: string): number | null {
   return Date.UTC(year, month, day, hour, minute, second);
 }
 
-export const COOKIE_MAX_BYTES = 4096;
+const COOKIE_MAX_BYTES = 4096;
 
 export const COOKIE_MAX_PER_DOMAIN = 180;
 

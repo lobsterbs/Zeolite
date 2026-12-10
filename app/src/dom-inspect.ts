@@ -28,10 +28,6 @@ function loadInspectorSource(): Promise<string | null> {
   return inspectorSource;
 }
 
-export function domInspectSession(clientId: string): DomInspectSession | null {
-  return sessions.get(clientId) ?? null;
-}
-
 async function liveProxiedClient(clientId: string): Promise<Client | null> {
   if (typeof clientId !== "string" || clientId.length < 1 || clientId.length > 256) return null;
   let client: Client | undefined;
