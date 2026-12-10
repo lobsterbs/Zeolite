@@ -4,6 +4,8 @@ app/dist/
 app/src/rewriter_wasm/
 app/src/wisp_wasm/
 app/src/seam_wasm/
+app/src/adblock_wasm/
+app/src/cookies_wasm/
 app/public/libcurl/
 .vendor/
 suite/scoreboard.*

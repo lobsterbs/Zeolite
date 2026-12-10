@@ -266,3 +266,18 @@ close/focus/postMessage relay ops, invalid-targetOrigin rejection and
 fail-closed blocked-popup semantics. Random ports never collide with the
 other suites; the browser CI job gates it. Host-side delivery of relayed
 messages into tabs ships with the LobsterBrowse integration.
+
+## Manual harnesses (not CI-gated)
+
+These run on demand against a local build; they are not wired into the
+browser CI job. Same prerequisites as the suites above.
+
+- `delivery-fault.mjs` - fault injection at the drop-after-acceptance seam (#454).
+- `downloads-anchor.mjs` - anchor-intent download lifecycle against a fixture (#541).
+- `extension-runtime.mjs` - WebExtension runtime harness with crawl resume flag.
+- `games-play.mjs` - playability probe for the blocked-hosts relay policy set.
+- `interaction-crawl.mjs` - full-interaction site crawl harness.
+- `loop-fairness.mjs` - event-loop lag and fairness bench (#711).
+- `transport-chaos.mjs` - transport-death chaos harness.
+- `warm-cache.mjs` - persistent subresource asset cache harness (#688).
+- `wisp-tls-probe.mjs` - wisp relay byte-honestness probe with real TLS on both paths.
