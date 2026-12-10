@@ -4,19 +4,6 @@ import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 
-// Browserbench.org suites driven through the local engine in headless
-// Chromium inside the real isolated pane: the /?url= boot page frames the
-// pane under the engine shell exactly like normal browsing, and the suite
-// runs in that frame. Shell and pane are same-origin, so harness
-// top.currentResolve/currentReject writes round-trip on the shell window.
-// --top-level opens the minted route as the top document instead (debug
-// fallback). An init script bridges top.currentResolve/currentReject from
-// the pane window onto the shell window so framed harnesses resolve them.
-// Records per-suite scores, per-test results and page errors to
-// JSON: scores measure performance, page errors and failed tests gate on bugs.
-// Usage: node suite/e2e/browserbench.mjs [--mode full|smoke] [--suites jetstream,speedometer,motionmark] [--top-level] [--out suite/browserbench.json]
-// Set BB_CHANNEL (e.g. "chrome") to launch that browser channel instead of the
-// bundled Chromium; CI installs the latest stable Google Chrome.
 
 const ENGINE_PORT = Number(process.env.ZL_E2E_PORT ?? 6002);
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
@@ -89,10 +76,6 @@ const SUITES = {
       ? "https://" + HOST + "/JetStream3.0/?test=sqlite3-wasm&startAutomatically=true&iterationCount=1"
       : "https://" + HOST + "/JetStream3.0/?startAutomatically=true",
     start: null,
-    // Full suite through the engine needs far more than the bundled-browser
-    // 25-minute cap on a shared runner (the pre-fix runs were still mid-suite
-    // at 25 min); 55 min fits the observed pace with the stability check ending
-    // it early once the score settles.
     timeoutMs: 55 * 60 * 1000,
     state: jetstreamState,
     extract: jetstreamExtract,
@@ -143,8 +126,6 @@ async function startEngine() {
   }
 }
 
-// Wait until the /?url= boot page has framed the pane, then return that
-// frame (keyed /j/ routes and hostless path routes both serve the pane).
 async function waitPaneFrame(pg, targetUrl, deadlineMs) {
   const deadline = Date.now() + deadlineMs;
   for (;;) {
@@ -158,8 +139,6 @@ async function waitPaneFrame(pg, targetUrl, deadlineMs) {
   }
 }
 
-// --top-level fallback: mint the pane route via a throwaway boot page, then
-// open the route itself as the top document.
 async function mintJUrl(context, targetUrl) {
   const boot = await context.newPage();
   try {
@@ -195,13 +174,8 @@ async function runSuite(context, cfg) {
       await pg.goto(jurl, { timeout: 90000 });
       view = pg.mainFrame();
     } else {
-      // Real isolated setup: the /?url= boot page stays top-level and the
-      // suite runs inside the pane frame it creates.
       await pg.goto(ENGINE + "/?url=" + encodeURIComponent(cfg.url), { timeout: 90000 });
       const pane = await waitPaneFrame(pg, cfg.url, 90000);
-      // the boot page's load event does not cover the pane frame; wait for
-      // the pane's own load so deferred module scripts (Speedometer's main.mjs
-      // wires onclick only then) are executed before we click Start
       await pane.waitForLoadState("load", { timeout: 60000 }).catch(() => {});
       rec.jurl = pane.url().slice(0, 80);
       rec.framed = true;
@@ -214,7 +188,7 @@ async function runSuite(context, cfg) {
     while (Date.now() < deadline) {
       await sleep(5000);
       let snap = null;
-      try { snap = await view.evaluate(cfg.state); } catch { /* mid-nav */ }
+      try { snap = await view.evaluate(cfg.state); } catch {  }
       if (snap && !snap.running && snap.n > 0) {
         if (last && snap.n === last.n && snap.score === last.score) {
           stable++;
@@ -255,10 +229,6 @@ async function main() {
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   if (!opt.topLevel) {
-    // Framed mode: JetStream's document.write'd magic frame calls
-    // top.currentResolve / top.currentReject, and native top is the boot
-    // page. Bridge those two globals from the pane window onto the top
-    // window (shell and pane are same-origin on the local engine).
     await context.addInitScript(() => {
       if (window !== window.top) return;
       const paneWin = () => {
@@ -274,8 +244,6 @@ async function main() {
       }
     });
   }
-  // Default full set is jetstream + speedometer: both expose a text results
-  // DOM. motionmark renders to canvas and is opt-in via --suites motionmark.
   const names = opt.mode === "smoke" ? ["jetstream"] : (opt.suites ?? ["jetstream", "speedometer"]);
   const out = { run: { at: new Date().toISOString(), engine: ENGINE, mode: opt.mode, framed: !opt.topLevel }, suites: [] };
   let failed = 0;

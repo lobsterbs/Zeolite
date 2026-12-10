@@ -173,7 +173,7 @@ function pageHtml(isoMarker) {
   ].join("\n");
 }
 
-/* the __log entries come back as "label:step=value" */
+
 function step(res, label, key) {
   const pre = label + ":" + key + "=";
   const hit = res.log.find((l) => l.startsWith(pre));
@@ -264,7 +264,7 @@ async function main() {
     try {
       const r = await fetch(ENGINE + "/");
       if (r.ok) { ready = true; break; }
-    } catch { /* not listening yet */ }
+    } catch {  }
     await sleep(500);
   }
   if (!ready) throw new Error("zeolite-server never answered on " + ENGINE);

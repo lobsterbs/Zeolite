@@ -208,7 +208,7 @@ async function main() {
 
   const browser = await chromium.launch();
 
-  /* ---- direct control pass ---- */
+  
   hits = [];
   const dpg = await browser.newPage();
   await dpg.goto(FX + "/dir/page.html");
@@ -220,7 +220,7 @@ async function main() {
   directHits = [...hits];
   await dpg.close();
 
-  /* ---- proxied pass ---- */
+  
   hits = [];
   const pg = await browser.newPage();
   pg.on("console", (m) => pageNoise.push("[page] " + m.type() + " " + m.text().slice(0, 200)));
@@ -293,7 +293,7 @@ async function main() {
   engineProc.kill("SIGKILL");
   fx.close();
 
-  /* ---- differential assertions ---- */
+  
   for (const k of CASE_KEYS) {
     await check(k + " direct-vs-proxied parity", () => {
       const d = direct[k], p = proxied[k];

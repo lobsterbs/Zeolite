@@ -219,7 +219,7 @@ async function main() {
     return String(lres.probe.worker).slice(0, 80);
   });
 
-  /* --- leg 2: scoped map --- */
+  
   const sres = await drive(SCOPED_PAGE);
 
   await check("scoped worker boots without a script error", () => {

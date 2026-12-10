@@ -43,12 +43,12 @@ try {
       return out;
     };
     const ev = (source) => {
-      /* evaluate the rewritten source and return its value */
+      
       globalThis.__probe = undefined;
       Function(run("globalThis.__probe = " + source))();
       return globalThis.__probe;
     };
-    /* The three document URL reflections rename together (#532). */
+    
     const reflections = {
       url: ev("document.URL"),
       documentURI: ev("document.documentURI"),
@@ -58,7 +58,7 @@ try {
       baseURI: ev("document['baseURI']"),
       url: ev('document["URL"]'),
     };
-    /* Writes, deletes and update targets stay native. */
+    
     const nativeForms = {
       write: run("document.baseURI = '/x';"),
       del: run("delete document.baseURI;"),
@@ -68,7 +68,7 @@ try {
     
     const resolveProxied = new URL("img/x.png", globalThis.__zl.baseURI).href;
     const resolveDirect = new URL("img/x.png", "https://page.example/dir/assets/").href;
-    /* Dynamic base change: the view moves, resolution follows. */
+    
     globalThis.__zl.baseURI = "https://engine.host/other/";
     const dynamicProxied = new URL("img/x.png", ev("document.baseURI")).href;
     const dynamicDirect = new URL("img/x.png", "https://page.example/other/").href;
@@ -85,7 +85,7 @@ try {
     const r2 = rw();
     const nested = r2.process('<iframe srcdoc="<script>var b = document.baseURI;</script>"></iframe>');
     r2.finish(); r2.free();
-    /* Off policy keeps the native reads. */
+    
     const off = (() => {
       globalThis.__probe = undefined;
       Function(run("globalThis.__probe = document.baseURI", "off"))();
@@ -102,13 +102,13 @@ try {
       nativeBase: document.baseURI,
     };
   });
-  /* The three reflections read the virtual view. */
+  
   assert.equal(result.reflections.url, "https://engine.host/dir/page.html");
   assert.equal(result.reflections.documentURI, "https://engine.host/dir/page.html");
   assert.equal(result.reflections.baseURI, "https://engine.host/dir/assets/");
   assert.equal(result.bracketForms.baseURI, "https://engine.host/dir/assets/");
   assert.equal(result.bracketForms.url, "https://engine.host/dir/page.html");
-  /* Writes/deletes/updates/shadowing stay native. */
+  
   assert.equal(result.nativeForms.write, "document.baseURI = '/x';");
   assert.equal(result.nativeForms.del, "delete document.baseURI;");
   assert.equal(result.nativeForms.update, "document.baseURI++;");

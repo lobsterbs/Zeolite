@@ -237,7 +237,7 @@ async function pullTrace() {
 }
 
 async function providerPair(provider) {
-  /* ---- the direct oracle ---- */
+  
   const directPg = await context.newPage();
   await directPg.goto(ORIGIN + "/" + provider + ".html");
   const directRendered = await widgetRendered(directPg, "#zl-widget iframe", 60000);
@@ -258,7 +258,7 @@ async function providerPair(provider) {
     return;
   }
 
-  /* ---- the proxied parity arm ---- */
+  
   await check(provider + ": proxied parity with a secret-free observable stage trace", async () => {
     const prox = await openProxied(ORIGIN + "/" + provider + ".html");
     const proxRendered = await widgetRendered(prox.frame, "#zl-widget iframe", 90000);

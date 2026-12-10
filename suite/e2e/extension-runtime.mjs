@@ -47,7 +47,7 @@ async function waitHealth(ms) {
   return false;
 }
 
-/* Crafted extension sources. */
+
 const CRAFTED = {
   'zl-annotator': {
     'manifest.json': JSON.stringify({ manifest_version: 2, name: 'zl-annotator', version: '1.0', description: 'w15: all-urls banner + storage + messaging round-trip', permissions: ['storage'], background: { scripts: ['bg.js'] }, content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_idle' }] }, null, 2),
@@ -405,7 +405,7 @@ async function main() {
       const last = o.rows.filter(r => r.type === 'xmlhttprequest').pop();
       return last && last.tabId === -1 ? last : null;
     }, 'unattributed -1');
-    /* Leave the registry empty for later checks. */
+    
     await ctl({ type: 'zl:tabs', tabs: [] });
     return 'subresource tabId=' + row1.tabId + '; main_frame tabId=' + row2.tabId + ' frame 0/-1; honest -1 after resync';
   });

@@ -45,7 +45,7 @@ function srcBody(id) {
 </body></html>`;
 }
 
-/* 1x1 transparent PNG. */
+
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64",
@@ -349,7 +349,7 @@ async function main() {
     return "cross-origin script loaded unenforced; no marker served";
   });
 
-  /* ---- enable the experimental enforcement ---- */
+  
 
   const gate = await openProxied(ORIGIN + "/csp/candidate.html", "#zl-csp-marker");
   const ack = await pushConfig(gate.page, { experimental: { cspTranslation: true } });
@@ -357,7 +357,7 @@ async function main() {
   eq(ack.experimental.status.cspTranslation, "deny-only+engine-source-lists", "the ack did not report the deny-only+engine status");
   await gate.page.close();
 
-  /* ---- the enforcement matrix, direct versus proxied ---- */
+  
 
   let directState = null;
   await check("direct oracle: the candidate policy blocks exactly the five deny-only classes", async () => {
@@ -419,7 +419,7 @@ async function main() {
     return "documented divergence pinned: proxied runs, direct blocks";
   });
 
-  /* ---- report-only: never enforced, never marked ---- */
+  
 
   await check("report-only policy: unenforced and unmarked in both modes", async () => {
     const t = await topLevelHeaders("/csp/report-only.html");
@@ -455,7 +455,7 @@ async function main() {
     return "documented divergence pinned: proxied runs, direct blocks";
   });
 
-  /* ---- #527: engine-side source-list enforcement ---- */
+  
 
   await check("direct oracle: the sources policy blocks script-src, img-src and connect-src cross-origin", async () => {
     const pg = await directPage("/csp/sources.html");

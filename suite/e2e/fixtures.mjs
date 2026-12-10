@@ -235,7 +235,7 @@ export function startFixture(port) {
       } else if (path === "/dir/credential-config.html") {
         send(res, "text/html; charset=utf-8", `<!doctype html><html><head><title>credential config</title></head><body><p id="zl-config">config</p><script src="credential-config.js"></script></body></html>`);
       } else if (path === "/dir/credential-config.js") {
-        /* #499: URL-shaped configuration is parsed, not fetched. */
+        
         send(res, "text/javascript", [
           `const dsn = new URL("https://publickey@telemetry.invalid/42");`,
           `const other = new URL("wss://user:pass@settings.invalid/events");`,
@@ -320,7 +320,7 @@ export function startFixture(port) {
       } else if (path === "/data.json") {
         send(res, "application/json", `{"zl":"root"}`);
       } else if (path === "/sse") {
-        /* Streamed, kept open (EventSource reconnects when it ends). */
+        
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         res.write("data: zl-sse-1\n\n");
         res.write("data: zl-sse-2\n\n");
@@ -406,7 +406,7 @@ export function startFixture(port) {
         if (!ck) { res.writeHead(400).end(); return; }
         send(res, "text/plain", "cookie-set", { "set-cookie": ck });
       } else if (path === "/zl-echocookie") {
-        /* #534: the exact Cookie header the request carried. */
+        
         send(res, "application/json", JSON.stringify({ cookie: req.headers.cookie ?? "" }),
           { "cache-control": "no-store" });
       } else if (path === "/nav-cookie.html") {
@@ -454,7 +454,7 @@ export function startFixture(port) {
       } else if (path === "/api/bigbody") {
         
         const line = "zl-big-0123456789abcdef\r\n";
-        const block = Buffer.from(line.repeat(4096)); /* 96 KiB */
+        const block = Buffer.from(line.repeat(4096)); 
         res.writeHead(200, { "content-type": "text/plain", "x-zl-fx": "big" });
         let i = 0;
         const tick = () => {

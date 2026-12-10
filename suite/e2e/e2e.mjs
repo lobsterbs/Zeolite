@@ -227,7 +227,7 @@ async function main() {
   browser = await chromium.launch({ args: ["--disable-dev-shm-usage"] });
   context = await browser.newContext();
 
-  /* ---- embed + routing ------------------------------------------- */
+  
 
   await check("embed: the SW controls the engine page and the target renders proxied", async () => {
     const { page, frame } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -247,7 +247,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  /* ---- #495: host-only Zeolite Doctor ----------------------------- */
+  
 
   await check("doctor: passive report proves only observed host facts and emits KDL (#495)", async () => {
     const { page } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -586,7 +586,7 @@ async function main() {
     return frame.url().slice(0, 44);
   });
 
-  /* ---- #63: opaque initial-navigation handles ---------------------- */
+  
 
   await check("handle: zl:navHandle mints a query-shape initial-navigation route (#63, always-on Injector)", async () => {
     const pg = await context.newPage();
@@ -636,7 +636,7 @@ async function main() {
     return "refused host-only";
   });
 
-  /* ---- recovery (#31) --------------------------------------------- */
+  
 
   await check("recovery: a malformed engine route answers the engine error page, never a bare strand (#31)", async () => {
     const pg = await context.newPage();
@@ -684,7 +684,7 @@ async function main() {
     return "category " + meta.category;
   });
 
-  /* ---- browser APIs ---------------------------------------------- */
+  
 
   await check("api: same-origin (engine-path) fetch is rerouted to the fixture", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -1188,7 +1188,7 @@ async function main() {
     assert(sameSite && sameSite.includes("ssStrict=1") && sameSite.includes("ssLax=1"),
       "same-site subresource did not attach Strict/Lax: " + JSON.stringify(sameSite));
     assert(!sameSite.includes("ssNone"), "Secure cookie attached over http: " + JSON.stringify(sameSite));
-    /* Cross-site subresource: neither Strict nor Lax attaches. */
+    
     const { page: pageX, frame: frameX } = await openProxied(ORIGIN_B + "/dir/page.html");
     await hostControl(pageX, { type: "zl:sameSite", policy: "approx" });
     const crossSite = await evalIn(frameX, "sscross", `async () => {
@@ -1205,7 +1205,7 @@ async function main() {
       a.textContent = "go";
       document.body.appendChild(a);
     }`);
-    /* Trusted input: the navguard only routes user-driven clicks. */
+    
     await frameX.locator("#zl-nav-go").click();
     
     const navFrame = await waitFor("nav-cookie frame", 45000, async () => {
@@ -1222,7 +1222,7 @@ async function main() {
     }`);
     assert(navCookie.includes("ssLax=1"), "navigation did not attach Lax: " + navCookie);
     assert(!navCookie.includes("ssStrict"), "navigation attached Strict: " + navCookie);
-    /* Restore the shipped default for every later check. */
+    
     await hostControl(pageA, { type: "zl:sameSite", policy: "off" });
     return "lax/strict/none matrix ok";
   });
@@ -1311,19 +1311,19 @@ async function main() {
     assert(bad(proxied).length === 0, "engine steps misbehaved: " + bad(proxied).join(" | ") + "; all marks: " + proxied.marks.join(","));
     const d = direct.out;
     const px = proxied.out;
-    /* Method, URL, request body, content-type, origin semantics. */
+    
     eq(px.get.echo.method, d.get.echo.method, "GET method forwarded");
     eq(px.get.echo.url, d.get.echo.url, "request URL with query");
     eq(px.post.method, d.post.method, "POST method forwarded");
     eq(px.post.body, d.post.body, "POST body bytes");
     eq(px.post.ct, d.post.ct, "request content-type forwarded");
     eq(px.post.origin, d.post.origin, "Origin on a same-origin POST (virtual-origin stamping)");
-    /* Response status + representative headers. */
+    
     eq(px.get.status, d.get.status, "GET status");
     eq(px.get.ct, d.get.ct, "response content-type");
     eq(px.get.fx, d.get.fx, "custom response header preserved");
     eq(px.get.etag, d.get.etag, "etag preserved (conditional validators)");
-    /* Range semantics. */
+    
     eq(px.range.status, d.range.status, "range status (206)");
     eq(px.range.cr, d.range.cr, "content-range");
     eq(px.range.body, d.range.body, "range slice bytes");
@@ -1346,7 +1346,7 @@ async function main() {
     eq(px.stream.text, d.stream.text, "streamed bytes");
     assert(px.stream.chunks >= 1, "engine stream produced no chunks");
     assert(d.stream.chunks >= 2, "direct stream was buffered whole (fixture regression)");
-    /* Abort/cancellation semantics. */
+    
     eq(px.abort, d.abort, "abort error name");
     eq(px.abort, "AbortError", "aborted fetch rejects with AbortError");
     
@@ -1405,7 +1405,7 @@ async function main() {
     return out;
   });
 
-  /* ---- rewriter ---------------------------------------------------- */
+  
 
   await check("rewriter: HTML img + srcset + CSS url() (file + inline) resolve inside the engine", async () => {
     const { frame, rec } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -1690,7 +1690,7 @@ async function main() {
     return out;
   });
 
-  /* ---- privacy ----------------------------------------------------- */
+  
 
   await check("privacy: window.__ZL carries no plaintext destination (#32)", async () => {
     const { frame } = await openProxied(ORIGIN_A + "/dir/page.html");
@@ -1736,7 +1736,7 @@ async function main() {
     return "isolated";
   });
 
-  /* ---- isolation beyond storage (#37) ------------------------------ */
+  
 
   await check("isolation: window.name is scoped per virtual site and survives reloads (#37)", async () => {
     
@@ -1881,7 +1881,7 @@ async function main() {
     let markers = 0, routes = 0, handles = 0;
     const bad = [];
     for (const u of urls) {
-      if (u.startsWith(ORIGIN_A) || u.startsWith(ORIGIN_B)) continue; // #34 owns the verdict
+      if (u.startsWith(ORIGIN_A) || u.startsWith(ORIGIN_B)) continue; // owns the verdict
       for (const [pfx, kind] of [
         [ENGINE + "/j/", "route"],
         [ENGINE + "/__zl_nav__/", "marker"],
@@ -1906,7 +1906,7 @@ async function main() {
     return urls.size + " urls swept: " + routes + " opaque routes, " + handles + " keyed handles, " + markers + " nav markers (documented #54 degrade)";
   });
 
-  /* ---- #499: credential-bearing URL configuration ------------------- */
+  
 
   await check("rewriter: credential-bearing DSN/config stays parseable while fetch routes (#499)", async () => {
     const direct = await context.newPage();
@@ -1933,7 +1933,7 @@ async function main() {
     return "two URL parsers agree with direct control; fetch engine-served";
   });
 
-  /* ---- #449: origin-pinning script literal skip --------------------- */
+  
 
   await check("pinned loader: literal skip, loader validates, nothing escapes the engine (#449)", async () => {
     const { page: pg, frame, rec } = await openProxied(ORIGIN_A + "/dir/pinned.html", "#zl-pinned");
@@ -2187,7 +2187,7 @@ async function main() {
     return "validated; host-only; netlog/domInspect refused; doctor preserved; recovery clean";
   });
 
-  /* ---- report ------------------------------------------------------ */
+  
 
   const failed = results.filter((r) => !r.ok);
   console.log("");
