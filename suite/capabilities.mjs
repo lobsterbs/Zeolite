@@ -40,6 +40,7 @@ const startServer = (env) =>
       fn(arg);
     };
     
+    // A server that never reports a port (or dies on bind) fails the
     // row loudly instead of hanging the run.
     const timer = setTimeout(
       () => settle(reject, new Error("spawned server never printed its listening line")),
@@ -172,6 +173,8 @@ for (const [name, path, want] of [
   await check(name, true, async () => {
     
     
+    // Raw TCP means no redirect following: the relay must preserve the
+    // upstream status and Location, and following is the client's job
     // (recorded as 200-class in sessions because the SW follows).
     const resp = await streamRequest(session, fxHost, fxPort, rawGet(fxHost, fxPort, path));
     const st = statusLine(resp);

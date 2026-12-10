@@ -19,9 +19,11 @@ const SITES = [
   { name: "discord", host: "discord.com" },
   // Issue #81: google probes, report-only. Raw-HTTP rows only; the
   // browser-level rows the issue lists (image results, XHR tiles,
-  
-  
+  // the SW registration shim) need a real browser, which this
+  // suite forbids by design; those stay covered by the app unit
   // suite, never claimed here.
+  
+  
   { name: "google-home", host: "www.google.com", path: "/" },
   { name: "google-search", host: "www.google.com", path: "/search?q=test" },
   { name: "google-consent", host: "consent.google.com", path: "/" },
