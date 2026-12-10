@@ -59,7 +59,7 @@ site "accounts.google.com" {
   
   
   eval-shim-proxy "off"
-  // #726/#708 (ScramJet wrap parity): the rewriter wraps bare
+  // #726/#708 (reference wrap parity): the rewriter wraps bare
   
   // eval(__zlRG(a), ...rest). The call stays a DIRECT eval (local
   
@@ -91,7 +91,7 @@ site "accounts.google.com" {
   // instead of the engine-origin virtual URL; every other origin
   // keeps the host-opaque engine-origin shape.
   import-meta-origin "virtual"
-  // #714 gsign-b10 (ScramJet raw-identity parity): cross-frame
+  // #714 gsign-b10 (raw-identity parity): cross-frame
   // identity goes raw. contentWindow returns the real child window
   // (its own postMessage slot carries the virtual-targetOrigin
   // rewrite), window.parent stays native, and the vorigin relabel

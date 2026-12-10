@@ -22,7 +22,7 @@
 
 // 2026-11-22 epoxy switch (#708/#642 follow-up): the LB deployments
 
-// /build sjWisp from the SCRAMJET_WISP_URL env; the engine transport
+// /build sjWisp from the embedder's wisp URL env; the engine transport
 
 // egress the embedder relay exits from. The wave-17 default-relay
 // catch-all is deleted: its reason (the deployment wisp being
@@ -69,11 +69,11 @@ rule "browserbench-fetch-native" priority=10 {
 // refuses the embedder relay transport class (the PoW interstitial
 
 // through the PUBLIC wisp endpoint the embedder announces (the
-// ScramJet wisp-js backend, zl:wispRegister; LB serves it as
+// wisp-js backend, zl:wispRegister; LB serves it as
 
 
 // TRANSPORT warning names the gap. Honest ceiling: the public
-// endpoint's egress is shared with the ScramJet engine option.
+// endpoint's egress is shared with the embedder's engine option.
 rule "brave-wisp" {
   match host="search.brave.com"
   route "wisp"

@@ -1309,7 +1309,7 @@ mod tests {
 
     #[test]
     fn eval_call_sites_wrap_the_first_argument_only() {
-        // #726/#708 (ScramJet wrap parity): a bare direct eval
+        // #726/#708 (reference wrap parity): a bare direct eval
 
         // argument is wrapped, the rest untouched.
         let e = rewrite_eval_calls;

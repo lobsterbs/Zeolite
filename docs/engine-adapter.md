@@ -1,10 +1,10 @@
 # Zeolite engine adapter (Phase 2 contract — IMPLEMENTED)
 
-## How LobsterBrowse loads Scramjet today
+## How LobsterBrowse loads the legacy engine today
 
-LobsterBrowse embeds Scramjet as a full-page iframe: the tab points at
-the engine service URL with `?url=<target>` (`scramjet/public/index.js`
-hides its demo UI, registers the Scramjet SW, and opens the target in a
+LobsterBrowse embeds the legacy engine as a full-page iframe: the tab points at
+the engine service URL with `?url=<target>` (`public/index.js` in the legacy engine
+hides its demo UI, registers its SW, and opens the target in a
 full-viewport frame). The engine owns its origin because its service
 worker must control every proxied request. The UI never calls engine
 APIs; it only swaps the iframe URL.
@@ -169,7 +169,7 @@ v2.1 protocol does not have).
 - Phase 2 adapter surface: implemented (engine.ts + sw.ts control plane
   + codec rotation).
 - Pending before "done": runtime validation of the full switch path
-  (Scramjet -> Zeolite -> teardown -> Scramjet) on a real deployment,
+  (legacy -> Zeolite -> teardown -> legacy) on a real deployment,
   which also requires the Phase 1 transport vendoring to land first.
 
 

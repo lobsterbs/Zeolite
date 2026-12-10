@@ -323,7 +323,7 @@ key keeps its page-wide meaning (TrustedScript, Function,
 script-text) and stays "off" for accounts.google.com. Live run-28
 evidence (pin 238): with all keys off the bscframe realm showed
 es=none/rg=undefined and every native+eval location read answering
-the engine origin, while ScramJet (full per-realm rewrite, single
+the engine origin, while the legacy engine (full per-realm rewrite, single
 origin) passes sign-in on the same IP.
 Run-29 AST lane (the scope fix at the call site, not the
 binding): the rewriter gains rewrite_eval_calls, gated by the new
@@ -331,7 +331,7 @@ binding): the rewriter gains rewrite_eval_calls, gated by the new
 bare direct eval(a, ...rest) rewrites to eval(__zlRG(a), ...rest).
 The callee STAYS the bare eval identifier, so the call keeps
 direct-eval local scope (the botguard VM requirement - this is
-ScramJet's own approach: they rewrite direct eval at compile time
+the legacy engine's own approach: it rewrites direct eval at compile time
 the same way); only the first argument is wrapped, the rest pass
 through. Member callees (window.eval), sequence callees
 ((0, eval)), optional calls, shadowed eval bindings, zero-arg
@@ -343,7 +343,7 @@ input passes through unchanged, never throwing), the evalrw warmup
 replaces it with the wasm renamer, and __zlRG computes the realm
 flags at call time (subframe: top/parent.location reads native;
 __zlAnc present: the sentinel variant), with TrustedScript input
-stringified then rewritten (ScramJet parity: native eval unwraps
+stringified then rewritten (legacy parity: native eval unwraps
 TrustedScript). The /_/bscframe sentinel document gets the __zlAnc
 stand-in through the same mark machinery, so the renames never
 point at nothing. Both siteconfig parsers know
@@ -370,7 +370,7 @@ eval under the Proxy runs in global scope (spec-guaranteed
 indirect eval - the VM's string programs are eval'd indirectly
 anyway, but any direct eval needing local bindings in that realm
 would lose them); a TrustedScript-required document
-would reject the renamed plain string at eval (accepted, ScramJet
+would reject the renamed plain string at eval (accepted, legacy
 parity); event-attribute bodies are not wrapped (the
 location-event pass owns that lane); a spread first argument and
 sealed-realm defineProperty failures stay native; Worker code
@@ -407,7 +407,7 @@ minted object never passes the seam again.
 
 #714 frame-ancestor view: the split-origin deployment (shell on
 the embedder origin, pane on the engine origin) leaves one
-page-visible topology difference against ScramJet's accepted
+page-visible topology difference against the legacy engine's accepted
 realm (issuecomment-7348809838): inside the adopted /_/bscframe
 sentinel a native `top.location` read THROWS SecurityError (top
 is the cross-origin shell) and `parent.location` reads the bare
@@ -441,7 +441,7 @@ that reads top/parent before __zlVO lands sees the native parent
 values, not the virtual origin.
 
 #714 bluetooth lane: the armed gated realms delete
-Navigator.prototype.bluetooth (the ScramJet del parity; NC builder
+Navigator.prototype.bluetooth (the legacy engine's del parity; NC builder
 meta[7]=0). The denial itself is embedder-side: the pane iframe
 carries no allow="bluetooth" and Web Bluetooth's default allowlist
 is 'self', so the cross-origin frame is policy-denied by
@@ -465,7 +465,7 @@ conclusion - the shim passes them through native, so the
 renamer never acted on them - was the surviving conviction:
 the mint program was never renamed on any run. The 3.4.18 seam
 closes the lane at the source: trustedTypes stays visible
-(unlike ScramJet, which deletes the API so the loader falls
+(unlike the legacy engine, which deletes the API so the loader falls
 back to plain strings), and the wrapped createPolicy returns a
 policy whose createScript pipes string sources through __zlRG
 before the native mint; every wrapper is a Proxy over the
@@ -511,11 +511,11 @@ HTMLScriptElement.prototype (a Node.prototype-only trap is
 shadowed), and a build without the own descriptor falls back to
 the Node.prototype trap, narrowed by the instanceof gate; the
 element type gate renames only executable JavaScript types
-(ScriptJet-fixed class: ScramJet's 79b4e449, the commit that let
-them delete their hardcoded botguard hacks). Honest residuals:
+(legacy-fixed class: the legacy engine's 79b4e449, the commit that let
+it delete its hardcoded botguard hacks). Honest residuals:
 scripts inserted through innerHTML never execute, so that lane
 needs no trap; a payload appended as a child NODE (s.append("..."),
-appendChild(textNode)) bypasses the seam (ScramJet's passing state
+appendChild(textNode)) bypasses the seam (the legacy engine's passing state
 does not trap that either); a text set before __zlRG publishes
 fail-closes to the native bytes permanently for that element (the
 eval lane's own mint race); the wrapped accessors are Proxies over

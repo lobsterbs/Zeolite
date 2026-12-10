@@ -767,7 +767,7 @@ describe("applyEvalShim bluetooth lane (#714)", () => {
     };
   }
 
-  it("deletes navigator.bluetooth in the armed gated realm (ScramJet del parity: meta[7]=0 shape)", () => {
+  it("deletes navigator.bluetooth in the armed gated realm (reference del parity: meta[7]=0 shape)", () => {
     const { w, navigator } = makeNavRealm();
     const load = vi.fn(() => Promise.resolve());
     applyEvalShim(w, "virtual", "off", "on", load, "on");

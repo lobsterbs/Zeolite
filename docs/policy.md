@@ -115,7 +115,7 @@ wasm ClientHello - the inverse of the #149 Akamai set, and no
 single transport satisfies both sets. Without an announced
 endpoint the fetch rides the default path with a TRANSPORT
 warning. Honest limits: the route is only as good as the public
-endpoint's egress (LB shares that endpoint with the ScramJet
+endpoint's egress (LB shares that endpoint with the embedder's
 engine option), only the libcurl engine carries it, and there is
 no proactive reconnect watcher for the secondary socket (a failed
 fetch resets the secondary client, retries once, then falls back

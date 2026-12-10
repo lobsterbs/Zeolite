@@ -102,7 +102,7 @@ describe("resolveProfile", () => {
     const dedup = resolveProfile({ userAgent: DEFAULT_PROFILE.userAgent, engines: ["epoxy", "epoxy"] });
     expect(dedup.engines).toEqual(["epoxy"]);
     expect(() => resolveProfile({ userAgent: DEFAULT_PROFILE.userAgent, engines: [] })).toThrow("engines");
-    expect(() => resolveProfile({ userAgent: DEFAULT_PROFILE.userAgent, engines: ["scramjet"] })).toThrow("engines");
+    expect(() => resolveProfile({ userAgent: DEFAULT_PROFILE.userAgent, engines: ["warp"] })).toThrow("engines");
   });
 });
 

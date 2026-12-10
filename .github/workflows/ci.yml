@@ -397,7 +397,7 @@ jobs:
           # identity ride bootstrap.js); measured 55756.
           # Raised 56320 -> 58368 for the #708 script-text seam:
           # bootstrap/sctextshim.ts + the bootstrap.ts wiring ride
-          # bootstrap.js (the ScramJet-proven textContent/text trap
+          # bootstrap.js (the reference-proven textContent/text trap
           # for gated sites, WeakMap read-back, fail-closed);
           # measured 57111, baseline 55756.
           # Raised 58368 -> 59392 for the #714 ancestor-view + bluetooth
