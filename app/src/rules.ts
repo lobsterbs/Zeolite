@@ -307,7 +307,7 @@ export function siteOverrideFor(url: string): SiteOverrideEntry | null {
     return null;
   }
   let best: SiteOverrideEntry | null = null;
-  const h = undotHost(host); // #621: dotted spelling is the same host
+  const h = undotHost(host); // dotted spelling is the same host
   for (const o of overrides) {
     const oh = undotHost(o.host);
     if (h === oh || h.endsWith("." + oh)) {

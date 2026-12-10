@@ -246,7 +246,7 @@ traceToggle.addEventListener("change", () => {
   ctl.postMessage({ type: "zl:tracing", enabled: traceToggle.checked }, [ch.port2]);
 });
 
-// Transport engine toggle (#64): switch the TLS/HTTP engine. Takes
+// Transport engine toggle: switch the TLS/HTTP engine. Takes
 
 // client keeps its engine until the service worker restarts.
 transportSelect.addEventListener("change", () => {

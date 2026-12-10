@@ -177,8 +177,7 @@ self.addEventListener("fetch", (e) => {
   try {
     const cu = new URL(e.request.url);
     corpPath = cu.pathname;
-    /* #843: a shell-minted top-level document (the sign-in tab) must not
-       load cross-origin isolated; real accounts.google.com never has it. */
+    
     corpCoiSkip = mintedTopLevelNav(e, cu);
   } catch {
   }

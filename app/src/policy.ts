@@ -140,7 +140,7 @@ export function policyMatch(p: CompiledPolicy, url: string, rtype: ResourceType)
   let best: PolicyRule | null = null;
   for (const r of p.rules) {
     if (r.host !== null) {
-      const rh = undotHost(r.host); // #621: dotted spelling is the same host
+      const rh = undotHost(r.host); // dotted spelling is the same host
       if (host !== rh && !host.endsWith("." + rh)) continue;
     }
     if (r.path !== null && !path.startsWith(r.path)) continue;

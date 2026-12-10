@@ -54,9 +54,7 @@ describe("primary wisp re-arm reconnect (the dead-transport park)", () => {
     await tick();
     expect(h.initCalls).toEqual(["wss://relay.example/wisp/"]);
     expect(transportState()).toBe("connected");
-    /* the parked-request view: a fetch that arrived during the swap must
-       see connected, not burn the full reconnect wait on a dead state
-       nobody is recovering. */
+    
     expect(await waitForTransportState("connected", 50)).toBe(true);
   });
 

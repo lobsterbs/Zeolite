@@ -143,11 +143,7 @@ function strayTopLevelAttributed(e: FetchEvent, url: URL): boolean {
   return false;
 }
 
-/* #843: a shell-minted top-level tab (the Google sign-in tab) is a
-   legitimate top-level engine document, not a stray. It commits through
-   two hops: the navset handle URL the shell window.opens, then the raw
-   destination path the navset 302 lands on, which the NavRec recorded
-   at the hop attributes to the minted client. */
+
 export function mintedTopLevelNav(e: FetchEvent, url: URL): boolean {
   if (e.request.mode !== "navigate" || e.request.destination !== "document") return false;
   if (url.pathname === NAVSET_PATH) return true;
@@ -158,8 +154,7 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return false;
   const scopeRoot = new URL(self.registration.scope).pathname;
-  /* #843: a shell-minted top-level tab (the Google sign-in tab) never
-     folds: not under the embedder gate, not under the generic stray fold. */
+  
   const minted = mintedTopLevelNav(e, url);
 
   if (embedderGateActive()) {
@@ -178,8 +173,7 @@ export function shouldRecaptureStrayTopLevel(e: FetchEvent): boolean {
     }
 
     const inspectorHostPage = url.pathname === "/zlsw/devtools.html" || url.pathname === "/devtools.html";
-    /* #843: keep the fold for genuinely stray top-level loads only; the
-       shell-minted sign-in tab rides the mintedTopLevelNav exemption. */
+    
     if (!inspectorHostPage && !minted && (cross || pending) && e.request.mode === "navigate" && e.request.destination === "document") return true;
   }
 

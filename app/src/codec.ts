@@ -813,7 +813,7 @@ function recoverPathFrom(path: string, i: number, seg: string): string | null {
   let maxL = 0;
   while (maxL < tail.length && B64URL.indexOf(tail[maxL]) >= 0) maxL++;
   if (maxL < 23) return null;
-  const bytes = b64uDecodeLenient(tail.slice(0, maxL)); // #423: lenient, tails are concatenated
+  const bytes = b64uDecodeLenient(tail.slice(0, maxL)); // lenient, tails are concatenated
   if (!bytes || bytes.length < 24 || bytes[0] !== 1) return null;
   const iv = bytes.slice(1, 17);
   const ct = bytes.slice(17);

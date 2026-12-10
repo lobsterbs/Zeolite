@@ -839,7 +839,7 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
 
       const eng = (msg as { engine?: unknown }).engine;
       if (eng === undefined) {
-        await engineReady(); // #390: answer the restored choice, not the pre-restore default
+        await engineReady(); // answer the restored choice, not the pre-restore default
         reply({ ok: true, engine: currentEngine() });
       } else if (eng !== "libcurl" && eng !== "epoxy") {
         reply({ ok: false, error: "transport needs engine libcurl|epoxy" });
@@ -1367,9 +1367,9 @@ case "zl:tracing":
           wsBridge.closeAll();
           // 1.4 Boride: cookies do not survive an engine switch.
           jarClear();
-          // #539: learned transit evidence does not survive teardown.
+          // learned transit evidence does not survive teardown.
           adaptiveEvidenceReset();
-          // #254: the empty jar is durable before the ack.
+          // the empty jar is durable before the ack.
           await flushJarPersist();
           const names = await caches.keys();
           await Promise.all(names.map((n) => caches.delete(n)));

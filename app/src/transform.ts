@@ -274,7 +274,7 @@ export function rewriteStream(
         upstream = reader;
 
         const mod = await modP;
-        const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
+        const rw = new mod.JsRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since (mirror removed)
         configureLocation(rw, resolveLocationPolicy(base, rule), frame);
 
         const metaDest = rule.importMetaOrigin === "virtual" ? destOriginOf(base) : null;
@@ -444,7 +444,7 @@ export function rewriteStream(
           controller.error(e);
         }
       } finally {
-        streamDone(base); // #99: every exit path settles the stream
+        streamDone(base); // every exit path settles the stream
       }
     },
     async cancel() {
@@ -474,7 +474,7 @@ export function cssRewriteStream(
       streamAlive(base);
       try {
         const mod = await modP;
-        const rw = new mod.JsCssRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since #32 (mirror removed)
+        const rw = new mod.JsCssRewriter(self.location.origin, base, currentPrefix(), "b64u", deps!.routeKey() ?? undefined); // scheme fixed since (mirror removed)
         const reader = body.getReader();
         upstream = reader;
         const emit = (out: string) => {
@@ -528,7 +528,7 @@ export function cssRewriteStream(
           controller.error(e);
         }
       } finally {
-        streamDone(base); // #99: every exit path settles the stream
+        streamDone(base); // every exit path settles the stream
       }
     },
     async cancel() {

@@ -56,11 +56,7 @@ export function setPrimaryWisp(url: string): boolean {
   setPrimaryWispOverride(next);
   curlReady = null;
   zlCurlReset();
-  /* The reset leaves the transport dead with no reconnect scheduled:
-     the wisp watcher only reconnects on watched-socket closes, so the
-     next request parked the full reconnect wait before the new endpoint
-     came up. Kick the reconnect now; a request arriving during the swap
-     waits only until the new socket opens. */
+  
   void ensureCurl().catch(() => {});
   return true;
 }
@@ -142,7 +138,7 @@ function runDeferredCurlResetIfIdle(): void {
 
 let curlReady: Promise<void> | null = null;
 async function ensureCurl(): Promise<void> {
-  await engineReady(); // #390: replay the persisted choice before the first init
+  await engineReady(); // replay the persisted choice before the first init
   if (!curlReady) {
     curlReady = zlCurlInit({ websocket: primaryWispUrl() }).catch((err) => {
       setDegradedImpl("libcurl transport: " + String(err));
@@ -601,7 +597,7 @@ export const wispTransport: Transport = {
   switchEngine(engine) {
     setEngine(engine);
     curlReady = null; // force re-init inside the next ensureCurl()
-    void persistEngine(engine); // #390: survive the next idle restart
+    void persistEngine(engine); // survive the next idle restart
   },
 };
 

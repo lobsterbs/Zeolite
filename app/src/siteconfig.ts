@@ -188,7 +188,7 @@ function undotHost(h: string): string {
 export function ruleFor(rules: SiteRules, target: string): SiteRule {
   const hostRaw = hostOf(target);
   if (!hostRaw) return {};
-  const host = undotHost(hostRaw); // #621: dotted spelling is the same host
+  const host = undotHost(hostRaw); // dotted spelling is the same host
   let best: string | null = null;
   for (const key of Object.keys(rules)) {
     const k = undotHost(key.toLowerCase());

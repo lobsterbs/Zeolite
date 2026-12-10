@@ -78,7 +78,7 @@ function parseToken(tok: string): TokenVerdict {
     return { ok: false, unverifiable: true };
   if (/^[a-z][a-z0-9+.-]*:$/i.test(tok)) {
     const scheme = tok.slice(0, -1).toLowerCase();
-    // #722: CSP3 scheme sources - http/https plus ws/wss.
+    // CSP3 scheme sources - http/https plus ws/wss.
     if (scheme === "http" || scheme === "https" || scheme === "ws" || scheme === "wss")
       return { ok: true, src: { k: "scheme", scheme } };
     return { ok: false, ignore: true };
