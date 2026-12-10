@@ -5505,8 +5505,25 @@ export function handleFetch(e: FetchEvent): void {
           }
 
           if (DOC_DESTS.has(dest) && (isHtml(resp) || respCt === "") && resp.body && !cdnCgiNative && dec.mode === "RewriteFallback") {
+            curStage = "UPSTREAM_RESPONSE";
+            // buffer first so a mid-body cut can retry
+            const bbD = await withLargeBodyGate(resp, () =>
+              boundedBodyWithMidbodyRetry(resp, refetchFinalHop, traceId, target));
             curStage = "REWRITE_STARTED";
             DIAG.stage(traceId, "REWRITE_STARTED", { url: target, message: "html rewrite stream wired" });
+            let docBody: ReadableStream<Uint8Array>;
+            if (bbD.over) {
+              netLogAnnotateRewrite(traceId, "doc-body-cap");
+              docBody = passthroughStream(null, bbD.head, bbD.rest);
+            } else {
+              const bytes = bbD.bytes;
+              docBody = new ReadableStream<Uint8Array>({
+                start(c) {
+                  if (bytes.byteLength > 0) c.enqueue(bytes);
+                  c.close();
+                },
+              });
+            }
             traceDecision({ subsystem: "rewriter", rule: "html", original: target, result: "streaming", resource: rtype, traceId });
 
             if (e.request.mode === "navigate") {
@@ -5526,7 +5543,7 @@ export function handleFetch(e: FetchEvent): void {
               outHeaders.set("content-type", utf8ContentType(respCt));
               return new Response(
                 rewriteStream(
-                  resp.body, finalDest ?? target, rule, csInject, respCt, rewriteDone, true, docSri, docMap,
+                  docBody, finalDest ?? target, rule, csInject, respCt, rewriteDone, true, docSri, docMap,
                   (vb) => pushVbase(e.clientId ?? "", e.resultingClientId ?? "", vb),
                   traceId,
                   cosmeticStyle,
@@ -5544,7 +5561,7 @@ export function handleFetch(e: FetchEvent): void {
               );
             }
 
-            const sniffReader = resp.body!.getReader();
+            const sniffReader = docBody.getReader();
             const { value: sniffHead } = await sniffReader.read();
             if (sniffHead && sniffsAsHtml(sniffHead)) {
               outHeaders.set("content-type", "text/html; charset=utf-8");

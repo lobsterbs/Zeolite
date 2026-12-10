@@ -22,6 +22,10 @@ vi.mock("../transform", async () => {
     rewriteJsBody: async (s: string) => s,
     workerPrelude: async () => "",
     rawFrom: () => null,
+    boundedBody: async (body: ReadableStream<Uint8Array> | null) => {
+      if (!body) return { over: false, bytes: new Uint8Array(0) };
+      return { over: false, bytes: new Uint8Array(await new Response(body).arrayBuffer()) };
+    },
   };
 });
 
