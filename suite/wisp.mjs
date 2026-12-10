@@ -33,9 +33,6 @@ export function wispSession(base) {
     let nextStream = 1;
     
     
-    // Guards the handshake: a socket that dies before CONTINUE(0) (server
-    // not listening yet, refused, or no /wisp/ route) must reject instead
-    // of leaving the promise pending forever.
     let settled = false;
     const handshakeTimer = setTimeout(() => {
       finishHandshake(new Error("wisp handshake timed out (no CONTINUE(0) within 5s)"));
@@ -88,11 +85,6 @@ export function wispSession(base) {
         ws.send(frame(T.CONNECT, sid, p));
         
         
-        // v2 flow control: the server's relay reader spends one credit
-        // per DATA packet it sends downstream, starting from zero. With
-        // no initial CONTINUE grant the relay deadlocks: the server
-        // waits for a grant while the client waits for data. Announce
-        // the client receive window up front.
         
         ws.send(frame(T.CONTINUE, sid, new Uint8Array([128, 0, 0, 0])));
         return stream;
@@ -113,9 +105,6 @@ export function wispSession(base) {
         ws.send(frame(T.INFO, 0, new Uint8Array([2, 1])));
       } else if (type === T.CONTINUE) {
         if (id === 0) finishHandshake(null, session);
-        // Per-stream grants from the server are the client's send
-        // window; probes send one small request per stream, so the
-        // initial grant is never exhausted. Nothing else to do.
         
       } else if (type === T.DATA) {
         
@@ -133,16 +122,11 @@ export function wispSession(base) {
       }
     });
     ws.addEventListener("close", () => {
-      // Session death closes every open stream (pending streamRequests
-      // resolve with whatever they collected; closeReason 0 = abnormal),
-      // and an unestablished session rejects instead of hanging.
       finishHandshake(new Error("wisp session closed before the handshake completed (server not listening, refused, or no /wisp/ route)"));
       for (const s of streams.values()) s._close(0);
     });
     ws.addEventListener("error", () => {
       
-      // Undici can deliver only an "error" event for a refused
-      // connection (no "close" follows); settle the handshake here too.
       finishHandshake(new Error("wisp session error before the handshake completed (server not listening or refused)"));
     });
   });

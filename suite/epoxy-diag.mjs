@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-/* Unconditional: epoxy resolves globalThis.WebSocket at call time. */
+
 const wsPkg = await import("ws");
 const RealWebSocket = wsPkg.WebSocket ?? wsPkg.default;
 
@@ -20,8 +20,7 @@ class LoggingWebSocket extends RealWebSocket {
 }
 globalThis.WebSocket = LoggingWebSocket;
 
-/* Keep in sync with stripEsmExports in
-   app/src/libcurl-transport-vendored.ts. */
+
 function stripEsmExports(src, metaUrl) {
   return src
     .replace(/\bexport\s+default\s+/g, "")
@@ -53,7 +52,7 @@ const check = (name, cond, detail = "") => {
 const withTimeout = (p, ms, what) =>
   Promise.race([p, new Promise((_res, rej) => setTimeout(() => rej(new Error(what + " timeout")), ms))]);
 
-/* --- deterministic fixtures (no live-site flake) --- */
+
 const fixture = createServer((req, res) => {
   if (req.url === "/ok") {
     res.writeHead(200, { "content-type": "text/plain", "x-custom": "zeolite-epoxy-gate" });
@@ -183,7 +182,7 @@ const redir = await client.fetch(FIXTURE + "/redir", { method: "GET", redirect: 
 check("302 surfaces unfollowed", redir.status === 302, "status " + redir.status);
 check("location surfaces", String(rawHeader(redir.rawHeaders, "location")) === FIXTURE + "/ok", JSON.stringify(redir.rawHeaders));
 
-/* --- 4. full-build-only websocket round-trip --- */
+
 const wsResult = await new Promise((resolve) => {
   const state = { opened: false, echoed: null };
   let sock = null;

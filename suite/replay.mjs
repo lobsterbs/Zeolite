@@ -93,7 +93,7 @@ for (const req of session.requests ?? []) {
 
 wisp.close();
 
-/* Artifact contract: ws events direction-only, cookies shape-only. */
+
 const WS_KINDS = new Set(["open", "error", "tx", "rx", "upgrade", "close"]);
 const wsIssues = [];
 for (const ev of session.websockets ?? []) {

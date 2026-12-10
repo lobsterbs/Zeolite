@@ -1,34 +1,13 @@
 name: transport-gate
 
-# CI gate for the vendored libcurl transport seam (issue #11 and its
-# fix). CI runs no browser by design, so this is the only place the
-# wasm transport is exercised end to end: the real
 # @mercuryworkshop/libcurl-transport 2.0.6 bundle connects to a local
-# zeolite-server wisp endpoint. Unpatched, craigslist's close-delimited
-# empty-body 302 dies with curl error 56 before any response object
-# exists; with the engine's runtime patch
-# (app/src/libcurl-transport-vendored.ts) the 302 must surface. The run
-# fails if the seam regresses. Keep in sync with
-# suite/transport-diag.mjs.
-#
-# The epoxy leg (issue #64) gates the vendored epoxy-tls FULL build the
-# same way (suite/epoxy-diag.mjs): fetch parity against deterministic
-# loopback fixtures (byte-exact body, both Set-Cookie pairs off
-# rawHeaders, an unfollowed 302) and the full-build-only websocket
-# round-trip.
 
-# ponytail: push trigger removed 2026-10-05 — the account is throttled to ~1-2
-# concurrent runners, so running this alongside the 5-job ci workflow queue-cancels
-# everything at 15 min. It just passed on 56df362; run manually when the transport
-# seam (libcurl-transport-vendored.ts or zeolite-server) changes.
 on:
   workflow_dispatch:
 
 jobs:
   diag:
     runs-on: ubuntu-latest
-    # A wedged transport must fail in minutes, not hang the job for
-    # an hour behind emscripten's kept-alive event loop.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -37,12 +16,6 @@ jobs:
       - name: Build zeolite-server
         run: cargo build -p zeolite-server --release
       - name: Start zeolite-server
-        # ZL_TEST_ALLOW_PRIVATE_DESTS=1 + ZL_TEST_EGRESS=1: the
-        # two-key test-only policy escape hatch
-        # (crates/zeolite-server/src/policy.rs, #213), same as the
-        # nightly compat suite. The epoxy leg fixtures live on
-        # loopback, so the wisp relay must reach 127.0.0.1 during the
-        # gate run only.
         run: |
           ZL_TEST_ALLOW_PRIVATE_DESTS=1 ZL_TEST_EGRESS=1 PORT=6002 ./target/release/zeolite-server > server.log 2>&1 &
           for i in $(seq 1 30); do

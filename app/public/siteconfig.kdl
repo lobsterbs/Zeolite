@@ -1,52 +1,9 @@
-// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
-// Compat-suite failures become rules here, never hardcoded branches.
 
-// #456 Wave 2 / #432: the play2048.co SPA router reads
-// location.pathname, route-matches against the engine query shape and
-// serves its own 404 on the correct URL (LegacyUnforgeable-location
-// class). Hybrid pre-execution location rewrite enabled for this
-// origin only (reads-only shim, bounded, fail-open); every other
-// origin keeps the legacy mode. Scoreboard nightly validation of this
-// rule is pending; remove or extend per that evidence.
 
 site "play2048.co" {
   location-rewrite "hybrid"
 }
 
-// #725: Google sign-in binds the page origin into its BotGuard
-// attestation and batchexecute RPC bodies; the engine-origin
-// location view is the convicted MI613e(13) lane (evidence:
-// #714). Virtual-origin location reporting for this origin only:
-// the __zl origin members report accounts.google.com
-// (worker-delivered, fail-closed), every other origin keeps the
-// native view.
-//
-// #726 run 24: eval-shim disarmed again. The run-23 scoped
-// re-arm still broke the operator's identifier page UI (label
-// overlap, dead submit, zero console rows), so the arm/disarm
-// correlation on the live environment is 2-for-2 both ways.
-// Local exoneration could not reproduce it: fresh-load and
-// warm-profile lanes with the exact shipped seam set (and even
-// a forced page-wide eval Proxy) wire the UI, and the
-// operator's exact boq-identity bundle plus the identifier
-// inline scripts parse clean through the live renamer (only
-// the intended location virtualization differs). The seams
-// share this one key, so the next discriminator is a per-seam
-// bisect (split keys, one seam at a time, operator rerun
-// each); the bscframe sentinel scoping machinery stays in the
-// code, inert while this key reads "off".
-//
-// #708 run 28 bisect step 1+2: the key is now split. The renamer
-// warmup (__zlRG publish, behaviorally inert alone) and the
-// bscframe-sentinel-only eval Proxy are armed via their own keys;
-// the page-wide eval-shim key stays "off", so the TrustedScript,
-// Function and script-text lanes - the run-23/24 UI-break suspects -
-// remain disarmed. The Proxy can only install in the /_/bscframe
-// sentinel document (transform hard-ANDs bscframeDoc), never in the
-// identifier page realm. The legacy engine passes sign-in on the same IP with
-// a full per-realm rewrite incl. bscframe; run-28 live evidence shows
-// the bscframe realm reading the engine origin on every native/eval
-// location read while this key was off.
 
 site "accounts.google.com" {
   location-origin "virtual"
@@ -70,57 +27,17 @@ site "accounts.google.com" {
   eval-shim-proxy "off"
   // #726/#708 (reference wrap parity): the rewriter wraps bare
   
-  // direct eval call sites at serve time, eval(a, ...rest) ->
-  // eval(__zlRG(a), ...rest). The call stays a DIRECT eval (local
-  // scope kept - the botguard VM evals generated programs that
-  // read local bindings); the page's fail-closed __zlRG (the
-  // bootstrap's synchronous identity stub, then the evalrw wasm
-  // renamer) renames the program's location reads at runtime, and
-  // the /_/bscframe sentinel document gets the __zlAnc stand-in so
-  // bare top/parent reads rename to it instead of throwing
-  // SecurityError. Shadowed eval bindings, member callees
-  // (window.eval), sequence callees ((0, eval)) and optional calls
-  // stay native.
   
   eval-rewrite "on"
-  // #714 token-diff: the identifier page's ds:5 AF_initDataCallback
-  // jsdata carries the accounts.youtube.com/accounts/CheckConnection
-  // handshake URL as a string literal with JSON-style escapes
-  // (pmpo\u003d...). The literal pass keeps any escaped literal
-  // verbatim, so the page's ZVfTqd postMessage handler compares the
-  // hidden iframe's event.origin (the engine origin the runtime
-  // frame seam commits at) against the unrewritten accounts.youtube.com
-  // URL and drops the reply; MI613e then sends args[23][0] = ""
-  // where an accepted flow sends "youtube:<n>". Arming this key makes
-  // the literal unescape before its URL probe and route to the same
-  // engine-origin view the frame commits at, so the origin comparison
-  // matches. Scoped to this site; every other origin keeps the
-  // verbatim bail byte-identical.
   
   
   
   
   
   js-literal-unescape "on"
-  // #wave2 row 10: import.meta.url in module bodies reads the
-  // destination origin (accounts.google.com) over the real path
-  // instead of the engine-origin virtual URL; every other origin
-  // keeps the host-opaque engine-origin shape.
   import-meta-origin "virtual"
-  // #714 gsign-b10 (raw-identity parity): cross-frame
-  // identity goes raw. contentWindow returns the real child window
-  // (its own postMessage slot carries the virtual-targetOrigin
-  // rewrite), window.parent stays native, and the vorigin relabel
-  // keeps ev.source raw. This is the legacy final state the May
-  // 2026 botguard fix converged on: the VM's frame-graph identity
-  // checks (ev.source === contentWindow, parent/self chains, function
-  // identity through the frame graph) run against native objects
-  // with no minted proxy in between.
   
   raw-frame-identity "on"
-  // #wave2 rows 11/12: relabel engine-route performance entry names
-  // and Error stack script URLs to virtual URLs in this realm;
-  // default off everywhere else.
   
   perf-stack "on"
 }
@@ -130,11 +47,6 @@ site "x.com" {
   
   
   
-  // #745: the keyed literal split routes mint a different string
-  // for a JS URL literal than the html attribute pass mints for the
-  // same destination; the boot loader compares the two and never
-  // injects the entry bundle when they differ (black screen, login
-  // shell never hydrates). Keep literals whole-token here.
   js-literal-split "off"
   
   // #812 (pin 317): the virtual arms shipped for this site split the
@@ -151,10 +63,6 @@ site "x.com" {
   
   
   location-origin "native"
-  // #812 (pin 317): same split as location-origin. Relabeled perf
-  // entry names and stack script URLs disagree with the unrenamed
-  // seams the castle SDK also samples, so keep the native entry
-  // names and let the surface stay one shape.
   
   
   perf-stack "off"
@@ -166,12 +74,6 @@ site "x.com" {
   // framed too and its flow lands the captcha tier, so report the
   // honest framed state instead of folding the computed read.
   antiframe-computed "off"
-  // #812: the jetfuel passkey component's ceremony for rpId x.com
-  // always throws SecurityError in the pane (real origin is the
-  // engine origin). That routes to its popup bridge and onError and
-  // resets the form. The hook turns that one error into the
-  // NotAllowedError a dismissed prompt gives, so the flow falls
-  // through to the password step.
   
   
   
@@ -196,14 +98,6 @@ site "creepjs.org" {
   literal-rewrite "off"
 }
 
-// #744 (poki.com/en/g/chess-pro): the client chunks compute
-// window.context.page.type by regex-testing a location-derived URL
-// against the FULL href, and the read rides a non-identifier receiver
-// ((0,l.A)().location.href) that the #235 renamer now re-targets to
-// the locmap dispatch key. The #725 virtual-origin lane must be armed
-// for this origin too, so the dispatched read sees
-// https://poki.com/en/g/chess-pro and page.type resolves "game"
-// (poki-sdk.js loads) instead of "category".
 
 site "poki.com" {
   location-origin "virtual"
@@ -211,15 +105,6 @@ site "poki.com" {
 
 site "login.live.com" {
   
-  // #811: the MSA login doc inline boot script prefix-checks the
-  // brs preload href against ServerData.loader.cdnRoots before it
-  // injects the main bundle. The href side already stays
-  // provider-direct (the html brs special case), but the literal
-  // pass mints the origin-only cdnRoots strings into engine
-  // routes, the check fails, the script throws "Invalid BrsConfig
-  // URL" and the React app never mounts (white page, zero console
-  // errors). The whole-token arm keeps origin-only literals
-  // verbatim; full URLs still route.
   
   js-literal-split "off"
 }
