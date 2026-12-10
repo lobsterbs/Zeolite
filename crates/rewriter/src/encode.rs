@@ -288,11 +288,7 @@ fn normalize_tail(tail: &str) -> String {
 }
 
 pub fn resolve(url: &str, base: &str) -> String {
-    // WHATWG normalization: remove all ASCII tabs and
-
-    // The browser's URL parser does this before anything else;
-
-    // string than the one the fetch actually reaches.
+    // mirror the browser parser: strip tabs and newlines first
     let url: String = url
         .chars()
         .filter(|c| !matches!(*c, '\t' | '\n' | '\r'))

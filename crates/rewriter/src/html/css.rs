@@ -46,9 +46,6 @@ impl CssRewriter {
                 }
                 out
             }
-            // The retained tail starts at `hold`, preceded by
-
-            // consumes nothing and keeps the carried byte.
             (out, Some(hold)) => {
                 if hold > 0 {
                     self.prev = Some(data.as_bytes()[hold - 1]);
@@ -145,7 +142,7 @@ fn scan(
         }
         if b == b'u' || b == b'U' {
             let rest = &data[i..];
-            // Fewer than four bytes left, a case-insensitive prefix of
+            // partial "url(" prefix: more data may complete the token
 
             if !final_scan
                 && rest.len() < 4
@@ -780,9 +777,7 @@ mod tests {
         assert_eq!(out, "@import '[y.css]' screen;");
         let out = rewrite_stylesheet("@import url(z.css) print;", &enc);
         assert_eq!(out, "@import url('[z.css]') print;");
-        // Escape inside an import string. The re-emitted string keeps
-
-        // the url() string pass does.
+        // escaped quotes survive re-emission, like the url() pass
         let out = rewrite_stylesheet("@import \"a\\\"b.css\";", &enc);
         assert_eq!(out, "@import \"[a\\\"b.css]\";");
     }

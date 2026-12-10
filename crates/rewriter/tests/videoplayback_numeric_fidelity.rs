@@ -73,9 +73,6 @@ fn js_body_pass_preserves_videoplayback_numeric_fields_byte_wise() {
     rw.set_base("https://www.youtube.com/watch?v=nYxC9j1Bnrw");
     let out = rw.rewrite_js_body(&fixture);
 
-    // 1. The \u003d-mixed literal is left completely verbatim (json_unescape
-
-    //    byte-identical, including expire == mt and the pointless dur.
     assert!(
         out.contains(&format!("\"{ANOMALOUS_ESCAPED}\"")),
         "anomalous escaped literal must stay byte-identical, out:\n{out}"
@@ -135,7 +132,6 @@ fn html_document_pass_preserves_player_numeric_fields_byte_wise() {
         );
     }
 
-    // visible) - the rewrite is alive, not skipped wholesale.
     assert!(
         out.contains("https://engine.example/j/"),
         "document must still route script srcs:\n{out}"

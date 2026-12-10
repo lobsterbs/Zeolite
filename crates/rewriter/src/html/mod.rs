@@ -490,8 +490,7 @@ impl Rewriter {
     }
 
     fn enc_route(&self, url: &str, literal: bool, script: bool) -> String {
-        // funnel (attrs, srcset, ping, style, JS literals, script
-
+        // attrs, srcset, ping, style, JS literals and scripts funnel here
         let pass: &'static str = if script {
             "script-src"
         } else if literal {
@@ -552,8 +551,7 @@ impl Rewriter {
                 return abs;
             }
         }
-        // Fragments are client-side only (SVG sprite symbol selection,
-
+        // fragments stay client-side (SVG sprite symbol selection)
         let (bare, frag) = match abs.split_once('#') {
             Some((b, f)) => (b.to_string(), format!("#{}", f)),
             None => (abs, String::new()),
@@ -1435,8 +1433,7 @@ impl Rewriter {
             }
         }
 
-        // gets loading=\"lazy\", so off-screen images defer until
-
+        // injected lazy loading defers off-screen images
         if self.cfg.lazy_images && name == "img" && !has_loading {
             out.push_str(" loading=\"lazy\"");
         }
@@ -1562,9 +1559,7 @@ fn tag_self_closed(raw: &str) -> bool {
 }
 
 fn is_raw_tag(tag: &str) -> bool {
-    // RCDATA (title, textarea) and RAWTEXT (iframe, noembed,
-
-    // sees. Raw state emits their content verbatim.
+    // RCDATA/RAWTEXT tags: emit their content verbatim
     matches!(
         tag,
         "script" | "style" | "title" | "textarea" | "iframe" | "noembed" | "xmp"
@@ -1714,8 +1709,6 @@ fn next_attr(s: &str, fold_slash: bool) -> Option<Attr> {
     if trimmed.is_empty() || trimmed.starts_with('>') || trimmed.starts_with("/>") {
         return None;
     }
-
-    // parity); it never joins the name, so '<img/src=...>' rewrites
 
     // fold_slash = false for close tags.
     let sep = usize::from(fold_slash && trimmed.starts_with('/'));
@@ -2222,9 +2215,7 @@ fn decode_entities(s: &str) -> String {
 fn format_attr(name: &str, value: &str, quote: Option<char>) -> String {
     let name = name.trim_end();
 
-    // and escape angle brackets on emit.
-
-    // forces quoting (the quoted branches re-escape it).
+    // values re-escape angle brackets; embedded quotes force quoting
     let needs_quote = value
         .chars()
         .any(|c| c.is_ascii_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '=' | '&'));
@@ -2703,7 +2694,6 @@ mod tests {
 
     #[test]
     fn raw_pass_generic_tag_close() {
-        // and still ends at its own close tag.
         let mut r = Rewriter::new(cfg());
         let big = "w".repeat(RAW_PASS_CAP + 10);
         let mut out = String::new();
@@ -2818,8 +2808,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn uppercase_script_close_ends_the_script() {
-        // marker ASCII case-insensitively); with a lowercase-only
-
         let base = "https://demo.example/app.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -2977,9 +2965,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn svg_use_refs_rewrite_and_fragments_stay_client_side() {
-        // `<use href>` carries an external sprite reference; without the
-
-        // and every icon built from the sprite disappears.
+        // external sprite refs must rewrite or the icons disappear
         let base = "https://example.com/app/page.html";
         let mut r = Rewriter::new(cfg());
         r.set_base(base);
@@ -3319,9 +3305,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn target_host_bound_routes_unwrap_instead_of_rewrapping() {
-        // bound to the TARGET host (https://google.com/zl/<b64>) which
-
-        // innermost destination.
+        // target-host-bound routes unwrap to the innermost destination
         let c = RewriteConfig {
             origin: "https://proxy.example".into(),
             codec: Codec::Base64Url {
@@ -3665,9 +3649,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn base_href_switches_the_folding_base() {
-        // after <base href>, relative URLs fold against
-
-        // rewritten, and only the first base counts.
+        // <base href> switches the folding base; first base wins
         let base = "https://example.com/dir/page.html";
         let enc = |u: &str| cfg().encode_url(&resolve(u, "https://cdn.example.com/assets/"));
         let mut r = Rewriter::new(cfg());
@@ -4673,9 +4655,7 @@ document.write('<script src=x></script>');
 
     #[test]
     fn split_head_tag_injects_bootstrap_before_scripts() {
-        // "<he" + "ad>" recognizes the completed head; the
-
-        // page's scripts.
+        // split head tag: bootstrap lands before the page's scripts
         let mut r = Rewriter::new(RewriteConfig::default());
         r.set_base("https://example.com/");
         let a = r.process("<he");
@@ -4777,7 +4757,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn partial_comment_open_waits_for_more_input() {
-        // of the comment unrewritten.
         let mut r = Rewriter::new(cfg());
         r.set_base("https://example.com/");
         let a = r.process("<!");
@@ -4852,9 +4831,6 @@ document.write('<script src=x></script>');
 
     #[test]
     fn svg_self_closed_blocked_script_keeps_document() {
-        // in SVG/MathML foreign content a self-closed script is
-
-        // of stalling raw-text mode and draining past the cap.
         let c = RewriteConfig {
             block_hosts: vec!["ads.example".into()],
             ..cfg()
@@ -4951,9 +4927,7 @@ document.write('<script src=x></script>');
     }
     #[test]
     fn userinfo_url_literals_stay_verbatim() {
-        // a Sentry DSN is URL-shaped configuration parsed by
-
-        // browser-owned fetch URL in the same bundle still routes.
+        // userinfo URLs are config, not requests; real fetch URLs route
         let r = Rewriter::new(cfg());
         let dsn = "https://abc123@o456.ingest.sentry.io/42";
         let js = format!(

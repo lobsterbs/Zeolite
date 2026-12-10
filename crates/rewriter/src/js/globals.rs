@@ -163,7 +163,7 @@ pub(crate) fn rewrite_with_reason_frame(
         || js.contains("domain")
         || (js.contains("document") && js.contains("URL"))
 
-        // path: there the bare reads stay native).
+        // sentinel path: bare reads stay native
         || ((!frame || sentinel) && (js.contains("top") || js.contains("parent"))))
     {
         return (js.to_string(), "no-candidate");
@@ -205,7 +205,6 @@ fn collect(js: &str, frame: bool, sentinel: bool) -> Option<Vec<(usize, usize, &
     let built = SemanticBuilder::new().build(&program);
     let semantic = built.semantic;
 
-    // the same time.
     let mut aliases: HashSet<SymbolId> = HashSet::new();
     let mut ac = AliasCollector {
         sem: &semantic,
@@ -477,7 +476,7 @@ impl<'a, 's> Visit<'a> for Walker<'a, 's> {
                 }
             }
 
-            // breakout. Both sides must be window identities (bare
+            // buster breakout: both sides must be window identities
             AstKind::BinaryExpression(b)
                 if !self.frame
                     && matches!(b.operator.as_str(), "==" | "===" | "!=" | "!==")
@@ -1149,9 +1148,6 @@ mod tests {
 
     #[test]
     fn computed_folded_keys_rename() {
-        // an obfuscated bracket read ('loc'+'ation') folds to
-
-        // skips a body with no location-family token at all).
         assert_eq!(
             rw("var p = location.href; var q = window['loc'+'ation'];"),
             "var p = __zl.href; var q = __zl;"
@@ -1213,16 +1209,12 @@ mod tests {
 
     #[test]
     fn fully_split_only_body_stays_behind_the_token_fast_path() {
-        // is fully split (no location-family token anywhere): the
-
-        // split-only probe body keeps that documented residual.
         let js = "var q = window['loc'+'ation'].hostname;";
         assert_eq!(rw(js), js);
     }
 
     #[test]
     fn optional_chaining_renames() {
-        // the rest of the chain intact.
         assert_eq!(rw("var p = window?.location;"), "var p = __zl;");
         assert_eq!(rw("var p = location?.pathname;"), "var p = __zl?.pathname;");
         assert_eq!(rw("var p = window?.location?.href;"), "var p = __zl?.href;");
@@ -1309,9 +1301,6 @@ mod tests {
 
     #[test]
     fn eval_call_sites_wrap_the_first_argument_only() {
-        // #726/#708 (reference wrap parity): a bare direct eval
-
-        // argument is wrapped, the rest untouched.
         let e = rewrite_eval_calls;
         assert_eq!(e("eval(a);"), "eval(__zlRG(a));");
         assert_eq!(e("eval(a, b, c);"), "eval(__zlRG(a), b, c);");
@@ -1355,8 +1344,6 @@ mod tests {
 
     #[test]
     fn eval_wrap_output_still_parses_and_composes() {
-        // and compose with the location renames: the globals pass
-
         let src = "var p = location.pathname; var r = eval('location.pathname');";
         let renamed = rw(src);
         assert_eq!(
@@ -1429,9 +1416,6 @@ var o = window.location.origin;",
             rw("var o = s['location'].origin;"),
             "var o = s[Symbol.for(\"__zlLocation\")].origin;"
         );
-        // the folded key needs a location-family token elsewhere in
-
-        // (the documented prefilter residual).
         assert_eq!(
             rw("var p = location.href; var o = s['loc'+'ation'].origin;"),
             "var p = __zl.href; var o = s[Symbol.for(\"__zlLocation\")].origin;"
@@ -1554,8 +1538,6 @@ var o = window.location.origin;",
             rws("if (parent.location === location) {}"),
             "if (__zlAnc.location === __zl) {}"
         );
-        // the outer .location on window.top is a non-identifier
-
         assert_eq!(
             rws("if (window.top.location === self.location) {}"),
             "if (__zlAnc[Symbol.for(\"__zlLocation\")] === __zl) {}"
@@ -1625,9 +1607,6 @@ mod origin_tests {
 
     #[test]
     fn bracket_and_folded_origin_keys_rename() {
-        // bscframe row 4: window['origin'] / window['ori'+'gin'] are
-
-        // path even when the body carries no other candidate.
         assert_eq!(
             rewrite_globals("var o = window['origin'];"),
             "var o = __zl.origin;"
@@ -1723,9 +1702,6 @@ mod origin_tests {
         assert!(out.contains("if(self===self)"), "guard not folded: {out}");
         assert!(!out.contains("e.self===e.top"), "guard survived: {out}");
         assert!(out.contains("self.zl_antiframe=s"), "write not sunk: {out}");
-        // the read half keeps its dispatch re-target (locmap resolves
-
-        // native location fail-closed when no entry route installed).
         assert!(
             out.contains("e.self[Symbol.for(\"__zlLocation\")].href"),
             "read lost dispatch: {out}"

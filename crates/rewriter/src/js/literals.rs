@@ -107,11 +107,7 @@ fn rewrite_literals(
         };
         if qi < 3 && !dead[qi] {
             let q = c as char;
-            // a template literal is ONE token, substitutions
-
-            // template text must not restart the scanner and
-
-            // scanner bailed on '${', which did exactly that.
+            // template text is one token; '${' must not restart scanning
             let close = if q == '\u{60}' {
                 find_template_end(&js[i + 1..])
             } else {
@@ -283,7 +279,7 @@ pub(crate) fn regex_allowed(
         b"await",
     ];
 
-    // obj.do), never one of these keywords.
+    // trailing keywords count only outside member access
     if !word_member && KEYWORDS.contains(&last_word) {
         return true;
     }
@@ -344,9 +340,7 @@ fn looks_like_url(s: &str) -> bool {
     if t.contains(' ') {
         return false;
     }
-    // A userinfo-bearing URI can be application configuration (for example,
-
-    // corrupts parsers before a browser-owned request is ever made.
+    // userinfo URLs are often config strings, not requests
     let authority = t
         .split_once("://")
         .map(|(_, rest)| rest)
@@ -370,9 +364,7 @@ fn looks_like_url(s: &str) -> bool {
             return false;
         }
     }
-    // A bare scheme fragment ("http://", "https://", "ws://",
-
-    // the runtime request seams see the fully-built absolute URL.
+    // bare scheme fragments are concatenation prefixes, not URLs
     if lower == "http://" || lower == "https://" || lower == "ws://" || lower == "wss://" {
         return false;
     }
@@ -704,7 +696,6 @@ mod tests {
 
     #[test]
     fn regex_after_await_keeps_its_quotes() {
-        // string, which breaks the pattern.
         let js = "x = async () => await /'http:\\/\\/a.com'/.test(a);";
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert_eq!(out, js);
@@ -821,9 +812,6 @@ mod tests {
 
     #[test]
     fn module_specifiers_route() {
-        // static, dynamic and export-from specifiers route when
-
-        // consumed so the literal pass never double-processes them.
         let js = r#"import './a.js'; import b from "../b.js"; import("/root.js"); export {x} from 'https://cdn.example.com/m.js';"#;
         let out = rewrite_script(js, &|u| format!("[{}]", u));
         assert!(out.contains(r"'[./a.js]'"), "{}", out);

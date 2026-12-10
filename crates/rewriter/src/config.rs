@@ -92,9 +92,7 @@ impl RewriteConfig {
             }
             Codec::PathMirror => local.strip_prefix("/m/")?,
         };
-        // Mirror tails carry the destination verbatim, query included:
-
-        // first '?' or '#'.
+        // mirror tails carry the destination verbatim, query included
         match &self.codec {
             Codec::Base64Url { .. } | Codec::Keyed { .. } => {
                 crate::encode::decode_tail(&self.codec, rest)

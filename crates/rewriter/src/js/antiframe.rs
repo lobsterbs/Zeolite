@@ -10,15 +10,12 @@ pub fn antiframe_frame(js: &str) -> String {
 
 fn antiframe_opts(js: &str, frame: bool) -> String {
     let mut s = replace_bound(js, "window.self", "self");
-    // window.top.location keeps the location pipeline below
-
+    // protect the location read from the window.top fold below
     s = replace_bound(&s, "window.top.location", "top.location");
     s = replace_bound(&s, "window.top", "window");
     s = replace_bound(&s, "window.parent", "parent");
 
-    // any comparison between top, parent, self and window becomes
-
-    // body never runs).
+    // bust comparisons fold to self; the buster never runs
     let fold = may_fold(&s);
     for a in ["top", "parent", "window", "self"]
         .into_iter()
@@ -57,8 +54,7 @@ fn top_key_idents(js: &str) -> Vec<String> {
     let mut cands: Vec<String> = Vec::new();
     let mut i = 0;
     while i + 5 < b.len() {
-        // IDENT='top' / IDENT="top" / IDENT=`top`: the char before
-
+        // match IDENT='top' shapes; walk back to the ident start
         if i > 0
             && is_ident(b[i - 1])
             && b[i] == b'='
@@ -277,7 +273,7 @@ struct LexState {
     word: [u8; MAX_KEYWORD],
     wlen: usize,
     w_member: bool,
-    // paren-stack of header keywords (if/while/for/with), same
+    // paren-stack of header keywords, mirrors literals.rs
     paren_hdr: Vec<bool>,
     last_paren_hdr: bool,
 }
@@ -304,9 +300,7 @@ impl LexState {
         if run.len() <= MAX_KEYWORD {
             self.word[..run.len()].copy_from_slice(run);
             self.wlen = run.len();
-            // (literals.rs): last_sig is still the sig BEFORE
-
-            // keyword.
+            // last_sig not yet updated: '.' means member access
             self.w_member = self.last_sig == b'.';
         } else {
             self.wlen = 0;
@@ -596,7 +590,6 @@ mod tests {
 
     #[test]
     fn apostrophe_in_comment_does_not_stop_folding() {
-        // after it still folds and the navigation still sinks.
         let out = antiframe("// don't touch\nif (top != self) top.location = location;");
         assert!(out.contains("self.zl_antiframe = location"), "got: {out}");
         assert!(!out.contains("top.location"), "got: {out}");

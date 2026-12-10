@@ -194,9 +194,7 @@ mod tests {
 
     #[test]
     fn srcset_data_urls_keep_commas() {
-        // "candidates" "data:image/png;base64,iVBORw0KGgoAAA 1x" and
-
-        // descriptor. The spec keeps the whole non-whitespace run.
+        // data URL commas belong to the URL, not the descriptor
         let out = rewrite_srcset("data:image/png;base64,iVBORw0KGgoAAA 1x, b.png 2x", &|u| {
             format!("[{}]", u)
         });
@@ -207,16 +205,12 @@ mod tests {
     fn srcset_spec_separator_shapes() {
         let enc = |u: &str| format!("[{}]", u);
 
-        // descriptor token's tail.
         assert_eq!(
             rewrite_srcset("a.png 1x,b.png 2x", &enc),
             "[a.png] 1x, [b.png] 2x"
         );
 
-        // comma (exactly how the browser reads it).
         assert_eq!(rewrite_srcset("a.png,b.png", &enc), "[a.png,b.png]");
-
-        // srcset attribute, step "url ends with comma").
         assert_eq!(rewrite_srcset("a.png, b.png", &enc), "[a.png], [b.png]");
         assert_eq!(
             rewrite_srcset("a.png,, b.png 2x", &enc),
