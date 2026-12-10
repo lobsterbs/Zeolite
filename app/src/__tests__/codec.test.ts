@@ -116,6 +116,7 @@ describe("isEngineAsset", () => {
       "/devtools.js",
       "/index.html",
       "/rewriter_wasm_bg.wasm",
+      "/rewriter_wasm.js",
     ]) {
       expect(isEngineAsset(p)).toBe(true);
     }

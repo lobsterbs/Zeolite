@@ -1037,3 +1037,44 @@ describe("#714 gsign-b6: sentinel-realm TrustedScript lanes", () => {
     expect(calls[0][0]).toBe(arg);
   });
 });
+
+describe("sentinel native Location virtualization", () => {
+  function makeLocWin() {
+    const proto: Record<string, unknown> = {};
+    Object.defineProperty(proto, "href", {
+      configurable: true,
+      get: () => "https://engine.test/zl/x",
+    });
+    Object.defineProperty(proto, "origin", {
+      configurable: true,
+      get: () => "https://engine.test",
+    });
+    const w: Record<string, unknown> = {
+      eval: (s: unknown) => s,
+      document: { currentScript: { src: "https://engine.test/zlsw/bootstrap.js" } },
+      Location: { prototype: proto },
+      __zl: {
+        href: "https://accounts.google.com/_/bscframe",
+        origin: "https://accounts.google.com",
+        ancestorOrigins: { length: 0 },
+      },
+    };
+    return { w, proto };
+  }
+
+  it("sentinel on redefines Location.prototype reads to the virtual view", () => {
+    const { w, proto } = makeLocWin();
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on", "on", "on");
+    const loc = Object.create(proto) as { href: string; origin: string };
+    expect(loc.href).toBe("https://accounts.google.com/_/bscframe");
+    expect(loc.origin).toBe("https://accounts.google.com");
+  });
+
+  it("sentinel off leaves Location.prototype native", () => {
+    const { w, proto } = makeLocWin();
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on", "on", "off");
+    const loc = Object.create(proto) as { href: string; origin: string };
+    expect(loc.href).toBe("https://engine.test/zl/x");
+    expect(loc.origin).toBe("https://engine.test");
+  });
+});

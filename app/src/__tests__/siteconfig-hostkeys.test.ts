@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { parseKdl } from "../kdl";
 import { rulesFromNodes, ruleFor } from "../siteconfig";
 
@@ -63,5 +64,17 @@ describe("siteconfig eval-shim key (#726 run 18)", () => {
     expect(rules["split.example"]?.evalShim).toBeUndefined();
     expect(rules["bad.example"]?.evalShimRenamer).toBeUndefined();
     expect(rules["bad.example"]?.evalShimProxy).toBeUndefined();
+  });
+});
+
+describe("shipped siteconfig.kdl", () => {
+  it("arms the sentinel-scoped eval proxy for accounts.google.com", () => {
+    const kdl = readFileSync(new URL("../../public/siteconfig.kdl", import.meta.url), "utf8");
+    const rules = rulesFromNodes(parseKdl(kdl));
+    const r = rules["accounts.google.com"];
+    expect(r?.evalShim).toBe("off");
+    expect(r?.evalShimProxy).toBe("on");
+    expect(r?.evalShimRenamer).toBe("on");
+    expect(r?.evalRewrite).toBe("on");
   });
 });

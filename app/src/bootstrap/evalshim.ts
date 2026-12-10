@@ -159,6 +159,46 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
   }
 }
 
+function installSentinelLocation(w: Record<string, unknown>): void {
+  try {
+    const LP = (w as { Location?: { prototype?: Record<string, unknown> } }).Location
+      ?.prototype;
+    if (!LP) return;
+    const view = (): Record<string, unknown> | null => {
+      const z = (w as { __zl?: Record<string, unknown> }).__zl;
+      return z && typeof (z as { href?: unknown }).href === "string" ? z : null;
+    };
+    const keys = [
+      "href", "origin", "protocol", "host", "hostname", "port",
+      "pathname", "search", "hash", "ancestorOrigins",
+    ];
+    for (const k of keys) {
+      let nat: ((...a: unknown[]) => unknown) | undefined;
+      try {
+        const d = Object.getOwnPropertyDescriptor(LP, k);
+        if (d && typeof d.get === "function") nat = d.get as (...a: unknown[]) => unknown;
+      } catch {
+      }
+      try {
+        Object.defineProperty(LP, k, {
+          configurable: true,
+          enumerable: true,
+          get(this: unknown) {
+            const z = view();
+            if (z && Object.prototype.hasOwnProperty.call(z, k)) {
+              const v = z[k];
+              if (v !== undefined) return v;
+            }
+            return nat ? nat.call(this) : undefined;
+          },
+        });
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+
 const RENAME_TOKENS =
   /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
 
@@ -375,6 +415,7 @@ export function applyEvalShim(
   }
 
   if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w, ancPath);
+  if (evalSentinel === "on") installSentinelLocation(w);
   if (evalProxy !== "on") return;
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {

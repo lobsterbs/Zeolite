@@ -6,8 +6,8 @@ site "accounts.google.com" {
   location-origin "virtual"
   eval-shim "off"
   eval-shim-renamer "on"
-  // Proxy wrap breaks closure scope; AST wrap keeps eval direct
-  eval-shim-proxy "off"
+  // sentinel realm only; page realm keeps AST wrap
+  eval-shim-proxy "on"
   eval-rewrite "on"
   js-literal-unescape "on"
   import-meta-origin "virtual"

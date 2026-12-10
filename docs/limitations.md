@@ -405,6 +405,20 @@ rel=preload link beside the module chain), but a mint that still
 beats the wasm init fail-closes to native PERMANENTLY - the
 minted object never passes the seam again.
 
+2026-12-10 (run 30): the split keys are now armed for
+accounts.google.com. eval-shim-proxy on reaches the /_/bscframe
+sentinel realm through the transform hard-AND, so the eval Proxy, the
+TrustedScript createPolicy wrap, and the ancestor stand-in install
+there only; page realms stay on the AST eval-rewrite lane. Two
+renamer delivery gaps closed at the same time: /rewriter_wasm.js is an
+engine asset (request passthrough plus flat-asset recovery), and flat
+recovery tries the engine origin for engine-asset paths, so the
+renamer glue loads from the virtual origin instead of 404ing (flat
+asset recovery miss). The sentinel realm also virtualizes native
+Location.prototype reads (getters delegate to the __zl view with a
+native fallback, ancestorOrigins stays the empty list), closing the
+last native location read the bg VM could observe in that realm.
+
 #714 frame-ancestor view: the split-origin deployment (shell on
 the embedder origin, pane on the engine origin) leaves one
 page-visible topology difference against the legacy engine's accepted

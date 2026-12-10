@@ -1,4 +1,5 @@
 import { DIAG } from "./diag";
+import { isEngineAsset } from "./codec";
 
 export type FlatFetch = (url: string, init: { method: string; headers: Headers }) => Promise<Response>;
 
@@ -132,7 +133,6 @@ export async function recoverFlatAsset(
     if (/^https?:/i.test(dir) && !scriptDirs.includes(dir)) scriptDirs.push(dir);
     if (scriptDirs.length >= ASSET_BASES_PER_ORIGIN) break;
   }
-  if (bases.length === 0 && scriptDirs.length === 0) return null;
   let u: URL;
   try {
     u = new URL(target);
@@ -140,10 +140,25 @@ export async function recoverFlatAsset(
     return null;
   }
   if (!isRecoverableAssetPath(u.pathname)) return null;
+  const engineAsset = isEngineAsset(u.pathname);
+  if (!engineAsset && bases.length === 0 && scriptDirs.length === 0) return null;
   const safe = new Headers();
   for (const h of ["user-agent", "accept", "accept-language"]) {
     const v = reqHeaders.get(h);
     if (v) safe.set(h, v);
+  }
+  if (engineAsset) {
+    // engine asset: try the engine origin before recorded bases
+    const eo = typeof self !== "undefined" && self.location ? self.location.origin : "";
+    if (eo) {
+      const cand = eo + u.pathname + u.search;
+      try {
+        const r = await fetchCandidateWithTimeout(fetchUpstream, cand, safe);
+        if (r.ok && mimeOkFor(dest, r.headers.get("content-type") ?? "")) return { url: cand, resp: r };
+        await r.body?.cancel().catch(() => undefined);
+      } catch {
+      }
+    }
   }
   const flat = u.pathname.split("/").filter(Boolean).pop() || "";
   if (!flat) return null;

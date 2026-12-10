@@ -546,3 +546,62 @@ describe("script URL registry keeps the hottest origin under churn (#358)", () =
     expect(rec?.url).toBe("https://a.example/x/httpd=1/cb=1/m=x.js");
   });
 });
+
+describe("engine-asset recovery", () => {
+  beforeEach(() => {
+    resetAssetBases();
+    vi.unstubAllGlobals();
+  });
+
+  it("tries the engine origin for engine-asset paths even with zero recorded bases", async () => {
+    vi.stubGlobal("self", { location: { origin: "https://engine.test" } });
+    const seen: string[] = [];
+    const fetchUpstream = async (u: string, _init: { method: string; headers: Headers }) => {
+      seen.push(u);
+      if (u === "https://engine.test/rewriter_wasm.js") return mkResp(200, "text/javascript");
+      return mkResp(404, "text/plain");
+    };
+    const rec = await recoverFlatAsset(
+      "https://accounts.google.com/",
+      "https://accounts.google.com/rewriter_wasm.js",
+      "script",
+      new Headers(),
+      fetchUpstream,
+    );
+    expect(rec?.url).toBe("https://engine.test/rewriter_wasm.js");
+    expect(seen).toEqual(["https://engine.test/rewriter_wasm.js"]);
+  });
+
+  it("returns null for engine-asset paths when the engine origin misses and no bases exist", async () => {
+    vi.stubGlobal("self", { location: { origin: "https://engine.test" } });
+    const fetchUpstream = async (_u: string, _init: { method: string; headers: Headers }) =>
+      mkResp(404, "text/plain");
+    const rec = await recoverFlatAsset(
+      "https://accounts.google.com/",
+      "https://accounts.google.com/sw.js",
+      "script",
+      new Headers(),
+      fetchUpstream,
+    );
+    expect(rec).toBeNull();
+  });
+
+  it("leaves non-engine flat paths on the recorded-base lane", async () => {
+    vi.stubGlobal("self", { location: { origin: "https://engine.test" } });
+    recordAssetBase("https://p.example/", "https://cdn.example/assets/x.js");
+    const seen: string[] = [];
+    const fetchUpstream = async (u: string, _init: { method: string; headers: Headers }) => {
+      seen.push(u);
+      return mkResp(200, "text/javascript");
+    };
+    const rec = await recoverFlatAsset(
+      "https://p.example/",
+      "https://p.example/flat.js",
+      "script",
+      new Headers(),
+      fetchUpstream,
+    );
+    expect(rec?.url).toBe("https://cdn.example/assets/flat.js");
+    expect(seen).toEqual(["https://cdn.example/assets/flat.js"]);
+  });
+});
