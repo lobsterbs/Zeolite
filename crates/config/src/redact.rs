@@ -39,7 +39,6 @@ pub fn redact_secrets(input: &str) -> String {
     let s = redact_authorization(&s);
     let s = redact_authorization_any_scheme(&s);
 
-    // first.
     let s = keyword_value_pass(&s, &["cookie"], |ch| ch != '\n' && ch != '\r');
     let s = redact_bearer_token(&s);
     keyword_value_pass(

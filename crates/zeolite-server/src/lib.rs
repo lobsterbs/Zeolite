@@ -904,9 +904,7 @@ pub fn build_app(shared: Arc<Shared>) -> Router {
         )
         .layer(middleware::from_fn(deny_sensitive))
         .layer(middleware::from_fn(move |req: Request, next: Next| {
-            // The async block moves its captures, so frame_ancestors is
-
-            // request).
+            // clone per request: the async block moves its captures
             let frame_ancestors = frame_ancestors.clone();
             async move {
                 let path = req.uri().path().to_owned();
@@ -944,9 +942,7 @@ pub async fn wisp_handler(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
 ) -> Response {
-    // Cross-site WebSocket hijacking guard (2026-10-07 audit: any
-
-    // allowlist configured (ZL_ALLOWED_ORIGINS) the Origin must be
+    // CSWSH guard: with ZL_ALLOWED_ORIGINS set, Origin must match
 
     // clients' origins.
     if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
@@ -1001,10 +997,6 @@ pub async fn wisp_handler(
     tracing::info!(v2, "wisp connection opened");
     let max = sh.cfg.max_ws_message;
     // Echo the client-offered wisp subprotocol on v1 handshakes
-
-    // WebSocket subprotocol (ws_protocol()), and zeolite-server only
-
-    // reject non-wisp subprotocols; browsers tolerate the omission
 
     let echo = headers
         .get("sec-websocket-protocol")
@@ -2039,8 +2031,6 @@ async fn spawn_udp_relay(sess: &mut Session, stream_id: u32, port: u16, hostname
             udp_packets,
         },
     );
-
-    // not apply to UDP).
 }
 
 pub async fn send_packet(tx: &WsTx, pkt: &Packet) -> Result<(), mpsc::error::SendError<Message>> {
@@ -2285,9 +2275,7 @@ mod tests {
     #[tokio::test]
     async fn connect_race_good_first_is_immediate() {
         use socket2::{Domain, Socket, Type};
-        // Control: same shapes, good address first. No stagger cost
-
-        // first hop answers.
+        // control: good address first; the first hop answers directly
         let dead = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
         dead.bind(
             &"127.0.0.1:0"
@@ -2375,7 +2363,6 @@ mod tests {
 
     #[test]
     fn config_clamps_bad_values() {
-        // the environment by exercising the helpers instead.
         assert_eq!(env_num("ZL_TEST_NOPE", 5usize, 2), 5);
         assert_eq!(env_num::<usize>("ZL_TEST_X", 5, 2), 5);
         assert_eq!(env_secs("ZL_TEST_NOPE", 7).as_secs(), 7);
@@ -2383,8 +2370,7 @@ mod tests {
 
     #[tokio::test]
     async fn tcp_relay_roundtrip_with_window() {
-        // Local echo server. The REAL relay loop runs (tcp_relay_loop,
-
+        // local echo server; the relay loop runs directly
         let lst = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = lst.local_addr().unwrap();
         let echo = tokio::spawn(async move {
@@ -2555,7 +2541,7 @@ mod tests {
             other => panic!("expected Close, got {other:?}"),
         }
 
-        // not count toward max_streams_per_conn.
+        // failed-connect slots must not count toward the stream cap
         let mut finished = false;
         for _ in 0..200 {
             finished = sess
@@ -2936,9 +2922,7 @@ mod tests {
             }
         }
         assert_eq!(got, vec![Vec::new(), vec![1, 2, 3], vec![4]]);
-        // The counter is bidirectional: 3 client->upstream datagrams
-
-        // the empty echo now counts too).
+        // bidirectional counter: 3 upstream + 3 echo datagrams
         assert_eq!(pkt_ctr.load(Ordering::Relaxed), 6);
         relay.abort();
         echo_task.abort();
@@ -3119,9 +3103,7 @@ mod tests {
             .await
             .unwrap();
 
-        // packet follows the 101 immediately, and a chunked read
-
-        // for a packet this helper ate).
+        // a data packet may follow the 101 immediately
         let mut buf = Vec::new();
         let mut one = [0u8; 1];
         while s.read_exact(&mut one).await.is_ok() {

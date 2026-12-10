@@ -58,7 +58,7 @@ impl DestinationPolicy {
         let blocked = match ip {
             IpAddr::V4(v4) => v4_blocked(v4),
 
-            // the v4 rules, not the v6 ones.
+            // embedded-v4 addresses check against the v4 rules
             IpAddr::V6(v6) => match embedded_v4(v6) {
                 Some(v4) => v4_blocked(&v4),
                 None => v6_blocked(v6),

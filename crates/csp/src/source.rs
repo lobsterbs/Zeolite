@@ -58,7 +58,7 @@ pub fn parse_token(tok: &str) -> TokenVerdict {
     if is_scheme_source(tok) {
         let scheme = tok[..tok.len() - 1].to_ascii_lowercase();
 
-        // reach plain http(s) fetches, see plan.rs scheme_source_matches).
+        // scheme tokens reach http(s) fetches; see plan.rs scheme_source_matches
         return if matches!(scheme.as_str(), "http" | "https" | "ws" | "wss") {
             TokenVerdict::Parsed(SourceExpression::Scheme { scheme })
         } else {

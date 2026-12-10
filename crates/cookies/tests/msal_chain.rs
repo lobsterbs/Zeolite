@@ -3,7 +3,7 @@ use zeolite_cookies::url::parse_http_url;
 use zeolite_cookies::{Reject, StoreOutcome};
 
 fn psl(domain: &str) -> bool {
-    // minimal stand-in for tldts: the public suffixes used here
+    // minimal tldts stand-in: only the suffixes these tests use
     matches!(domain, "com" | "co.uk" | "net" | "org")
 }
 

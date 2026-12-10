@@ -111,7 +111,6 @@ mod tests {
 
     #[test]
     fn siteconfig_eval_rewrite_reaches_the_json() {
-        // pin-244 precedent).
         let j = parse_siteconfig_js(
             "site \"accounts.google.com\" {\n  location-origin \"virtual\"\n  eval-rewrite \"on\"\n}\nsite \"off.test\" { eval-rewrite \"off\" }\nsite \"bad.test\" { eval-rewrite \"sometimes\" }",
         )

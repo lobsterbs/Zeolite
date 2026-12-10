@@ -50,24 +50,12 @@ allow "recaptcha.net"
 const SITECONFIG_KDL: &str = r#"// Per-site compatibility rules (grammar: app/src/siteconfig.ts).
 // Compat-suite failures become rules here, never hardcoded branches.
 
-// #456 Wave 2 / #432: the play2048.co SPA router reads
-// location.pathname, route-matches against the engine query shape and
-// serves its own 404 on the correct URL (LegacyUnforgeable-location
-// class). Hybrid pre-execution location rewrite enabled for this
-// origin only (reads-only shim, bounded, fail-open); every other
-// origin keeps the legacy mode. Scoreboard nightly validation of this
-// rule is pending; remove or extend per that evidence.
+// SPA router: hybrid location rewrite for this origin only
 site "play2048.co" {
   location-rewrite "hybrid"
 }
 
-// #725: Google sign-in binds the page origin into its BotGuard
-// attestation and batchexecute RPC bodies; the engine-origin
-// location view is the convicted MI613e(13) lane (evidence:
-// #714). Virtual-origin location reporting for this origin only:
-// the __zl origin members report accounts.google.com
-// (worker-delivered, fail-closed), every other origin keeps the
-// native view.
+// sign-in binds the page origin; report the virtual origin here
 site "accounts.google.com" {
   location-origin "virtual"
 }
@@ -266,8 +254,6 @@ fn parses_js_literal_unescape_like_the_eval_shim_family() {
 
 #[test]
 fn parses_eval_rewrite_like_the_eval_shim_family() {
-    // the wasm seam parser is the worker's preferred
-
     let kdl = "site \"a.com\" { eval-rewrite \"on\" }\nsite \"b.org\" { eval-rewrite \"off\" }\nsite \"c.io\" { eval-rewrite \"sometimes\" }\nsite \"d.io\" { eval-rewrite }";
     let rules = rules_from_nodes(&parse_kdl(kdl).unwrap());
     assert_eq!(rules["a.com"].eval_rewrite, Some(EvalShimMode::On));

@@ -1,7 +1,5 @@
 name: transport-gate
 
-# @mercuryworkshop/libcurl-transport 2.0.6 bundle connects to a local
-
 on:
   workflow_dispatch:
 

@@ -45,7 +45,6 @@ describe("intercept request kinds", () => {
     expect(
       runRequestInterception(["request", "navigation"], { ...CTX, rtype: "document" }).block,
     ).toBe(true);
-    // subresource dispatch does not
     expect(runRequestInterception(["request", "fetch"], CTX).block).toBeUndefined();
     expect(navigationSaw).toBe(true);
   });

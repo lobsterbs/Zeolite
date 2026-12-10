@@ -3,13 +3,7 @@ name = "zeolite-adblock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# #613: the wasm-bindgen wrapper over Brave's adblock-rust engine
-
-# of the dep-free cores (wisp-core, rewriter, csp, config, cookies).
-
-
-
-# failed.
+# wasm-bindgen wrapper over Brave's adblock-rust engine
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -19,10 +13,7 @@ adblock = "0.13.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Every wasm_bindgen use sits behind cfg(target_arch = "wasm32"),
-
-# the unused-dependency lint fails the clippy gate. Target table:
-
-# longer see it.
+# wasm_bindgen use sits behind cfg(target_arch = "wasm32"); the
+# target table keeps the unused-dependency lint green on native.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { workspace = true }

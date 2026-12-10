@@ -205,7 +205,6 @@ jobs:
         run: |
           SIZE=$(wc -c < app/dist/bootstrap.js)
           echo "bootstrap.js: $SIZE bytes"
-          # bootstrap.js (the reference-proven textContent/text trap
           if [ "$SIZE" -ge 77824 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 77824)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         run: |
@@ -235,8 +234,7 @@ jobs:
           done
           echo "classic artifacts: import/export-free"
       - name: Subpath-alias build gate (2.1 Halogen)
-        # references no origin-root engine-asset path and resolves
-        # against its own script URL.
+        # no origin-root asset URLs; resolution stays SW-relative
         run: |
           cd app
           PAT=$'["\']/(zlsw/)?(rewriter_wasm|wisp_wasm|seam_wasm|adblock_wasm|cookies_wasm|prelude|libcurl)'

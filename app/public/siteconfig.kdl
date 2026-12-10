@@ -1,110 +1,39 @@
-
-
 site "play2048.co" {
   location-rewrite "hybrid"
 }
-
 
 site "accounts.google.com" {
   location-origin "virtual"
   eval-shim "off"
   eval-shim-renamer "on"
-  
-  
-  
-  
-  
-  // #726: the eval Proxy lane is DISARMED (measured live). The old
-  // "the VM's string programs are eval'd indirectly anyway" claim is
-  // false: under the Proxy the VM's first program dies at
-  // "ReferenceError: U is not defined" - a Proxy makes the call
-  // non-direct, so the program loses the closure bindings it reads
-  // (spec-guaranteed global scope). The AST call-site wrap below is
-  // the lane that keeps the call DIRECT and still renames, so the
-  // Proxy has nothing left to do here but break scope.
-  
-  
+  // Proxy wrap breaks closure scope; AST wrap keeps eval direct
   eval-shim-proxy "off"
-  // #726/#708 (reference wrap parity): the rewriter wraps bare
-  
-  
   eval-rewrite "on"
-  
-  
-  
-  
-  
   js-literal-unescape "on"
   import-meta-origin "virtual"
-  
   raw-frame-identity "on"
-  
   perf-stack "on"
 }
 
 site "x.com" {
-  
-  
-  
-  
   js-literal-split "off"
-  
-  // #812 (pin 317): the virtual arms shipped for this site split the
-  // page's identity surface. The renamed seams report https://x.com
-  // while the seams the renamer cannot reach (document.domain,
-  // window.origin, native performance entry names, computed reads)
-  // keep reporting the engine host, so the castle request token
-  // mixes both shapes in one payload. The passing reference engine
-  // presents one hostname on every seam, renamed and unrenamed
-  // alike, with no virtual origin at all. De-enroll x.com from the
-  // #725 lane so the whole surface reports one consistent host.
-  
-  
-  
-  
+  // virtual arms split the identity surface; report one native host
   location-origin "native"
-  
-  
   perf-stack "off"
-  
-  
-  
-  // #812 (pin 317): the computed frame check reads the real frame
-  // graph, and the pane is framed. The passing reference engine is
-  // framed too and its flow lands the captcha tier, so report the
-  // honest framed state instead of folding the computed read.
+  // pane is honestly framed; report the real frame state
   antiframe-computed "off"
-  
-  
-  
   inject "/hooks/x-passkey.js"
 }
 
 site "creepjs.org" {
-  // #724: the Next.js webpack chunks carry a hardcoded
-  // partner-provider dataset plus a client-side integrity validator
-  // that host-checks every URL literal against each entry's
-  // approvedHosts at module init. The JS URL-literal pass rewrites
-  // those DATA literals into engine routes and the validator rejects
-  // its own dataset ("Invalid proxy provider bright-data"), so the
-  // root layout throws and the error boundary replaces the page.
-  // Keep URL literals verbatim for this host's script bodies; the
-  // specifier, frame-buster/globals passes and every runtime seam
-  // stay, so literals still route through the engine at runtime.
-  
-  
-  
-  
+  // chunk validator host-checks URL literals; keep them verbatim
   literal-rewrite "off"
 }
-
 
 site "poki.com" {
   location-origin "virtual"
 }
 
 site "login.live.com" {
-  
-  
   js-literal-split "off"
 }

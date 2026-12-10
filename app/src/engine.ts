@@ -78,7 +78,6 @@ export class ZeoliteEngine {
       throw new Error("engine rejected zl:siteRoute: " + (ack.error ?? "not acknowledged"));
     }
 
-    // the durable brain).
     const key = "zl:disabled-sites";
     const cur = new Set(JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
     if (enabled) cur.delete(site);

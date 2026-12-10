@@ -91,7 +91,6 @@ describe("transport reset (#74)", () => {
     expect(isConnectClassError("Hyper: error reading a body from connection")).toBe(false);
     expect(isConnectClassError("Request failed with error code 3: URL using bad format")).toBe(false);
 
-    // per-request failure.
     const trap = (msg: string) => Object.assign(new Error(msg), { name: "RuntimeError" });
     expect(isConnectClassError(trap("memory access out of bounds"))).toBe(true);
     expect(isConnectClassError(trap("unreachable executed"))).toBe(true);
