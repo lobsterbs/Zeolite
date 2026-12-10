@@ -1,12 +1,12 @@
 import { legacyRouteShaped } from "./codec";
 import { coiEnabled } from "./swstate";
 
-export function withCorp(r: Response, pathname = ""): Response {
+export function withCorp(r: Response, pathname = "", skipCoi = false): Response {
   if (!r || (r.type !== "default" && r.type !== "cors")) return r;
   try {
     const h = new Headers(r.headers);
     h.set("cross-origin-resource-policy", "cross-origin");
-    if (coiEnabled() && !legacyRouteShaped(pathname)) {
+    if (coiEnabled() && !skipCoi && !legacyRouteShaped(pathname)) {
       h.set("cross-origin-embedder-policy", "credentialless");
       h.set("cross-origin-opener-policy", "same-origin");
     }

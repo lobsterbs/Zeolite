@@ -56,6 +56,14 @@ describe("COI stamp (withCorp)", () => {
     expect(out.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
   });
 
+  it("#843: never stamps COI on a shell-minted top-level document commit (the sign-in tab lands on the raw destination path)", () => {
+    setCoi(true);
+    const out = withCorp(new Response("body", { status: 200 }), "/ServiceLogin", true);
+    expect(out.headers.get("cross-origin-embedder-policy")).toBeNull();
+    expect(out.headers.get("cross-origin-opener-policy")).toBeNull();
+    expect(out.headers.get("cross-origin-resource-policy")).toBe("cross-origin");
+  });
+
   it("adds no COEP or COOP head unarmed", () => {
     const out = withCorp(new Response("body", { status: 200 }));
     expect(out.headers.get("cross-origin-embedder-policy")).toBeNull();
@@ -83,8 +91,9 @@ describe("COI stamp (withCorp)", () => {
   });
 
   it("the sw.ts funnel passes the request path to withCorp", () => {
-    expect(swSource).toContain("corpPath = new URL(e.request.url).pathname");
-    expect(swSource.split("withCorp(resp, corpPath)").length - 1).toBe(2);
+    expect(swSource).toContain("corpPath = cu.pathname");
+    expect(swSource).toContain("corpCoiSkip = mintedTopLevelNav(e, cu)");
+    expect(swSource.split("withCorp(resp, corpPath, corpCoiSkip)").length - 1).toBe(2);
   });
 });
 

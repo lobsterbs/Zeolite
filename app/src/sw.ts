@@ -24,7 +24,7 @@ import { startLoopLag } from "./looplag";
 
 import { ghosteryListFetch, handleFetch, initEngine, persistRoute, routeReady, syncCacheGeneration } from "./request";
 import { zlRwArm } from "./zlrw";
-import { mayRecaptureStrayTopLevelDeep, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
+import { mayRecaptureStrayTopLevelDeep, mintedTopLevelNav, recaptureStrayTopLevel, shouldRecaptureStrayTopLevel, strayTopLevelLoadIsBreakout } from "./stray-toplevel";
 import { navHydrate } from "./navstore";
 
 import { withCorp } from "./corp";
@@ -173,8 +173,13 @@ startUpdateChecks();
 
 self.addEventListener("fetch", (e) => {
   let corpPath = "";
+  let corpCoiSkip = false;
   try {
-    corpPath = new URL(e.request.url).pathname;
+    const cu = new URL(e.request.url);
+    corpPath = cu.pathname;
+    /* #843: a shell-minted top-level document (the sign-in tab) must not
+       load cross-origin isolated; real accounts.google.com never has it. */
+    corpCoiSkip = mintedTopLevelNav(e, cu);
   } catch {
   }
 
@@ -199,7 +204,7 @@ self.addEventListener("fetch", (e) => {
                 if (prop === "respondWith") {
                   return (r: Response | Promise<Response>) => {
                     resolve(
-                      Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
+                      Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath, corpCoiSkip), (err: unknown) => {
 
                         DIAG.emit({
                           category: "RUNTIME",
@@ -231,7 +236,7 @@ self.addEventListener("fetch", (e) => {
         if (prop === "respondWith") {
           return (r: Response | Promise<Response>) => {
             void target.respondWith(
-              Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath), (err: unknown) => {
+              Promise.resolve(r).then((resp: Response) => withCorp(resp, corpPath, corpCoiSkip), (err: unknown) => {
 
                 DIAG.emit({
                   category: "RUNTIME",
