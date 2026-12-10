@@ -45,7 +45,7 @@ async function startEngine(port, staticDir, errLog) {
     try {
       const r = await fetch("http://127.0.0.1:" + port + "/sw.js");
       if (r.status === 200) return proc;
-    } catch { /* not up yet */ }
+    } catch {  }
     await sleep(100);
   }
   throw new Error("engine server never came up on " + port);
@@ -111,7 +111,7 @@ async function main() {
     await ctx.addInitScript(() => {
       try {
         sessionStorage.setItem("zl:boot-reload", "1");
-      } catch { /* sandboxed: nothing to guard */ }
+      } catch {  }
     });
     const page = await ctx.newPage();
     const rec = await navCounter(ctx, page);
@@ -145,7 +145,7 @@ async function main() {
         try {
           const t = await f.evaluate(() => (document.body ? document.body.innerText : ""));
           if (t && t.length > text.length) text = t;
-        } catch { /* frame mid-navigation */ }
+        } catch {  }
       }
     }
     eq(rec.main.length, 1, "embed page navigations (no reload on failure)");

@@ -150,7 +150,7 @@ async function main() {
   }
   browser = await chromium.launch({ args: ["--no-sandbox"] });
 
-  /* --- proxied mode: engine intercepts, verifies, serves --- */
+  
   const pctx = await browser.newContext();
   const ppage = await pctx.newPage();
   ppage.on("console", (m) => console.log("PAGE-CONSOLE " + m.type() + " " + m.text().slice(0, 200)));

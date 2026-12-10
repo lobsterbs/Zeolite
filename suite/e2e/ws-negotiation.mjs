@@ -98,7 +98,7 @@ try {
     const port = location.port;
     const probe = async (WS, shim = false) => {
       const out = {};
-      /* --- URL serialization parity (#546) --- */
+      
       const inputs = ["/sock", "sock", "//127.0.0.1:" + port + "/sock", "ws://example.com/x", "wss://example.com/x", "http://example.com/x", "https://example.com/x", "ftp://example.com/x", "ws://example.com/x#f"];
       out.url = inputs.map((u) => {
         try {
@@ -110,7 +110,7 @@ try {
           return { throw: err.name };
         }
       });
-      /* --- subprotocol negotiation + token validation --- */
+      
       const protoThrows = [["a", "a"], ["a b"], [""]].map((p) => {
         try { new WS(wsBase + "/ws/proto-a", p); return { unexpected: "open" }; } catch (err) { return { throw: err.name }; }
       });
@@ -121,7 +121,7 @@ try {
       } else await new Promise((r) => { negotiated.onopen = r; setTimeout(r, 3000); });
       out.negotiation = { throws: protoThrows, protocol: negotiated.protocol, ready: negotiated.readyState };
       try { negotiated.close(); } catch {}
-      /* --- failed handshake: error then close order --- */
+      
       const rejected = new WS(wsBase + "/ws/reject");
       const seq = [];
       const record = (e) => seq.push({ ev: e.type, state: rejected.readyState });
@@ -130,7 +130,7 @@ try {
       if (shim) { globalThis.__port.postMessage({ ev: "error" }); globalThis.__port.postMessage({ ev: "close", code: 1006, clean: false }); }
       await new Promise((r) => { setTimeout(r, 300); });
       out.reject = seq;
-      /* --- server-initiated clean close --- */
+      
       const served = new WS(wsBase + "/ws/close1000");
       const closeSeq = [];
       served.onopen = () => closeSeq.push({ ev: "open", state: served.readyState, protocol: served.protocol });
@@ -200,7 +200,7 @@ try {
   
   assert.deepEqual(result.direct.reject, [{ ev: "error", state: 3 }, { ev: "close", state: 3, code: 1006, clean: false }]);
   assert.deepEqual(result.shim.reject, result.direct.reject);
-  /* Server-initiated close: open then close(1000, clean). */
+  
   assert.deepEqual(result.direct.servedClose, [{ ev: "open", state: 1, protocol: "" }, { ev: "close", state: 3, code: 1000, clean: true }]);
   assert.deepEqual(result.shim.servedClose, result.direct.servedClose);
   

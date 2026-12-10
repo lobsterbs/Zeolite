@@ -49,7 +49,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", String(ENGINE_PORT), "--static", resolve("app/dist")], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch, same two-key escape as e2e.mjs. */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
@@ -150,7 +150,7 @@ async function main() {
     eq(await attrRead(c1.frame), "/spa", "legacy event attribute must be virtualized");
     await sleep(2200);
     await c1.page.close();
-    /* 2nd distinct client: corroboration threshold reached. */
+    
     const c2 = await openProxied(CAND + "/spa", context);
     eq(await attrRead(c2.frame), "/spa", "still legacy before the mark lands");
     await sleep(2200);
@@ -159,7 +159,7 @@ async function main() {
     const c3 = await openProxied(CTRL + "/spa", context);
     eq(await attrRead(c3.frame), "/spa", "control origin legacy");
     await sleep(2200);
-    /* Scoreboard. */
+    
     const netlog = await hostControl(c3.page, { type: "zl:getNetLog", since: 0 });
     assert(netlog?.ok !== false, "netlog unavailable: " + JSON.stringify(netlog));
     const lt = netlog.stats?.locationTarget;
@@ -174,7 +174,7 @@ async function main() {
     eq(ctrl.clientIds.length, 1, "single-client control must stay uncorroborated");
     assert(ctrl.markedAt === null, "single-client control must stay unmarked");
     console.log("scoreboard: " + JSON.stringify(lt));
-    /* Post-mark load: hybrid leaves the event attribute native. */
+    
     const c4 = await openProxied(CAND + "/spa", context);
     eq(await c4.frame.evaluate(() => globalThis.__inline), "/spa", "hybrid global read must stay virtualized");
     const nativeAttr = await attrRead(c4.frame);
@@ -182,7 +182,7 @@ async function main() {
     assert(nativeAttr.length > 0 && nativeAttr !== "", "native attribute read is empty");
     console.log("post-mark onclick read (native engine route): " + nativeAttr);
     await c4.page.close();
-    /* Kill switch. */
+    
     const cfg = await hostControl(c3.page, { type: "zl:config", locationTargeting: false });
     assert(cfg?.ok === true, "zl:config refused: " + JSON.stringify(cfg));
     eq(cfg.locationTargeting, false, "config ack must echo the kill switch");

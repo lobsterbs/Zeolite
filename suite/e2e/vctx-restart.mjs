@@ -52,7 +52,7 @@ async function waitFor(label, timeoutMs, fn) {
   throw new Error("timeout waiting for " + label + (last ? "; last error: " + last : ""));
 }
 
-/* ---- fixture origins ------------------------------------------------ */
+
 
 
 
@@ -90,9 +90,9 @@ function pageHtml(noReferrer) {
   );
 }
 
-const PNG_A = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"; /* 1x1 */
-const PNG_B = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAAFCAIAAAAPE8H1AAAADklEQVR4nGPgggEGIlkALCQBwy6hYFgAAAAASUVORK5CYII="; /* 3x5 */
-const PNG_CROSS = "iVBORw0KGgoAAAANSUhEUgAAAAcAAAACCAIAAAAb/VE3AAAAD0lEQVR4nGM4gQ0wYBUFANIqINGcpMDSAAAAAElFTkSuQmCC"; /* 7x2, only on site B */
+const PNG_A = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"; 
+const PNG_B = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAAFCAIAAAAPE8H1AAAADklEQVR4nGPgggEGIlkALCQBwy6hYFgAAAAASUVORK5CYII="; 
+const PNG_CROSS = "iVBORw0KGgoAAAANSUhEUgAAAAcAAAACCAIAAAAb/VE3AAAAD0lEQVR4nGM4gQ0wYBUFANIqINGcpMDSAAAAAElFTkSuQmCC"; 
 
 function startFx(port, base, withCross, marker) {
   return new Promise((r) => {

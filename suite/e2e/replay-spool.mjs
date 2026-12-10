@@ -279,7 +279,7 @@ async function main() {
     return "Authorization preserved, SHA-256 equal";
   });
 
-  /* ---- the multi-chunk streamed body (pause/continue class) ---- */
+  
 
   await check("spool multi-chunk stream: an 8 KiB x 512 streamed body over the tightened cap replays byte-identical", async () => {
     
@@ -319,7 +319,7 @@ async function main() {
     });
   }
 
-  /* ---- the production ceiling pin ---- */
+  
 
   await check("production pin: a 32 MiB + 1 upload without the spool fails with the honest 502, never a crash", async () => {
     await pushConfig(prox.page, { spoolUploads: false });
@@ -421,7 +421,7 @@ async function main() {
               ch.port1.postMessage(msg);
             } catch {}
           };
-          /* #470 crediting: chunks only while granted bytes remain. */
+          
           const credit = new Map();
           const pending = new Map();
           window.__zlRelayStats = { fetches: 0, files: 0, fileBytes: 0 };
@@ -443,7 +443,7 @@ async function main() {
           ch.port1.onmessage = (e) => {
             const m = e.data;
             if (m?.ok === true && !m.type) {
-              res(m); /* the registration ack rides the same port */
+              res(m); 
               return;
             }
             if (m?.type === "zl:relayCredit") {

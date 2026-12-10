@@ -111,11 +111,11 @@ try {
   if (!controlled) throw new Error("HARNESS-ERROR: SW never controlled the host page");
 
   const swTxt = await (await fetch(ENG + "/sw.js", { cache: "no-store" })).text();
-  const servedSw = { bytes: swTxt.length, hasAssetBucket: swTxt.includes("zeolite-assets-v1") }; /* SWFINGERPRINT */
+  const servedSw = { bytes: swTxt.length, hasAssetBucket: swTxt.includes("zeolite-assets-v1") }; 
 const page = await ctx.newPage();
   const warmUrl = await mint(host, "/warm.html");
 
-  /* Cold load. */
+  
   assetHits.length = 0;
   const t0 = Date.now();
   await page.goto(warmUrl, { waitUntil: "load", timeout: 45000 });
@@ -141,7 +141,7 @@ const page = await ctx.newPage();
   const ses = await ctx.newCDPSession(page);
   await ses.send("Network.clearBrowserCache");
 
-  /* Warm reload of the same URL. */
+  
   assetHits.length = 0;
   const t1 = Date.now();
   await page.reload({ waitUntil: "load", timeout: 45000 });

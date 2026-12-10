@@ -12,7 +12,7 @@ const FX_PORT = 7131;
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
 const FX = "http://127.0.0.1:" + FX_PORT;
 
-/* 1x1 transparent PNG. */
+
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64"
@@ -227,13 +227,13 @@ async function main() {
         f.id = "sd";
         f.srcdoc = childHtml;
         document.body.appendChild(f);
-        /* about:blank control: a parent-written blank child. */
+        
         const b = document.createElement("iframe");
         document.body.appendChild(b);
         b.contentDocument.write("<script src='/d/blank.js'></script>");
         b.contentDocument.close();
       }, D_CHILD);
-      /* Let every class settle (loads succeed server-side). */
+      
       await sleep(4000);
       const state = await page.evaluate(async () => {
         const f = document.getElementById("sd");
@@ -316,7 +316,7 @@ async function main() {
     await ctx.close();
   }
 
-  /* ================= Arm B: proxied control ================= */
+  
   console.log("srcdoc-clients: proxied control (real engine)");
   {
     const ctx = await browser.newContext();

@@ -188,7 +188,7 @@ async function main() {
   browser = await chromium.launch();
   context = await browser.newContext();
 
-  /* ---- interception --------------------------------------------- */
+  
 
   await check("interception", "methods: GET/POST/PUT/PATCH/DELETE forward method, content-type and body; HEAD answers empty", async () => {
     const probe = `async () => {
@@ -262,7 +262,7 @@ async function main() {
     return "data:/blob: untouched";
   });
 
-  /* ---- transport -------------------------------------------------- */
+  
 
   await check("transport", "compression: a gzip response decodes to the same text whichever layer decodes it", async () => {
     const probe = `async () => {
@@ -497,7 +497,7 @@ async function main() {
     return "5- and 15-hop chains landed identically (the 15-hop case re-enters the engine past the hop cap)";
   });
 
-  /* ---- routing ---------------------------------------------------- */
+  
 
   await check("routing", "unicode and percent-encoded paths route exactly (encoded and literal spellings)", async () => {
     
@@ -536,7 +536,7 @@ async function main() {
     return "double-encoded query + 2KB path exact";
   });
 
-  /* ---- rewriting -------------------------------------------------- */
+  
 
   await check("rewriting", "torture page: CRLF-in-tag, unquoted/padded attributes, unicode src, srcset and iframe all resolve through engine routes", async () => {
     const { directPage, prox } = await torturePages();
@@ -653,7 +653,7 @@ async function main() {
     return "literal URL rewritten and loaded via " + state.src.slice(0, 40) + "...";
   });
 
-  /* ---- isolation -------------------------------------------------- */
+  
 
   await check("isolation", "cookie lifecycle: a Set-Cookie lands and a Max-Age=0 deletion removes it", async () => {
     const probe = `async () => {
@@ -709,7 +709,7 @@ async function main() {
     return "preflight direct (" + optsAfterDirect + " OPTIONS hits) vs same-virtual-origin proxied; semantics equal";
   });
 
-  /* ---- browser-limitation (pinned gaps) ---------------------------- */
+  
 
   await check("rewriting", "runtime-concatenated URL loads through the engine (literal-prefix pass + bare-path resolution, former pinned gap)", async () => {
     const { directPage, prox } = await torturePages();
@@ -735,7 +735,7 @@ async function main() {
     return "opaque route on location.pathname held (direct: " + d + ")";
   });
 
-  /* ---- report ------------------------------------------------------ */
+  
 
   const failed = results.filter((r) => !r.ok);
   const cats = {};

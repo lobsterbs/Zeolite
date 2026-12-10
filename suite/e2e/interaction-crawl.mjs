@@ -152,7 +152,7 @@ async function probe(ctx, site) {
       }
     } catch {}
 
-    /* 1. scroll round-trip: window, else largest scrollable container */
+    
     try {
       await evT(fr, 'window.scrollBy(0, 1200)', 5000);
       r.scrollOk = (await evT(fr, 'window.scrollY', 5000)) > 50;
@@ -196,13 +196,13 @@ async function probe(ctx, site) {
       }
     } catch {} }
 
-    /* 4. button click (non-captcha surface) */
+    
     try {
       const fr3 = await contentFrame(pg, 4000);
       if (fr3) { await fr3.locator('button:visible').first().click({ timeout: 3000 }); await sleep(900); r.clickOk = true; }
     } catch {}
 
-    /* 5. link navigation */
+    
     try {
       const fr4 = await contentFrame(pg, 4000);
       if (fr4) {
@@ -258,7 +258,7 @@ async function main() {
   await Promise.all(browsers.map(worker));
   for (const b of browsers) { try { await b.close(); } catch {} }
   try { server.kill('SIGTERM'); } catch {}
-  /* summary */
+  
   const rows = readFileSync(OUT, 'utf8').trim().split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const cnt = {};
   for (const r of rows) cnt[r.cls] = (cnt[r.cls] || 0) + 1;

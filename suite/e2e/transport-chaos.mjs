@@ -22,7 +22,7 @@ async function main() {
   out.firstLoad = !!fr;
   if (!fr) { console.log('RESULT ' + JSON.stringify(out)); process.exit(1); }
   await sleep(4000);
-  /* pre-warm: remember which links are uncached (engine routes) */
+  
   const hrefs = await fr.evaluate('(() => { const raw = [...document.querySelectorAll(String.fromCharCode(35) + String.fromCharCode(109,119,45,99,111,110,116,101,110,116,45,116,101,120,116) + String.fromCharCode(32) + String.fromCharCode(97))].filter(x => x.getAttribute(String.fromCharCode(104,114,101,102))).map(x => x.getAttribute(String.fromCharCode(104,114,101,102))).slice(5, 12); return raw.filter(h => h && h.includes(String.fromCharCode(47,106,47))); })()');
   log('candidate links: ' + hrefs.length);
   process.kill(pid, 'SIGKILL');

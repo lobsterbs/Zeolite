@@ -14,7 +14,7 @@ const FX = "http://127.0.0.1:" + FX_PORT;
 const VIRTUAL_PAGE = FX + "/rc/page.html";
 const VIRTUAL_STREAM = FX + "/rc/stream.html";
 
-/* Must mirror RAW_PASS_CAP in crates/rewriter/src/html/mod.rs. */
+
 const CAP = 2 * 1024 * 1024;
 const OVER = CAP + 64 * 1024;
 
@@ -121,7 +121,7 @@ async function main() {
             if (res.destroyed) return;
             res.write(BULK_CHUNK);
           }
-          res.end(); /* EOF without </script>: the raw block is unterminated. */
+          res.end(); 
         })();
       } else {
         res.writeHead(404);
@@ -142,7 +142,7 @@ async function main() {
   }
   browser = await chromium.launch({ args: ["--no-sandbox"] });
 
-  /* --- proxied mode: engine rewrites and serves --- */
+  
   const pctx = await browser.newContext();
   const ppage = await pctx.newPage();
   ppage.on("console", (m) => console.log("PAGE-CONSOLE " + m.type() + " " + m.text().slice(0, 200)));
@@ -150,7 +150,7 @@ async function main() {
   await ppage.goto(ENGINE + "/?url=" + encodeURIComponent(VIRTUAL_PAGE));
   const pframe = await virtualFrame(ppage);
 
-  /* Poll until every flag and both colors settle. */
+  
   let st = null;
   for (let i = 0; i < 60; i++) {
     st = await pframe.evaluate(() => ({
@@ -207,7 +207,7 @@ async function main() {
     return "verbatim fail-open, complete (" + st.bigJsText.length + " bytes)";
   });
 
-  /* --- measurable TTFB/streaming gate, proxied --- */
+  
   const gatePage = await pctx.newPage();
   const t0 = Date.now();
   await gatePage.goto(ENGINE + "/?url=" + encodeURIComponent(VIRTUAL_STREAM), { waitUntil: "commit" });

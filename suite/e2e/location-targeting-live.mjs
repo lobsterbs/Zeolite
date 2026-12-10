@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 const ENGINE_PORT = Number(process.env.ZL_E2E_PORT ?? 6002);
 const ENGINE = "http://127.0.0.1:" + ENGINE_PORT;
 const NL2 = String.fromCharCode(10);
-/* Same heuristic the injected own-404 watcher uses. */
+
 const O404 = /\b404\b|\bnot found\b/i;
 
 
@@ -29,7 +29,7 @@ async function startEngine() {
   engineProc = spawn(bin, ["--port", String(ENGINE_PORT), "--static", resolve("app/dist")], {
     env: {
       ...process.env,
-      /* Test-only SSRF hatch, same two-key escape as e2e.mjs. */
+      
       ZL_TEST_ALLOW_PRIVATE_DESTS: "1",
       ZL_TEST_EGRESS: "1",
     },
