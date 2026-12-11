@@ -118,7 +118,7 @@ describe("forwardedHeaders accept-encoding (#843)", () => {
     } as unknown as Request;
     const ae = forwardedHeaders(req, "https://example.com/").get("accept-encoding");
     expect(ae).toBe(acceptEncodingValue());
-    expect(ae!.startsWith("gzip, deflate")).toBe(true);
+    expect(ae).toBe("gzip, deflate, br, zstd");
   });
 
   it("other requests advertise the same supported set", () => {
@@ -134,7 +134,7 @@ describe("forwardedHeaders accept-encoding (#843)", () => {
   });
 });
 
-describe("br/zstd wire support follows runtime decode support", () => {
+describe("wire accept-encoding is the full Chrome set; decode follows runtime support", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -166,9 +166,9 @@ describe("br/zstd wire support follows runtime decode support", () => {
     expect(await decodeTransportResponse(rz).text()).toBe("zstd:hey");
   });
 
-  it("advertises only gzip, deflate when br/zstd are unsupported", async () => {
+  it("advertises the full set even when decode lacks br/zstd", async () => {
     vi.stubGlobal("DecompressionStream", fakeDS(["gzip", "deflate"]));
-    expect(acceptEncodingValue()).toBe("gzip, deflate");
+    expect(acceptEncodingValue()).toBe("gzip, deflate, br, zstd");
     const rb = new Response("hello", { headers: { "content-encoding": "br" } });
     const out = decodeTransportResponse(rb);
     expect(out.headers.get("content-encoding")).toBe("br");

@@ -1228,7 +1228,7 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
   });
 });
 
-describe("#843: accept-encoding follows runtime decode support for rewrite-required destinations", () => {
+describe("#843: accept-encoding is the full Chrome set on rewrite-required destinations", () => {
   const mk = (destination: string, headers?: Headers) =>
     ({
       method: "GET",
@@ -1247,7 +1247,7 @@ describe("#843: accept-encoding follows runtime decode support for rewrite-requi
     }
   });
 
-  it("keeps the compressed wire default for native-transit and fetch/XHR destinations", () => {
+  it("synthesizes the full set for native-transit and fetch/XHR destinations", () => {
     const dests = ["image", "font", "audio", "video", "media", "track", "manifest", "prefetch", "webbundle", ""];
     for (const d of dests) {
       const out = forwardedHeaders(mk(d), "https://site.example/x", "https://site.example/");

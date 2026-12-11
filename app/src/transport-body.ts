@@ -106,11 +106,9 @@ function decompressFormat(enc: string): string | null {
   return null;
 }
 
+// Full set like Chrome; transports decode upstream
 export function acceptEncodingValue(): string {
-  let ae = "gzip, deflate";
-  if (decompressFormat("br")) ae += ", br";
-  if (decompressFormat("zstd")) ae += ", zstd";
-  return ae;
+  return "gzip, deflate, br, zstd";
 }
 
 export function decodeTransportResponse(resp: Response): Response {

@@ -199,6 +199,62 @@ function installSentinelLocation(w: Record<string, unknown>): void {
   }
 }
 
+function installSentinelNative(w: Record<string, unknown>): void {
+  try {
+    const NP = (w as { Navigator?: { prototype?: Record<string, unknown> } }).Navigator
+      ?.prototype;
+    if (NP) {
+      try {
+        Object.defineProperty(NP, "webdriver", {
+          configurable: true,
+          enumerable: true,
+          get() {
+            return false;
+          },
+        });
+      } catch {
+      }
+    }
+  } catch {
+  }
+  try {
+    const DP = (w as { Document?: { prototype?: Record<string, unknown> } }).Document
+      ?.prototype;
+    if (DP) {
+      let natDomain: ((...a: unknown[]) => unknown) | undefined;
+      try {
+        const d = Object.getOwnPropertyDescriptor(DP, "domain");
+        if (d && typeof d.get === "function") natDomain = d.get as (...a: unknown[]) => unknown;
+      } catch {
+      }
+      try {
+        Object.defineProperty(DP, "domain", {
+          configurable: true,
+          enumerable: true,
+          get(this: unknown) {
+            const z = (w as { __zl?: Record<string, unknown> }).__zl;
+            const hn = z && (z as { hostname?: unknown }).hostname;
+            if (typeof hn === "string") return hn;
+            return natDomain ? natDomain.call(this) : "";
+          },
+        });
+      } catch {
+      }
+    }
+  } catch {
+  }
+  try {
+    const c = (w as { chrome?: Record<string, unknown> }).chrome;
+    if (c && typeof c === "object" && "runtime" in c) {
+      try {
+        delete c.runtime;
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+
 const RENAME_TOKENS =
   /\b(?:location|window|self|globalThis|document|top|parent|URL|documentURI|baseURI)\b/;
 
@@ -415,7 +471,10 @@ export function applyEvalShim(
   }
 
   if (evalProxy === "on" || evalSentinel === "on") installAncestorStandIn(w, ancPath);
-  if (evalSentinel === "on") installSentinelLocation(w);
+  if (evalSentinel === "on") {
+    installSentinelLocation(w);
+    installSentinelNative(w);
+  }
   if (evalProxy !== "on") return;
   const wrapped = new Proxy(nat, {
     apply(target: typeof nat, _thisArg: unknown, args: unknown[]) {

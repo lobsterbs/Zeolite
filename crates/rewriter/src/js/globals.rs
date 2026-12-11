@@ -102,6 +102,23 @@ pub fn rewrite_eval_calls(js: &str) -> String {
     out
 }
 
+fn window_eval_receiver(e: &Expression<'_>) -> bool {
+    match e {
+        Expression::Identifier(id) => matches!(
+            id.name.as_str(),
+            "window" | "self" | "globalThis" | "top" | "parent" | "frames"
+        ),
+        Expression::StaticMemberExpression(m) => {
+            matches!(
+                m.property.name.as_str(),
+                "contentWindow" | "contentDocument"
+            )
+        }
+        Expression::ParenthesizedExpression(p) => window_eval_receiver(&p.expression),
+        _ => false,
+    }
+}
+
 struct EvalWalker<'a> {
     semantic: &'a Semantic<'a>,
     edits: &'a mut Vec<(usize, usize, &'static str)>,
@@ -109,32 +126,35 @@ struct EvalWalker<'a> {
 
 impl<'a> Visit<'a> for EvalWalker<'a> {
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
-        if let Expression::Identifier(id) = &it.callee {
-            if id.name == "eval"
-                && !it.optional
-                && !it.arguments.is_empty()
-                && id.reference_id.get().is_some_and(|rid| {
-                    self.semantic
-                        .scoping()
-                        .get_reference(rid)
-                        .symbol_id()
-                        .is_none()
-                })
+        let bare = match &it.callee {
+            Expression::Identifier(id) => {
+                id.name == "eval"
+                    && id.reference_id.get().is_some_and(|rid| {
+                        self.semantic
+                            .scoping()
+                            .get_reference(rid)
+                            .symbol_id()
+                            .is_none()
+                    })
+            }
+            Expression::StaticMemberExpression(m) => {
+                m.property.name == "eval" && window_eval_receiver(&m.object)
+            }
+            _ => false,
+        };
+        if bare && !it.optional && !it.arguments.is_empty() {
+            let first = &it.arguments[0];
+            if let Argument::SpreadElement(_) = first {
+            } else if matches!(first, Argument::CallExpression(c)
+                if matches!(&c.callee, Expression::Identifier(f) if f.name == RG))
             {
-                let first = &it.arguments[0];
-                if let Argument::SpreadElement(_) = first {
-                } else if matches!(first, Argument::CallExpression(c)
-                    if matches!(&c.callee, Expression::Identifier(f) if f.name == RG))
-                {
-                    // Already wrapped: the cache-hit path re-runs this pass
-
-                    // or every hit stacks another __zlRG layer.
-                } else {
-                    let span = first.span();
-                    let (s, e) = (span.start as usize, span.end as usize);
-                    self.edits.push((s, s, RG_OPEN));
-                    self.edits.push((e, e, ")"));
-                }
+                // Already wrapped: the cache-hit path re-runs this pass
+                // or every hit stacks another __zlRG layer.
+            } else {
+                let span = first.span();
+                let (s, e) = (span.start as usize, span.end as usize);
+                self.edits.push((s, s, RG_OPEN));
+                self.edits.push((e, e, ")"));
             }
         }
         walk::walk_call_expression(self, it);
@@ -1320,11 +1340,25 @@ mod tests {
     }
 
     #[test]
-    fn eval_wrap_skips_indirect_member_optional_and_shadowed_forms() {
+    fn eval_wrap_window_member_calls_and_skips_the_rest() {
         let e = rewrite_eval_calls;
-        // member callee: not the bare identifier
-        assert_eq!(e("window.eval(x);"), "window.eval(x);");
+        // window-ish member callees wrap the first argument
+        assert_eq!(e("window.eval(x);"), "window.eval(__zlRG(x));");
+        assert_eq!(e("self.eval(x);"), "self.eval(__zlRG(x));");
+        assert_eq!(
+            e("frame.contentWindow.eval(x);"),
+            "frame.contentWindow.eval(__zlRG(x));"
+        );
+        assert_eq!(
+            e("frame.contentDocument.eval(x);"),
+            "frame.contentDocument.eval(__zlRG(x));"
+        );
+        assert_eq!(e("window.eval(__zlRG(x));"), "window.eval(__zlRG(x));");
+        // arbitrary receivers stay native
         assert_eq!(e("o.eval(x);"), "o.eval(x);");
+        assert_eq!(e("a.b.eval(x);"), "a.b.eval(x);");
+        // optional member call stays native
+        assert_eq!(e("a.b?.eval(x);"), "a.b?.eval(x);");
         // sequence callee: indirect eval already
         assert_eq!(e("(0, eval)(x);"), "(0, eval)(x);");
         // optional call
@@ -1338,8 +1372,13 @@ mod tests {
         // zero arguments and a spread first argument stay native
         assert_eq!(e("eval();"), "eval();");
         assert_eq!(e("eval(...a);"), "eval(...a);");
+        assert_eq!(e("window.eval(...a);"), "window.eval(...a);");
         // the eval identifier in non-call position is untouched
         assert_eq!(e("var v = eval; v(x);"), "var v = eval; v(x);");
+        assert_eq!(
+            e("var v = window.eval; v(x);"),
+            "var v = window.eval; v(x);"
+        );
     }
 
     #[test]
