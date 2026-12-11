@@ -3,6 +3,7 @@ import {
   DEFAULT_PROFILE,
   canvasSeedHash,
   canonicalZoneForOffset,
+  chromeDeviceMemory,
   engineBindingError,
   etcNameOffsetMin,
   fingerprintScript,
@@ -403,5 +404,24 @@ describe("fixed-offset timezone identity (#540)", () => {
     const { FakeDate } = tzRealm(false, { utcOffsetMin: 120 });
     expect(new FakeDate(NaN).toString()).toBe("Invalid Date");
     expect(new FakeDate(NaN).toTimeString()).toBe("Invalid Date");
+  });
+});
+
+describe("deviceMemory parity (#843)", () => {
+  it("buckets and caps the way Chrome does", () => {
+    expect(chromeDeviceMemory(0.25)).toBe(0.25);
+    expect(chromeDeviceMemory(0.3)).toBe(0.25);
+    expect(chromeDeviceMemory(3)).toBe(2);
+    expect(chromeDeviceMemory(6)).toBe(4);
+    expect(chromeDeviceMemory(8)).toBe(8);
+    expect(chromeDeviceMemory(32)).toBe(8);
+    expect(chromeDeviceMemory(128)).toBe(8);
+  });
+  it("never emits a value Chrome could not report", () => {
+    const p = resolveProfile({ userAgent: DEFAULT_PROFILE.userAgent, deviceMemoryGB: 32, canvasSeed: "x" });
+    for (const s of [fingerprintScript(p), workerFingerprintScript(p)]) {
+      expect(s).toContain("return 8;");
+      expect(s).not.toContain("return 32;");
+    }
   });
 });

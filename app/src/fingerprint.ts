@@ -327,6 +327,15 @@ function prop(obj, name, get) {
 }
 `;
 
+/* Chrome reports one of six buckets and never more than 8 GB. */
+const DEVICE_MEMORY_BUCKETS = [0.25, 0.5, 1, 2, 4, 8];
+
+export function chromeDeviceMemory(gb: number): number {
+  let out = DEVICE_MEMORY_BUCKETS[0];
+  for (const b of DEVICE_MEMORY_BUCKETS) if (b <= gb) out = b;
+  return out;
+}
+
 export function fingerprintScript(p: FingerprintProfile): string {
   const parts: string[] = [];
   parts.push(`${PATCH_PRELUDE}${p.matchUserAgent === false ? "" : `prop(Navigator.prototype, "userAgent", function () { return ${JSON.stringify(p.userAgent)}; });
@@ -340,7 +349,7 @@ prop(Navigator.prototype, "languages", function () { return ${JSON.stringify(p.l
     parts.push(`prop(Navigator.prototype, "hardwareConcurrency", function () { return ${p.hardwareConcurrency}; });`);
   }
   if (p.deviceMemoryGB !== null) {
-    parts.push(`prop(Navigator.prototype, "deviceMemory", function () { return ${p.deviceMemoryGB}; });`);
+    parts.push(`prop(Navigator.prototype, "deviceMemory", function () { return ${chromeDeviceMemory(p.deviceMemoryGB)}; });`);
   }
   if (p.screen) {
     const s = p.screen;
@@ -465,7 +474,7 @@ prop(zlNav, "languages", function () { return ${JSON.stringify(p.languages)}; })
     parts.push(`prop(zlNav, "hardwareConcurrency", function () { return ${p.hardwareConcurrency}; });`);
   }
   if (p.deviceMemoryGB !== null) {
-    parts.push(`prop(zlNav, "deviceMemory", function () { return ${p.deviceMemoryGB}; });`);
+    parts.push(`prop(zlNav, "deviceMemory", function () { return ${chromeDeviceMemory(p.deviceMemoryGB)}; });`);
   }
 
   if (p.utcOffsetMin !== null) {

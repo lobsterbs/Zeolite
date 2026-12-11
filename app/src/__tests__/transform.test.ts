@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-const mockState = vi.hoisted(() => ({ initFails: false, base: undefined as string | undefined, trace: false, traceDecisions: undefined as string | undefined }));
+const mockState = vi.hoisted(() => ({ initFails: false, base: undefined as string | undefined, trace: false, traceDecisions: undefined as string | undefined, fp: null as unknown }));
 
 vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
   class JsRewriter {
@@ -40,6 +40,8 @@ vi.mock("../rewriter_wasm/rewriter_wasm.js", () => {
     },
   };
 });
+
+vi.mock("../swstate", async (importOriginal) => ({ ...(await importOriginal<object>()), getFpProfile: () => mockState.fp }));
 
 import { cssRewriteStream, initTransform, isCss, isHtml, isJs, rawFrom, rewriteStream } from "../transform";
 import { activeStreams } from "../streams-alive";
@@ -529,5 +531,54 @@ describe("#824: rewrite output is byte-identical across the identity and inflate
     const text = new TextDecoder().decode(plain);
     const viaInflate = await readAll(rewriteStream(streamOf([text]), BASE, {}, [], "text/html; charset=utf-8"));
     expect(viaInflate).toBe(raw);
+  });
+});
+
+describe("document identity diagnostics (#843)", () => {
+  const profile = {
+    matchUserAgent: false,
+    userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    platform: "Linux x86_64",
+    languages: ["en-US", "en"],
+    utcOffsetMin: 60,
+    timezoneName: "Europe/Oslo",
+    hardwareConcurrency: 8,
+    deviceMemoryGB: 8,
+    screen: { width: 1920, height: 1080, availWidth: 1920, availHeight: 1040, colorDepth: 24 },
+    webglVendor: "Google Inc. (Intel)",
+    webglRenderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)",
+  };
+
+  it("records the profile the document actually received", async () => {
+    vi.resetModules();
+    const t = await import("../transform");
+    const { DIAG } = await import("../diag");
+    mockState.fp = profile;
+    t.initTransform(deps());
+    const start = DIAG.snapshot(0).lastSeq;
+    const html = "<html><head><title>t</title></head><body>x</body></html>";
+    const out = await readAll(t.rewriteStream(streamOf([html]), "https://accounts.google.com/v3/signin/identifier", {}, [], "text/html", undefined, true, undefined, undefined, undefined, "zl-trace-identity"));
+    expect(out.length).toBeGreaterThan(0);
+    const ev = DIAG.snapshot(start).events.filter((e) => e.message.startsWith("IDENTITY"));
+    expect(ev).toHaveLength(1);
+    expect(ev[0].traceId).toBe("zl-trace-identity");
+    const detail = JSON.parse(ev[0].technicalReason ?? "{}");
+    expect(detail.platform).toBe("Linux x86_64");
+    expect(detail.deviceMemoryGB).toBe(8);
+    expect(detail.src).toBe("global");
+  });
+
+  it("says so when no profile is applied", async () => {
+    vi.resetModules();
+    const t = await import("../transform");
+    const { DIAG } = await import("../diag");
+    mockState.fp = null;
+    t.initTransform(deps());
+    const start = DIAG.snapshot(0).lastSeq;
+    const html = "<html><head></head><body>y</body></html>";
+    await readAll(t.rewriteStream(streamOf([html]), "https://example.test/", {}, [], "text/html", undefined, true, undefined, undefined, undefined, "zl-trace-none"));
+    const ev = DIAG.snapshot(start).events.filter((e) => e.message.startsWith("IDENTITY"));
+    expect(ev).toHaveLength(1);
+    expect(ev[0].message).toBe("IDENTITY no fingerprint profile");
   });
 });

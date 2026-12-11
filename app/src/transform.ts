@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { siteRules, ruleFor, type SiteRule, type LocationPolicy } from "./siteconfig";
-import { queryRoutesEnabled } from "./swstate";
+import { getFpProfile, queryRoutesEnabled, siteProfileFor } from "./swstate";
 import { recordDocumentLocationReads, resolveLocationPolicy } from "./location-targeting";
 import { DIAG } from "./diag";
 import { streamAlive, streamDone } from "./streams-alive";
@@ -263,6 +263,34 @@ export function rewriteStream(
         await deps!.routeReady();
 
         const init = injectInit ? initScript(base, deps!.fpScript() ?? (await deps!.siteScript(base)), rule.locationOrigin, rule.evalShim, (rule.evalShim === "on" || rule.evalShimProxy === "on") && bscframeDoc(base) ? "on" : "off", queryRoutesEnabled(), rule.evalShimRenamer, rule.evalRewrite, rule.evalRewrite === "on" && bscframeDoc(base) ? "on" : "off", rule.perfStack ?? "off", ancPath, rule.rawFrame) + cosmeticStyle : "";
+
+        if (injectInit && traceId) {
+          const globalFp = getFpProfile();
+          const siteFp = globalFp ? null : await siteProfileFor(base);
+          const fp = globalFp ?? siteFp?.p ?? null;
+          DIAG.emit({
+            traceId,
+            category: "TRANSPORT",
+            severity: "info",
+            message: fp ? "IDENTITY document identity applied" : "IDENTITY no fingerprint profile",
+            url: base,
+            technicalReason: fp
+              ? JSON.stringify({
+                  src: globalFp ? "global" : "site",
+                  ua: fp.userAgent,
+                  platform: fp.platform,
+                  matchUserAgent: fp.matchUserAgent ?? false,
+                  languages: fp.languages,
+                  timezoneName: fp.timezoneName,
+                  utcOffsetMin: fp.utcOffsetMin,
+                  hardwareConcurrency: fp.hardwareConcurrency,
+                  deviceMemoryGB: fp.deviceMemoryGB,
+                  screen: fp.screen,
+                  webglRenderer: fp.webglRenderer,
+                })
+              : undefined,
+          });
+        }
 
         const sriScan = onSri && injectInit && /html/i.test(contentType) ? sriScanner(base, onSri) : null;
 
