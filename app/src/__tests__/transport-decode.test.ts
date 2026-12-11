@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { decodeTransportResponse, stripDecodedFraming } from "../transport-body";
+import { acceptEncodingValue, decodeTransportResponse, stripDecodedFraming } from "../transport-body";
 import { forwardedHeaders } from "../request";
 
 const ENGINE = "https://engine.example";
@@ -15,6 +15,9 @@ async function compress(text: string, fmt: "gzip" | "deflate"): Promise<Uint8Arr
 type RawResp = Response & { rawHeaders?: Array<[string, string]> };
 
 describe("decodeTransportResponse (#843 wire accept-encoding)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it("decodes a gzip body and strips content-encoding and content-length from headers and rawHeaders", async () => {
     const gz = await compress("<html>hello wire</html>", "gzip");
     const r = new Response(gz, {
@@ -38,7 +41,12 @@ describe("decodeTransportResponse (#843 wire accept-encoding)", () => {
     expect(await decodeTransportResponse(r).text()).toBe("deflated payload");
   });
 
-  it("passes a br body through untouched (no engine-side brotli)", async () => {
+  it("passes a br body through untouched when the runtime cannot decode brotli", async () => {
+    const RealDS = globalThis.DecompressionStream;
+    vi.stubGlobal("DecompressionStream", function (fmt: string) {
+      if (fmt !== "gzip" && fmt !== "deflate") throw new Error("unsupported format");
+      return new RealDS(fmt as "gzip");
+    });
     const r = new Response("br-bytes", { headers: { "content-encoding": "br", "content-length": "8" } }) as RawResp;
     r.rawHeaders = [["content-encoding", "br"]];
     const out = decodeTransportResponse(r) as RawResp;
@@ -99,7 +107,7 @@ describe("forwardedHeaders accept-encoding (#843)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("rewrite-required destinations advertise gzip, deflate (never identity)", () => {
+  it("rewrite-required destinations advertise the supported set (never identity)", () => {
     vi.stubGlobal("self", { location: { origin: ENGINE } });
     const req = {
       destination: "document",
@@ -108,10 +116,12 @@ describe("forwardedHeaders accept-encoding (#843)", () => {
       headers: new Headers(),
       referrer: "",
     } as unknown as Request;
-    expect(forwardedHeaders(req, "https://example.com/").get("accept-encoding")).toBe("gzip, deflate");
+    const ae = forwardedHeaders(req, "https://example.com/").get("accept-encoding");
+    expect(ae).toBe(acceptEncodingValue());
+    expect(ae!.startsWith("gzip, deflate")).toBe(true);
   });
 
-  it("other requests advertise the full Chrome set in Chrome order", () => {
+  it("other requests advertise the same supported set", () => {
     vi.stubGlobal("self", { location: { origin: ENGINE } });
     const req = {
       destination: "",
@@ -120,6 +130,48 @@ describe("forwardedHeaders accept-encoding (#843)", () => {
       headers: new Headers(),
       referrer: "",
     } as unknown as Request;
-    expect(forwardedHeaders(req, "https://example.com/api").get("accept-encoding")).toBe("gzip, deflate, br, zstd");
+    expect(forwardedHeaders(req, "https://example.com/api").get("accept-encoding")).toBe(acceptEncodingValue());
+  });
+});
+
+describe("br/zstd wire support follows runtime decode support", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const fakeDS = (allowed: string[]) => {
+    const RealDS = globalThis.DecompressionStream;
+    return function (fmt: string) {
+      if (!allowed.includes(fmt)) throw new Error("unsupported format");
+      if (fmt === "br" || fmt === "zstd") {
+        const tag = fmt + ":";
+        return new TransformStream({
+          transform(chunk, ctl) {
+            ctl.enqueue(new TextEncoder().encode(tag + new TextDecoder().decode(chunk)));
+          },
+        });
+      }
+      return new RealDS(fmt as "gzip");
+    };
+  };
+
+  it("advertises and decodes br/zstd when the runtime supports them", async () => {
+    vi.stubGlobal("DecompressionStream", fakeDS(["gzip", "deflate", "br", "zstd"]));
+    expect(acceptEncodingValue()).toBe("gzip, deflate, br, zstd");
+    const rb = new Response("hello", { headers: { "content-encoding": "br" } });
+    const ob = decodeTransportResponse(rb);
+    expect(ob.headers.get("content-encoding")).toBeNull();
+    expect(await ob.text()).toBe("br:hello");
+    const rz = new Response("hey", { headers: { "content-encoding": "zstd" } });
+    expect(await decodeTransportResponse(rz).text()).toBe("zstd:hey");
+  });
+
+  it("advertises only gzip, deflate when br/zstd are unsupported", async () => {
+    vi.stubGlobal("DecompressionStream", fakeDS(["gzip", "deflate"]));
+    expect(acceptEncodingValue()).toBe("gzip, deflate");
+    const rb = new Response("hello", { headers: { "content-encoding": "br" } });
+    const out = decodeTransportResponse(rb);
+    expect(out.headers.get("content-encoding")).toBe("br");
+    expect(await out.text()).toBe("hello");
   });
 });

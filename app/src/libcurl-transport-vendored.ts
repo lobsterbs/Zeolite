@@ -1132,7 +1132,7 @@ export async function fetch(url: string, init?: RequestInit): Promise<Response> 
       headers: h,
     });
     (resp as Response & { rawHeaders?: RawHeaders }).rawHeaders = pairs;
-    return stripDecodedFraming(resp);
+    return decodeTransportResponse(stripDecodedFraming(resp));
   }
   if (!client) throw new Error("zeolite: transport not initialized (call init first)");
   const c = client;

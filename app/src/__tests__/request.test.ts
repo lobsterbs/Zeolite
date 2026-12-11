@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { navLoopResetForTests } from "../navloop";
+import { acceptEncodingValue } from "../transport-body";
 
 beforeEach(() => {
   navLoopResetForTests();
@@ -1112,7 +1113,7 @@ describe("forwardedHeaders wave-4 wire parity", () => {
 
   it("synthesizes accept-encoding when the page sent none", () => {
     const out = forwardedHeaders(req("cors"), "https://accounts.google.com/x", "https://accounts.google.com/");
-    expect(out.get("accept-encoding")).toBe("gzip, deflate, br, zstd");
+    expect(out.get("accept-encoding")).toBe(acceptEncodingValue());
   });
 
   it("keeps a page-sent accept-encoding", () => {
@@ -1227,7 +1228,7 @@ describe("navloop breaker gate covers iframe destinations (#745 pin 284)", () =>
   });
 });
 
-describe("#843: accept-encoding gzip, deflate for rewrite-required destinations (supersedes the #824 identity contract)", () => {
+describe("#843: accept-encoding follows runtime decode support for rewrite-required destinations", () => {
   const mk = (destination: string, headers?: Headers) =>
     ({
       method: "GET",
@@ -1238,11 +1239,11 @@ describe("#843: accept-encoding gzip, deflate for rewrite-required destinations 
       referrer: "",
     }) as unknown as Request;
 
-  it("sends gzip, deflate for documents, stylesheets and script/worker destinations", () => {
+  it("sends the supported set for documents, stylesheets and script/worker destinations", () => {
     const dests = ["document", "iframe", "object", "frame", "embed", "fencedframe", "xslt", "style", "script", "worker", "sharedworker"];
     for (const d of dests) {
       const out = forwardedHeaders(mk(d), "https://site.example/x", "https://site.example/");
-      expect(out.get("accept-encoding"), d).toBe("gzip, deflate");
+      expect(out.get("accept-encoding"), d).toBe(acceptEncodingValue());
     }
   });
 
@@ -1250,13 +1251,13 @@ describe("#843: accept-encoding gzip, deflate for rewrite-required destinations 
     const dests = ["image", "font", "audio", "video", "media", "track", "manifest", "prefetch", "webbundle", ""];
     for (const d of dests) {
       const out = forwardedHeaders(mk(d), "https://site.example/x", "https://site.example/");
-      expect(out.get("accept-encoding"), JSON.stringify(d)).toBe("gzip, deflate, br, zstd");
+      expect(out.get("accept-encoding"), JSON.stringify(d)).toBe(acceptEncodingValue());
     }
   });
 
   it("overrides a page-set accept-encoding on rewrite destinations but preserves it on native ones", () => {
     const hDoc = new Headers({ "accept-encoding": "gzip" });
-    expect(forwardedHeaders(mk("document", hDoc), "https://site.example/", "https://site.example/").get("accept-encoding")).toBe("gzip, deflate");
+    expect(forwardedHeaders(mk("document", hDoc), "https://site.example/", "https://site.example/").get("accept-encoding")).toBe(acceptEncodingValue());
     const hImg = new Headers({ "accept-encoding": "gzip" });
     expect(forwardedHeaders(mk("image", hImg), "https://site.example/x.png", "https://site.example/").get("accept-encoding")).toBe("gzip");
   });

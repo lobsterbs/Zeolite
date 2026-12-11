@@ -47,6 +47,7 @@ import { normalizeWispUrl, primaryWispOverrideValue, setPrimaryWispOverride } fr
 import { raceBoot } from "./lifecycle";
 
 import {PROXY_INJECTED_HEADERS, acceptLanguageValue, applyAcceptedChUa, applyChUa, applyGlifFlowHeader, navigationAccept, noteUpstreamAcceptCh, secFetchHeaders, virtualOriginHeaders, virtualRefererFallback} from "./origin";
+import { acceptEncodingValue } from "./transport-body";
 import {
   capContexts,
   contextOf,
@@ -7396,8 +7397,7 @@ export function forwardedHeaders(req: Request, target: string, initiator?: strin
   if (sf.user) out.set("sec-fetch-user", sf.user);
   if (sf.upgradeInsecureRequests) out.set("upgrade-insecure-requests", "1");
 
-  if (rewriteRequiredDest(req.destination)) out.set("accept-encoding", "gzip, deflate");
-  else if (!out.has("accept-encoding")) out.set("accept-encoding", "gzip, deflate, br, zstd");
+  if (rewriteRequiredDest(req.destination) || !out.has("accept-encoding")) out.set("accept-encoding", acceptEncodingValue());
   if (!out.has("priority")) {
     if (req.mode === "navigate") out.set("priority", "u=0, i");
     else if (req.mode === "cors") out.set("priority", "u=1, i");

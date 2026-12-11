@@ -92,15 +92,36 @@ export async function materializeBlobBody(init: { headers?: HeadersInit | null; 
   await frameStreamBody(init);
 }
 
+function decompressFormat(enc: string): string | null {
+  if (enc === "gzip" || enc === "x-gzip") return "gzip";
+  if (enc === "deflate") return "deflate";
+  const cands = enc === "br" ? ["br", "brotli"] : enc === "zstd" ? ["zstd"] : [];
+  for (const c of cands) {
+    try {
+      new DecompressionStream(c as "gzip");
+      return c;
+    } catch {
+    }
+  }
+  return null;
+}
+
+export function acceptEncodingValue(): string {
+  let ae = "gzip, deflate";
+  if (decompressFormat("br")) ae += ", br";
+  if (decompressFormat("zstd")) ae += ", zstd";
+  return ae;
+}
+
 export function decodeTransportResponse(resp: Response): Response {
   try {
     const enc = (resp.headers.get("content-encoding") ?? "").trim().toLowerCase();
-    if (enc !== "gzip" && enc !== "x-gzip" && enc !== "deflate") return resp;
+    const fmt = decompressFormat(enc);
+    if (!fmt) return resp;
     if (!resp.body) return resp;
-    const fmt = enc === "x-gzip" ? "gzip" : enc;
     let stream: ReadableStream<Uint8Array>;
     try {
-      stream = resp.body.pipeThrough(new DecompressionStream(fmt as "gzip" | "deflate"));
+      stream = resp.body.pipeThrough(new DecompressionStream(fmt as "gzip"));
     } catch {
       return resp;
     }
