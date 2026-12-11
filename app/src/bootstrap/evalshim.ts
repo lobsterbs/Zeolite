@@ -205,39 +205,7 @@ function installSentinelNative(w: Record<string, unknown>): void {
       ?.prototype;
     if (NP) {
       try {
-        Object.defineProperty(NP, "webdriver", {
-          configurable: true,
-          enumerable: true,
-          get() {
-            return false;
-          },
-        });
-      } catch {
-      }
-    }
-  } catch {
-  }
-  try {
-    const DP = (w as { Document?: { prototype?: Record<string, unknown> } }).Document
-      ?.prototype;
-    if (DP) {
-      let natDomain: ((...a: unknown[]) => unknown) | undefined;
-      try {
-        const d = Object.getOwnPropertyDescriptor(DP, "domain");
-        if (d && typeof d.get === "function") natDomain = d.get as (...a: unknown[]) => unknown;
-      } catch {
-      }
-      try {
-        Object.defineProperty(DP, "domain", {
-          configurable: true,
-          enumerable: true,
-          get(this: unknown) {
-            const z = (w as { __zl?: Record<string, unknown> }).__zl;
-            const hn = z && (z as { hostname?: unknown }).hostname;
-            if (typeof hn === "string") return hn;
-            return natDomain ? natDomain.call(this) : "";
-          },
-        });
+        Object.defineProperty(NP, "webdriver", { configurable: true, get: () => false });
       } catch {
       }
     }
