@@ -814,3 +814,69 @@ describe("ancestor location helper (#843 gsign)", () => {
     expect(typeof w.__zlAncLoc).toBe("function");
   });
 });
+
+describe("applyVloc virtual document surface (#843)", () => {
+  function makeDocWin(href: string) {
+    const docProto: Record<string, unknown> = {};
+    const pairs: Array<[string, string]> = [
+      ["URL", href],
+      ["documentURI", href],
+      ["baseURI", "https://engine.host/j/"],
+      ["referrer", "https://engine.host/shell"],
+    ];
+    for (const [k, v] of pairs) {
+      Object.defineProperty(docProto, k, {
+        configurable: true,
+        enumerable: true,
+        get(): string {
+          return v;
+        },
+      });
+    }
+    const doc = Object.create(docProto) as Record<string, unknown>;
+    const proto: Record<string, unknown> = {};
+    Object.defineProperty(proto, "origin", {
+      configurable: true,
+      enumerable: true,
+      get(): string {
+        return "https://engine.host";
+      },
+    });
+    const win = Object.create(proto) as Record<string, unknown>;
+    win.location = {
+      href,
+      origin: "https://engine.host",
+      hash: "",
+      assign(_u: string): void {},
+      replace(_u: string): void {},
+      reload(): void {},
+    };
+    win.history = {
+      pushState(_s: unknown, _t: string, _u?: string | null): void {},
+      replaceState(_s: unknown, _t: string, _u?: string | null): void {},
+    };
+    win.addEventListener = (): void => {};
+    win.document = doc;
+    win.__zlVO = "https://accounts.google.com";
+    return { win, doc };
+  }
+
+  it("reports the virtual URL, base, referrer and origin in a virtual-origin realm", () => {
+    const { win, doc } = makeDocWin("https://engine.host/j/abc123");
+    applyVloc(win, "/v3/signin/identifier", "virtual");
+    expect(String(doc.URL)).toBe("https://accounts.google.com/v3/signin/identifier");
+    expect(String(doc.documentURI)).toBe("https://accounts.google.com/v3/signin/identifier");
+    expect(String(doc.baseURI).startsWith("https://accounts.google.com/")).toBe(true);
+    expect(String(doc.referrer)).toBe("https://accounts.google.com/");
+    expect(String(win.origin)).toBe("https://accounts.google.com");
+  });
+
+  it("leaves the native document surface alone outside virtual-origin realms", () => {
+    const { win, doc } = makeDocWin("https://engine.host/j/abc123");
+    applyVloc(win, "/v3/signin/identifier");
+    expect(String(doc.URL)).toBe("https://engine.host/j/abc123");
+    expect(String(doc.documentURI)).toBe("https://engine.host/j/abc123");
+    expect(String(doc.referrer)).toBe("https://engine.host/shell");
+    expect(String(win.origin)).toBe("https://engine.host");
+  });
+});

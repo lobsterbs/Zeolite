@@ -52,6 +52,11 @@ interface TraceEntry {
   traceId?: string;
 }
 
+addEventListener("error", (ev) => {
+  const p = document.getElementById("paused");
+  if (p) p.textContent = "inspector error: " + (ev.message || "unknown");
+});
+
 const rows = document.getElementById("rows")!;
 const paused = document.getElementById("paused")!;
 const statsEl = document.getElementById("stats")!;
@@ -271,11 +276,20 @@ function post(msg: unknown, onReply: (data: any) => void): boolean {
   return true;
 }
 
-const rawToggle = document.getElementById("rawBodiesToggle") as HTMLInputElement;
-const rawStatus = document.getElementById("rawBodiesStatus")!;
-const rawWarn = document.getElementById("rawBodiesWarn")!;
-const rawGate = document.getElementById("rawGate")!;
-const rawAckBtn = document.getElementById("rawAckBtn") as HTMLButtonElement;
+const ctlEl = <T extends HTMLElement>(id: string): T => {
+  const found = document.getElementById(id);
+  if (found) return found as T;
+  const stub = document.createElement("div");
+  stub.id = id;
+  stub.hidden = true;
+  (document.body ?? document.documentElement).appendChild(stub);
+  return stub as unknown as T;
+};
+const rawToggle = ctlEl<HTMLInputElement>("rawBodiesToggle");
+const rawStatus = ctlEl<HTMLElement>("rawBodiesStatus");
+const rawWarn = ctlEl<HTMLElement>("rawBodiesWarn");
+const rawGate = ctlEl<HTMLElement>("rawGate");
+const rawAckBtn = ctlEl<HTMLButtonElement>("rawAckBtn");
 const RAW_ACK = "I understand that nothing in the netlog is sanitized";
 const RAW_WAIT_MS = 5000;
 let rawBodiesOn = false;

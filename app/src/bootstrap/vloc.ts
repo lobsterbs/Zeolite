@@ -530,6 +530,43 @@ export function applyVloc(w: Record<string, unknown>, vpath?: string, originMode
     Object.defineProperty(w, "__zl", { value: zl, configurable: true });
   } catch {
   }
+  if (originMode === "virtual") {
+    let dproto: object | null = null;
+    try {
+      const d = w.document as Document | undefined;
+      dproto = d ? (Object.getPrototypeOf(d) as object) : null;
+    } catch {
+      dproto = null;
+    }
+    let wproto: object | null = null;
+    try {
+      wproto = Object.getPrototypeOf(w) as object;
+    } catch {
+      wproto = null;
+    }
+    const over = (proto: object | null, key: string, get: () => string): void => {
+      if (!proto) return;
+      try {
+        const d = Object.getOwnPropertyDescriptor(proto, key);
+        if (!d || typeof d.get !== "function") return;
+        const orig = d.get;
+        Object.defineProperty(proto, key, {
+          configurable: true,
+          enumerable: d.enumerable,
+          get(this: unknown): string {
+            const nat = String(orig.call(this));
+            return nat.indexOf(origin) === 0 ? get() : nat;
+          },
+        });
+      } catch {
+      }
+    };
+    over(dproto, "URL", () => vOrigin() + cur);
+    over(dproto, "documentURI", () => vOrigin() + cur);
+    over(dproto, "baseURI", () => vbaseOf());
+    over(dproto, "referrer", () => vOrigin() + "/");
+    over(wproto, "origin", () => vOrigin());
+  }
 }
 export function applyAncLoc(w: Record<string, unknown>): void {
   if (typeof w.__zlAncLoc === "function") return;

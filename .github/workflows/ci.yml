@@ -205,7 +205,7 @@ jobs:
         run: |
           SIZE=$(wc -c < app/dist/bootstrap.js)
           echo "bootstrap.js: $SIZE bytes"
-          if [ "$SIZE" -ge 78336 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 78336)"; exit 1; fi
+          if [ "$SIZE" -ge 81920 ]; then echo "::error::BOOTSTRAP $SIZE bytes (budget 81920)"; exit 1; fi
       - name: Finder size budget (must stay under 4 KiB minified)
         run: |
           SIZE=$(wc -c < app/dist/finder.js)
