@@ -58,7 +58,7 @@ void DNR.hydrate();
 import { pageClientOf } from "./extensions/serve";
 import type { UiTab } from "./extensions/tabs";
 import { TABS } from "./extensions/tabs";
-import { netLogCursor, netLogGeneration, netLogSince } from "./netlog";
+import { armNetlogRaw, disableNetlogRaw, enableNetlogRaw, netLogCursor, netLogGeneration, netlogRawStatus, netLogSince } from "./netlog";
 import { domInspectAuthorize, domInspectRevoke, domInspectRequest } from "./dom-inspect";
 import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
@@ -209,6 +209,12 @@ export interface ControlMessage {
   coi?: boolean;
 
   bodyCapture?: boolean;
+
+  netlogRawArm?: boolean;
+
+  netlogRaw?: boolean;
+
+  netlogRawAck?: string;
 
   strictOpacity?: boolean;
 
@@ -651,6 +657,8 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
 
         bodyCapture: bodyCaptureEnabled(),
 
+        netlogRaw: netlogRawStatus(),
+
         strictOpacity: strictOpacityEnabled(),
         custody: routeCodec(),
         experimental: experimentalSnapshot(),
@@ -704,12 +712,28 @@ export async function dispatchCore(msg: ControlMessage, ctx: CoreCtx): Promise<v
 
       if (typeof msg.coi === "boolean") setCoi(msg.coi);
       if (typeof msg.bodyCapture === "boolean") setBodyCapture(msg.bodyCapture);
+      if (msg.netlogRawArm === true) armNetlogRaw();
+      if (typeof msg.netlogRaw === "boolean") {
+        if (msg.netlogRaw) {
+          if (isStrictPrivacy()) {
+            reply({ ok: false, error: "strict privacy mode: raw netlog bodies refused" });
+            break;
+          }
+          const armed = enableNetlogRaw(typeof msg.netlogRawAck === "string" ? msg.netlogRawAck : "");
+          if (!armed.ok) {
+            reply({ ok: false, error: armed.error ?? "raw netlog bodies not enabled", netlogRaw: netlogRawStatus() });
+            break;
+          }
+        } else {
+          disableNetlogRaw();
+        }
+      }
       if (typeof msg.strictOpacity === "boolean") setStrictOpacity(msg.strictOpacity);
 
       if (typeof msg.prefix === "string") setScheme(msg.prefix);
 
       void persistRoute(currentPrefix());
-      reply({ ok: true, prefix: currentPrefix(), scheme: "b64u", httpsUpgrade: isHttpsUpgrade(), imageLazy: isImageLazy(), adaptiveTransit: adaptiveTransitEnabled(), locationTargeting: locationTargetingEnabled(), navHandles: navHandlesEnabled(), queryRoutes: queryRoutesEnabled(), strictOpacity: strictOpacityEnabled(), spoolUploads: spoolUploadsEnabled(), replayCapMb: replayCapMbValue(), experimental: experimentalSnapshot() });
+      reply({ ok: true, prefix: currentPrefix(), scheme: "b64u", httpsUpgrade: isHttpsUpgrade(), imageLazy: isImageLazy(), adaptiveTransit: adaptiveTransitEnabled(), locationTargeting: locationTargetingEnabled(), navHandles: navHandlesEnabled(), queryRoutes: queryRoutesEnabled(), strictOpacity: strictOpacityEnabled(), spoolUploads: spoolUploadsEnabled(), replayCapMb: replayCapMbValue(), netlogRaw: netlogRawStatus(), experimental: experimentalSnapshot() });
       break;
     }
     case "zl:reloadBypass":

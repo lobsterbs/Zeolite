@@ -39,6 +39,17 @@ so it talks to the engine through the SW control plane.
   (over the replay cap with the spool opted out) is skipped: reading
   it would consume the dispatch body. The toggle is ephemeral like
   `coi`: a worker restart reverts it, the host re-pushes on boot.
+- Raw body mode (host-only, memory-only, off by default): a host page
+  arms `zl:config` `netlogRawArm`, then sends `netlogRaw: true` with the
+  `netlogRawAck` acknowledgement phrase; the worker enforces a forced
+  5s wait between arm and enable and refuses under strict privacy.
+  While armed, the main dispatch path tees each upstream response and
+  the row gains `respBody` (first 64KB, upstream, pre-rewrite), request
+  bodies are captured as above, and ring reads skip redaction entirely:
+  nothing is sanitized, headers included. The devtools page gates the
+  toggle behind the 5s acknowledgement, shows a persistent warning, and
+  stamps a warning row into the KDL export. The mode dies with the
+  worker; nothing persists.
 - A DOM/CSS inspector (postMessage bridge into proxied pages,
   CDP-style subset) is complete (#550): bounded tree snapshot,
   computed styles for a snapshot node, a bounded redacted console

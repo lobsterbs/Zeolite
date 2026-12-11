@@ -92,6 +92,12 @@
       <pre id="domStorageList"></pre>
     </section>
     <h2>transport engine <select id="transportSelect"><option value="libcurl">libcurl (mbedTLS)</option><option value="epoxy">epoxy (rustls)</option></select></h2>
+    <h2>raw body logging <label><input type="checkbox" id="rawBodiesToggle" /> include request and response bodies, unsanitized</label> <span id="rawBodiesStatus" role="status"></span></h2>
+    <p id="rawBodiesWarn" hidden style="color:#c33">Raw mode is ON: bodies are logged and exported with nothing sanitized. Passwords, tokens, cookies and personal data appear in plaintext. Raw mode is memory-only and turns off when the worker restarts.</p>
+    <div id="rawGate" hidden>
+      <p>This records request and response bodies with NO sanitization: headers, bodies, cookies and URLs are logged exactly as sent and received. Enable only while debugging pages you trust, and treat every export as sensitive.</p>
+      <button id="rawAckBtn" type="button" disabled>I understand that nothing in the netlog is sanitized</button>
+    </div>
     <h2>rewrite tracing <label><input type="checkbox" id="traceToggle" /> enabled</label></h2>
     <table>
       <thead>

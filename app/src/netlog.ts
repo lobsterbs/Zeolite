@@ -45,6 +45,8 @@ export interface NetDetail {
 
   requestBody?: string;
 
+  respBody?: string;
+
   stages?: Record<string, number>;
   respHeaders?: Record<string, string>;
 
@@ -67,7 +69,47 @@ function redactHeaders(v?: Record<string, string>): Record<string, string> | und
   return v && Object.fromEntries(Object.entries(v).map(([k, value]) => [k, redactHeaderValue(k, value)]));
 }
 
+export const NETLOG_RAW_WAIT_MS = 5000;
+export const NETLOG_RAW_ACK = "I understand that nothing in the netlog is sanitized";
+export const NETLOG_RESP_BODY_CAP = 65536;
+
+let rawArmAt = 0;
+let rawMode = false;
+
+export function netlogRawEnabled(): boolean {
+  return rawMode;
+}
+
+export function armNetlogRaw(): void {
+  rawArmAt = Date.now();
+}
+
+export function netlogRawStatus(): { armed: boolean; armedAt: number; waitMs: number; remainingMs: number } {
+  const remainingMs = rawMode || rawArmAt === 0 ? 0 : Math.max(0, NETLOG_RAW_WAIT_MS - (Date.now() - rawArmAt));
+  return { armed: rawMode, armedAt: rawArmAt, waitMs: NETLOG_RAW_WAIT_MS, remainingMs };
+}
+
+export function enableNetlogRaw(ack: string): { ok: boolean; error?: string } {
+  if (rawMode) return { ok: true };
+  if (ack !== NETLOG_RAW_ACK) return { ok: false, error: "acknowledgement phrase mismatch" };
+  if (rawArmAt === 0 || Date.now() - rawArmAt < NETLOG_RAW_WAIT_MS)
+    return { ok: false, error: "forced wait has not elapsed since arming" };
+  rawMode = true;
+  return { ok: true };
+}
+
+export function disableNetlogRaw(): void {
+  rawMode = false;
+  rawArmAt = 0;
+}
+
+export function resetNetlogRawForTests(): void {
+  rawMode = false;
+  rawArmAt = 0;
+}
+
 function redactNetEntry(e: NetEntry): NetEntry {
+  if (rawMode) return e;
   const d = e.detail;
   return {
     ...e,
@@ -85,6 +127,7 @@ function redactNetEntry(e: NetEntry): NetEntry {
       respHeaders: redactHeaders(d.respHeaders),
       wireHeaders: redactHeaders(d.wireHeaders),
       ...(d.requestBody !== undefined ? { requestBody: redactSecrets(d.requestBody) } : {}),
+      ...(d.respBody !== undefined ? { respBody: redactSecrets(d.respBody) } : {}),
       ...(d.cookies !== undefined ? { cookies: d.cookies.map((c) => redactSecrets(c)) } : {}),
     } } : {}),
   };
@@ -99,6 +142,17 @@ export function netLogAnnotateRewrite(traceId: string, reason: string): void {
   for (let i = netLog.length - 1; i >= 0; i--) {
     if (netLog[i].traceId === traceId) {
       netLog[i].rewritten = reason;
+      return;
+    }
+  }
+}
+
+export function netLogAnnotateRespBody(traceId: string, body: string): void {
+  for (let i = netLog.length - 1; i >= 0; i--) {
+    if (netLog[i].traceId === traceId) {
+      const e = netLog[i];
+      if (!e.detail) e.detail = { internalUrl: e.path, ttfb: 0 };
+      e.detail.respBody = body;
       return;
     }
   }

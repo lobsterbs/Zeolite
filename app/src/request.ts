@@ -37,7 +37,7 @@ import { CAPTCHA_TRACE, outcomeOf, type CaptchaProvider } from "./captcha-trace"
 
 import { adoptResponse } from "./downloads";
 
-import { flatRed, netLogAnnotateRewrite, netLogPush, type NetDetail } from "./netlog";
+import { flatRed, NETLOG_RESP_BODY_CAP, netLogAnnotateRespBody, netLogAnnotateRewrite, netLogPush, netlogRawEnabled, type NetDetail } from "./netlog";
 import { traceDecision } from "./tracing";
 import { bscframeDoc, siteToken, vPath as hostlessPath } from "./pageload";
 import { GUEST_FETCH_BODY_MAX, guestDispatchFetchForUrl, guestWireClients, guestWireFetch } from "./kernel/guests/executor";
@@ -4812,7 +4812,7 @@ export function handleFetch(e: FetchEvent): void {
             }
           }
 
-          if (hopBody != null && bodyCaptureEnabled()) {
+          if (hopBody != null && (bodyCaptureEnabled() || netlogRawEnabled())) {
             try {
               const cap = 16384;
               if (typeof hopBody === "string") bodyShot = hopBody.slice(0, cap);
@@ -5344,6 +5344,14 @@ export function handleFetch(e: FetchEvent): void {
             finalDest,
             detail: mkDetail(resp),
           });
+
+          if (netlogRawEnabled() && resp.body) {
+            const [pageBranch, capBranch] = resp.body.tee();
+            resp = new Response(pageBranch, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+            void captureErrorBodyPrefix(capBranch, NETLOG_RESP_BODY_CAP).then((prefix) => {
+              if (prefix) netLogAnnotateRespBody(traceId, prefix);
+            });
+          }
 
           const flatOut: Record<string, string> = {};
           outHeaders.forEach((v, k) => (flatOut[k] = v));

@@ -174,7 +174,7 @@ describe("opt-in upstream request-body prefix capture (debugger wave slice 3)", 
     readOnce("../control.ts", "bodyCapture: bodyCaptureEnabled(),", "control.ts");
     readOnce("../request.ts", "let bodyShot: string | undefined;", "request.ts");
     readOnce("../request.ts", "if (bodyShot !== undefined) d.requestBody = bodyShot;", "request.ts");
-    readOnce("../request.ts", "if (hopBody != null && bodyCaptureEnabled()) {", "request.ts");
+    readOnce("../request.ts", "if (hopBody != null && (bodyCaptureEnabled() || netlogRawEnabled())) {", "request.ts");
     readOnce("../netlog.ts", "requestBody?: string;", "netlog.ts");
     readOnce("../netlog.ts", "requestBody: redactSecrets(d.requestBody)", "netlog.ts");
     readOnce("../devtools.ts", "request_body \" + kdlStr(e.detail.requestBody));", "devtools.ts");

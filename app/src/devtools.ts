@@ -6,6 +6,7 @@ interface NetDetail {
   reqHeaders?: Record<string, string>;
   wireHeaders?: Record<string, string>;
   requestBody?: string;
+  respBody?: string;
   stages?: Record<string, number>;
   respHeaders?: Record<string, string>;
   cookies?: string[];
@@ -112,8 +113,16 @@ function showDetail(e: NetEntry): void {
     for (const [k, v] of Object.entries(d.wireHeaders)) lines.push("  " + k + ": " + v);
   }
   if (d?.requestBody !== undefined) {
-    lines.push("request body (first 16KB, upstream, redacted):");
+    lines.push(rawBodiesOn
+      ? "request body (first 16KB, upstream, NOT sanitized):"
+      : "request body (first 16KB, upstream, redacted):");
     lines.push(d.requestBody);
+  }
+  if (d?.respBody !== undefined) {
+    lines.push(rawBodiesOn
+      ? "response body (first 64KB, upstream, NOT sanitized):"
+      : "response body (first 64KB, upstream, redacted):");
+    lines.push(d.respBody);
   }
   if (d?.stages && typeof d.stages.pre === "number")
     lines.push("stages: engine pre-dispatch " + d.stages.pre + " ms, upstream to first byte " +
@@ -262,6 +271,87 @@ function post(msg: unknown, onReply: (data: any) => void): boolean {
   return true;
 }
 
+const rawToggle = document.getElementById("rawBodiesToggle") as HTMLInputElement;
+const rawStatus = document.getElementById("rawBodiesStatus")!;
+const rawWarn = document.getElementById("rawBodiesWarn")!;
+const rawGate = document.getElementById("rawGate")!;
+const rawAckBtn = document.getElementById("rawAckBtn") as HTMLButtonElement;
+const RAW_ACK = "I understand that nothing in the netlog is sanitized";
+const RAW_WAIT_MS = 5000;
+let rawBodiesOn = false;
+let rawArmAt = 0;
+let rawCountdown: number | null = null;
+
+function rawRender(): void {
+  rawWarn.hidden = !rawBodiesOn;
+  if (document.activeElement !== rawToggle) rawToggle.checked = rawBodiesOn;
+  rawStatus.textContent = rawBodiesOn
+    ? "ON: nothing is sanitized in the netlog or exports"
+    : rawCountdown === null ? "off" : "arming: forced wait running";
+}
+
+function rawRunCountdown(): void {
+  if (rawCountdown !== null) clearInterval(rawCountdown);
+  rawGate.hidden = false;
+  rawAckBtn.disabled = true;
+  rawCountdown = window.setInterval(() => {
+    const left = Math.max(0, RAW_WAIT_MS - (Date.now() - rawArmAt));
+    if (left <= 0) {
+      if (rawCountdown !== null) clearInterval(rawCountdown);
+      rawCountdown = null;
+      rawAckBtn.disabled = false;
+      rawAckBtn.textContent = RAW_ACK;
+    } else {
+      rawAckBtn.textContent = RAW_ACK + " (wait " + Math.ceil(left / 1000) + "s)";
+    }
+    rawRender();
+  }, 100);
+}
+
+rawToggle.addEventListener("change", () => {
+  if (!rawToggle.checked) {
+    if (rawCountdown !== null) { clearInterval(rawCountdown); rawCountdown = null; }
+    rawGate.hidden = true;
+    post({ type: "zl:config", netlogRaw: false }, (data) => {
+      if (data?.ok === false) rawStatus.textContent = "refused: " + (data.error ?? "unknown");
+      else { rawBodiesOn = false; rawRender(); }
+    });
+    return;
+  }
+  post({ type: "zl:config", netlogRawArm: true }, (data) => {
+    if (data?.ok === false) {
+      rawToggle.checked = false;
+      rawStatus.textContent = "refused: " + (data.error ?? "unknown");
+      return;
+    }
+    rawArmAt = Date.now();
+    rawRunCountdown();
+  });
+});
+
+rawAckBtn.addEventListener("click", () => {
+  rawAckBtn.disabled = true;
+  post({ type: "zl:config", netlogRaw: true, netlogRawAck: RAW_ACK }, (data) => {
+    if (data?.ok) {
+      rawBodiesOn = true;
+      if (rawCountdown !== null) { clearInterval(rawCountdown); rawCountdown = null; }
+      rawGate.hidden = true;
+      rawRender();
+      return;
+    }
+    const rem = Number((data?.netlogRaw as { remainingMs?: unknown } | undefined)?.remainingMs ?? 0);
+    if (rem > 0) {
+      rawArmAt = Date.now() - (RAW_WAIT_MS - rem);
+      rawRunCountdown();
+    } else {
+      rawToggle.checked = false;
+      rawStatus.textContent = "refused: " + (data?.error ?? "unknown");
+    }
+  });
+});
+
+rawRender();
+
 let lastRegAttempt = 0;
 function ensureController(): void {
   const sw = navigator.serviceWorker;
@@ -351,6 +441,13 @@ function tick(): void {
   post({ type: "zl:transport" }, (data) => {
     const d = (data ?? {}) as { engine?: string };
     if (d.engine && document.activeElement !== transportSelect) transportSelect.value = d.engine;
+  });
+  post({ type: "zl:ping" }, (data) => {
+    const nr = (data ?? {}) as { netlogRaw?: { armed?: boolean } };
+    if (nr.netlogRaw && typeof nr.netlogRaw.armed === "boolean") {
+      rawBodiesOn = nr.netlogRaw.armed;
+      rawRender();
+    }
   });
 }
 
@@ -516,6 +613,8 @@ function buildExportAllKdl(): string {
   lines.push("  generated " + kdlStr(new Date().toISOString()));
   if (lastGeneration > 0)
     lines.push("  worker generation " + kdlStr(new Date(lastGeneration).toISOString()));
+  if (rawBodiesOn)
+    lines.push("  warning " + kdlStr("raw body mode was ON: request and response bodies in this export are NOT sanitized; nothing is redacted"));
   lines.push("  netlog {");
   for (const e of entries) {
     lines.push(
@@ -540,6 +639,8 @@ function buildExportAllKdl(): string {
         lines.push("      wire_header " + kdlStr(k) + " " + kdlStr(v));
     if (e.detail?.requestBody !== undefined)
       lines.push("      request_body " + kdlStr(e.detail.requestBody));
+    if (e.detail?.respBody !== undefined)
+      lines.push("      response_body " + kdlStr(e.detail.respBody));
     if (e.detail?.stages)
       for (const [k, v] of Object.entries(e.detail.stages))
         lines.push("      stage " + kdlStr(k) + "=" + kdlNum(v));
