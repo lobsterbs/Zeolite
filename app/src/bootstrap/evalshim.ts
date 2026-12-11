@@ -159,6 +159,15 @@ function installAncestorStandIn(w: Record<string, unknown>, ancPath?: string): v
   }
 }
 
+function ancList(origin: string): Record<string, unknown> {
+  return {
+    length: 1,
+    0: origin,
+    item: (i: number): string | null => (i === 0 ? origin : null),
+    contains: (s: string): boolean => s === origin,
+  };
+}
+
 function installSentinelLocation(w: Record<string, unknown>): void {
   try {
     const LP = (w as { Location?: { prototype?: Record<string, unknown> } }).Location
@@ -185,6 +194,11 @@ function installSentinelLocation(w: Record<string, unknown>): void {
           enumerable: true,
           get(this: unknown) {
             const z = view();
+            if (k === "ancestorOrigins") {
+              const o = z && typeof z.origin === "string" ? z.origin : null;
+              if (o) return ancList(o);
+              return nat ? nat.call(this) : undefined;
+            }
             if (z && Object.prototype.hasOwnProperty.call(z, k)) {
               const v = z[k];
               if (v !== undefined) return v;

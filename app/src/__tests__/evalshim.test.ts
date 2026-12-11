@@ -1070,6 +1070,24 @@ describe("sentinel native Location virtualization", () => {
     expect(loc.origin).toBe("https://accounts.google.com");
   });
 
+  it("sentinel ancestorOrigins lists the parent virtual origin", () => {
+    const { w, proto } = makeLocWin();
+    applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on", "on", "on");
+    const loc = Object.create(proto) as {
+      ancestorOrigins: {
+        length: number;
+        0: string;
+        item(i: number): string | null;
+        contains(s: string): boolean;
+      };
+    };
+    expect(loc.ancestorOrigins.length).toBe(1);
+    expect(loc.ancestorOrigins[0]).toBe("https://accounts.google.com");
+    expect(loc.ancestorOrigins.item(0)).toBe("https://accounts.google.com");
+    expect(loc.ancestorOrigins.item(1)).toBe(null);
+    expect(loc.ancestorOrigins.contains("https://accounts.google.com")).toBe(true);
+  });
+
   it("sentinel off leaves Location.prototype native", () => {
     const { w, proto } = makeLocWin();
     applyEvalShim(w, "virtual", "off", "off", vi.fn(() => Promise.resolve()), "on", "on", "off");
