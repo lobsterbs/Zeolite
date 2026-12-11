@@ -489,6 +489,28 @@ impl Rewriter {
         rest[..end].contains("@")
     }
 
+    fn origin_only_literal(url: &str) -> bool {
+        let t = url.trim();
+        let rest = if let Some(ci) = t.find(':') {
+            let sch = &t[..ci];
+            if !crate::encode::is_scheme(sch)
+                || !(sch.eq_ignore_ascii_case("http") || sch.eq_ignore_ascii_case("https"))
+            {
+                return false;
+            }
+            match t[ci + 1..].strip_prefix("//") {
+                Some(r) => r,
+                None => return false,
+            }
+        } else {
+            match t.strip_prefix("//") {
+                Some(r) => r,
+                None => return false,
+            }
+        };
+        !rest.contains(['/', '?', '#'])
+    }
+
     fn enc_route(&self, url: &str, literal: bool, script: bool) -> String {
         // attrs, srcset, ping, style, JS literals and scripts funnel here
         let pass: &'static str = if script {
@@ -528,7 +550,11 @@ impl Rewriter {
                 return out;
             }
         }
-        let abs = resolve(url, &self.base);
+        let mut abs = resolve(url, &self.base);
+        // literals concat raw; keep an origin-only literal slash-free
+        if literal && abs.ends_with('/') && Self::origin_only_literal(url) {
+            abs.pop();
+        }
         if abs.is_empty() || abs.starts_with('#') {
             self.trace_rec(pass, "fragment-only");
             return abs;
@@ -4196,6 +4222,55 @@ document.write('<script src=x></script>');
         c
     }
 
+    #[test]
+    fn js_literal_origin_only_token_stays_slash_free() {
+        let c = keyed_cfg();
+        let mut r = Rewriter::new(c.clone());
+        r.set_base("https://www.startpage.com/");
+        let key: [u8; 16] = core::array::from_fn(|i| i as u8);
+        let js = r#"var a="https://cdn.startpage.com";var b=a+"/sp/cdn/images/x.svg";"#;
+        let out = r.rewrite_js_body(js);
+        let token = crate::encode::b64u_encode(&crate::encode::keyed_token(
+            &key,
+            b"https://cdn.startpage.com",
+        ));
+        let route = format!("/zl/{}", token);
+        assert!(
+            out.contains(&route),
+            "origin-only literal routes slash-free: {}",
+            out
+        );
+        assert!(
+            !out.contains("cdn.startpage.com"),
+            "dest stays opaque: {}",
+            out
+        );
+        let split = format!("{}/sp/cdn/images/x.svg", route);
+        assert_eq!(
+            crate::encode::decode_path(&c.codec, "", &split).as_deref(),
+            Some("https://cdn.startpage.com/sp/cdn/images/x.svg")
+        );
+        // a source trailing slash is kept (browser concat semantics)
+        let js2 = r#"var a="https://cdn.example/";"#;
+        let out2 = r.rewrite_js_body(js2);
+        let token2 =
+            crate::encode::b64u_encode(&crate::encode::keyed_token(&key, b"https://cdn.example/"));
+        assert!(
+            out2.contains(&format!("/zl/{}", token2)),
+            "source slash kept: {}",
+            out2
+        );
+        // protocol-relative origin-only literal
+        let js3 = r#"var a="//cdn.example";"#;
+        let out3 = r.rewrite_js_body(js3);
+        let token3 =
+            crate::encode::b64u_encode(&crate::encode::keyed_token(&key, b"https://cdn.example"));
+        assert!(
+            out3.contains(&format!("/zl/{}", token3)),
+            "protocol-relative origin routes slash-free: {}",
+            out3
+        );
+    }
     #[test]
     fn keyed_script_src_mints_path_preserving_route() {
         let c = keyed_cfg();
