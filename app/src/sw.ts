@@ -184,6 +184,7 @@ self.addEventListener("fetch", (e) => {
   }
 
 
+  const routeFetch = handleFetch;
   const ts = getTopSite();
   if (ts !== null && e.request.mode === "navigate" && e.request.method === "GET" && e.request.destination === "document") {
     try {
@@ -198,7 +199,7 @@ self.addEventListener("fetch", (e) => {
         }
         const routeUrl = new URL(currentPrefix() + encodeDest(ts), tu.origin);
         const navReq = new Request(routeUrl.href, e.request as unknown as RequestInit);
-        handleFetch(new Proxy(e, {
+        routeFetch(new Proxy(e, {
           get(t, p) {
             if (p === "request") return navReq;
             const v = t[p as keyof FetchEvent] as unknown;
