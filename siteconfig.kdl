@@ -1,0 +1,39 @@
+site "play2048.co" {
+  location-rewrite "hybrid"
+}
+
+site "accounts.google.com" {
+  location-origin "virtual"
+  eval-shim "off"
+  eval-shim-renamer "on"
+  // sentinel realm only; page realm keeps AST wrap
+  eval-shim-proxy "on"
+  eval-rewrite "on"
+  js-literal-unescape "on"
+  import-meta-origin "virtual"
+  raw-frame-identity "on"
+  perf-stack "on"
+}
+
+site "x.com" {
+  js-literal-split "off"
+  // virtual arms split the identity surface; report one native host
+  location-origin "native"
+  perf-stack "off"
+  // pane is honestly framed; report the real frame state
+  antiframe-computed "off"
+  inject "/hooks/x-passkey.js"
+}
+
+site "creepjs.org" {
+  // chunk validator host-checks URL literals; keep them verbatim
+  literal-rewrite "off"
+}
+
+site "poki.com" {
+  location-origin "virtual"
+}
+
+site "login.live.com" {
+  js-literal-split "off"
+}
