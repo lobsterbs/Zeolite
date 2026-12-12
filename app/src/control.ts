@@ -60,6 +60,7 @@ import type { UiTab } from "./extensions/tabs";
 import { TABS } from "./extensions/tabs";
 import { armNetlogRaw, disableNetlogRaw, enableNetlogRaw, netLogCursor, netLogGeneration, netlogRawStatus, netLogSince } from "./netlog";
 import { domInspectAuthorize, domInspectRevoke, domInspectRequest } from "./dom-inspect";
+import { erudaToggle } from "./eruda";
 import { senderVirtualOrigin } from "./origin";
 import type { RecordingState } from "./recording";
 import { beginRecording, finishRecording } from "./recording";
@@ -167,6 +168,7 @@ export interface ControlMessage {
     | "zl:clearJar"
     | "zl:transport"
   | "zl:domInspect"
+  | "zl:eruda"
   | "zl:modulesInstall"
   | "zl:modulesRevoke"
   | "zl:modulesList"
@@ -1489,6 +1491,21 @@ case "zl:tracing":
       }
       break;
     }
+    case "zl:eruda": {
+      const cid = typeof msg.clientId === "string" ? msg.clientId.slice(0, 256) : "";
+      const url = typeof msg.url === "string" ? msg.url.slice(0, 2048) : "";
+      if (!cid && !url) {
+        reply({ ok: false, error: "bad zl:eruda target" });
+        break;
+      }
+      e.waitUntil(
+        erudaToggle(cid, url, 8000).then(
+          (r) => reply(r),
+          (err) => reply({ ok: false, error: String(err) }),
+        ),
+      );
+      break;
+    }
     default:
       reply({ ok: false, error: "unknown message" });
   }
@@ -1634,7 +1651,7 @@ export async function handleControlEvent(
 
 // the dispatch and the registry can never drift apart.
 export const CORE_CONTROL_TYPES: ReadonlySet<string> = new Set([
-  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:topSite", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister", "zl:wantLazy",
+  "zl:ping", "zl:config", "zl:wispAuth", "zl:mint", "zl:decodeRoutes", "zl:navHandle", "zl:navRecord", "zl:pageError", "zl:shimError", "zl:adblock", "zl:rules", "zl:jarProfile", "zl:getJars", "zl:clearJar", "zl:transport", "zl:tracing", "zl:getTracing", "zl:siteRoute", "zl:wsOpen", "zl:docCookie", "zl:cosmeticTokens", "zl:spa404", "zl:dlIntent", "zl:getVirtualOrigin", "zl:embedderOrigin", "zl:getEmbedder", "zl:learnEmbedder", "zl:fingerprint", "zl:recordStart", "zl:recordStop", "zl:find", "zl:downloads", "zl:cancelDownload", "zl:pauseDownload", "zl:resumeDownload", "zl:saveDownload", "zl:exportSession", "zl:importSession", "zl:sameSite", "zl:teardown", "zl:getNetLog", "zl:getDiag", "zl:doctor", "zl:exportDiagnostics", "zl:captchaTrace", "zl:domInspect", "zl:eruda", "zl:privacy", "zl:loadState", "zl:relayRegister", "zl:reloadBypass", "zl:navLoopBypass", "zl:topSite", "zl:wispRegister", "zl:wispPrimary", "zl:guestHost", "zl:guestSpawn", "zl:guestTerminate", "zl:guestRegister", "zl:guestUnregister", "zl:wantLazy",
 ]);
 
 export function messageListener(deps: ControlDeps) {

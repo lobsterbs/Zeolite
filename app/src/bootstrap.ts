@@ -8,6 +8,7 @@ import { applyReemit, routeAnchor } from "./bootstrap/mint";
 import { applyNavGuard, navqToken } from "./bootstrap/navguard";
 import { applyFindLoad } from "./bootstrap/findload";
 import { applyPostMessage } from "./bootstrap/postmsg";
+import { applyEruda } from "./bootstrap/eruda";
 import { applyVirtualOrigin } from "./bootstrap/vorigin";
 import { applyVloc, applyAncLoc } from "./bootstrap/vloc";
 import { applyLocMap } from "./bootstrap/locmap";
@@ -43,6 +44,7 @@ runShim("url", applyUrlShim, w);
 runShim("findload", applyFindLoad, w);
 
 runShim("postmsg", applyPostMessage, w, ZL.rawFrame === "on");
+runShim("eruda", applyEruda, w);
 runShim("vorigin", applyVirtualOrigin, w);
 
 runShim("vloc", applyVloc, w, ZL.vpath, ZL.locationOrigin, ZL.queryRoutes === "on");
