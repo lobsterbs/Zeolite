@@ -13,7 +13,8 @@ import { initSeamWasm } from "./seam";
 import { bootExtensionSubsystem, installLifecycle, raceBoot, wireDispatchers } from "./lifecycle";
 import { bindInstalledModules } from "./modules/bind";
 
-import { ensureSplitConfigSeeded, getFpScript, getRouteKey, isImageLazy, setEngineDegraded, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
+import { ensureSplitConfigSeeded, getFpScript, getRouteKey, getTopSite, isImageLazy, setEngineDegraded, setTopSite, siteProfileFor, ZEOLITE_VERSION } from "./swstate";
+import { currentPrefix, decodePath, encodeDest, isEnginePath } from "./codec";
 import { ALARMS, MGMT, TABS, SCRIPTING, DOWNLOADS, NOTIFY, ACTION, DEVTOOLS, PERMS, bootEnabled, extensions, wakeExtension } from "./extensions";
 
 import { messageListener } from "./control";
@@ -180,6 +181,42 @@ self.addEventListener("fetch", (e) => {
     
     corpCoiSkip = mintedTopLevelNav(e, cu);
   } catch {
+  }
+
+
+  const ts = getTopSite();
+  if (ts !== null && e.request.mode === "navigate" && e.request.method === "GET" && e.request.destination === "document") {
+    try {
+      const tu = new URL(e.request.url);
+      const scopePath = new URL(self.registration.scope).pathname;
+      const bare = tu.origin === self.location.origin && (tu.pathname === scopePath || tu.pathname === "/index.html") && !isEnginePath(tu.pathname);
+      if (bare) {
+        if (tu.searchParams.has("zlTopClear")) {
+          setTopSite(null);
+          e.respondWith(Response.redirect(new URL(scopePath, tu.origin).href, 302));
+          return;
+        }
+        const routeUrl = new URL(currentPrefix() + encodeDest(ts), tu.origin);
+        const navReq = new Request(routeUrl.href, e.request as unknown as RequestInit);
+        handleFetch(new Proxy(e, {
+          get(t, p) {
+            if (p === "request") return navReq;
+            const v = t[p as keyof FetchEvent] as unknown;
+            return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+          },
+        }) as FetchEvent);
+        return;
+      }
+      if (tu.origin === self.location.origin && isEnginePath(tu.pathname)) {
+        const dest = decodePath(tu.pathname);
+        if (dest !== null) {
+          setTopSite(dest);
+          e.respondWith(Response.redirect(new URL(scopePath, tu.origin).href, 302));
+          return;
+        }
+      }
+    } catch {
+    }
   }
 
   if (zlRwArm(e, initReady)) return;

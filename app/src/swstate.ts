@@ -532,3 +532,11 @@ export function realmOriginFor(clientId: string | null | undefined): string | nu
 export function realmOriginReset(): void {
   realmOrigin.clear();
 }
+
+let topSiteUrl: string | null = null;
+export function getTopSite(): string | null {
+  return topSiteUrl;
+}
+export function setTopSite(url: string | null): void {
+  topSiteUrl = url !== null && /^https?:\/\//i.test(url) ? url : null;
+}
