@@ -1,0 +1,67 @@
+
+
+
+
+rule "gapi-native" priority=10 {
+  match host="apis.google.com"
+  types "script"
+  route "native"
+  reason "#154: gapi origin-pinning sanity rejects route-token literals"
+}
+
+
+rule "browserbench-fetch-native" priority=10 {
+  match host="browserbench.org"
+  types "fetch"
+  route "native"
+  reason "#808: eval'd benchmark bundles validate output byte-exactly; minted route tokens change the bytes"
+}
+
+
+rule "brave-wisp" {
+  match host="search.brave.com"
+  route "wisp"
+  reason "#168: relay transport class refused, wasm wisp ClientHello accepted"
+}
+
+
+rule "ddg-relay" {
+  match host="duckduckgo.com"
+  route "relay"
+  reason "TLS-fingerprint block: wasm ClientHello rejected, embedder relay"
+}
+
+
+rule "cbc-relay" {
+  match host="cbc.ca"
+  route "relay"
+  reason "#149: h2 framing reject of wasm client shapes, embedder relay"
+}
+rule "united-relay" {
+  match host="united.com"
+  route "relay"
+  reason "#149: h2 framing reject of wasm client shapes, embedder relay"
+}
+rule "opentable-relay" {
+  match host="opentable.com"
+  route "relay"
+  reason "#149: h2 framing reject of wasm client shapes, embedder relay"
+}
+rule "acer-relay" {
+  match host="acer.com"
+  route "relay"
+  reason "#149: h2 framing reject of wasm client shapes, embedder relay"
+}
+rule "slither-relay" {
+  match host="slither.io"
+  route "relay"
+  reason "#149: TLS handshake reject of wasm ClientHello, embedder relay"
+}
+
+
+rule "delta-relay" {
+  match host="delta.com"
+  route "relay"
+  reason "#149: TLS connect refused at test egress, embedder relay"
+}
+

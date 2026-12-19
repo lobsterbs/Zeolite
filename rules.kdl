@@ -1,0 +1,42 @@
+
+
+block "doubleclick.net"
+block "googlesyndication.com"
+block "googleadservices.com"
+block "adservice.google.com"
+block "adnxs.com"
+block "adsrvr.org"
+block "criteo.com"
+block "taboola.com"
+block "outbrain.com"
+block "rubiconproject.com"
+block "pubmatic.com"
+block "openx.net"
+block "smartadserver.com"
+block "teads.tv"
+block "google-analytics.com"
+block "googletagmanager.com"
+block "analytics.google.com"
+block "scorecardresearch.com"
+block "quantserve.com"
+block "hotjar.com"
+block "mouseflow.com"
+block "fullstory.com"
+block "clarity.ms"
+block "segment.io"
+block "mixpanel.com"
+block "amplitude.com"
+
+allow "challenges.cloudflare.com"
+allow "cloudflare.com"
+allow "js.stripe.com"
+allow "hcaptcha.com"
+allow "www.google.com"
+allow "recaptcha.net"
+
+allow "play.google.com" { types "fetch" }
+// Sign-in gen204 beacons: BotGuard scoring consumes them.
+allow "accounts.google.com" { types "fetch" "image" }
+
+allow "googlevideo.com"
+allow "x.com" { types "fetch" }
